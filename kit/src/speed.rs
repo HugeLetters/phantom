@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use rune::El;
 
-use super::Ui;
+use super::{Role, Ui};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Way {
@@ -35,6 +35,15 @@ impl SpeedData<'_> {
 
 /// Draws a speed at the end of its cell, cut where the column is narrower.
 pub type DrawSpeed = Rc<dyn Fn(&Ui, &SpeedData) -> El>;
+
+/// The plain speed: a figure like any other in its column.
+pub fn plain(ui: &Ui, d: &SpeedData) -> El {
+    let figure = ui.text(Role::Value, d.words()).column().in_cell();
+    match d.finer {
+        Some(finer) => figure.help(finer),
+        None => figure,
+    }
+}
 
 impl Ui {
     /// The speed one `way` of the torrent `key` stands for; no `value` is none.

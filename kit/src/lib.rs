@@ -6,7 +6,7 @@
 //! [`Ui`] carries one resolved look (`crate::style`). Blocks return Rune elements, which screens
 //! lay out (grow, gaps, keys) and give behaviour (handlers, help).
 //!
-//! [ADR 0004]: ../../docs/adr/0004-styles-override-building-blocks.md
+//! [ADR 0004]: ../../docs/adr/0004-themes-override-building-blocks.md
 
 pub mod backdrop;
 pub mod blocks;
@@ -52,7 +52,7 @@ use std::rc::Rc;
 use rune::{El, col, el};
 use rune_kit::Kit;
 
-use crate::style::{Colors, Motion, PaneMotion, PowerSaving, RowMotion, Spacing};
+use crate::style::{Built, Colors, Motion, PaneMotion, PowerSaving, RowMotion, Spacing};
 
 pub use backdrop::{Backdrop, BackdropData, Backing, PanelPlace, WindowPlace};
 pub use blocks::Blocks;
@@ -139,6 +139,17 @@ pub fn icon_radius(side: f32) -> f32 {
 }
 
 impl Ui {
+    /// The look `built` is, to draw with. [`Built::resolved`] is the settings screen's, and dropped.
+    pub fn of(built: Built) -> Self {
+        Ui::new(
+            Tokens { kit: built.tokens, colors: built.colors },
+            built.grounds,
+            built.spacing,
+            built.blocks,
+            (built.motion, built.power_saving, built.pane_motion, built.row_motion),
+        )
+    }
+
     /// The look of `main`, its tokens on the window, and `grounds`, those elsewhere, with `blocks`, as a
     /// style resolved them, moving as `motion` says, saving power as `power_saving`
     /// does, its details pane coming and going as `pane_motion` says, a torrent's row as `row_motion`.

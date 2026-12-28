@@ -1,5 +1,5 @@
 //! Phantom Thieves' speeds ([SPEC: List](../../../../design/persona5/SPEC.md#list)): black figures on a slanted
-//! plate, cyan down and magenta up. A dash, and a speed on the red band, is as its parent draws it.
+//! plate, cyan down and magenta up. A dash, and a speed on the red band, is the plain one in this look's type.
 
 use std::rc::Rc;
 
@@ -38,11 +38,11 @@ fn cut(w: f32, h: f32, seed: u32, room: f32) -> Vec<[f32; 2]> {
     corners.into_iter().map(|[x, y]| [across(x), y + 1.5]).collect()
 }
 
-/// The slot, over its `parent`'s.
-pub fn block(parent: DrawSpeed) -> DrawSpeed {
+/// The slot, over the `plain` speed.
+pub fn block(plain: DrawSpeed) -> DrawSpeed {
     Rc::new(move |ui, d| match d.value {
         Some(value) if ui.ground() != Ground::Chosen => speed(d, value),
-        _ => parent(ui, d),
+        _ => plain(ui, d),
     })
 }
 

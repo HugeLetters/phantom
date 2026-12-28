@@ -62,12 +62,12 @@
 //!
 //! Still to come with Persona 5's other blocks: the cells themselves.
 //!
-//! [ADR 0004]: ../../docs/adr/0004-styles-override-building-blocks.md
+//! [ADR 0004]: ../../docs/adr/0004-themes-override-building-blocks.md
 //! [ADR 0016]: ../../docs/adr/0016-styles-build-input-blocks.md
 
 use std::rc::Rc;
 
-use rune::El;
+use rune::{El, el};
 
 use super::backdrop::Backdrop;
 use super::color_picker::Picker;
@@ -114,6 +114,11 @@ pub type TabBar = Rc<dyn Fn(&Ui, &TabsData, Option<El>, &TabsWiring) -> El>;
 /// Draws what goes in the band's free room on one side (a logo), which stays a place to
 /// drag the window by.
 pub type Band = Rc<dyn Fn(&Ui, BandSide) -> El>;
+
+/// Nothing in the band's free room: it's only there to drag the window by.
+pub fn no_band(_: &Ui, _: BandSide) -> El {
+    el()
+}
 /// How each icon is drawn.
 pub type Icons = Rc<dyn Fn(Icon) -> &'static rune::Icon>;
 

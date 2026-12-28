@@ -1,4 +1,4 @@
-//! Phantom Thieves' texts ([SPEC: Type](../../../../design/persona5/SPEC.md#type)): what each kind reads in,
+//! Phantom Thieves' texts ([SPEC: Type](../../../design/persona5/SPEC.md#type)): what each kind reads in,
 //! that a name's letters are its own, and what its wider capitals do to the list.
 
 use std::collections::BTreeSet;

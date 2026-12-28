@@ -9,7 +9,7 @@
 //! default or from the setting it follows ([`Kind::Color`]), and tells Settings what it came to and
 //! any warning about it ([`Resolved`]). Only a color set by hand is stored.
 //!
-//! [ADR 0011]: ../../../docs/adr/0011-look-themes.md
+//! [ADR 0011]: ../../../docs/adr/0011-look-presets.md
 
 use serde::Deserialize;
 use serde_json::{Map, Value as Json};

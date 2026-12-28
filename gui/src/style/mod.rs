@@ -7,8 +7,8 @@
 //!
 //! Styles are built in: [`styles`] lists them, and `gui.json` names them by [`Style::id`].
 //!
-//! [ADR 0004]: ../../../docs/adr/0004-styles-override-building-blocks.md
-//! [ADR 0011]: ../../../docs/adr/0011-look-themes.md
+//! [ADR 0004]: ../../../docs/adr/0004-themes-override-building-blocks.md
+//! [ADR 0011]: ../../../docs/adr/0011-look-presets.md
 
 pub mod icon;
 pub mod phantom;
@@ -25,7 +25,7 @@ use proto::TorrentInfo;
 use rune::El;
 
 use crate::model::Phantom;
-use crate::ui::{Tokens, Ui};
+use crate::ui::Ui;
 use icon::GhostColors;
 // What every style is, by the names the app's code has for it.
 pub use kit::style::*;
@@ -170,16 +170,10 @@ pub struct Look {
 impl Look {
     /// `look` as its style builds it.
     pub fn build(look: &ThemeHalf) -> Look {
-        let built = look.build();
-        let ui = Ui::new(
-            Tokens { kit: built.tokens, colors: built.colors },
-            built.grounds,
-            built.spacing,
-            built.blocks,
-            (built.motion, built.power_saving, built.pane_motion, built.row_motion),
-        );
+        let mut built = look.build();
+        let resolved = std::mem::take(&mut built.resolved);
         let (screens, app_icon) = (look.style.screens(&look.settings), look.style.app_icon(&look.settings));
-        Look { style: look.style.id(), ui, screens, app_icon, resolved: built.resolved }
+        Look { style: look.style.id(), ui: Ui::of(built), screens, app_icon, resolved }
     }
 
     /// [`ThemeHalf::phantom`], resolved.

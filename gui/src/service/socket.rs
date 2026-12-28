@@ -15,7 +15,7 @@
 //! answer's effect shows first (the app keeps the later of two snapshots).
 //! Threads queue [`Incoming`]s and call `wake` so the app drains them.
 //!
-//! [ADR 0007]: ../../../../docs/adr/0007-commands-answer-their-caller.md
+//! [ADR 0007]: ../../../docs/adr/0007-commands-answer-their-caller.md
 
 use std::collections::BTreeMap;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};

@@ -16,13 +16,11 @@ mod picker;
 mod picture;
 mod progress;
 mod spacing;
-mod speed;
 mod status;
 mod surface;
 mod tabs;
 mod text;
 mod toggle;
-mod warning;
 
 use std::rc::Rc;
 use std::sync::LazyLock;
@@ -152,11 +150,11 @@ impl Style for Phantom {
                 highlight: Rc::new(highlight::highlight),
                 field: Rc::new(field::field),
                 progress_bar: Rc::new(progress::bar),
-                speed: Rc::new(speed::speed),
+                speed: Rc::new(kit::speed::plain),
                 status_dot: status::block(),
-                warning_sign: Rc::new(warning::sign),
+                warning_sign: Rc::new(kit::warning::plain),
                 tab_bar: Rc::new(tabs::tab_bar),
-                band: Rc::new(tabs::band),
+                band: Rc::new(kit::blocks::no_band),
                 surface: surface::block(),
                 text: text::block(),
                 backdrop: backdrop::block(),
@@ -227,6 +225,19 @@ mod tests {
         for dark in [false, true] {
             assert_eq!(radii("square", dark), [0.0; 5]);
             assert_eq!(radii("round", dark), [4.0, 7.0, 10.0, 14.0, 18.0]);
+        }
+    }
+
+    /// A style that draws everything itself starts from the kit's neutral basis: the very tokens, lengths and
+    /// motion Phantom has with nothing set, in both Tones.
+    #[test]
+    fn at_its_defaults_it_stands_on_the_kits_neutral_basis() {
+        for dark in [false, true] {
+            let (built, neutral) = (built(dark), kit::Tokens::neutral(dark));
+            assert_eq!(format!("{:#?}", built.tokens), format!("{:#?}", neutral.kit), "dark: {dark}");
+            assert_eq!(built.colors, neutral.colors, "dark: {dark}");
+            assert_eq!(built.spacing, kit::style::Spacing::neutral());
+            assert_eq!(built.motion, Motion::default());
         }
     }
 

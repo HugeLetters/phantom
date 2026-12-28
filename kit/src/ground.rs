@@ -38,6 +38,15 @@ pub struct Tokens {
     pub colors: Colors,
 }
 
+impl Tokens {
+    /// rune-kit's neutral kit, light or dark, and the colors that follow from it: what a style that draws
+    /// everything itself starts from, to put its own over.
+    pub fn neutral(dark: bool) -> Tokens {
+        let kit = Kit::neutral(dark);
+        Tokens { colors: Colors::of(&kit), kit }
+    }
+}
+
 /// What a look draws with on each ground but [`Ground::Main`], whose tokens are the look's own.
 #[derive(Clone)]
 pub struct Grounds {

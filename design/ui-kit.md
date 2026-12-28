@@ -543,8 +543,11 @@ The compiler holds the kit to it, and `scripts/check-style-seam.sh` the styles a
 
 ### How a style implements the kit
 
-1. **One slot per kit part**, the style's or its parent's as a whole. The app hands a style its parent, and a slot
-   may draw some of its cases as its parent does
+1. **One slot per kit part**, the style's or its parent's as a whole. A whole style builds on kit's neutral basis
+   (tokens, lengths, and the plain speed and warning sign) and takes nothing from the parent it's handed; the parent,
+   the app's own look, is for a style that is only partly drawn, whose slot may draw some of its cases as the parent
+   does. A style in a crate of its own must be whole, and depends on `kit` and Rune only. What belongs to the app and
+   not the look (a mascot as the status mark, the App icon's colors) the app's adapter for that style puts in its slot
    ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#what-a-style-builds-on)). `Blocks` has one
    field per part in §2; a slot takes the part's data (its variants), its flags, and its wiring or
    editor ([ADR 0016](https://github.com/HugeLetters/phantom/pull/1304)).
