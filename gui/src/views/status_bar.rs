@@ -183,7 +183,7 @@ fn popover_of(s: &Phantom, ui: &Ui, entry: &Entry, at: usize, total: usize, room
             .w_full()
             .gap(ui.spacing().s2)
             .child(pager.key("notices-pager").child(all.muted().build()))
-            .child(ui.rule("notices-head-rule"))
+            .children(ui.rule("notices-head-rule"))
     });
     let notice = &entry.notice;
     // × beside the notice's line, pinned outside the notice's own subtree: the focus on it stays

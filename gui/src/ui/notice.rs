@@ -126,9 +126,11 @@ impl Ui {
         texts.chain([title, row]).fold(0.0, f32::max).add(frame)
     }
 
-    /// A hairline across, `key`ed: under a popover's top row.
-    pub fn rule(&self, key: &str) -> El {
-        el().key(key.to_owned()).w_full().h(1.0).fill(self.k.c.border_weak).a11y_hidden()
+    /// A hairline across, `key`ed: under a popover's top row. `None` in a look that cuts what scrolls, whose line is there
+    /// only once something is scrolled away under it ([`Ui::scroll_ends`]).
+    pub fn rule(&self, key: &str) -> Option<El> {
+        let rule = || el().key(key.to_owned()).w_full().h(1.0).fill(self.k.c.border_weak).a11y_hidden();
+        (!self.blocks.backdrop.cuts_scroll).then(rule)
     }
 
     /// `trigger` (the bar's notice), with a panel above it while `open`, holding what `parts` builds with
