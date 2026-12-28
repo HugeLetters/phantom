@@ -176,12 +176,12 @@ mod tests {
         lock
     }
 
-    /// A free port, held, from outside the range the OS gives connections their own ports from
-    /// (49152-65535 on macOS): once let go, one from there can be taken by any connection made
+    /// A free port, held, from below the ranges the OS gives connections their own ports from
+    /// (32768 up on Linux, 49152 up on macOS): once let go, one from there can be taken by any connection made
     /// meanwhile, in this process or another, before the start under test binds it.
     fn outside_ephemeral() -> (TcpListener, NonZeroU16) {
         loop {
-            let port = 30_000 + rand_port_offset();
+            let port = 10_000 + rand_port_offset();
             if let Ok(holder) = TcpListener::bind((crate::platform::any_address(), port)) {
                 return (holder, NonZeroU16::new(port).unwrap());
             }

@@ -11,7 +11,6 @@
 mod fake;
 
 use std::io::{BufRead, BufReader, Write};
-use std::num::NonZeroU16;
 use std::time::{Duration, Instant};
 
 use client::{Client, Failure};
@@ -21,6 +20,11 @@ use proto::{AbsolutePath, Direction, Refusal, Response, ServiceError, Setting, S
 fn settings_changes_are_undone_newest_first() {
     let dir = tempfile::tempdir().unwrap();
     let _log = fake::isolate(dir.path());
+    // The port picked before, and the one pinned below, both reserved: the undo goes back to the
+    // first once it's been let go, and from the system's range anything could have it by then.
+    let mut ports = fake::Ports::reserve();
+    let (picked, port) = (ports.take(), ports.take());
+    std::fs::write(dir.path().join("data/settings.json"), format!(r#"{{"listen_port":{picked}}}"#)).unwrap();
     let service = env!("CARGO_BIN_EXE_phantom-service");
     let mut client = Client::connect_or_spawn(service.as_ref()).unwrap();
     assert!(matches!(client.undo_setting(), Err(Failure::Refused(Refusal::NothingToUndo))), "nothing yet");
@@ -50,7 +54,6 @@ fn settings_changes_are_undone_newest_first() {
     std::fs::create_dir_all(&music).unwrap();
     let folder = |path: &std::path::Path| AbsolutePath::new(path).unwrap();
     let limit = SpeedLimit::new(512 * 1024).unwrap();
-    let port = NonZeroU16::new(40_000 + (std::process::id() % 9_000) as u16).unwrap();
     client.set_setting(Setting::SpeedLimit { direction: Direction::Download, limit: Some(limit) }).unwrap();
     client.set_setting(Setting::DefaultDestination(Some(folder(&films)))).unwrap();
     client.set_setting_by(Setting::DefaultDestination(Some(folder(&music))), Some(7)).unwrap();
@@ -73,7 +76,7 @@ fn settings_changes_are_undone_newest_first() {
     assert_eq!((undone.change.name, undone.settings.upnp), (Upnp, start.upnp));
     let undone = undo(&mut client);
     assert_eq!((undone.change.name, undone.settings.listen_port), (ListenPort, start.listen_port), "the port it had, picked");
-    assert!(matches!(start.listen_port, proto::ListenPort::Picked(_)), "a fresh service picks its port");
+    assert!(matches!(start.listen_port, proto::ListenPort::Picked(_)), "a port it picked");
     let told = client::display::setting_undone(ListenPort, &undone.settings);
     assert_eq!(told, format!("Port is back to automatic (now {})", start.listen_port.port()));
     let undone = undo(&mut client);
