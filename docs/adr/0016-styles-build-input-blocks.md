@@ -231,8 +231,16 @@ at once, while Phantom still lays them out.
 A menu's rows are lit by the focus, which the pointer moves (`HighlightBuilder::lit_by_focus`), so `hovered` is never set.
 The lit row is `selected`: it has the focus, and a key moved it there or the pointer is on it. The row whose submenu is open
 is `selected` and `in_use`. A look that leaves out the wiring's `hover`, as Phantom's does, has Rune draw the light itself, with
-no frame of the view; then the light never sets `selected`. A menu gives its rows `room` past their ends
-(`Spacing::menu_bleed`), so a look may draw out over the menu's edge.
+no frame of the view; then the light never sets `selected`.
+
+**The room round a row is told, never worked out from whose row it is** (#1552):
+- `room` is how far past its box a style may draw. A menu's rows end at the menu's edge, so theirs
+  (`Spacing::menu_bleed`) is out over it, and the menu says so (`over_edge`): a list with as much room of its own
+  between its rows and its edge isn't one.
+- `end_room` is how much is empty at the right end of a table's row, in the header too (`Spacing::row_step`): a style
+  may move the content right by as much with nothing leaving the list. It's 0 where the content reaches the end, as on
+  a dialog. How many rows the list selects says nothing of it.
+
 Settings' tabs are the tab bar's ([below](#the-tab-bar)).
 
 **Phantom's own slot** draws each screen as it was drawn before the kit, from a `Place` only it
@@ -356,8 +364,11 @@ finished dialog couldn't move its title.
 **What the slot gets.** Three things, each a function of the look:
 - **draw**, `Fn(&Ui, &SurfaceData, SurfaceParts, &SurfaceWiring) -> Vec<El>`: the surface's key, its
   level (a dialog's so far), the window, the title's words and which of them are a file's name (what a
-  style cuts when the title is too long), the body and the buttons as the screen built them. It
-  returns the frame's elements, never the scrim;
+  style cuts when the title is too long), the width its content asks for if it does (a sheet's), whether it
+  `closes` by a × of its own, the body and the buttons as the screen built them, and the padding at the
+  body's sides (`body_pad`: a sheet's body clips what it scrolls, so it's wider than its content). It
+  returns the frame's elements, never the scrim. Which of Phantom's surfaces it is (`SurfacePlace`) is
+  for Phantom's own block alone;
 - **scrim**, `Fn(&Ui, &ScrimData) -> El`: what covers the window under every modal
   ([below](#the-layer-of-modals)), and how far along its leaving is;
 - **room**, `Fn(&Ui, &SurfaceData) -> Room`: how wide the body is, and how much of the window's height
@@ -476,7 +487,8 @@ its threshold. With one, the page scrolls up to the window's top, behind the tab
 its edge and draws over them, under the tabs. Phantom has none: its page ends in a straight line under the tabs' band, as before.
 
 - **The cut never moves** (the user, 2026-12-25: "the cutoff is basically always there, just invisible"). It
-  depends on the window's size and the tabs' ends, never on the scroll. Only what's drawn along it comes and goes.
+  depends on the window's size, the tabs' box and where the first row rests (`PageCutData::tabs`, `rests`), never on
+  the scroll. Only what's drawn along it comes and goes.
 - **The slot is told `past`, not the offset:** whether the page is scrolled past the threshold, which has some slack. The
   view is built once as that changes, so scrolling still builds nothing.
 - **The background is drawn once** (the stars on Phantom Thieves' poster move). The slot doesn't paint it again
