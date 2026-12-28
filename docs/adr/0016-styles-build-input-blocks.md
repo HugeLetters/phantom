@@ -45,6 +45,13 @@ the style's and the screen lays out round it, the style says it beside what it d
 and hides it from screen readers where it says nothing. A slot that keeps state between frames is given a key for it
 (`ScrimData::key`, `StatusData::key`, `PictureData::key`).
 
+**What goes on is in the kit's words.** A progress bar's slot is told one of ten things any app's progress does
+(`Doing`: running, moving, checking, sharing, queued, waiting, paused, done, unknown, failed) and how far it is
+(`Bar`: a fraction, no telling, or nothing to measure yet). Phantom's fourteen statuses are mapped to them once
+(`gui/src/views/progress.rs`). Several share one, so the slot gets the status's own word too (`ProgressData::words`): a style
+that shows a change of status (Phantom Thieves' shutter) goes by the word, and shows one from Missing files to Destination
+unavailable, both failed.
+
 **One wiring per kit part.** Each kind of control, a part of the UI kit, has a wiring of its own,
 and a slot gets only its part's: a button's slot can't reach a field's change, because the compiler
 refuses it, and a test needn't. Every part's wiring has the same core:
@@ -287,9 +294,13 @@ no frame of the view; then the light never sets `selected`.
 
 Settings' tabs are the tab bar's ([below](#the-tab-bar)).
 
-**Phantom's own slot** draws each screen as it was drawn before the kit, from a `Place` only it
-reads; every other style reads the shape alone. Unifying Phantom's look is the user's call, a
-question each. Chosen so far (`742bb9fb`): one hover color, eased, on every row, item and segment;
+- `vacant` is the place in a grid for one more, which adds it ("+ Add image…"). `lit_by_focus` is a row whose light
+  follows the keyboard focus, which the pointer moves (a menu's).
+
+**Phantom's own slot** draws each screen as it was drawn before the kit, by what every slot is told: a row on a panel is a
+table's, one with no `index` a grid's, one that's off only to read, an item `lit_by_focus` a menu's. No slot is
+told which screen it is (it was, by a `Place` and a `TabsPlace` only Phantom's was to read, until #1552). Unifying Phantom's look is
+the user's call, a question each. Chosen so far (`742bb9fb`): one hover color, eased, on every row, item and segment;
 one selected fill, the palette's too; the chosen segment slides; the App icon rows keep their tiles.
 
 **The wiring.** `HighlightWiring` is `Wiring<Highlight>`: the core, plus what's the Highlight's
@@ -323,8 +334,7 @@ slide and went back to a wipe per tab (the user, `fc196a2b`); the slot stays, fo
 the next style that moves something between the tabs.
 
 **What the slot gets.** `Fn(&Ui, &TabsData, lead: Option<El>, &TabsWiring) -> El`: the bar's key and
-name, the tabs (each its key and label), the one shown, Phantom's `TabsPlace` (which only Phantom's
-slot reads), and `lead`, what the screen puts in the bar before the tabs (the details pane's
+name, the tabs (each its key and label), the one shown, and `lead`, what the screen puts in the bar before the tabs (the details pane's
 one-line header), drawn as is.
 
 **The wiring** (`TabsWiring`) carries the behaviour, Phantom's in every style: `tab(i, el)` puts tab
@@ -336,8 +346,8 @@ focus, for the style's focus mark (Phantom Thieves: a cyan sliver along the tab'
 `SegmentedControl` hands it the picks (`segmented`) and puts it in place (`hand_over`), as Phantom's
 does for Settings; the control keeps its own keys.
 
-**Phantom's own slot** draws each place as before the slot: Settings' pages as rune-kit's
-`SegmentedControl`, the details pane's as labels over an accent line (each a Highlight's tab). Its
+**Phantom's own slot** goes by the ground, as Phantom Thieves' does. Straight on the window (Settings' pages) it's rune-kit's
+`SegmentedControl`, on a panel (the details pane) labels over an accent line, each a Highlight's tab. Its
 stills don't change; the pane's tabs gain the keys.
 
 **Who uses it:** Settings' pages and the details pane's Files and Info. The Tone choice and the Hex
@@ -459,6 +469,8 @@ and draws behind and around it. It takes no wiring.
   rows. The kit cuts the rows straight at the box, so such an edge wanders into the box and never out of it.
 - What's in a panel or a card is built for `Ground::Panel`, and what's straight on the window for
   `Ground::Main`, so a style can treat the two apart without knowing the screen.
+- An element's background is drawn after those of all that's in it, a window's after every other on its page. So it may go by
+  what they left in the window's local state: Phantom Thieves' stars aren't drawn where a pane covers them.
 - The status bar's backdrop reaches the window's sides and foot, its content's margins in it, and what's in it
   is built for `Ground::Panel`.
 - Settings' tabs are straight on the window and have no backdrop. A style draws its tabs in the `tab_bar` slot:
@@ -498,8 +510,8 @@ closes it and the focus; the style draws only what's behind it.
 - **Its closing is the style's**, through the [exit](#exits): `Backdrop::exit` says how many seconds it takes, and
   `BackdropData::gone` how far along it is. Phantom's says none, and keeps Rune's fade.
 - **The command palette** is two pieces to a style: its search row, on a background of its own (`Backing::Search`) that
-  may turn with the field in it, and its rows. The search row is the first element in the float, so a style may move the
-  two apart. How big they are and where they lie is `Spacing::palette`.
+  may turn with the field in it, and its rows. `PaletteParts::of` takes the float's element apart, for a style that moves
+  the two apart. How big they are and where they lie is `Spacing::palette`.
 - What leaves is the content as last built, where it last was, even if its anchor has gone. It has no scrim, no
   modal and nothing to press, and a place of its own in the tree, so Rune gives the focus back at once.
 - A float is its key and its anchor: one control's tooltip leaves as its neighbour's comes. One over a dialog
@@ -686,7 +698,7 @@ window's root draws `draw(gone)`, `gone` running up to 1 on the window's clock, 
   hovered and its content stays at its place; picked, hovered or the cursor, it draws otherwise
   than at rest. The torrent list's rows take a click at either end and the middle and are selected
   alone, a ⇧-click selects the rows between, and a right-click opens the menu of the selection.
-  A tab bar, in every style and at each of Phantom's places for it, picks a tab on a click, and from
+  A tab bar, in every style, on a panel and on the window, picks a tab on a click, and from
   the keys: Tab reaches the tab shown, the arrows pick the one beside it.
 - **Phantom's own highlights go through its slot**, each screen's look moved into it; its stills
   and scripted frames don't change, byte for byte.
