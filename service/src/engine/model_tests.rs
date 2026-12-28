@@ -1585,12 +1585,13 @@ impl Model {
                     let was = p.asked_from();
                     p.check(&mut disk[pack], &mut folder[pack], &inodes[pack], held);
                     p.was = was;
+                } else if started && p.edited(&disk[pack], &inodes[pack], stamps).iter().any(|&f| !p.off[f]) {
+                    // One edited in place while it was stopped is taken out and added back as any is (`reopen`), before
+                    // anything is written: its pieces are checked again, or all of it beside a file replaced by hand
+                    // (rule 10, #1501).
+                    p.out = true;
                 } else if started && (0..FILES).any(|f| !p.off[f] && replaced[f]) {
                     p.regrant(&mut disk[pack], &mut folder[pack], &mut inodes[pack], stamps, made, held);
-                } else if started && p.edited(&disk[pack], &inodes[pack], stamps).iter().any(|&f| !p.off[f]) {
-                    // One edited in place while it was stopped has its pieces checked again first (rule 10, #1501).
-                    p.recheck(&disk[pack], &inodes[pack], stamps);
-                    p.resumes();
                 }
             }
             // One being checked already goes on.
@@ -11077,5 +11078,18 @@ fn a_crash_after_an_edit_within_a_tick_comes_after_a_look_at_the_edited_file() {
             Add { pack: Some(1), paused: false },
             Ticked { at, step: Box::new(AtOnce(vec![Edit { pack: 1, file: 0 }, Kill])) },
         ]);
+    }
+}
+
+/// #773 (`cc 6f7db539…`): a paused torrent with one file replaced by hand, another edited in place and a third deleted that no
+/// note names, then a Resume. The edit takes it out of librqbit before anything is granted (#1501), and the replaced file
+/// has it checked in full as it's added back (rule 10), so the deleted file isn't made: both others don't match. The
+/// model granted first, which made it.
+#[test]
+fn a_resume_after_an_edit_beside_a_replaced_file_makes_no_file_before_its_check() {
+    use Step::*;
+    let (replaced, edited) = (Overwrite { pack: 0, file: 0 }, Edit { pack: 0, file: 2 });
+    for [first, then] in [[replaced.clone(), edited.clone()], [edited, replaced]] {
+        replay(&[DeleteFile { pack: 0, file: 1 }, Add { pack: Some(0), paused: true }, first, then, Resume(0)]);
     }
 }
