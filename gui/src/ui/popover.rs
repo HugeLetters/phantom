@@ -3,7 +3,7 @@
 //! It's as wide as its text, up to a maximum, where rune-kit's `Popover` is never narrower than a
 //! dialog.
 
-use rune::{El, col, icon, row};
+use rune::{El, col, el, icon, row};
 use rune_kit::Placement;
 
 use std::rc::Rc;
@@ -109,8 +109,9 @@ impl Ui {
     /// next keystroke).
     pub fn tooltip_under(&self, key: &str, anchor: &str, message: impl Into<Said>, layer: &mut Vec<El>) {
         let message = message.into();
-        let body = |ui: &Ui| message.heard(ui.refusal(key, &message.shown));
+        let body = |ui: &Ui| ui.refusal(key, &message.shown);
         self.tip::<()>(key, anchor, Placement::BottomStart, Close::Itself, body, layer);
+        layer.push(self.heard_tip(key, anchor, Placement::BottomStart, &message));
     }
 
     /// `trigger`, which says what it does in a tooltip under it ([`tooltip_below`](Self::tooltip_below))
@@ -128,8 +129,15 @@ impl Ui {
     /// on it.
     pub fn tooltip_below(&self, key: &str, anchor: &str, message: impl Into<Said>, layer: &mut Vec<El>) {
         let message = message.into();
-        let body = |ui: &Ui| message.heard(ui.tooltip(key, &message.shown));
+        let body = |ui: &Ui| ui.tooltip(key, &message.shown);
         self.tip::<()>(key, anchor, Placement::Bottom, Close::Itself, body, layer);
+        layer.push(self.heard_tip(key, anchor, Placement::Bottom, &message));
+    }
+
+    /// What a screen reader gets of a tip that takes no pointer: such a tip is inert, and Rune tells of nothing inert.
+    fn heard_tip(&self, key: &str, anchor: &str, placement: Placement, message: &Said) -> El {
+        let heard = el().key(format!("{key}-heard")).size(1.0, 1.0).role("tooltip").label(message.whole.clone());
+        Beside::new(anchor, placement, 4.0).place(self, heard, false)
     }
 
     /// What a [refusal](Self::refusal_line) says in a note under what it's about: Add's, a refused name in

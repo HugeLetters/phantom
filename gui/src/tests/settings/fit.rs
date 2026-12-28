@@ -357,7 +357,8 @@ fn phantom_thieves_split_dropdowns_keep_to_their_columns_at_640() {
             d.wait(1.0);
             let hovered = line(&mut d, y + h / 2.0);
             d.settings.pointer_move(1.0, 1.0);
-            d.wait(1.0);
+            // Until it's at rest: its text moves with the last of its swing back, which isn't the next one's hover.
+            d.wait(2.0);
             let differ = |i: &usize| rest[i * 4..][..4].iter().zip(&hovered[i * 4..][..4]).any(|(a, b)| a.abs_diff(*b) > 24);
             let from = card.clone().find(differ).expect("the hover shows") as f32 / 2.0;
             let to = card.clone().rev().find(differ).expect("the hover shows") as f32 / 2.0;

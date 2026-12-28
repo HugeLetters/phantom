@@ -995,11 +995,8 @@ pub fn enter_step(s: &mut Phantom, of: SettingRef, name: &str) {
     s.palette.on = list.first().map(Entry::pin);
 }
 
-/// Escape or a click outside.
-pub fn dismiss<H: Host>(s: &mut H, tx: &mut Tx) {
-    // The focus goes back to what had it, or nowhere: without this, after a Tab in the palette,
-    // Rune hands it to a neighbour of the field as the palette fades.
-    tx.blur();
+/// Escape or a click outside. The focus goes back to what had it, or nowhere: no `Tx::blur` here, which Rune takes to mean nowhere.
+pub fn dismiss<H: Host>(s: &mut H, _: &mut Tx) {
     close(s);
 }
 
