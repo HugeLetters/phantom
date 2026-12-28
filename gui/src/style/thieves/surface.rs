@@ -53,6 +53,18 @@ pub fn tokens(mut tokens: Tokens) -> Tokens {
     tokens
 }
 
+/// The tokens of what's on the window's plates and panels: as on the slabs, but in the off-white however quiet, since
+/// grey means off there. The count beside the status bar's notice, the one text in that size, keeps its face with its
+/// pill, which has no look of this style yet.
+pub fn plated(on: Tokens) -> Tokens {
+    let count = on.kit.ty.text_xsmall_medium;
+    let mut tokens = tokens(on);
+    let c = &mut tokens.kit.c;
+    (c.text_weak, c.text_muted, c.text_faint) = (paper(), paper(), paper());
+    tokens.kit.ty.text_xsmall_medium = count;
+    tokens
+}
+
 /// The widest its content gets, where it asks for no width.
 const WIDTH: f32 = 484.0;
 /// The bar's tilt, and its title's with it.

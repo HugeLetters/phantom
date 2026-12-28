@@ -15,6 +15,7 @@ use rune_kit::Placement;
 
 use super::either::{EitherOf, EitherOption};
 use super::float::{At, Beside, Close, Floating, Placing};
+use super::sheet::{natural_width, widest};
 use super::{Cut, Float, Ground, Role, Tone, Ui};
 use crate::style::oklab::{Gamut, Okhsl, encode_extended};
 use crate::style::setting::{Rgb, Space};
@@ -45,6 +46,12 @@ pub const POPUP_WIDTH: f32 = SQUARE.0 + 2.0 * GAP + BAR + 2.0 * PAD;
 /// How tall the hex field is: a regular button's height, as its Follow or Reset beside it.
 pub const FIELD_HEIGHT: f32 = 24.0;
 
+/// What the switch beside the hex field says.
+const SPACES: [&str; 2] = ["sRGB", "P3"];
+
+/// The room a field keeps for the caret after its text.
+const CARET: f32 = 2.0;
+
 /// How far an arrow nudges: hue and lightness in the square, saturation in the bar.
 const NUDGE: f32 = 0.01;
 
@@ -64,11 +71,9 @@ pub struct PopupParts {
     pub field: El,
     /// The `sRGB | P3` switch beside it ([`Ui::space_switch`]), on a wide screen.
     pub switch: Option<El>,
-    /// Follow <Base> or Reset.
+    /// Follow <Base> or Reset, or both. It's on a row of its own under the field (and switch) where it leaves the
+    /// field no room for a whole code beside it.
     pub button: El,
-    /// `button` is on a row of its own under the field (and switch), for buttons too wide to
-    /// leave the field room beside them.
-    pub button_below: bool,
     /// Lines under them, each in its tone, and its key: the warnings.
     pub lines: Vec<(String, Tone, String)>,
     /// The most lines there could be, each as long as it could be: where the popup goes is
@@ -77,6 +82,13 @@ pub struct PopupParts {
 }
 
 impl Ui {
+    /// How wide a hex field is that shows any code whole, with the caret after it.
+    fn code_width(&self) -> f32 {
+        let code = |digit: char| format!("#{}", String::from(digit).repeat(6));
+        let width = |digit: char| rune::text::measure(&code(digit), &[], self.k.ty.ui_compact, None).0;
+        "0123456789abcdefABCDEF".chars().map(width).fold(0.0, f32::max) + 2.0 * self.spacing.field_text + CARET
+    }
+
     /// A color setting's swatch, keyed `key`: `color`, pressed to open its picker. One set by hand
     /// carries a ring in the accent color, a small even gap off it. Screen readers hear `label`;
     /// the pointer resting on it shows `help`. Tab reaches it with Full Keyboard Access off.
@@ -111,6 +123,18 @@ impl Ui {
         row().size(SWATCH + 2.0 * (RING + RING_GAP), SWATCH + 2.0 * (RING + RING_GAP)).center().child(swatch)
     }
 
+    /// How wide [`Ui::space_switch`] is: equal columns, each the wider word and its padding.
+    fn space_width(&self) -> f32 {
+        match self.either_width(SPACES) {
+            Some(width) => self.spacing.s2 + width,
+            None => 2.0 * (widest(&SPACES, self.space_font()) + 2.0 * self.spacing.s3),
+        }
+    }
+
+    fn space_font(&self) -> rune::TextStyle {
+        rune::TextStyle { line_height: 13.0, ..self.k.ty.ui }
+    }
+
     /// The `sRGB | P3` switch beside a picker's hex field, keyed `key`: which space the hex is in,
     /// `space` shown, a press on the other calling `on_pick`. Small, as tall as the field; each
     /// segment is keyed `<key>-srgb` and `<key>-p3`.
@@ -119,8 +143,8 @@ impl Ui {
         const LABEL: &str = "Hex is in";
         let k = &self.k;
         let c = &k.c;
-        let font = rune::TextStyle { line_height: 13.0, ..k.ty.ui };
-        let spaces = [("sRGB", Space::Srgb), ("P3", Space::P3)];
+        let font = self.space_font();
+        let spaces = [(SPACES[0], Space::Srgb), (SPACES[1], Space::P3)];
         let either = EitherOf {
             key: key.to_owned(),
             label: LABEL,
@@ -300,7 +324,9 @@ impl Ui {
                 true
             })
             .child(mark(el().absolute(2.0, (1.0 - at.s) * h - 3.0).size(BAR - 4.0, 6.0).radius(3.0)));
-        let PopupParts { field, switch, button, button_below, lines, most } = parts;
+        let PopupParts { field, switch, button, lines, most } = parts;
+        let beside = GAP + natural_width(&button) + switch.as_ref().map_or(0.0, |_| GAP + self.space_width());
+        let button_below = POPUP_WIDTH - 2.0 * PAD - beside < self.code_width();
         let line = |line: String| self.text(Role::Text, &line).cut(Cut::Wrap).build();
         // The field takes the row's room after the buttons, which keep their size.
         let field = field.grow(1.0).min_w(0.0);

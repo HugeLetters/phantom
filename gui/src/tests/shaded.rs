@@ -109,7 +109,12 @@ fn settings_shade_the_window_a_few_times_over() {
         let (times, things) = shaded(&rt, crate::SETTINGS_SIZE);
         println!("{scene}: {times:.2} windows, {things} things");
         // The saved themes' rows draw each one's black once, on a field with no plates (#1012): 10.35 with them. The App icon's cards are 0.1.
-        let most = if *scene == "thieves-settings-themes" { 9.9 } else { 18.0 };
+        // Edit App icon's rows are plates, under its open picker: 17.74 on one plain card.
+        let most = match *scene {
+            "thieves-settings-themes" => 9.9,
+            "thieves-settings-customize-picker" => 19.5,
+            _ => 18.0,
+        };
         assert!(times < most, "{scene} shades {times:.2} windows");
     }
 }

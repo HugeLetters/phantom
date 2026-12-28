@@ -827,7 +827,7 @@ fn style_control(
                         .map(|(i, w)| (w.to_owned(), Tone::Warning, format!("{control_key}-warning-{i}")));
                     let lines = warnings.collect();
                     let most = half.resolved.room(key).into_iter().map(str::to_owned).collect();
-                    PopupParts { field, switch, button, button_below: false, lines, most }
+                    PopupParts { field, switch, button, lines, most }
                 };
                 ui.color_popup(
                     &control_key,
