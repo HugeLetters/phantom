@@ -17,10 +17,10 @@ use crate::model::layout::{
 use crate::service::{DiskChange, MemoryService};
 use crate::settings::{Stores, file};
 use crate::style::Style;
-use crate::style::ThemeHalf;
 use crate::style::phantom::PHANTOM;
 use crate::style::theme::Appearance;
 use crate::style::thieves::THIEVES;
+use crate::style::{Look, ThemeHalf};
 use crate::views::toolbar::{self, PLACEHOLDERS};
 use proto::{Content, File, Priority, Status, TorrentFailure, TorrentInfo, Unavailable};
 
@@ -186,11 +186,14 @@ proptest! {
 
     /// At any width the window can have and in any order, the columns shown are the start of the
     /// order (they hide from the right end), at least one; each is whole inside the list, Name has
-    /// at least its least, and a wider window shows every column a narrower one does.
+    /// at least its least (less what Peers' header adds to Peers' own width), and a wider window shows every column a
+    /// narrower one does.
     #[test]
     fn columns_hide_from_the_right_end_and_are_never_cut(a in 640.0f32..1600.0, b in 640.0f32..1600.0, order in order()) {
         let mut rt = app(listed());
         rt.state.prefs = WindowPrefs::unkept(Kept { order: order.clone(), ..Kept::default() });
+        let ui = Look::build(&ThemeHalf::defaults(&PHANTOM)).ui;
+        let least = NAME_MIN - (ui.header_width(Column::Peers.title()).ceil() - Column::Peers.width());
         let mut seen = Vec::new();
         for width in [a.min(b), a.max(b)] {
             resize(&mut rt, width, 540.0);
@@ -203,7 +206,7 @@ proptest! {
                 prop_assert!(r[0] >= list[0] - 0.5 && r[0] + r[2] <= list[0] + list[2] + 0.5, "{:?} whole at {}: {:?} in {:?}", c, width, r, list);
             }
             if let Some((_, name)) = cells.iter().find(|(c, _)| *c == Column::Name) {
-                prop_assert!(name[2] >= NAME_MIN - 0.5, "Name {} at {}", name[2], width);
+                prop_assert!(name[2] >= least - 0.5, "Name {} at {}", name[2], width);
             }
             seen.push(shown);
         }
@@ -457,6 +460,51 @@ fn the_pane_takes_the_room_a_short_list_leaves() {
     settle(&mut rt);
     let room = rect(&rt, "body")[3];
     assert!((rect(&rt, "details")[3] - room * layout::PANE_SHARE).abs() < 0.5, "its share");
+}
+
+/// A resize builds the view once for each of its frames, with the pane open and without. (A list that isn't seen whole has
+/// Rune build it again on a frame that changes which of its rows are.)
+#[test]
+fn a_resize_builds_the_view_once_a_frame() {
+    for style in [&PHANTOM as &'static dyn Style, &THIEVES] {
+        let mut rt = app(album(3));
+        super::progress::in_style(&mut rt, style);
+        for open in [false, true] {
+            if open {
+                tap(&mut rt, "rows/1");
+            }
+            resize(&mut rt, 960.0, 700.0);
+            for step in 1..=20 {
+                let built = rt.state.screen.locals.views();
+                let by = 5.0 * step as f32;
+                rt.set_viewport((960.0 - by, 700.0 - by), 2.0);
+                rt.frame(FRAME);
+                assert_eq!(rt.state.screen.locals.views() - built, 1, "{}, open: {open}, frame {step}", style.id());
+            }
+        }
+    }
+}
+
+/// The room the view works out is what the window leaves, in every style and at every zoom: a pane of many files leaves a
+/// short list just its least.
+#[test]
+fn the_pane_takes_the_room_there_is_in_every_style() {
+    for style in [&PHANTOM as &'static dyn Style, &THIEVES] {
+        let divider = ThemeHalf::defaults(style).build().spacing.divider;
+        let mut rt = app(album(40));
+        super::progress::in_style(&mut rt, style);
+        tap(&mut rt, "rows/1");
+        for size in [(960.0, 700.0), (1500.0, 1000.0)] {
+            for _ in 0..3 {
+                resize(&mut rt, size.0, size.1);
+                let (room, pane) = (rect(&rt, "body")[3], rect(&rt, "details")[3]);
+                let at = format!("{}, {size:?} at {}: {pane} of {room}", style.id(), rt.zoom());
+                // Both are read back snapped.
+                assert!((pane - layout::pane_most(room, divider)).abs() <= 2.0 * SNAP, "{at}");
+                rt.key(KeyEvent { key: Key::Command('='), mods: Mods { cmd: true, ..Mods::default() } });
+            }
+        }
+    }
 }
 
 /// A torrent of one file: the pane is its header, its tabs and the taller of its one file and its
