@@ -157,7 +157,7 @@ fn check(rt: &Runtime<Phantom>, m: &Model) {
     expected.sort();
     assert_eq!(hovers, expected, "the hover on each warned row");
     // The warning icon and the status text beside it are in the warning color, for those rows only.
-    let warning = crate::ui::Ui::phantom(true).tone_color(crate::ui::Tone::Warning);
+    let warning = crate::style::Look::phantom(true).ui.tone_color(crate::ui::Tone::Warning);
     assert!(
         elements
             .iter()

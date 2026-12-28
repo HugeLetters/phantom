@@ -24,7 +24,7 @@ use rune::{Color as Paint, El, Family, LineCap, Shape, Spring, TextStyle, canvas
 use super::fonts;
 use super::palette::{black, cyan, deep_red, frozen, off_frozen, off_text, paper, red, unknown_number};
 use super::shapes::{circle, clip_convex, clip_segment, inside, moved, noise};
-use crate::ui::{Bar, Doing, Ground, ProgressData, Ui, percent};
+use kit::{Bar, Doing, Ground, ProgressData, Ui, percent};
 
 /// How long a change of status takes, in seconds: half to close, half to open.
 pub const SHUTTER: f64 = 0.32;
@@ -165,7 +165,7 @@ impl Shutter {
     }
 }
 
-/// The progress bar's slot ([`crate::ui::blocks::ProgressBar`]).
+/// The progress bar's slot ([`kit::blocks::ProgressBar`]).
 pub fn bar(ui: &Ui, d: &ProgressData) -> El {
     let new = drawing(d.doing, d.bar, ui.is_off());
     let shutter = ui.local::<Shutter>(d.key);

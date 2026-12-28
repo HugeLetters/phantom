@@ -14,8 +14,8 @@ use super::palette::{black, paper, poster_red, poster_shade, row_line, shard};
 use super::paper::{Edge, Outline, Paper, RIM as PAPER_RIM, Side, depth};
 use super::shapes::{inflate, key_seed, moved, noise};
 use super::stars::{covers, stars};
-use crate::style::Sides;
-use crate::ui::{BackdropData, Backing, PanelPlace, Ui};
+use kit::style::Sides;
+use kit::{BackdropData, Backing, PanelPlace, Ui};
 
 /// A plate's rim: how far its off-white, and the black edge round that, reach past it.
 const RIM: [f32; 2] = [2.2, 4.6];
@@ -33,7 +33,7 @@ const TORN: [f32; 2] = [8.0, 4.0];
 /// How far in from the status bar's top its black is whole.
 const FOOT: f32 = 15.0;
 
-/// The Backdrop's slot ([`crate::ui::blocks::Blocks::backdrop`]).
+/// The Backdrop's slot ([`kit::blocks::Blocks::backdrop`]).
 pub fn backdrop(ui: &Ui, d: &BackdropData, el: El) -> El {
     match d.backing {
         // The black under all of it is the black shard; the rest of the poster covers the stars that reach past it.
@@ -286,7 +286,7 @@ mod tests {
 
     use super::*;
     use crate::style::{Look, ThemeHalf};
-    use crate::ui::Locals;
+    use kit::Locals;
 
     const PLACES: [PanelPlace; 2] = [PanelPlace::Above, PanelPlace::Below];
 

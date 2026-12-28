@@ -86,7 +86,7 @@ palette and its screen read the same declaration:
 
 ```
 gui/src/commands.rs        # Actions: each declared once (Decl), with its scope and when
-gui/src/style/setting.rs   # Theme settings: Setting { key, label, kind, section } + keywords
+kit/src/style/setting.rs   # Theme settings: Setting { key, label, kind, section } + keywords
 gui/src/model/settings.rs  # Service settings: one table { key, label, tab, control } replacing
                            #   the Switch / Row / tab_of matches; the Settings view draws from it
 gui/src/model/palette.rs   # gathers them (the registry); Places from Tab::ALL and the sheets
@@ -150,7 +150,7 @@ Cancel. A flip in Settings has no notice (there's no status bar there): the cont
 ## Prototype (branch `434-palette-design`, not for merge)
 
 The stills and GIFs come from a throwaway change marked `PROTOTYPE (#434)` in
-`gui/src/model/palette.rs`, `gui/src/views/palette.rs` and `gui/src/ui/palette.rs`. These parts
+`gui/src/model/palette.rs`, `gui/src/views/palette.rs` and `kit/src/palette.rs`. These parts
 are faked:
 
 - Recent is a fixed list (Corners, Keep awake, Tone).

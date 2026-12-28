@@ -16,8 +16,8 @@ use super::icons::chevron_parts;
 use super::palette::{black, cyan, grey, off_strike, red, white};
 use super::shapes::{inflate, moved, tilt};
 use super::text::figures;
-use crate::ui::wiring::Attach;
-use crate::ui::{ButtonData, ButtonWiring, Emphasis, Ui};
+use kit::wiring::Attach;
+use kit::{ButtonData, ButtonWiring, Emphasis, Ui};
 
 /// The slab's height, a button's.
 const H: f32 = 26.0;
@@ -121,7 +121,7 @@ mod tests {
     use rune::{El, Env, Runtime, el};
 
     use crate::style::{Look, ThemeHalf, thieves::THIEVES};
-    use crate::ui::{Locals, Ui};
+    use kit::{Locals, Ui};
 
     struct Window {
         ui: Ui,

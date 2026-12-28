@@ -9,7 +9,7 @@ use super::*;
 use crate::menu::{Menu, Open};
 use crate::notice::Notice;
 use crate::scenes::{MAIN, SETTINGS, Scene};
-use crate::style::Style;
+use crate::style::AppStyle;
 use crate::style::phantom::PHANTOM;
 use crate::style::thieves::THIEVES;
 
@@ -46,7 +46,7 @@ fn undo_in_menu(s: &mut Phantom) {
     s.screen.main_menu = crate::views::main_menu::Subs::at("Edit");
 }
 
-fn shown(set: fn(&mut Phantom), style: &'static dyn Style) -> Runtime<Phantom> {
+fn shown(set: fn(&mut Phantom), style: &'static dyn AppStyle) -> Runtime<Phantom> {
     let mut rt = main_window(set, style);
     rt.frame(0.0);
     settle(&mut rt);
@@ -58,7 +58,7 @@ type Place = (&'static str, fn(&mut Phantom), &'static str);
 
 #[test]
 fn a_sign_is_an_icon_and_is_heard_as_it_was() {
-    for style in [&PHANTOM as &'static dyn Style, &THIEVES] {
+    for style in [&PHANTOM as &'static dyn AppStyle, &THIEVES] {
         let places: [Place; 5] = [
             ("the totals", scene("demo"), "↓ "),
             ("the folder browser", scene("place-folders"), ""),
@@ -101,7 +101,7 @@ fn rest<S: 'static>(rt: &mut Runtime<S>, key: &str, drawn: fn(&Runtime<S>)) -> (
 
 /// Phantom Thieves' slip over `key`: `signs` of them are icons, in the box Rune placed for the words, and the control
 /// is heard as in Phantom.
-fn slip_has_icons<S: 'static>(open: impl Fn(&'static dyn Style) -> Runtime<S>, key: &str, signs: usize, drawn: fn(&Runtime<S>)) {
+fn slip_has_icons<S: 'static>(open: impl Fn(&'static dyn AppStyle) -> Runtime<S>, key: &str, signs: usize, drawn: fn(&Runtime<S>)) {
     let heard = |rt: &Runtime<S>| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).and_then(|e| e.help);
     let mut rt = open(&THIEVES);
     let (words, tip) = rest(&mut rt, key, drawn);
@@ -136,7 +136,7 @@ fn a_tooltips_signs_are_icons_where_the_look_draws_it() {
 /// The totals take a line as tall as they did, and their words the same room but for the arrows.
 #[test]
 fn the_totals_are_heard_whole() {
-    for style in [&PHANTOM as &'static dyn Style, &THIEVES] {
+    for style in [&PHANTOM as &'static dyn AppStyle, &THIEVES] {
         let rt = shown(scene("demo"), style);
         let totals = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("totals")).expect("the totals");
         let said = totals.label.expect("a name");

@@ -402,7 +402,7 @@ fn the_field_is_the_header_names_width() {
         open_field(&mut rt, id);
         let field = super::generated::rect_of(&rt, "rename-over").expect("the field");
         let cap = 0.6 * (header[2] - 20.0);
-        let inset = crate::style::Spacing::phantom().field_text;
+        let inset = crate::style::phantom::spacing().field_text;
         let text_x = field[0] + inset;
         assert!((text_x - name[0]).abs() <= 1.0, "torrent {id}: its text where the name was: {text_x} by {}", name[0]);
         assert!((field[2] - inset - cap).abs() <= 1.0, "torrent {id}: the cap's width: {field:?}, cap {cap}");

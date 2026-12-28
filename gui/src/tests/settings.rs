@@ -891,7 +891,7 @@ impl Model {
     /// The style `style` chosen for `side`: each half showing another starts at its settings as a
     /// fresh install has them for that half, or its defaults; for one half alone, the Style row
     /// stays split.
-    fn choose_style(&mut self, side: Side, style: &'static dyn crate::style::Style) {
+    fn choose_style(&mut self, side: Side, style: &'static dyn crate::style::AppStyle) {
         let halves: &[Appearance] = match side {
             Side::Both => &[Appearance::Light, Appearance::Dark],
             Side::Only(Appearance::Light) => &[Appearance::Light],
@@ -3167,7 +3167,7 @@ fn assert_error_line(rt: &Runtime<SettingsWindow>, note: &str) {
     assert!(icon[0] + icon[2] <= words[0], "{note}: the icon is before the text: {icon:?} {words:?}");
     let ink = element(rt, note).text_color.expect("the note's color");
     for dark in [false, true] {
-        let danger = crate::ui::Ui::phantom(dark).tokens().c.danger.fg;
+        let danger = crate::style::Look::phantom(dark).ui.tokens().c.danger.fg;
         assert_ne!(ink, danger, "{note}: the text keeps its own color");
     }
 }
@@ -3875,7 +3875,7 @@ fn a_saved_themes_chips_under_the_names_refusal_take_presses() {
     };
     let accent = Value::Color(Some(Rgb::Srgb([153, 209, 207])));
     let theme = Theme {
-        light: crate::style::phantom::theme_half(false),
+        light: crate::style::ThemeHalf::phantom(false),
         dark: sample(&[("pulse", Value::Toggle(true)), ("shape", Value::Choice("cut")), ("accent", accent)]),
     };
     let half = |shape| sample(&[("pulse", Value::Toggle(false)), ("shape", Value::Choice(shape))]);
@@ -3916,7 +3916,7 @@ fn cmd_z_in_the_sheet_reopens_a_colors_picker_in_sight() {
     let dark =
         crate::style::ThemeHalf { style: sample, settings: crate::style::setting::Values::defaults(crate::style::Style::settings(sample)) };
     replay(
-        on_appearance(Theme { light: crate::style::phantom::theme_half(false), dark }),
+        on_appearance(Theme { light: crate::style::ThemeHalf::phantom(false), dark }),
         &[
             Step::EditActive,
             Step::TypeColor(light, "danger_fill", "#3366ff".into()),
@@ -3945,7 +3945,7 @@ fn a_note_under_an_open_pickers_row_keeps_its_swatch_in_sight() {
     let sample = &crate::style::tests::SAMPLE;
     let dark =
         crate::style::ThemeHalf { style: sample, settings: crate::style::setting::Values::defaults(crate::style::Style::settings(sample)) };
-    let mut m = start_model(true, Theme { light: crate::style::phantom::theme_half(false), dark }, Vec::new(), false, 0);
+    let mut m = start_model(true, Theme { light: crate::style::ThemeHalf::phantom(false), dark }, Vec::new(), false, 0);
     m.open_editor(Target::Active);
     let light = Side::Only(Appearance::Light);
     replay(m, &[Step::Done, Step::EditActive, Step::TypeColor(light, "warning_edge", "#123".into()), Step::Undo(Which::Main)]);
@@ -3986,7 +3986,7 @@ fn a_note_that_goes_under_an_open_pickers_row_keeps_its_swatch_in_sight() {
         let mut d = appearance_tab();
         d.settings.set_viewport((960.0, 900.0), 2.0);
         let dark = crate::style::ThemeHalf::defaults(sample);
-        *d.main.state.looks.borrow_mut() = Looks::new(Theme { light: crate::style::phantom::theme_half(false), dark }, |_: &Theme| {});
+        *d.main.state.looks.borrow_mut() = Looks::new(Theme { light: crate::style::ThemeHalf::phantom(false), dark }, |_: &Theme| {});
         d.settle();
         press(&mut d, "active-edit");
         type_into(&mut d, "edit-faint_text-light", "#123");

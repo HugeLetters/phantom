@@ -156,7 +156,7 @@ mod tests {
     /// Phantom's Tile in each half, as kept: Original isn't.
     fn tints() -> impl Strategy<Value = IconSettings> {
         use crate::style::icon::{IconHalves, Tint, stored};
-        let tint = prop_oneof![Just(Tint::Original), Just(Tint::Follow), crate::style::setting::tests::rgb().prop_map(Tint::Color)];
+        let tint = prop_oneof![Just(Tint::Original), Just(Tint::Follow), crate::style::setting::harness::rgb().prop_map(Tint::Color)];
         (tint.clone(), tint).prop_map(|(light, dark)| {
             let halves = IconHalves { light: [("tile".into(), light)].into(), dark: [("tile".into(), dark)].into() };
             stored(&[("phantom".to_owned(), halves)].into())

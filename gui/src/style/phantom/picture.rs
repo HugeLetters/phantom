@@ -2,7 +2,7 @@
 
 use rune::{Color, El, Image, el, icon, row, text};
 
-use crate::ui::{Ground, Icon, PictureData, Pictured, Ui, icon_radius, marked};
+use kit::{Ground, Icon, PictureData, Pictured, Ui, icon_radius, marked};
 
 /// How big a picture beside a setting's value is.
 const PREVIEW: f32 = 24.0;

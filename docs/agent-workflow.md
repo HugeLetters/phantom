@@ -70,6 +70,7 @@
       | --- | --- |
       | a style (`gui/src/style/`) | `cargo nextest run --workspace --bin phantom-gui -E 'test(/thieves\|wired\|highlight\|style/)'` |
       | a view | `cargo nextest run --workspace --bin phantom-gui -E 'test(/<screen>/)'`, e.g. `space`, `moving`; for `settings` and `files`, which `gui/tests/` tests too, `--workspace -E 'package(gui) and test(/<screen>/)'` |
+      | the shared UI parts (`kit/`) | `cargo nextest run --workspace -E 'package(kit) or package(gui)'` |
       | the GUI's model (`gui/src/model*`) | `cargo nextest run -p gui` |
       | the service | `cargo nextest run -p service` |
       | a shared crate (`lifecycle`, `proto`, …) | `cargo nextest run --workspace -E 'rdeps(<crate>)'` |
@@ -99,7 +100,7 @@
       covers: `lifecycle/`, `undo/`, `settings_changes/` or `cases/` for both, `service/src/engine/`
       for the engine's, `gui/src/model` or `gui/src/tests/generated.rs` for the GUI's, and the part's
       `proptest-regressions/`; otherwise it passes at once. A PR that touches only `gui/`, `design/`,
-      `docs/` or `*.md` runs gui's tests alone, or none (`scripts/ci-scope.sh`); master runs everything.
+      `docs/` or `*.md` runs gui's and kit's tests alone, or none (`scripts/ci-scope.sh`); master runs everything.
       `master` is protected: merge only on green, and only through `scripts/land.sh <pr>`,
       never `gh pr merge` or the merge API directly. It merges the PR onto the newest master in a
       scratch worktree, checks and clippies that merge (a PR green on its own base can still break

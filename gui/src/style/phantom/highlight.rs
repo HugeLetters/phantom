@@ -4,7 +4,7 @@
 
 use rune::{El, el};
 
-use crate::ui::{Ground, HighlightAttach, HighlightData, HighlightWiring, Shape, Ui};
+use kit::{Ground, HighlightAttach, HighlightData, HighlightWiring, Shape, Ui};
 
 /// How opaque the accent is over a grid's row with anything in use, and under the pointer.
 const LIT: f32 = 0.16;

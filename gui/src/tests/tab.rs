@@ -6,7 +6,7 @@ use rune::{Key, KeyEvent, Mods};
 
 use super::*;
 use crate::style::theme::Appearance;
-use crate::style::{Style, ThemeHalf, begun, styles};
+use crate::style::{AppStyle, ThemeHalf, begun, styles};
 
 /// The app with Linux's band, which has ☰, and Full Keyboard Access off.
 fn keyboard(service: MemoryService) -> Runtime<Phantom> {
@@ -124,7 +124,7 @@ fn pixels(rt: &mut Runtime<Phantom>, [x, y, w, h]: [f32; 4]) -> Vec<u8> {
 /// Each stop draws otherwise with the focus on it than with none, in every style and Appearance.
 #[test]
 fn every_stop_shows_that_it_has_the_focus() {
-    let styles: Vec<&'static dyn Style> = styles().iter().chain(begun()).copied().collect();
+    let styles: Vec<&'static dyn AppStyle> = styles().iter().chain(begun()).copied().collect();
     for style in styles.into_iter().filter(|s| ["phantom", "phantom-thieves"].contains(&s.id())) {
         for selected in [false, true] {
             let mut rt = if selected { full() } else { keyboard(with_an_album()) };

@@ -9,8 +9,8 @@
 use rune::Color;
 use rune_kit::{Kit, Palette, StateColors};
 
-use super::super::oklab::{self, contrast, ink_over, lerp_oklab, over};
-use super::super::setting::{Kind, Resolved, Rgb, Section, Setting, Value, Values};
+use kit::style::oklab::{self, contrast, ink_over, lerp_oklab, over};
+use kit::style::setting::{Kind, Resolved, Rgb, Section, Setting, Value, Values};
 
 /// The base colors' section.
 pub static COLORS: Section = Section { key: "colors", title: "Colors", folds: false };
@@ -412,19 +412,15 @@ fn pairs() -> Vec<Pair> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{SETTINGS, theme_half};
+    use super::super::{SETTINGS, values};
     use super::*;
-    use crate::style::oklab::delta_e;
+    use kit::style::oklab::delta_e;
 
     /// The kit with `values` in the Tone `dark` says.
     fn kit(values: &Values, dark: bool) -> (Kit, Resolved) {
         let mut kit = Kit::neutral(dark);
         let resolved = apply(&mut kit, values);
         (kit, resolved)
-    }
-
-    fn values(dark: bool) -> Values {
-        theme_half(dark).settings
     }
 
     fn with(dark: bool, set: &[(&str, Rgb)]) -> Values {

@@ -39,7 +39,7 @@ use rune::{El, Live, Shape as Drawing, canvas_with, el};
 use super::palette::{cyan, red, row_line};
 use super::shapes::{Zigzag, activation_seed, blade, clip_convex, key_seed, living, moved, noise, tilt};
 use super::tabs::plate;
-use crate::ui::{Glide, Ground, HighlightData, HighlightWiring, Moves, Shape, Spring, Ui};
+use kit::{Glide, Ground, HighlightData, HighlightWiring, Moves, Shape, Spring, Ui};
 
 /// The spec's springs: hover, selecting with an overshoot (the slam), deselecting quickly.
 const HOVER: Spring = Spring { omega: 22.0, zeta: 1.0 };
@@ -71,7 +71,7 @@ const LEAD: f32 = 14.0;
 const WEDGE: f32 = 4.0;
 const EDGE: f32 = 2.0;
 /// How far past its row's box a menu's band reaches at rest, left and right, out over the menu's edge; and the room it
-/// has there ([`crate::style::Spacing::menu_bleed`]), which its slam goes on into.
+/// has there ([`kit::style::Spacing::menu_bleed`]), which its slam goes on into.
 const PAST: [f32; 2] = [18.0, 14.0];
 pub(super) const MENU_BLEED: f32 = 34.0;
 /// How far a tab's slab reaches past its label, each side.
@@ -386,7 +386,7 @@ fn line(side: f32) -> El {
     super::backdrop::behind(el().h(1.0).fill(row_line()).pin(Some(side + IN), Some(0.0), Some(side + IN), None))
 }
 
-/// The Highlight's slot ([`crate::ui::blocks::Highlight`]).
+/// The Highlight's slot ([`kit::blocks::Highlight`]).
 pub fn highlight(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiring) -> El {
     let f = h.flags;
     let key = h.key;

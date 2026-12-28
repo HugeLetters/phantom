@@ -11,13 +11,13 @@ use crate::model::settings::{SettingsWindow, Tab};
 use crate::platform::front::Front;
 use crate::platform::power::Power;
 use crate::service::MemoryService;
-use crate::style::Style;
+use crate::style::AppStyle;
 use crate::style::phantom::PHANTOM;
 use crate::style::thieves::THIEVES;
 use crate::windows::Which;
 
 /// Both windows in `style`, at rest and in front: paused torrents, and Settings on Network.
-fn windows(style: &'static dyn Style) -> (Asleep<Phantom>, Asleep<SettingsWindow>) {
+fn windows(style: &'static dyn AppStyle) -> (Asleep<Phantom>, Asleep<SettingsWindow>) {
     let mut d = desk(MemoryService::new().with_torrents(vec![torrent(0, "a"), torrent(1, "b")]).paused());
     in_style(&mut d.main, style);
     d.settle();

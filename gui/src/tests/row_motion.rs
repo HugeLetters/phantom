@@ -14,7 +14,7 @@ use crate::service::{Connection, Live, MemoryService};
 use crate::style::phantom::PHANTOM;
 use crate::style::setting::{Setting, Values};
 use crate::style::thieves::THIEVES;
-use crate::style::{Built, RowMotion, Style};
+use crate::style::{AppStyle, Built, RowMotion, Style};
 
 const TICK: f64 = 1.0 / 120.0;
 /// Frames enough for any way to be over.
@@ -28,7 +28,7 @@ fn listed(id: TorrentId) -> TorrentInfo {
     t
 }
 
-fn window(style: &'static dyn Style, count: TorrentId) -> Runtime<Phantom> {
+fn window(style: &'static dyn AppStyle, count: TorrentId) -> Runtime<Phantom> {
     let mut rt = app(MemoryService::new().with_torrents((0..count).map(listed).collect()).paused());
     in_style(&mut rt, style);
     rt.set_viewport((960.0, 600.0), 2.0);
@@ -163,7 +163,7 @@ fn no_view_is_built_on_a_rows_way() {
 
 #[test]
 fn in_every_other_style_a_row_is_there_and_gone_at_once() {
-    let slams = |style: &'static dyn Style| crate::style::ThemeHalf::defaults(style).build().row_motion.is_some();
+    let slams = |style: &'static dyn AppStyle| crate::style::ThemeHalf::defaults(style).build().row_motion.is_some();
     let others: Vec<_> = every_style().filter(|style| !slams(*style)).collect();
     assert!(others.iter().any(|style| style.id() == "phantom"));
     for style in others {
@@ -409,6 +409,8 @@ fn rows_added_above_the_first_one_make_no_row_jump() {
 #[test]
 fn a_styles_own_values_say_how_a_row_moves() {
     struct Drifts;
+    impl AppStyle for Drifts {}
+
     impl Style for Drifts {
         fn id(&self) -> &'static str {
             "drifts"

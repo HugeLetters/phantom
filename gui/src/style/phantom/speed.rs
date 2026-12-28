@@ -2,7 +2,7 @@
 
 use rune::El;
 
-use crate::ui::{Role, SpeedData, Ui};
+use kit::{Role, SpeedData, Ui};
 
 pub fn speed(ui: &Ui, d: &SpeedData) -> El {
     let figure = ui.text(Role::Value, d.words()).column().in_cell();

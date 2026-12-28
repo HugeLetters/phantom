@@ -15,7 +15,7 @@ use crate::model::settings::{SettingsWindow, Tab};
 use crate::service::MemoryService;
 use crate::style::theme::Appearance;
 use crate::style::thieves::THIEVES;
-use crate::style::{Style, ThemeHalf, begun, styles};
+use crate::style::{AppStyle, ThemeHalf, begun, styles};
 use crate::ui::Locals;
 
 /// How soon a hover shows: well before a tooltip's timer, whose frame would start it too.
@@ -102,13 +102,13 @@ impl<S: 'static> Asleep<S> {
     }
 }
 
-fn every_style() -> impl Iterator<Item = &'static dyn Style> {
+fn every_style() -> impl Iterator<Item = &'static dyn AppStyle> {
     styles().iter().chain(begun()).copied()
 }
 
 /// Both windows in `style`: two paused torrents, whose service has nothing to send, and Settings on
 /// Network.
-fn windows(style: &'static dyn Style) -> (Asleep<Phantom>, Asleep<SettingsWindow>) {
+fn windows(style: &'static dyn AppStyle) -> (Asleep<Phantom>, Asleep<SettingsWindow>) {
     let mut d = desk(MemoryService::new().with_torrents(vec![torrent(0, "a"), torrent(1, "b")]).paused());
     d.main.state.looks.borrow_mut().set(Appearance::Dark, ThemeHalf::defaults(style));
     d.settle();

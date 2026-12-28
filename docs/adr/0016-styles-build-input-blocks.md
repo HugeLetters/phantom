@@ -217,6 +217,10 @@ fn build(&self, settings: &Values, parent: Parent) -> Built {
 - **A style that extends one it knows** calls that one's `build` with the parent it was given. There's no list of
   parents to walk: a chain is one function calling another.
 
+**What only this app asks of a style isn't in `Style` or `Built`,** which are the kit's (`kit/src/style/`, #1552): which App icon
+goes with it, the icons it draws from settings, the ghost's colors, and a screen it lays out itself. gui asks those through a
+trait of its own, `AppStyle`, in `gui/src/style/mod.rs`, whose answers do for a style that has none of them.
+
 ## Kit components
 
 A style may build a control out of a UI-kit component that has handlers of its own: rune-kit's
@@ -394,7 +398,7 @@ as the list would number the outer element.
 ### A choice of two
 
 `Fn(&Ui, &EitherData, &EitherWiring) -> El`, and how wide it is with given words
-([`EitherSlot`](../../gui/src/ui/either.rs)). It's for a style that draws both values as one control:
+([`EitherSlot`](../../kit/src/either.rs)). It's for a style that draws both values as one control:
 Phantom Thieves draws them as its switch, by the user's decision (desk `a8162383`), the two
 being one part with their own words ([`two_words.rs`](../../gui/src/style/thieves/two_words.rs)).
 
@@ -501,7 +505,7 @@ band does without them says so (`Backdrop::header_lines`). The headers' presses,
 table's.
 
 **What floats** is a background too: the notices popover, the color picker, the command palette, the menus with their
-submenus and the notes under a control (`Backing::Float`), drawn through `ui.floats` (`gui/src/ui/float.rs`). Phantom keeps the content, the place, what
+submenus and the notes under a control (`Backing::Float`), drawn through `ui.floats` (`kit/src/float.rs`). Phantom keeps the content, the place, what
 closes it and the focus; the style draws only what's behind it.
 
 - For a float the slot may turn, scale, shift and fade the element with its content. Its place, and where Rune
@@ -518,7 +522,7 @@ closes it and the focus; the style draws only what's behind it.
 - **A `.help` tooltip is Rune's to time and place** in every look: when it comes and goes, what covers it, its box in
   the window. Phantom leaves the drawing to Rune too. A look that draws them itself says so (`Backdrop::draws_tips`,
   apart from its exit) and has Rune draw it in nothing
-  (`ui.help_look`), and after each frame the window hands Rune's open tooltip to its root (`ui/hover_tip.rs`), which
+  (`ui.help_look`), and after each frame the window hands Rune's open tooltip to its root (`kit/src/hover_tip.rs`), which
   floats the same words in the same box: no screen does anything for it. Rune says only the words, so a key in one
   is a word too, not a keycap. Rune's headless runs (`--snap`, `--script`) have no such moment after a frame, so
   they show none in such a look; `HeadlessStepper` and the tests call `drawn` themselves.
@@ -580,7 +584,7 @@ sheet, against none.
 
 A dialog that took another's place used to bring a scrim of its own while the first one's left, so the
 window lightened, or darkened twice, for a moment. A scrim belongs to the window, not to a dialog: one
-place (`gui/src/ui/layer.rs`) puts in order what floats over a window's page, in both windows and for a
+place (`kit/src/layer.rs`) puts in order what floats over a window's page, in both windows and for a
 sheet over a sheet.
 
 - **One scrim.** It comes with the first modal, under all of them, stays as it is while they change, and
@@ -600,7 +604,7 @@ sheet over a sheet.
 ## Exits
 
 By the time something closes, the model has let go of it: the view no longer draws it, and no style
-is asked to. `ui.with_exit(key, seconds, draw)` (`gui/src/ui/exit.rs`) gives any part drawn over the page
+is asked to. `ui.with_exit(key, seconds, draw)` (`kit/src/exit.rs`) gives any part drawn over the page
 an exit of its own (the user: "a generic util for exit animations so we can make any custom exit
 animation"). While the view calls it, it draws what `draw(0.0)` returns. Once the view stops, the
 window's root draws `draw(gone)`, `gone` running up to 1 on the window's clock, and then drops it.

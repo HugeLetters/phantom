@@ -10,7 +10,7 @@ use rune::{El, Shape, canvas, el};
 
 use super::cut::Cut;
 use super::palette::{black, paper};
-use crate::ui::{PageCut, PageCutData, Ui};
+use kit::{PageCut, PageCutData, Ui};
 
 /// Where the edge meets the tabs, down from their foot: at their left end and at their right.
 const MEETS: [f32; 2] = [0.5, -9.0];
@@ -110,7 +110,7 @@ fn strip([start, end]: [[f32; 2]; 2], right: f32, [top, foot]: [f32; 2]) -> Vec<
     [(start, top), (end, top), (end, foot), (start, foot)].map(|([x, y], down)| [x + right, y + down]).to_vec()
 }
 
-/// The slot ([`crate::ui::PageCut`]).
+/// The slot ([`kit::PageCut`]).
 fn draw(_: &Ui, d: &PageCutData) -> Vec<El> {
     let ([w, _], edge) = (d.window, Edge::new(d.window[0], d.tabs, d.rests));
     // Any color erases, being opaque.

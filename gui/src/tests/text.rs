@@ -14,13 +14,15 @@ use super::*;
 use crate::scenes::{MAIN, SETTINGS};
 use crate::style::setting::{Setting, Values};
 use crate::style::thieves::fonts;
-use crate::style::{Built, Style, phantom::PHANTOM};
+use crate::style::{AppStyle, Built, Style, phantom::PHANTOM};
 use crate::ui::{Cut, Ground, Plain, Role, Text, TextData, TextSize, TextSlot, Tone, Ui};
 
 /// Phantom, its texts in cut-out letters.
 struct CutOut;
 
 static CUT_OUT: CutOut = CutOut;
+
+impl AppStyle for CutOut {}
 
 impl Style for CutOut {
     fn id(&self) -> &'static str {
@@ -175,6 +177,8 @@ type Asked = Mutex<Asks>;
 /// [`CUT_OUT`], noting what it's asked for.
 struct Noting(&'static Asked);
 
+impl AppStyle for Noting {}
+
 impl Style for Noting {
     fn id(&self) -> &'static str {
         CUT_OUT.id()
@@ -288,7 +292,7 @@ struct Sample {
 }
 
 /// Each text `show` gives, drawn one under another in `style`: its rect.
-fn rects(style: &'static dyn Style, show: fn(&Ui) -> Vec<Text<'_>>) -> Vec<[f32; 4]> {
+fn rects(style: &'static dyn AppStyle, show: fn(&Ui) -> Vec<Text<'_>>) -> Vec<[f32; 4]> {
     let ui = crate::style::Look::build(&crate::style::ThemeHalf::defaults(style)).ui;
     let view = |s: &Sample, _: &mut rune::Cx<Sample>| {
         let texts = (s.show)(&s.ui).into_iter().enumerate().map(|(i, t)| {
@@ -331,7 +335,7 @@ fn samples(ui: &Ui) -> Vec<Text<'_>> {
 /// What the part says a text takes is what it takes, in Phantom's letters and in the stand-in's.
 #[test]
 fn a_text_measures_as_its_drawn() {
-    for style in [&PHANTOM as &'static dyn Style, &CUT_OUT, &crate::style::thieves::THIEVES] {
+    for style in [&PHANTOM as &'static dyn AppStyle, &CUT_OUT, &crate::style::thieves::THIEVES] {
         let ui = crate::style::Look::build(&crate::style::ThemeHalf::defaults(style)).ui;
         for (i, ([_, _, w, h], text)) in rects(style, samples).into_iter().zip(samples(&ui)).enumerate() {
             assert!((h - text.height()).abs() < 0.6, "{} {i}: {h} tall, measured {}", style.id(), text.height());

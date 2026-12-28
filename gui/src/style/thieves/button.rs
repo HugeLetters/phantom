@@ -50,8 +50,8 @@ use super::fonts;
 use super::lettering::MIXED;
 use super::palette::{black, cyan, destructive, destructive_hatch, grey, off_on_red, off_strike, paper, red, white};
 use super::shapes::{Leaned, Zigzag, activation_seed, clip_convex, cover, inflate, key_seed, living, loose, moved, noise, tilt};
-use crate::style::oklab::contrast;
-use crate::ui::{ButtonData, ButtonWiring, Emphasis, Ground, Size, Spring, Ui};
+use kit::style::oklab::contrast;
+use kit::{ButtonData, ButtonWiring, Emphasis, Ground, Size, Spring, Ui};
 
 /// The springs of the spec's table: hover in with a slight overshoot, hover out, press, disabled.
 const HOVER_IN: Spring = Spring { omega: 17.0, zeta: 0.62 };
@@ -69,7 +69,7 @@ pub const HEIGHT: f32 = 26.0 + 2.0 * PAD;
 
 /// The band's height: a hovered button, swollen to 106.4% and tilted, with its copies, stays
 /// clear of the window's top edge. Below it, the style leaves some room more before the list, whose panel
-/// draws past its box ([`crate::style::Spacing::under_toolbar`]). Phantom's is 40.
+/// draws past its box ([`kit::style::Spacing::under_toolbar`]). Phantom's is 40.
 pub const BAND: f32 = 50.0;
 
 /// The cell of a small Split: its slab (60.8 points). Hovered, its copies reach 7 points past the cell,
@@ -163,7 +163,7 @@ const SWELL: f32 = 0.064;
 /// The slab's rim, out from its face.
 pub(super) const RIM: f32 = 2.0;
 
-/// The button's slot ([`crate::ui::blocks::Button`]): the slab, or for a quiet button its letters.
+/// The button's slot ([`kit::blocks::Button`]): the slab, or for a quiet button its letters.
 pub fn slab(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
     if let Some(open) = b.opens {
         return super::dropdown::draw(ui, b, wiring, open);
@@ -663,7 +663,7 @@ fn shortcut(hint: &str, keys: Keys, k: f32) -> El {
     chips(&parts, keys, k)
 }
 
-/// The keys a tooltip lists ([`crate::ui::blocks::Blocks::keys`]): a hint's chips, as on a button's paper.
+/// The keys a tooltip lists ([`kit::blocks::Blocks::keys`]): a hint's chips, as on a button's paper.
 pub(super) fn key_chips(_: &Ui, parts: &[String]) -> El {
     chips(parts, Keys { chip: red(), ink: white() }, 1.25)
 }
@@ -731,7 +731,7 @@ mod tests {
         }
     }
 
-    use crate::ui::{HalfPicture, Icon, Locals, PictureOf};
+    use kit::{HalfPicture, Icon, Locals, PictureOf};
 
     const KINDS: [&str; 8] = ["primary", "secondary", "destructive", "small", "icon", "quiet-icon", "picture", "dropdown"];
 
@@ -752,7 +752,7 @@ mod tests {
             "icon" => button.icon(Icon::Close),
             "quiet-icon" => button.icon(Icon::Close).muted(),
             "picture" => button.picture(HalfPicture {
-                side: crate::ui::CHIP,
+                side: kit::CHIP,
                 glyph: Icon::Dark,
                 of: PictureOf::Appearance,
                 pages: Vec::new(),

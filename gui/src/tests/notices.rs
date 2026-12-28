@@ -313,11 +313,11 @@ fn drawn_color(rt: &Runtime<Phantom>, key: &str) -> Option<rune::Color> {
 /// The color of a notice of `severity` (0 info, 1 warning, 2 error) in the look the tests draw.
 fn color(severity: u8) -> rune::Color {
     let severity = [Severity::Info, Severity::Warning, Severity::Error][severity as usize];
-    crate::ui::Ui::phantom(true).tone_color(crate::views::status_bar::tone_of(severity))
+    crate::style::Look::phantom(true).ui.tone_color(crate::views::status_bar::tone_of(severity))
 }
 
 fn normal() -> rune::Color {
-    crate::ui::Ui::phantom(true).tone_color(crate::ui::Tone::Normal)
+    crate::style::Look::phantom(true).ui.tone_color(crate::ui::Tone::Normal)
 }
 
 fn check(rt: &Runtime<Phantom>, m: &Model) {

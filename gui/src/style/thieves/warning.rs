@@ -12,8 +12,8 @@ use rune::{El, Path, Shape, canvas, el};
 use super::icons;
 use super::palette::{black, sign_yellow};
 use super::shapes::turned;
-use crate::ui::Ui;
-use crate::ui::warning::{DrawWarningSign, WarningData, Warns};
+use kit::Ui;
+use kit::warning::{DrawWarningSign, WarningData, Warns};
 
 /// Seconds once round, and from one picture to the next.
 const ROUND: f64 = 7.85;

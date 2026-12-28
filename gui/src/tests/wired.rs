@@ -13,7 +13,7 @@ use crate::model::settings::{Switch, Tab};
 use crate::service::MemoryService;
 use crate::style::setting::{Setting, Values};
 use crate::style::theme::Appearance;
-use crate::style::{Built, Colors, Spacing, Style, ThemeHalf, begun, styles};
+use crate::style::{AppStyle, Built, Colors, Style, ThemeHalf, begun, styles};
 use crate::ui::highlight::HIGHLIGHTS;
 use crate::ui::wiring::{Attach, BUILT, Flags, PRESSED, TAP, WIRED};
 use crate::ui::{
@@ -163,9 +163,11 @@ struct KitStyle;
 static KIT: KitStyle = KitStyle;
 
 /// The kit sample style, for other tests.
-pub(super) fn kit_style() -> &'static dyn Style {
+pub(super) fn kit_style() -> &'static dyn AppStyle {
     &KIT
 }
+
+impl AppStyle for KitStyle {}
 
 impl Style for KitStyle {
     fn id(&self) -> &'static str {
@@ -215,7 +217,8 @@ fn window(place: Place) -> Runtime<Window> {
     let k = rune_kit::Kit::neutral(true);
     let blocks = Blocks { button: slot(place), ..crate::style::phantom::built(true).blocks };
     let moves = (Default::default(), Default::default(), crate::style::phantom::PANE_MOTION, Default::default());
-    let ui = Ui::new(Tokens { kit: k.clone(), colors: Colors::of(&k) }, Default::default(), Spacing::phantom(), blocks, moves);
+    let ui =
+        Ui::new(Tokens { kit: k.clone(), colors: Colors::of(&k) }, Default::default(), crate::style::phantom::spacing(), blocks, moves);
     let state = Window {
         ui,
         locals: Locals::default(),
@@ -459,12 +462,12 @@ fn a_spring_glides_past_its_target_and_lands_on_it_drawing_frames_until_it_does(
 }
 
 /// The main window in `style`, both Appearances, with Add able to add and a torrent listed.
-fn in_style(style: &'static dyn Style) -> Runtime<crate::model::Phantom> {
+fn in_style(style: &'static dyn AppStyle) -> Runtime<crate::model::Phantom> {
     in_style_with(style, MemoryService::new().with_torrents(vec![torrent(0, "A")]))
 }
 
 /// [`in_style`] on `service`.
-pub(super) fn in_style_with(style: &'static dyn Style, service: MemoryService) -> Runtime<crate::model::Phantom> {
+pub(super) fn in_style_with(style: &'static dyn AppStyle, service: MemoryService) -> Runtime<crate::model::Phantom> {
     let mut rt = app(service);
     rt.update(move |s, _| {
         for half in [Appearance::Light, Appearance::Dark] {
@@ -493,8 +496,8 @@ fn wired<S: 'static>(rt: &Runtime<S>) -> Vec<(String, [f32; 4])> {
 }
 
 /// Every style there is, and those begun.
-pub(super) fn every_style() -> impl Iterator<Item = &'static dyn Style> {
-    styles().iter().chain(begun()).copied().chain([&KIT as &'static dyn Style])
+pub(super) fn every_style() -> impl Iterator<Item = &'static dyn AppStyle> {
+    styles().iter().chain(begun()).copied().chain([&KIT as &'static dyn AppStyle])
 }
 
 #[test]
@@ -781,7 +784,7 @@ fn a_controls_press_goes_to_one_handler() {
 }
 
 /// Settings open on `tab`, both halves in `style`.
-fn settings_in(style: &'static dyn Style, tab: Tab) -> Desk {
+fn settings_in(style: &'static dyn AppStyle, tab: Tab) -> Desk {
     let mut d = super::desk(MemoryService::new());
     d.main.update(move |s, _| {
         for half in [Appearance::Light, Appearance::Dark] {
@@ -802,7 +805,7 @@ fn settings_in(style: &'static dyn Style, tab: Tab) -> Desk {
 
 /// The clash dialog of a Move of three torrents into a folder holding a file of each, its "Apply
 /// to the remaining 2" checkbox showing, in `style`.
-fn clash_in(style: &'static dyn Style) -> Runtime<crate::model::Phantom> {
+fn clash_in(style: &'static dyn AppStyle) -> Runtime<crate::model::Phantom> {
     let torrents = vec![torrent(0, "A"), torrent(1, "B"), torrent(2, "C")];
     let mut rt = in_style_with(style, MemoryService::new().with_torrents(torrents).moves_take(2.0).holding("/Films"));
     let to = proto::AbsolutePath::new("/Films").expect("a path");
@@ -958,7 +961,8 @@ fn a_kit_switch_takes_the_wirings_toggle_from_the_mouse_and_space_once_each() {
     let k = rune_kit::Kit::neutral(true);
     let blocks = Blocks { toggle: Rc::new(kit_switch), ..crate::style::phantom::built(true).blocks };
     let moves = (Default::default(), Default::default(), crate::style::phantom::PANE_MOTION, Default::default());
-    let ui = Ui::new(Tokens { kit: k.clone(), colors: Colors::of(&k) }, Default::default(), Spacing::phantom(), blocks, moves);
+    let ui =
+        Ui::new(Tokens { kit: k.clone(), colors: Colors::of(&k) }, Default::default(), crate::style::phantom::spacing(), blocks, moves);
     let mut rt = Runtime::new(
         Switched { ui, locals: Locals::default(), on: false },
         switched_view,
@@ -1071,7 +1075,7 @@ fn in_every_style_a_disabled_toggle_draws_its_off_look_and_ignores_hover_and_pre
 }
 
 /// Rows (ADR 0016): the list's three torrents in `style`, nothing selected.
-fn rows_in(style: &'static dyn Style) -> Runtime<crate::model::Phantom> {
+fn rows_in(style: &'static dyn AppStyle) -> Runtime<crate::model::Phantom> {
     let mut rt = in_style_with(style, MemoryService::new().with_torrents(vec![torrent(0, "A"), torrent(1, "B"), torrent(2, "C")]));
     rt.update(|s, _| s.table.clear_selection());
     settle(&mut rt);
@@ -1229,10 +1233,10 @@ fn in_every_style_a_pointer_at_a_rows_edge_stays_on_it_hovered_and_selected() {
 /// beside a row is no part of it, so the pointer there neither hovers it nor, with a click, selects it.
 #[test]
 fn in_phantom_the_margin_beside_a_row_is_no_part_of_it() {
-    let style: &'static dyn Style = &crate::style::phantom::PHANTOM;
+    let style: &'static dyn AppStyle = &crate::style::phantom::PHANTOM;
     for fx in [0, 1] {
         let mut rt = rows_in(style);
-        let margin = Spacing::phantom().margin;
+        let margin = crate::style::phantom::spacing().margin;
         let [x, y, w, h] = row_rect(&rt, 1);
         let at = format!("the margin at row 1's {} end", ["left", "right"][fx]);
         let px = if fx == 0 { x - margin / 2.0 } else { x + w + margin / 2.0 };
@@ -1265,7 +1269,7 @@ fn in_every_style_the_lists_columns_sit_where_phantoms_do() {
     let phantom = name_header(&rows_in(&crate::style::phantom::PHANTOM));
     for style in every_style() {
         let rect = name_header(&rows_in(style));
-        let margin = crate::style::Look::build(&ThemeHalf::defaults(style)).ui.spacing().margin - Spacing::phantom().margin;
+        let margin = crate::style::Look::build(&ThemeHalf::defaults(style)).ui.spacing().margin - crate::style::phantom::spacing().margin;
         assert!((rect[0] - margin - phantom[0]).abs() < 0.5, "{}: Name's header at {rect:?}, Phantom's at {phantom:?}", style.id());
     }
 }
@@ -1322,6 +1326,8 @@ fn own_row(_: &Ui, h: &HighlightData, cells: El, wiring: &HighlightWiring) -> El
     let menu = el().pin(None, Some(0.0), Some(0.0), Some(0.0)).w(MENU_PART).on_secondary_press_local_handler(menu);
     wiring.attach_highlight(cells, HighlightAttach { menu: false, hover: false, ..HighlightAttach::ALL }).child(menu)
 }
+
+impl AppStyle for OwnRow {}
 
 impl Style for OwnRow {
     fn id(&self) -> &'static str {

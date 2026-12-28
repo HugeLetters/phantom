@@ -9,8 +9,8 @@ use super::backdrop::behind;
 use super::fonts;
 use super::palette::{black, speed_down, speed_up};
 use super::shapes::{activation_seed, living};
-use crate::ui::speed::DrawSpeed;
-use crate::ui::{Ground, SpeedData, Way};
+use kit::speed::DrawSpeed;
+use kit::{Ground, SpeedData, Way};
 
 /// The plate's height, and the room each side of its figure, which gives way before the figure does.
 const HEIGHT: f32 = 18.0;

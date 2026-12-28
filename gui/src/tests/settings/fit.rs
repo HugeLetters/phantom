@@ -238,7 +238,7 @@ fn segments_too_long_for_their_line_are_a_dropdown() {
     let elements = d.settings.elements();
     let half = elements.iter().find(|e| e.key.as_deref() == Some("edit-theme-left")).expect("the Theme row's left half").rect[2];
     for dark in [false, true] {
-        let ui = crate::ui::Ui::phantom(dark);
+        let ui = crate::style::Look::phantom(dark).ui;
         let room = ui.stacked_room(Some(half));
         assert!(!segments_fit(&LONG, &ui, room), "dark {dark}: the long labels are a dropdown");
         assert!(control_width(&LONG, &ui, false) <= room.unwrap(), "dark {dark}: its widest value whole there");

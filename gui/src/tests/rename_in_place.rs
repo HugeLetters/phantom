@@ -10,7 +10,7 @@ use super::wired::{every_style, in_style_with};
 use super::{FRAME, settle, torrent};
 use crate::model::{Phantom, placing, renaming};
 use crate::service::MemoryService;
-use crate::style::Style;
+use crate::style::AppStyle;
 use crate::ui::{FIELDS_BUILT, TYPING};
 use crate::views::details;
 
@@ -23,7 +23,7 @@ const FILE: usize = 20;
 const NAME: &str = "Take 20.flac";
 
 /// A torrent of thirty files in `folder`, the one at [`FILE`] selected, in a window `size` large.
-fn window(style: &'static dyn Style, size: (f32, f32), folder: &str) -> Runtime<Phantom> {
+fn window(style: &'static dyn AppStyle, size: (f32, f32), folder: &str) -> Runtime<Phantom> {
     let files = (0..30).map(|index| File {
         original: None,
         index,

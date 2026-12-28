@@ -11,12 +11,12 @@ use super::{FRAME, app, settle, tap, torrent, wait};
 use crate::model::Phantom;
 use crate::model::zoom::{Zoom, Zooms};
 use crate::service::MemoryService;
-use crate::style::Style;
+use crate::style::AppStyle;
 use crate::style::thieves::THIEVES;
 use crate::ui::divider::DIVIDERS;
 
 /// A long list in `style`, one selected, with room to drag the divider both ways.
-fn window(style: &'static dyn Style) -> Runtime<Phantom> {
+fn window(style: &'static dyn AppStyle) -> Runtime<Phantom> {
     let mut torrents: Vec<_> = (0..60).map(|i| torrent(i, &format!("Torrent {i}"))).collect();
     for t in &mut torrents {
         (t.status, t.download_bytes_per_sec) = (proto::Status::Paused, 0);

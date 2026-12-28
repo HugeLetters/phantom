@@ -14,7 +14,7 @@ no key match in `shortcuts.rs`, no `when` rule in a view.
    const beside `OPEN_KEYS`. `run` calls a function in `model`, never view code. A kind that
    acts on torrents or files also takes its arm in `action` (a new `proto::Action` is
    [proto/RECIPES.md](../proto/RECIPES.md)) and in `group`; one worded for a selection, its arm in `wording`.
-2. **Its icon**, if it has one: a variant of `Icon` in `gui/src/ui/icon.rs` with its row in that
+2. **Its icon**, if it has one: a variant of `Icon` in `kit/src/icon.rs` with its row in that
    file's `every!`, drawn in `gui/src/style/phantom/icons.rs`.
 3. **Its words** in `client::display` (`client/src/display/`), so the CLI shares them.
 4. **The menu bar** places commands by hand: `torrent()` in `gui/src/menu_bar.rs` for an

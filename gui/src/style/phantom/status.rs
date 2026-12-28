@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use rune::el;
 
-use crate::ui::{StatusData, StatusDot, Ui};
+use kit::{StatusData, StatusDot, Ui};
 
 /// How wide it is.
 const SIZE: f32 = 7.0;
