@@ -1178,8 +1178,14 @@ impl World {
             Kind::HardLink | Kind::EqualHardLink => std::fs::hard_link(&mine, &staged).unwrap(),
             _ => std::fs::rename(&mine, &staged).unwrap(),
         }
+        let mut again = true;
         // What came back there since (an undo's) is the person's to take from there too: never replaced unseen.
         while let Err(e) = crate::platform::rename_excl(&staged, &path) {
+            // The folder, still empty, went since: what's under way tidied it (rule 8, #1581), and does so once.
+            if e.kind() == std::io::ErrorKind::NotFound && std::mem::take(&mut again) {
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                continue;
+            }
             assert_eq!(e.kind(), std::io::ErrorKind::AlreadyExists, "{e}");
             let there = inode(&path);
             self.unregister(&path);
