@@ -54,8 +54,8 @@ Phantom's drawing is the file of the part's name in `style/phantom/` (a text fie
 | Info lines, paths | `kit/src/text.rs` (Detail, Value); `views/paths.rs` `path` | |
 | Empty list, unavailable | `kit/src/empty.rs` `empty_state`, `unavailable_state` | |
 | Status bar | `views/status_bar.rs`: `status_dot` slot, Text (Name, Value) | |
-| Newest notice's line | `kit/src/notice.rs` `notice_button`: drawn by hand, `k.interactive` | holds the count pill and › |
-| Count pill | `kit/src/notice.rs` `notice_pill` | `count_fill` per tone |
+| Newest notice's line | `kit/src/notice.rs` `notice_button`; a look's own: slot `Blocks::notice`, its wiring a button's | Phantom: drawn by hand, `k.interactive`; holds the count pill and › |
+| Count pill | `kit/src/notice.rs` `notice_pill` | Phantom: `count_fill` per tone. Phantom Thieves: a plate drawn as its buttons' slab |
 | Notices popover | `kit/src/notice.rs` `notice_panel`: raised, tail, scrolls | |
 | Notice mark, line, list | `kit/src/notice.rs` `notice_mark`; `views/notices.rs` `title`, `listing` | |
 | ×, ‹, › | `ui.button` with an icon, muted, small (`views/status_bar.rs`) | Phantom: rune-kit `IconButton` |

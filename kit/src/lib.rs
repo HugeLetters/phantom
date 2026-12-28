@@ -78,7 +78,7 @@ pub use local::{Glide, Locals, Moves, Moving, Pace, Spring};
 pub use menu::off_key;
 pub use menu::{At, Entry, WhyOff};
 pub use notice::NOTICES_REST;
-pub use notice::NoticeParts;
+pub use notice::{DrawnNotice, NoticeData, NoticeParts, NoticeSlot};
 pub use page_cut::{PageCut, PageCutData, PageRoom};
 pub use palette::{PaletteParts, PaletteRow};
 pub use picture::{Art, PictureData, Pictured, Swatch};

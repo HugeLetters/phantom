@@ -485,7 +485,7 @@ figures, one small wedge for › and ▸, and the chips' ☀ ☾ ◐. Punctuatio
   - **Motion:** the star turns, once in 7.85 s, 30 pictures a second, and the "!" stands upright. It stands still as what
     never stops does ([Power saving](#power-saving)).
   - **The other warning signs** (a folder that can't be reached, a notice) stand still, cut out of one colour.
-- **Every warning is that yellow** (the user, 2026-12-28): a setting's note, a notice's mark, the count of notices (on 18% of it).
+- **Every warning is that yellow** (the user, 2026-12-28): a setting's note, a notice's mark, the plate of the notices' count.
   Only where it can't be read is it another: white on the red band, black on an off-white slip. Errors stay red.
 - **Rows added and removed** ([clip](reference/phantom-thieves-row-added.mp4), [clip](reference/phantom-thieves-row-removed.mp4)):
   - **Added:** slams in from the right with an overshoot (0.38 s), from 900 points away, or the list's width in a wider window.
@@ -634,6 +634,17 @@ The ghost mask sits by "Connected" on a black strip, with the totals on the righ
 In the app the ghost says the state too (`gui/src/style/thieves/ghost.rs`): whole while connected, leaning away from a
 yellow star it holds while peers can't connect, only its outline while connecting or starting, red with its sheet torn
 once the service is lost. A change takes about half a second; then it stands still.
+
+**The notice** (the user, 2026-12-28; `gui/src/style/thieves/notice.rs`) is one button: the mark, the words and a
+small plate at their end, which leans at rest.
+
+- **The plate** holds ›, and from two notices up how many there are. One alone: white with a black ›. A count takes the
+  worst notice's colours: black on the warning yellow; the deep red on white for an error; black on white else.
+- **Hover, press and focus** are a button's, on the plate alone ([Buttons](#buttons)): its corners drift, the cyan and
+  red copies come out, the red wipes in, the cyan copy lies under it. Under Reduce Motion each is there at once.
+- **It's a small button** (80%), and smaller the further right it ends, where the line over the bar comes down: nothing
+  of it touches that line.
+- **In a small window** the words give way and the plate stays whole.
 
 ## Persona 5: Jose's shop
 

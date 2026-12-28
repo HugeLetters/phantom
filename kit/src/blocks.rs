@@ -55,6 +55,9 @@
 //!
 //! The keys a tooltip lists ([`DrawKeys`]) take no input: the slot gets the keys pressed together.
 //!
+//! The status bar's notice ([`DrawnNotice`]) is a button: a look that draws its own gets the line, the mark, the count and a
+//! button's data and wiring. With none, it's Phantom's ([`Ui::notice_button`]).
+//!
 //! The warning sign ([`DrawWarningSign`]) takes no input: the slot gets what it's the sign of and its size.
 //!
 //! Still to come with Persona 5's other blocks: the cells themselves.
@@ -70,6 +73,7 @@ use super::backdrop::Backdrop;
 use super::color_picker::Picker;
 use super::divider::Divider;
 use super::hover_tip::DrawKeys;
+use super::notice::DrawnNotice;
 use super::page_cut::PageCut;
 use super::picture::Picture;
 use super::speed::DrawSpeed;
@@ -141,6 +145,8 @@ pub struct Blocks {
     pub picker: Picker,
     /// The keys in a tooltip the look draws itself; `None`: they're words. Phantom's tooltips are Rune's.
     pub keys: Option<DrawKeys>,
+    /// The status bar's notice; `None`: Phantom's way, a row with a count in an oval ([`Ui::notice_button`]).
+    pub notice: Option<DrawnNotice>,
 }
 
 impl Blocks {

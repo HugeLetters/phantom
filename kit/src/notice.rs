@@ -8,8 +8,10 @@ use rune_kit::Placement;
 use std::ops::Add;
 use std::rc::Rc;
 
+use super::button::ButtonData;
 use super::float::{At, Beside, Close, Floating};
 use super::warning::Warns;
+use super::wiring::ButtonWiring;
 use super::{Float, Icon, Role, Tone, Ui};
 use crate::style::Sides;
 
@@ -40,13 +42,49 @@ pub struct NoticeParts {
     pub content: El,
 }
 
+/// The status bar's notice, as a style's slot gets it ([`super::blocks::Blocks::notice`]).
+pub struct NoticeData {
+    /// One line of text.
+    pub line: El,
+    /// The newest one's severity ([`Ui::notice_mark`]); none for a receipt.
+    pub mark: Option<El>,
+    /// How many notices there are, and the worst one's tone; none for one.
+    pub count: Option<(String, Tone)>,
+    /// How far across the bar it ends, 0 to 1.
+    pub across: f32,
+}
+
+/// The status bar's notice as a style draws it: a button, keyed, wired and pressed as any ([`super::blocks::Button`]).
+pub type NoticeSlot = Rc<dyn Fn(&Ui, &NoticeData, &ButtonData, &ButtonWiring) -> El>;
+
+#[derive(Clone)]
+pub struct DrawnNotice {
+    pub draw: NoticeSlot,
+    /// How much of the bar it takes besides its words, past what the bar keeps for a notice.
+    pub room: f32,
+}
+
 impl Ui {
+    /// How much of the bar the look's notice takes past what the bar keeps for one ([`DrawnNotice::room`]).
+    pub fn notice_extra(&self) -> f32 {
+        self.blocks.notice.as_ref().map_or(0.0, |n| n.room)
+    }
+
     /// A button of the status bar's: its notice, keyed `notice`, or another (`key`): the `mark` of the newest's severity
     /// (none for a receipt), then its `line` (`notice-text`), one line of text; the `pill` (`notice-count`), a count tinted by the worst
     /// severity; and › (`notice-open`). It fills on hover. A control: Tab reaches it, with the
     /// look's focus ring, and the popover gives focus back to it. The line is a polite live
     /// region: VoiceOver reads a new one out once it's done speaking, and the focus stays put.
-    pub fn notice_button(&self, key: &str, line: El, mark: Option<El>, pill: Option<(String, Tone)>) -> El {
+    ///
+    /// A look that draws its own gets all of it as data ([`super::blocks::Blocks::notice`]).
+    pub fn notice_button<S: 'static>(&self, key: &str, data: NoticeData, on_press: impl Fn(&mut S) + 'static) -> El {
+        let NoticeData { line, mark, count, across } = data;
+        let line = line.key(format!("{key}-text")).live_region(rune::LiveRegion::Polite);
+        if let Some(drawn) = &self.blocks.notice {
+            let (data, draw) = (NoticeData { line, mark, count, across }, drawn.draw.clone());
+            let button = self.button(key, "").tab_stop().on_press(on_press);
+            return button.drawn_by(move |ui, b, wiring| draw(ui, &data, b, wiring)).build().min_w(0.0).shrink();
+        }
         let k = &self.k;
         let button = row()
             .key(key.to_owned())
@@ -61,10 +99,10 @@ impl Ui {
             .min_w(0.0)
             .shrink()
             .children(mark)
-            .child(line.key(format!("{key}-text")).live_region(rune::LiveRegion::Polite))
-            .children(pill.map(|(count, tone)| self.notice_pill(count, tone)))
+            .child(line)
+            .children(count.map(|(count, tone)| self.notice_pill(count, tone)))
             .child(self.sign(Icon::Into, &self.text(Role::Detail, "")).key(format!("{key}-open")));
-        super::tab_stop(k.interactive(button))
+        super::tab_stop(k.interactive(button)).on_press(on_press)
     }
 
     /// The bar's count of notices: a small oval, tinted by `tone`.
