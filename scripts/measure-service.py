@@ -20,7 +20,8 @@ app with a torrent selected.
 Linux: wakeups are voluntary context switches, summed over the threads there at the end (those of a thread
 that came and went, a look at a torrent's files say, aren't counted). macOS: the kernel's own count
 of the times a timer or an interrupt woke the process (`proc_pid_rusage`); --json also has those that woke an
-idle processor, which is what Activity Monitor shows.
+idle processor, which is what Activity Monitor shows, and the instructions it ran, which depend far less on what
+else the machine does than processor time.
 """
 
 import argparse
@@ -167,6 +168,7 @@ def counters(pid):
             "cpu": (usage.user + usage.system) * base.numer / base.denom / 1e9,
             "wakeups": usage.interrupts,
             "idle_wakeups": usage.idle_wakeups,
+            "instructions": usage.instructions,
             "switches": info.switches,
             "syscalls": info.unix_calls,
             "written": usage.written,
@@ -296,7 +298,7 @@ def measure(service, watcher, seconds):
         "memory_mb": after["memory"] / 1e6,
         "threads": after["threads"],
     }
-    for name in ("wakeups", "idle_wakeups", "switches", "syscalls", "written"):
+    for name in ("wakeups", "idle_wakeups", "instructions", "switches", "syscalls", "written"):
         if name in after:
             row[name + "_per_s"] = (after[name] - before[name]) / took
     if "by_thread" in after:
