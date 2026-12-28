@@ -12,6 +12,7 @@ pub(crate) mod main_menu;
 mod open_many;
 pub(crate) mod palette;
 pub(crate) mod pane_motion;
+mod progress;
 mod replace;
 pub(crate) mod row_menu;
 pub(crate) mod row_motion;

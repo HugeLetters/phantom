@@ -31,7 +31,7 @@ use crate::commands::OnTorrents;
 use crate::model::layout::{Header, HeaderRoom, PaneContent, PaneTab};
 use crate::model::{Phantom, copy_magnet, cycle_priority, placing, renaming, reveal_target, size_label, sort_files};
 use crate::shortcuts;
-use crate::ui::{Bar, Cut, Ground, PanelPlace, Place, ProgressData, Role, TABLE_ROOM, Tab, Table, TableColumn, TabsPlace, Text, Tone, Ui};
+use crate::ui::{Cut, Ground, PanelPlace, Place, Role, TABLE_ROOM, Tab, Table, TableColumn, TabsPlace, Text, Tone, Ui};
 
 /// How the pane is drawn: its header's shape and its width, for fitting the header's sides.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -415,15 +415,6 @@ fn pane_status(s: &Phantom) -> &Status {
 
 /// The files; with `settable`, a click on a file's priority turns it Off, or Normal once it's Off (High
 /// and Low are set from the menus, #10): for the selected files if it's one of them, else for it alone.
-/// A file's bar: under Files don't match and Missing files only the files at fault are red, and they
-/// say so in their own cell, so the others show an empty bar, as Unchecked does.
-fn file_bar(bar: Bar) -> Bar {
-    match bar {
-        Bar::Halted(proto::Halted::FilesDontMatch | proto::Halted::MissingFiles) => Bar::Halted(proto::Halted::Unchecked),
-        bar => bar,
-    }
-}
-
 fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
     // The Files list offers the file commands, for its selection.
     s.mounted.offer(crate::commands::OnFiles::ALL);
@@ -483,15 +474,10 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
                 "progress" if f.mismatched => {
                     cui.cell(cui.text(Role::Status, display::app::doesnt_match()).tone(Tone::Error).in_cell(), Align::Start)
                 }
-                // A halted torrent's files show no number, as it does (ADR 0015, rule 3).
-                // Beside the files at fault (Files don't match, Missing files), the others show it as
-                // Unchecked does: an empty bar, so only "Doesn't match" and "Missing" are red.
                 "progress" => {
-                    let status = pane_status(s);
                     // Its torrent in the key: the same row of another torrent's files is no change of status.
                     let key = format!("file\u{0}{}\u{0}{index}", pane_id(s).unwrap_or_default());
-                    let bar = file_bar(Bar::of(f.progress(), status));
-                    cui.cell(cui.progress_bar(&ProgressData { key: &key, status, bar }), Align::Start)
+                    cui.cell(super::progress::file_bar(&cui, &key, pane_status(s), f.progress()), Align::Start)
                 }
                 "size" => {
                     let size = cui.text(Role::Value, &display::bytes(f.size_bytes)).column().in_cell();
@@ -615,10 +601,9 @@ enum Location {
 
 #[cfg(test)]
 mod tests {
-    use proto::Halted::*;
     use rune::{Env, Runtime, el};
 
-    use super::{Bar, Role, Ui, file_bar, size_and_off, size_label};
+    use super::{Role, Ui, size_and_off, size_label};
 
     /// What's off is a text of its own beside the size, and in Phantom they look as the one text they were.
     #[test]
@@ -640,18 +625,6 @@ mod tests {
             });
             assert!(split.chunks(4).any(|p| p != &split[..4]), "something is drawn");
             assert!(split == one, "{off} off at {scale}");
-        }
-    }
-
-    /// Under Files don't match and Missing files the files not at fault show an empty bar; every other
-    /// bar is drawn as it is (Destination unavailable: the whole folder is at fault).
-    #[test]
-    fn only_the_files_at_fault_are_red() {
-        for at_fault in [FilesDontMatch, MissingFiles] {
-            assert_eq!(file_bar(Bar::Halted(at_fault)), Bar::Halted(Unchecked));
-        }
-        for same in [Bar::Halted(Unchecked), Bar::Halted(DestinationUnavailable), Bar::Halted(Error), Bar::Fraction(0.5)] {
-            assert_eq!(file_bar(same), same);
         }
     }
 }

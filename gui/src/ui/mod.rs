@@ -89,7 +89,7 @@ pub use palette::PaletteRow;
 #[cfg(test)]
 pub(crate) use path::shown;
 pub use picture::{Art, PictureData, Pictured};
-pub use progress::{Bar, ProgressData, percent};
+pub use progress::{Bar, Doing, ProgressData, percent};
 pub use scroll_fade::fading;
 pub use sentence::note_words;
 pub use sheet::{Fit, HEADER, Halves, HalvesOn, IMAGES, ListRowParts, titlebar};
