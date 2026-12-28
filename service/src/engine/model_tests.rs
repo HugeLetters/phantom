@@ -2972,6 +2972,8 @@ impl Model {
                 if pieces_lost || p.unsaved || p.unchecked || p.differs_back(disk, inodes) {
                     p.check(disk, folder, inodes, held);
                 } else {
+                    // One still not its own went with nothing had of it: it's downloaded (rule 3).
+                    p.dont_match.clear();
                     p.resumes();
                     p.recheck(disk, inodes, stamps);
                 }
@@ -11284,4 +11286,22 @@ fn a_file_whose_check_the_drive_cut_short_is_missing_after_a_quit() {
     // Nothing was had of one in the Trash: the check goes on in full.
     let trashed = [TrashFiles { id: 0, files: vec![0] }, HoldChecks, NORMAL, DestinationGone { pack: 0 }, ReleaseChecks];
     ends(&[&with_a_stub()[..1], &trashed, &[Restart, HoldChecks, back]].concat(), &Status::Checking);
+}
+
+/// #773: the person's file in the torrent's place, half of it the torrent's, deleted while its drive is away. Nothing else
+/// changed, so the torrent resumes with no check once the drive is back and downloads its own (rules 3 and 10). The model
+/// still took that file for one that doesn't match, and had the torrent checked as it went.
+#[test]
+fn a_persons_file_deleted_while_its_drive_is_away_leaves_nothing_to_check() {
+    use Step::*;
+    let (gone, delete, back) = (DestinationGone { pack: 0 }, DeleteFile { pack: 0, file: 0 }, DestinationBack { pack: 0 });
+    let add = Add { pack: Some(0), paused: false };
+    let end = [gone.clone(), delete.clone(), HoldChecks, back.clone()];
+    ends(&[&[Edit { pack: 0, file: 0 }, add.clone()], &end[..]].concat(), &Status::Downloading);
+    ends(&[&[add.clone(), Edit { pack: 0, file: 0 }, Check(0)], &end[..]].concat(), &Status::Downloading);
+    // As it was found.
+    let again = [Add { pack: Some(0), paused: true }, Edit { pack: 0, file: 0 }, Remove(0), add.clone()];
+    replay(&[&again[..], &end].concat());
+    // Still there, it's checked (rule 10).
+    ends(&[Edit { pack: 0, file: 0 }, add, gone, HoldChecks, back], &Status::Checking);
 }
