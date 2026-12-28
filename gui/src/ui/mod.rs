@@ -85,7 +85,7 @@ pub use menu::{At, Entry, WhyOff};
 pub use notice::NOTICES_REST;
 pub use notice::NoticeParts;
 pub use page_cut::{PageCut, PageCutData, PageRoom};
-pub use palette::PaletteRow;
+pub use palette::{PaletteParts, PaletteRow};
 #[cfg(test)]
 pub(crate) use path::shown;
 pub use picture::{Art, PictureData, Pictured};

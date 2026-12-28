@@ -24,7 +24,6 @@ import os, re, subprocess, sys
 
 # file -> {refused name: what ends it}. Never add to it: see the message at the end.
 ALLOWED = {
-    "gui/src/style/thieves/float.rs": {"window_layout": "B5"},
     "gui/src/ui/backdrop.rs": {"phantom": "step 8"},
     "gui/src/ui/blocks.rs": {
         "phantom": "step 8",
