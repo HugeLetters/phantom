@@ -55,11 +55,10 @@ use crate::style::{Colors, Motion, PaneMotion, PowerSaving, RowMotion, Spacing};
 
 pub use backdrop::{Backdrop, BackdropData, Backing, PanelPlace, WindowPlace};
 pub use blocks::Blocks;
-#[cfg(test)]
-pub use button::phantom as button_phantom;
 pub use button::{Button, ButtonData, Emphasis, Size};
+pub use chip::CHIP_REACH;
 #[cfg(test)]
-pub use chip::{CHIP, CHIP_REACH, CHIPS_APART};
+pub use chip::{CHIP, CHIPS_APART};
 pub use chip::{HalfChip, HalfPicture, PictureOf};
 pub use color_picker::{FIELD_HEIGHT, Pick, PopupParts};
 pub use dialog::{Asks, DialogButtons};
@@ -68,8 +67,7 @@ pub use either::{EitherData, EitherSlot, Which};
 pub use float::Float;
 #[cfg(test)]
 pub use ground::inked;
-pub use ground::{Ground, Grounds, Tokens};
-#[cfg(test)]
+pub use ground::{Ground, Grounds, Tokens, marked};
 pub use highlight::HighlightAttach;
 pub use highlight::{HighlightBuilder, HighlightData, HighlightFlags, HighlightWiring, Shape};
 pub use hover_tip::KeyLine;
@@ -94,7 +92,6 @@ pub(crate) use signs::has_sign;
 pub use signs::signed_size;
 pub use speed::{SpeedData, Way};
 pub use status::{StatusData, StatusDot, Tone};
-#[cfg(test)]
 pub use surface::Level;
 pub use surface::{Room, ScrimData, Surface, SurfaceData, SurfaceParts, SurfaceWiring};
 pub use table::{Cell, TABLE_ROOM, Table, TableColumn};
@@ -104,7 +101,7 @@ pub use text::{Cut, Role, Text, TextSlot, shorten_middle, shorten_path, tip};
 pub use text::{Figures, Plain, TextData, TextSize};
 #[cfg(test)]
 pub(crate) use text_field::{BUILT as FIELDS_BUILT, FieldFlags, TYPING};
-pub use text_field::{Editor, FieldData};
+pub use text_field::{Editor, FieldData, PLACEHOLDER_INSET};
 pub use toggle::{ToggleData, ToggleKind};
 pub use warning::Warns;
 pub use wiring::{ButtonWiring, EitherWiring, FieldWiring, ToggleWiring};
@@ -215,6 +212,11 @@ impl Ui {
         &self.k
     }
 
+    /// The look's colors that [`Self::tokens`] has no field for.
+    pub fn colors(&self) -> &Colors {
+        &self.colors
+    }
+
     /// Phantom with the Tone that matches `dark`, as a fresh install shows it: for tests that
     /// draw a block alone.
     #[cfg(test)]
@@ -292,11 +294,6 @@ impl Ui {
 
 /// The element that gives up the focus it's handed ([`Ui::focus_goes_nowhere`]).
 const NOWHERE: &str = "nowhere";
-
-/// A kit button with its focus ring 2.5 points out, as Phantom's is (the kit's is 2).
-fn ringed(button: El, k: &Kit) -> El {
-    button.focus_ring(2.0, 2.5, k.c.border_focus)
-}
 
 /// A control Tab reaches with Full Keyboard Access off, as macOS has it by default, which takes
 /// Tab to text fields, lists and controls that own their keys only: it owns its keys, but takes

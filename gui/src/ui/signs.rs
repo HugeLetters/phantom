@@ -69,7 +69,7 @@ pub fn signed_size(said: &str, font: TextStyle, wrap: Option<f32>) -> (f32, f32)
 
 impl Ui {
     /// `said` in `font` and `ink`, its signs as icons on its line. A screen reader hears it as it's written.
-    pub(crate) fn signed(&self, said: &str, font: TextStyle, ink: Color) -> El {
+    pub fn signed(&self, said: &str, font: TextStyle, ink: Color) -> El {
         let (words, rooms, icons) = apart(said, font);
         let line = text(words).font(font).color(ink);
         if rooms.is_empty() {

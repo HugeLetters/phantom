@@ -1,12 +1,28 @@
 //! Phantom, the default style: complete, and what every other style builds on ([`built`]). Its tokens
 //! are rune-kit's neutral kit, light or dark as its Tone says, recolored by its Colors (`colors`);
-//! its blocks are the building blocks as `ui` writes them, with its own icons; its App icon is the
+//! its blocks are drawn plainly, most by rune-kit's own controls, a file each, with its own icons; its App icon is the
 //! bundle's own, or drawn with a Tile color (`app_icon`).
 
 pub mod app_icon;
+mod backdrop;
+mod button;
+mod chip;
 pub mod colors;
+mod divider;
+mod field;
+mod highlight;
 mod icons;
+mod picture;
+mod progress;
+mod speed;
+mod status;
+mod surface;
+mod tabs;
+mod text;
+mod toggle;
+mod warning;
 
+use std::rc::Rc;
 use std::sync::LazyLock;
 
 use rune_kit::Kit;
@@ -128,7 +144,27 @@ impl Style for Phantom {
             grounds: Default::default(),
             spacing: Spacing::phantom(),
             tokens,
-            blocks: Blocks::phantom(icons::icon),
+            blocks: Blocks {
+                icons: Rc::new(icons::icon),
+                button: Rc::new(button::button),
+                toggle: Rc::new(toggle::toggle),
+                either: None,
+                highlight: Rc::new(highlight::highlight),
+                field: Rc::new(field::field),
+                progress_bar: Rc::new(progress::bar),
+                speed: Rc::new(speed::speed),
+                status_dot: status::block(),
+                warning_sign: Rc::new(warning::sign),
+                tab_bar: Rc::new(tabs::tab_bar),
+                band: Rc::new(tabs::band),
+                surface: surface::block(),
+                text: text::block(),
+                backdrop: backdrop::block(),
+                divider: Rc::new(divider::divider),
+                page_cut: None,
+                picture: Rc::new(picture::picture),
+                keys: None,
+            },
             screens: Screens::phantom(),
             app_icon: "phantom",
             motion: motion(settings.get(MOTION)),
