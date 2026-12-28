@@ -108,6 +108,15 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
      whose time Phantom never learnt is read the same way if its drive doesn't answer as it's set Off.
      Files that changed together are let go of together, once each is read.
    - **a file that's gone:** Phantom stops offering its pieces.
+   - **a part-downloaded file that's still the torrent's** gets no stub: its part of a shared piece is
+     kept in Phantom's own data until the file is set Normal again, or comes back from the Trash. Then
+     Phantom writes those bytes into the file at once, even if the torrent is stopped, and downloads
+     nothing again (#1640). Till they're in, a stopped torrent shows Paused, not Done, and a Remove
+     waits for them: Done means every file it gets is whole on disk. It writes only its own missing
+     bytes, and only into the very file it noted, unchanged since. It doesn't write into one you
+     edited, or that has another name too (a hard link), nor while the destination is away or the files
+     are being checked or moved: the torrent stays Paused, or says what's wrong. If the write fails (a
+     full disk, a file it may not write), the torrent shows the Error.
 
    Phantom stops offering pieces by taking the torrent out of librqbit and adding it back without
    them. Other commands on that torrent wait meanwhile. One that reads or moves its files (Delete,

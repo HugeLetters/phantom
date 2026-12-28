@@ -28,6 +28,9 @@
 //! The files a slice opened stay open, until the torrent stops if it's let run. However else a grant ends, each is let
 //! go of ([`Actor::rest_granted`]).
 //!
+//! A stopped torrent has one too, only to write the bytes kept aside of its files into them ([`Actor::write_in`], #1640):
+//! where it says above that the torrent runs, that one's files are let go of, and it stays stopped.
+//!
 //! What stops a write into a file changed since a slice opened it: it's written only through what was opened there, while
 //! that's at its path (`in_use.rs`), and one cut meanwhile is found by the look at the end. Files that are gone are a
 //! size check's to decide: no grant begins before that has looked (`Torrent::look_owed`).
@@ -47,7 +50,7 @@ use super::super::held::Held;
 use super::super::job::{Job, Ticket};
 use super::super::slots::{Asked, Granted, Granting, Refused};
 use super::super::{drives, files};
-use super::{Actor, Message, broke, expected};
+use super::{Actor, Message, Phase, State, Torrent, Wants, broke, expected, gate, lib};
 
 /// A torrent's grant under way.
 pub(in super::super) struct Grant {
@@ -63,6 +66,8 @@ pub(in super::super) struct Grant {
     long: bool,
     /// There was news of its files that no look has followed: one does if it ends without.
     news: bool,
+    /// It's of a stopped torrent, for the bytes kept aside of its files alone ([`Actor::to_write_in`]).
+    at_rest: bool,
 }
 
 /// How far a grant is.
@@ -83,7 +88,7 @@ enum Stage {
 
 impl Grant {
     fn at(stage: Stage) -> Self {
-        Self { job: Job::new().0, asked: Arc::default(), files: BTreeSet::new(), stage, long: false, news: false }
+        Self { job: Job::new().0, asked: Arc::default(), files: BTreeSet::new(), stage, long: false, news: false, at_rest: false }
     }
 
     /// Whether it's not to go on in this turn: nothing starts the torrent meanwhile.
@@ -121,6 +126,13 @@ impl Grant {
 
     pub(super) fn has_looked(&self) -> bool {
         matches!(self.stage, Stage::Looked)
+    }
+}
+
+impl Torrent {
+    /// Whether it's at an Error, and not to run.
+    fn errs_at_rest(&self) -> bool {
+        matches!(self.lifecycle.phase, Phase::Error { .. }) && self.lifecycle.wants != Wants::Run
     }
 }
 
@@ -162,6 +174,11 @@ impl Actor {
     /// them, going on from the one before if its grant is under way. Whether every one may be written
     /// now: if not, it goes on from `Message::GrantOn`, or the grant ended otherwise ([`Actor::grant_ended`]).
     pub(super) async fn grant(&mut self, id: TorrentId, handle: &Held, files: &BTreeSet<usize>) -> Result<bool, Failure> {
+        self.grant_of(id, handle, files, false).await
+    }
+
+    /// [`Actor::grant`]; `at_rest`: for [`Actor::write_in`], the torrent staying stopped.
+    async fn grant_of(&mut self, id: TorrentId, handle: &Held, files: &BTreeSet<usize>, at_rest: bool) -> Result<bool, Failure> {
         // What a slice given up on made since is noted before its files are judged.
         self.note_made(id);
         // Refused as busy, without a look, as a file held past `slots::BUSY_FOR` is (#468).
@@ -203,7 +220,7 @@ impl Actor {
             },
         };
         let (job, ticket) = Job::new();
-        (grant.job, grant.files, grant.stage) = (job, files.clone(), Stage::Asked);
+        (grant.job, grant.files, grant.stage, grant.at_rest) = (job, files.clone(), Stage::Asked, at_rest);
         let asked = grant.asked.clone();
         torrent.granting = Some(grant);
         self.ask_slice(id, handle, files.clone(), so_far, asked, ticket);
@@ -217,10 +234,11 @@ impl Actor {
         let destination = record.destination.clone();
         // Its stubs there are its own too (rule 6): written as it runs. One not there is made as librqbit
         // writes into it; one that isn't its own to write keeps what's written aside, and stops nothing.
-        let stubs: BTreeMap<usize, PathBuf> = record.stub_paths().into_iter().collect();
+        let at_rest = torrent.granting.as_ref().is_some_and(|grant| grant.at_rest);
+        let stubs: BTreeMap<usize, PathBuf> = if at_rest { BTreeMap::new() } else { record.stub_paths().into_iter().collect() };
         let info = record.info.as_ref().expect("asked for with its info");
         let mut granting = Granting::of(info, handle.stats().file_progress, destination.to_path_buf(), &record.notes);
-        (granting.asked, granting.tick) = (asked, self.coarse);
+        (granting.asked, granting.tick, granting.at_rest) = (asked, self.coarse, at_rest);
         granting.had = expected(torrent).into_iter().map(|f| (f.index, f.progress_bytes)).collect();
         let (storage, hash, slice) = (self.factory.storage().clone(), record.info_hash.clone(), self.slice());
         let (answer, answered) = oneshot::channel();
@@ -334,9 +352,86 @@ impl Actor {
     pub(super) async fn grants_again(&mut self, id: TorrentId) {
         let Some(torrent) = self.torrents.get_mut(&id) else { return };
         let held = torrent.granting.take_if(|grant| matches!(grant.stage, Stage::Held));
-        if held.is_some() && self.start_put_off(id) {
+        if held.is_some() && (self.start_put_off(id) || !self.to_write_in(id).is_empty()) {
             self.poll_torrent(id).await;
         }
+    }
+
+    /// The files torrent `t` gets with bytes still kept aside (`parts.rs`): on disk, each has a hole there.
+    pub(super) fn kept_aside(&self, t: &Torrent) -> BTreeSet<usize> {
+        if t.record.info.is_none() {
+            return BTreeSet::new();
+        }
+        let kept = self.factory.storage().torrent(&t.record.info_hash).slots.parts().files();
+        if kept.is_empty() { kept } else { kept.intersection(&t.gets_here()).copied().collect() }
+    }
+
+    /// Whether torrent `t` is done, though a file it gets lacks bytes kept aside of it: it isn't shown Done till they're
+    /// in it (#1640).
+    pub(super) fn lacks_kept(&self, t: &Torrent, lifecycle: &State) -> bool {
+        matches!(lifecycle.status(true), Some(proto::Status::Done { .. })) && !self.kept_aside(t).is_empty()
+    }
+
+    /// The files of torrent `id`, stopped, that the bytes kept aside of them are to be written into now (#1640): each the
+    /// very file its note names, and as the note keeps it, by the last look. None while the torrent couldn't be started
+    /// either.
+    pub(super) fn to_write_in(&self, id: TorrentId) -> BTreeSet<usize> {
+        let none = BTreeSet::new();
+        let Some(torrent) = self.torrents.get(&id) else { return none };
+        // At an Error because they couldn't be written, each look tries again.
+        let phase = torrent.lifecycle.phase == Phase::Ready || torrent.errs_at_rest();
+        let stopped = phase && matches!(&torrent.lib, lib::Lib::In(handle) if handle.is_paused());
+        // What librqbit wrote before it stopped is noted first: that note is what tells a person's change.
+        if !stopped || torrent.noting.is_some() {
+            return none;
+        }
+        let mut files = self.kept_aside(torrent);
+        if files.is_empty() {
+            return none;
+        }
+        if let Some(grant) = &torrent.granting {
+            return if grant.at_rest { files.intersection(&grant.files).copied().collect() } else { none };
+        }
+        let Some(look) = torrent.looked() else { return none };
+        files.retain(|i| look.as_noted(*i, &torrent.record));
+        if files.is_empty() || self.may_start(id, torrent) != gate::May::Allow { none } else { files }
+    }
+
+    /// Has the bytes kept aside of torrent `id`'s `files` ([`Actor::to_write_in`]) written into them, by a grant of those
+    /// alone: librqbit isn't started after it, and they're let go of.
+    pub(super) async fn write_in(&mut self, id: TorrentId, files: &BTreeSet<usize>) -> Result<(), Failure> {
+        let Some(handle) = self.torrents.get(&id).and_then(|t| t.lib.torrent()).cloned() else { return Ok(()) };
+        if self.grant_of(id, &handle, files, true).await? {
+            self.rest_granted(id);
+        }
+        Ok(())
+    }
+
+    /// Whether torrent `id`, stopped, is at an Error because the bytes kept aside of its files can't be written into them:
+    /// it stays so till they are, or a look finds that they aren't to be.
+    pub(super) fn fails_to_write_in(&self, id: TorrentId) -> bool {
+        let Some(torrent) = self.torrents.get(&id).filter(|t| t.errs_at_rest()) else { return false };
+        !self.kept_aside(torrent).is_empty() && (torrent.looked().is_none() || !self.to_write_in(id).is_empty())
+    }
+
+    /// Whether bytes kept aside of torrent `id` are on their way into a file it gets: a Remove waits for them, as nothing
+    /// puts them there once it's off the list. Not on a drive that doesn't answer.
+    pub(super) fn writes_in(&self, id: TorrentId) -> bool {
+        let Some(torrent) = self.torrents.get(&id) else { return false };
+        if torrent.lifecycle.phase != Phase::Ready || self.away(id) || self.kept_aside(torrent).is_empty() {
+            return false;
+        }
+        match &torrent.granting {
+            Some(grant) => !matches!(grant.stage, Stage::Held),
+            None => (torrent.looking.is_some() && torrent.looked().is_none()) || !self.to_write_in(id).is_empty(),
+        }
+    }
+
+    /// [`Actor::writes_in`] for a Remove as the service stops: begun now if it hasn't been, and waited for no longer than
+    /// any drive is.
+    pub(super) async fn write_in_as_it_stops(&mut self, id: TorrentId) {
+        self.look_as_it_stops(id).await;
+        tokio::task::spawn_blocking(drives::finish).await.expect("it only waits");
     }
 
     /// Has the files of torrent `id` let go of, unless it runs: its grant opened some, and it isn't to run.
