@@ -2,7 +2,7 @@
 //! begun: its button, the first block a style builds itself ([ADR 0016]), its text field, its switch
 //! and checkbox, its Highlight (rows, items, tabs, segments), its progress bars, the ghost in its status bar, its
 //! texts, the poster behind its windows with their panels and plates, what floats over them, and a band tall enough for the
-//! button to swell and tilt in. Everything else is still Phantom's, its parent, drawn dark in Light and in Dark:
+//! button to swell and tilt in. Everything else is its parent's, drawn dark in Light and in Dark:
 //! its one setting is [`POWER_SAVING`]. In every build,
 //! listed in Settings under its own name while it's begun, so the work shows as it goes (tests meet it
 //! only through [`super::begun`]).
@@ -53,8 +53,8 @@ use std::rc::Rc;
 use super::icon::GhostColors;
 use super::setting::{Choice, Kind, Resolved, Setting, Show, Value, Values};
 use super::theme::Appearance;
-use super::{Built, CardRows, PaneMotion, PowerSaving, RowMotion, Spacing, Style, phantom};
-use crate::ui::{Backdrop, BlockOverrides, Ground, Grounds, Pace, Spring, Tokens};
+use super::{Built, CardRows, PaneMotion, Parent, PowerSaving, RowMotion, Spacing, Style};
+use crate::ui::{Backdrop, Blocks, Ground, Grounds, Pace, Spring, Tokens};
 
 /// The room either side of a cell's content, as in the approved picture: its letters are heavier than Phantom's
 /// and need the rest.
@@ -112,10 +112,6 @@ impl Style for Thieves {
         "Persona 5: Phantom Thieves"
     }
 
-    fn parent(&self) -> Option<&'static dyn Style> {
-        Some(&phantom::PHANTOM)
-    }
-
     fn settings(&self) -> &'static [Setting] {
         &SETTINGS
     }
@@ -128,36 +124,30 @@ impl Style for Thieves {
         &fonts::FILES
     }
 
-    fn build(&self, settings: &Values) -> Built {
-        let half = phantom::theme_half(true);
-        let parent = phantom::PHANTOM.build(&half.settings);
+    fn build(&self, settings: &Values, parent: Parent) -> Built {
+        let parent = parent(true);
         let on = || Tokens { kit: parent.tokens.clone(), colors: parent.colors.clone() };
         Built {
-            blocks: BlockOverrides {
-                icons: Some(Rc::new(|icon| Some(icons::icon(icon)))),
-                button: Some(Rc::new(button::slab)),
-                field: Some(Rc::new(field::slab)),
-                toggle: Some(Rc::new(toggle::toggle)),
+            blocks: Blocks {
+                icons: Rc::new(icons::icon),
+                button: Rc::new(button::slab),
+                field: Rc::new(field::slab),
+                toggle: Rc::new(toggle::toggle),
                 either: Some(two_words::either()),
-                highlight: Some(Rc::new(highlight::highlight)),
-                progress_bar: Some(Rc::new(progress::bar)),
-                speed: Some(Rc::new(speed::speed)),
-                tab_bar: Some(Rc::new(tabs::tab_bar)),
-                surface: Some(surface::block()),
-                text: Some(text::block()),
-                backdrop: Some(Backdrop {
-                    draw: Rc::new(backdrop::backdrop),
-                    exit: Some(float::CLOSES),
-                    draws_tips: true,
-                    header_lines: false,
-                }),
-                divider: Some(Rc::new(divider::divider)),
+                highlight: Rc::new(highlight::highlight),
+                progress_bar: Rc::new(progress::bar),
+                speed: speed::block(parent.blocks.speed.clone()),
+                tab_bar: Rc::new(tabs::tab_bar),
+                surface: surface::block(),
+                text: text::block(),
+                backdrop: Backdrop { draw: Rc::new(backdrop::backdrop), exit: Some(float::CLOSES), draws_tips: true, header_lines: false },
+                divider: Rc::new(divider::divider),
                 page_cut: Some(page_cut::block()),
-                picture: Some(Rc::new(picture::picture)),
+                picture: Rc::new(picture::picture),
                 keys: Some(Rc::new(button::key_chips)),
-                status_dot: Some(ghost::block()),
-                warning_sign: Some(Rc::new(warning::sign)),
-                ..Default::default()
+                status_dot: ghost::block(),
+                warning_sign: warning::block(parent.blocks.warning_sign.clone()),
+                ..parent.blocks
             },
             grounds: Grounds {
                 secondary: Some(surface::tokens(on())),
@@ -197,7 +187,6 @@ impl Style for Thieves {
                 field_margin: field::MARGIN,
                 ..parent.spacing
             },
-            screens: Default::default(),
             power_saving: power_saving(settings.get(POWER_SAVING)),
             pane_motion: SLAP,
             row_motion: Some(SLAM),

@@ -900,7 +900,7 @@ fn move_to_lists_at_most_five_recent_folders_and_other_asks() {
     assert!(rt.file_dialog().is_some(), "Other… asks where");
 }
 
-/// A clashing file's path takes one line, cut as `Ui::path` cuts one, and the
+/// A clashing file's path takes one line, cut as `paths::path` cuts one, and the
 /// whole path on hover (#87); the dialog stays within the window.
 #[test]
 fn a_clashing_path_too_long_for_a_line_is_cut_in_the_middle() {

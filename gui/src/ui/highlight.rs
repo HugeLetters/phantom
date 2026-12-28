@@ -11,10 +11,6 @@
 //! double-click that opens it, its menu, and the handlers that keep its flags. Phantom attaches the
 //! wiring to all the slot returns unless the slot attaches it to a part.
 //!
-//! [`phantom`] is Phantom's own. Today's screens draw their highlights in six colors and four
-//! shapes (the kit doc's §3); until the questions on unifying them are answered, Phantom's slot
-//! draws each [`Place`] as it was drawn before the kit, and every other style reads the shape alone.
-//!
 //! [ADR 0016]: ../../../docs/adr/0016-styles-build-input-blocks.md
 
 use std::cell::RefCell;
@@ -24,7 +20,6 @@ use rune::{BoolHandler, El, PointerHandler, TxHandler, el};
 
 use super::Ui;
 use super::ground::{Ground, marked};
-use super::sheet::{LIT, LIT_OVER};
 use super::wiring::{Attach, Claim, Part, Parts, Tracked as CoreTracked, Wiring};
 
 /// What a highlight is the highlight of.
@@ -38,38 +33,6 @@ pub enum Shape {
     Tab,
     /// One of a few values side by side: a segmented choice, Hex's space.
     Segment,
-}
-
-/// Which of Phantom's screens it is, for Phantom's own slot alone: each still draws its highlight
-/// as it did before the kit, until the questions on unifying them are answered. Every other style
-/// reads [`Shape`] and what it sits on ([`Ui::ground`]), and ignores it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Place {
-    /// The torrent list and the Files list: the table's selected fill, its hover tint easing in.
-    List,
-    /// The folder browser: the table's selected fill on the folder the browser is in, the
-    /// window's hover on the rest.
-    Folders,
-    /// The command palette: its own fill on the highlighted row, no hover of its own (the pointer
-    /// moves the highlight).
-    Palette,
-    /// A menu's rows: the hover color on the lit one ([`HighlightBuilder::lit_by_focus`]), at once, painted by Rune
-    /// with no view built; and on one whose submenu is open ([`HighlightFlags::in_use`]).
-    Menu,
-    /// A clash dialog's "Show all N" list, only to read: a band under the file asked about now, no
-    /// hover.
-    Asked,
-    /// The App icon list: quiet tiles, the accent over what's in use, a tile's hover and press.
-    Icons,
-    /// The App icon list's last tile, "+ Add image…": the window's hover, no fill at rest.
-    IconsAdd,
-    /// A segmented choice: hover and press on the segments; the selection an indicator sliding
-    /// between them.
-    Choice,
-    /// Hex's color space: hover and press on the segments; the selected one filled, no slide.
-    Space,
-    /// The details pane's tabs: the label's ink, an accent line under the selected one.
-    PaneTab,
 }
 
 /// What a highlighted thing is doing now, as the screen and the wiring last saw it.
@@ -96,13 +59,15 @@ pub struct HighlightData<'a> {
     /// What it's found by, and the key of its local state ([`Ui::local`]): unique in the window.
     pub key: &'a str,
     pub shape: Shape,
-    /// Phantom's own place for it ([`Place`]): only Phantom's slot reads it.
-    pub place: Place,
     /// Whether the list selects several at once (⌘ and ⇧ with a click).
     pub several: bool,
     /// Which one it is of its list, from the top, or of its tabs or segments. None in a grid, whose rows aren't read one
     /// under another.
     pub index: Option<usize>,
+    /// It's the place in a grid for one more, which adds it.
+    pub vacant: bool,
+    /// The row the pointer is on takes the focus, and what's lit follows that ([`HighlightBuilder::lit_by_focus`]).
+    pub lit_by_focus: bool,
     /// How far a table's row reaches past its list's left and right edges ([`Ui::table_room`]): its
     /// content's first and last `bleed` points are empty, and a style draws about the box inside.
     /// 0 elsewhere.
@@ -281,9 +246,9 @@ pub struct HighlightBuilder<'u> {
     ui: &'u Ui,
     key: String,
     shape: Shape,
-    place: Place,
     several: bool,
     index: Option<usize>,
+    vacant: bool,
     bleed: f32,
     end_room: f32,
     room: f32,
@@ -311,6 +276,11 @@ impl<'u> HighlightBuilder<'u> {
     /// Which one it is of its list ([`HighlightData::index`]).
     pub fn index(mut self, index: usize) -> Self {
         self.index = Some(index);
+        self
+    }
+    /// It's a grid's place for one more ([`HighlightData::vacant`]).
+    pub fn vacant(mut self) -> Self {
+        self.vacant = true;
         self
     }
     /// A table's row reaching `bleed` points past its list's edges each side ([`HighlightData::bleed`]).
@@ -457,9 +427,10 @@ impl<'u> HighlightBuilder<'u> {
         let data = HighlightData {
             key: &self.key,
             shape: self.shape,
-            place: self.place,
             several: self.several,
             index: self.index,
+            vacant: self.vacant,
+            lit_by_focus: self.lit_by_focus,
             bleed: self.bleed,
             end_room: self.end_room,
             room: self.room,
@@ -476,16 +447,16 @@ impl<'u> HighlightBuilder<'u> {
 }
 
 impl Ui {
-    /// A highlight keyed `key` (unique in the window), of `shape`, at Phantom's `place`:
+    /// A highlight keyed `key` (unique in the window), of `shape`:
     /// give it what the screen knows, then its content ([`HighlightBuilder::build`]).
-    pub fn highlight(&self, key: impl Into<String>, shape: Shape, place: Place) -> HighlightBuilder<'_> {
+    pub fn highlight(&self, key: impl Into<String>, shape: Shape) -> HighlightBuilder<'_> {
         HighlightBuilder {
             ui: self,
             key: key.into(),
             shape,
-            place,
             several: false,
             index: None,
+            vacant: false,
             bleed: 0.0,
             end_room: 0.0,
             room: 0.0,
@@ -510,99 +481,4 @@ impl Ui {
 thread_local! {
     /// Each highlight's key, shape and flags, as each build handed them to its slot.
     pub static HIGHLIGHTS: RefCell<Vec<(String, Shape, HighlightFlags)>> = const { RefCell::new(Vec::new()) };
-}
-
-/// Phantom's highlight: each [`Place`] as it was drawn before the kit. It leaves the wiring to be
-/// attached to all of it, but for a menu's row, whose light Rune paints.
-pub fn phantom(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiring) -> El {
-    let k = &ui.k;
-    let c = &k.c;
-    let f = h.flags;
-    // The one hover every row, item and segment has, eased in and out.
-    let hover = |r: El| {
-        let r = r.hover(ui.colors.row_hover);
-        match k.motion.hover {
-            Some((enter, exit)) => r.token_hover_motion(enter, exit),
-            None => r,
-        }
-    };
-    match h.place {
-        Place::List => {
-            let style = ui.table_style();
-            let mut r = if f.selected { content.fill(style.selected) } else { hover(content) };
-            if h.several && f.focused {
-                r = r.outline(1.0, -1.0, c.border_focus);
-            }
-            r
-        }
-        Place::Folders => {
-            let r = content.radius(k.radius.sm);
-            if f.selected { r.fill(ui.selected_fill()) } else { hover(r) }
-        }
-        Place::Palette => {
-            let r = content.radius(k.radius.sm);
-            // The pointer shows what a click runs; the keys move the pick.
-            if f.selected { r.fill(ui.selected_fill()) } else { hover(r) }
-        }
-        Place::Menu => {
-            let r = content.radius(k.radius.sm);
-            let r = match (f.in_use, f.off) {
-                // At once, as the focus's it takes over from when its submenu opens under the pointer.
-                (true, _) => r.fill(c.hover).motion(rune::Spring::NONE),
-                (false, true) => r,
-                (false, false) => r.focus_highlight(c.hover),
-            };
-            wiring.attach_highlight(r, HighlightAttach { hover: false, ..HighlightAttach::ALL })
-        }
-        Place::Asked => {
-            let r = content.radius(k.radius.sm);
-            // The text's own color, faint: the band shows on a dialog in Dark too.
-            if f.selected { r.fill(c.text_base.alpha(0.09)) } else { r }
-        }
-        Place::IconsAdd => content.radius(k.radius.md).hover(c.hover).focus_ring(2.0, 1.0, c.border_focus),
-        Place::Icons => {
-            // Every row is a quiet tile, so a chip the color of the sheet still stands off it; what's
-            // in use is the accent over the tile, under the row's picture and words.
-            let lit = f.in_use.then(|| {
-                el().key("lit")
-                    .absolute(0.0, 0.0)
-                    .w_full()
-                    .h_full()
-                    .radius(k.radius.md)
-                    .fill(c.border_focus.alpha(LIT))
-                    .paint_order(-1)
-                    .a11y_hidden()
-            });
-            let r = content.radius(k.radius.md).focus_ring(2.0, 1.0, c.border_focus).fill(ui.colors.tile_fill).children(lit);
-            if f.selected {
-                r
-            } else {
-                // Over a filled row the hover stays the accent, a little stronger, so what's in use
-                // still reads under the pointer.
-                let over = if f.in_use { c.border_focus.alpha(LIT_OVER - LIT) } else { ui.colors.tile_hover };
-                let r = r.hover(over).press(ui.colors.row_pressed_over);
-                match k.motion.hover {
-                    Some((enter, exit)) => r.token_hover_motion(enter, exit),
-                    None => r,
-                }
-            }
-        }
-        Place::Choice | Place::Space if h.indicator => content
-            .radius(k.radius.md)
-            .fill(c.bg_base)
-            .box_shadow(rune::Shadow { spread: 0.5, color: c.border_strong, ..Default::default() })
-            .token_motion(k.motion.control),
-        Place::Choice | Place::Space => {
-            let r = content.radius(k.radius.md).focus_ring(2.0, 1.0, c.border_focus);
-            match (f.selected, h.slides) {
-                (false, _) => hover(r).press(ui.colors.row_pressed_over),
-                (true, true) => r,
-                (true, false) => r.fill(c.bg_base).box_shadow(rune::Shadow { spread: 0.5, color: c.border_strong, ..Default::default() }),
-            }
-        }
-        Place::PaneTab => {
-            let mark = el().h(2.0).w_full().radius(1.0).fill(if f.selected { c.text_accent } else { rune::Color::TRANSPARENT });
-            rune::col().h_full().justify_end().gap(ui.spacing.tab_mark_gap).child(content).child(mark)
-        }
-    }
 }

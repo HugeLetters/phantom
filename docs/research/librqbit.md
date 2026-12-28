@@ -9,15 +9,17 @@ updates this file in the same PR. Drop a fact when its workaround goes.
 
 ## Which librqbit
 
-librqbit **9.1.0** plus twenty-three commits, from our fork [HugeLetters/rqbit](https://github.com/HugeLetters/rqbit),
-branch `bitv-on-pause` (on `drive-limits`, on `queue-cursor`, on `torrent-write-in-place`, on `stream-gaps`, on `late-checks`, on `limits-on-tokio`, on `stream-fixes`, on `listener-signals`, on `file-order`, on `stop-waits-for-torrent-write`, on `speed-sampler-parks`, on `torrent-file-atomic`, on `fastresume-mismatch-full-check`, on
-`session-stop-waits`), rev `91f8796263f0881fe2e0b30d567a48e6d329d85e`. The root `Cargo.toml`
+librqbit **9.1.0** plus twenty-four commits, from our fork [HugeLetters/rqbit](https://github.com/HugeLetters/rqbit),
+branch `bitv-on-pause`, which carries them all, rev `91f8796263f0881fe2e0b30d567a48e6d329d85e`. The root `Cargo.toml`
 pins it in `[patch.crates-io]`, and `service/Cargo.toml` pins the same rev twice for `sha1w` (change all three); `service/Cargo.toml` asks for `librqbit = "9.1"` with default features
 off (macOS: `default-tls`; Linux: `rust-tls`, so the build needs no OpenSSL headers). The fork is
-upstream's `v9.1.0` tag (`4309d387`) and twenty-three commits. Cargo takes librqbit's sibling crates (core, dht,
+upstream's `v9.1.0` tag (`4309d387`) and twenty-four commits. Cargo takes librqbit's sibling crates (core, dht,
 peer-protocol, tracker-comms, lsd, upnp, bencode, …) from the same rev.
 
-**Why the fork**, one reason per commit. **`Session::stop`** (PR #503, `84fd7ea9`): upstream's
+Upstream `main` was at [`f23bacdd`](https://github.com/ikatson/rqbit/commit/f23bacdddcc5318caa813418b8eb1b1d7307faaa)
+(3 November 2026), five commits after `v9.1.0`, on 28 December. The issues and PRs named below were all open then.
+
+**Why the fork**, one reason per commit. **`Session::stop`** (Phantom PR #503, `84fd7ea9`): upstream's
 `Session::stop` sleeps a fixed second after cancelling its tasks
 ([rqbit#780](https://github.com/ikatson/rqbit/issues/780)), so every engine stop, quit, settings restart
 and engine test paid it. The fork waits for the tasks instead. **Drop it** when rqbit#780 is fixed
@@ -26,12 +28,13 @@ upstream: bump `librqbit` in `service/Cargo.toml` to the fixed release and remov
 
 **A sampled piece that doesn't match** (#765, `d4ccae1f`): upstream keeps the saved pieces when a piece
 it samples as a torrent resumes has the wrong hash (see *Fastresume* below). The fork checks every
-piece then. Nothing upstream reports it yet; offering it there needs the user's OK. **Drop it** when
-upstream treats a mismatch as broken data.
+piece then. No upstream issue reports it; [rqbit PR #670](https://github.com/ikatson/rqbit/pull/670) and
+[#770](https://github.com/ikatson/rqbit/pull/770) fix it inside larger changes. Offering it there needs the user's OK.
+**Drop it** when upstream treats a mismatch as broken data.
 
 **`<info hash>.torrent` written whole or not at all** (#847, `df1a8529`): upstream truncates it in
 place, then writes it, so a stop aborting an add, or a crash, left it empty (see *The session and
-persistence* below). Not reported upstream; offering it there needs the user's OK. **Drop it** when
+persistence* below). [rqbit PR #787](https://github.com/ikatson/rqbit/pull/787) does the same. **Drop it** when
 upstream writes it atomically.
 
 **The `<hash>.torrent` write is over once its add is** (#773, `2174f59b`): #847's version wrote it on a detached
@@ -49,7 +52,8 @@ stops once both speed windows read 0 from equal snapshots and waits for `fetched
 `uploaded_bytes` to grow (a `Notify` told where they're added), then restamps the windows as if it
 had sampled all along. The speeds and time remaining read the same as before at every moment, up to
 the 100 ms grid's phase; the period and window (5 snapshots, so a speed is the average over the last
-0.5 s) are unchanged. Not offered upstream; that needs the user's OK. **Drop it** when upstream stops
+0.5 s) are unchanged. Not offered upstream; that needs the user's OK.
+[rqbit PR #785](https://github.com/ikatson/rqbit/pull/785) only quiets a log line there. **Drop it** when upstream stops
 sampling idle torrents.
 
 **A settable file order** (#10, `8eb1b3d6`): upstream downloads a torrent's files in name order, a list
@@ -57,12 +61,15 @@ sampling idle torrents.
 `ManagedTorrent::set_file_order` and `file_order`: the order is settable in any state (checking too),
 kept over pause and resume, and replaced at once on a live torrent; a file it doesn't list follows,
 by name, so it orders files and never selects them. Proposed upstream as
-[rqbit#759](https://github.com/ikatson/rqbit/issues/759), unanswered when last looked. **Drop it** when upstream has one.
+[rqbit#759](https://github.com/ikatson/rqbit/issues/759); someone else's
+[rqbit PR #762](https://github.com/ikatson/rqbit/pull/762) implements it. **Drop it** when upstream has one.
 
 **Ports forwarded to the Mac's address now** (#9, `1ba5be69`): upstream's UPnP forwarder finds the Mac's
 address once for each router, so once DHCP gives it another, the router forwards to the old one until a restart.
 The fork asks for it again at each renewal (30 s), and times a request to the router out after 10 s, so one
-cut off by a change of network can't hold up the renewals. Not reported upstream. **Drop it** when upstream does it.
+cut off by a change of network can't hold up the renewals. Not reported upstream.
+[rqbit PR #741](https://github.com/ikatson/rqbit/pull/741) maps again for a new address, inside a large rewrite (from reading
+its diff). **Drop it** when upstream does it.
 
 **Signals that tell whether peers can connect** (#9, `2a221717`): `ListenerOptions::signals` is told each
 connection accepted, with its address, and once per search (60 s) what came of it: a router forwards the port (and
@@ -72,12 +79,10 @@ search couldn't be sent, with the error's kind. Upstream only logs them. Not off
 **Streams that can be relied on** (#126, three commits, and #1134, one). None reported upstream; offering one there needs the
 user's OK. **Drop each** when upstream fixes it.
 
-- **A piece being hashed isn't handed out** (`4693cba3`): upstream takes a piece whose last chunk is in out of
-  `inflight` before it's hashed, and a stream's window asks only that a piece be neither had nor in flight. So
-  another peer was given it, and what it sent went over the piece, unhashed. Selecting a file again
-  while a piece of it was hashed ended the same.
+- **A fault reported privately** (`4693cba3`): its details stay out of here until upstream has fixed it.
 - **A permit per read** (`5cec3d79`): upstream's open stream keeps one of the session's blocking permits (8), which
   every chunk written needs. Eight streams stopped every download.
+  [rqbit PR #777](https://github.com/ikatson/rqbit/pull/777) fixes it too.
 - **A read with the state unlocked** (`63859715`): upstream reads the disk under the torrent's state lock, so a disk
   slow to answer held up a pause, and then `stats()`. Found by the oracle.
 - **A piece that couldn't be read for its hash is got again, and a pause loses no stream's wake** (`96bc7bd7`):
@@ -90,20 +95,24 @@ chunk's bytes. It sleeps on `futures-timer`'s own thread, and wakes all that wai
 ([footprint](footprint.md), finding 6). In the fork's token bucket (`limits.rs`), once it runs out, they
 queue behind one tokio timer, so peers take turns. The same as before: a burst of one second, and a full
 bucket each time a limit is set. A changed limit reaches what already waits too, and one below a chunk a
-second is slow rather than an error. Not offered upstream; that needs the user's OK. **Drop it** when
-upstream waits on tokio.
+second is slow rather than an error. Not offered upstream; that needs the user's OK.
+[rqbit PR #745](https://github.com/ikatson/rqbit/pull/745) also takes turns, handles small limits and wakes waiters on a
+change, but keeps `governor` (from reading its diff). **Drop it** when upstream waits on tokio.
 
 **A check that ends late saves nothing** (#1116, `4a684ce2`): upstream's check, its last read ending only
 after its torrent was removed, saves what it found at the same info hash, over the pieces of that
 torrent added again since; and a sampling that then fails deletes them. Phantom waits for no read a drive
 doesn't answer, so that can be any time later. The fork's check looks first whether it was asked to stop.
-Not offered upstream; that needs the user's OK. **Drop it** when upstream looks too.
+Not offered upstream; that needs the user's OK. [rqbit PR #770](https://github.com/ikatson/rqbit/pull/770) adds stop
+checks, but none right before the save (from reading its diff). **Drop it** when upstream looks too.
 
 **Choosing a piece doesn't walk the file** (#935, `5d59721d`): each time a peer asks for a piece, upstream
 collects every queued piece of every file, testing each piece of each file
 ([footprint](footprint.md), finding 8). The fork stops at the first the peer has, and skips eight
 pieces at a time where none is queued. Same pieces, same order: a test compares it with the walk on random
-files, orders, selections and peers. Not offered upstream; that needs the user's OK. **Drop it** when upstream stops walking.
+files, orders, selections and peers. Not offered upstream; that needs the user's OK.
+[rqbit PR #768](https://github.com/ikatson/rqbit/pull/768) stops at the first match too; ours also skips eight at a time
+(from reading its diff). **Drop it** when upstream stops walking.
 
 **Limits for each drive** (#1135, `498efc79`): upstream does 8 reads and writes at once, and 3
 checks, for all torrents together, and one that a drive never answers keeps its place. Eight on one
@@ -119,7 +128,7 @@ storage and holds it until it returns. Eight reads stuck on a drive that still a
 torrent could be added there, and Phantom's actor, which awaits an add-back, hung with every torrent. The fork's add
 waits for none. A storage whose `init` reads the disk is then limited by nothing as it's added; Phantom's reads none,
 as it opens the files before the add (`service/src/engine/found.rs`). Not offered upstream; that needs the user's
-OK. **Drop it** with #1135's.
+OK. [rqbit PR #777](https://github.com/ikatson/rqbit/pull/777) mentions it for streams only. **Drop it** with #1135's.
 
 **A pause and a stop save the pieces** (#90, four commits: tests `c05dfd9f` and `212200ea`, fixes `56477ae8` and `18f97118`): upstream saves the
 `.bitv` every 16 MiB, on completion and when it drops a torrent, not on a pause, and `Session::stop` only pauses
@@ -130,14 +139,8 @@ save writes nothing, so no late save of a stopped session lands after it. Upstre
 [rqbit PR #754](https://github.com/ikatson/rqbit/pull/754), flushes on pause too, but only queues the write:
 `pause` returns before it's on disk. **Drop it** when upstream saves on pause and waits for the write.
 
-**An accept error of one connection doesn't stop accepting** (#1475, `c86ca284`): upstream's `task_listener` sleeps 10 s
-after any accept error, and on macOS each peer that resets before it's accepted is one (see *The session and
-persistence* below). The fork goes on at once, with a debug line, after `ConnectionAborted`, `ConnectionReset` (Windows)
-and an `InvalidInput` with no OS error, which is mio's (`connection_is_gone` in `listen.rs`). Each has taken a
-connection off the queue, so it can't spin. The OS's own `EINVAL` (the socket doesn't listen, which lasts) and the
-rest, such as too many open files, still stop accepting for 10 s, but handshakes under way go on meanwhile. They also
-no longer wait, once another has failed, for the next connection. Not offered upstream; that needs the user's OK.
-**Drop it** when upstream goes on after such an error.
+**A fault reported privately** (#1475, `c86ca284`): its details stay out of here until upstream has fixed it, and then the
+fork's commit goes too.
 
 **A torrent taken out has its check's save behind it** (#1510, `91f87962`): `4a684ce2` (#1116) had a check ask "was I told to
 stop?" before it saved, but it then wrote `<hash>.bitv.tmp` and renamed it with waits in between. A `Session::delete` in the
@@ -151,7 +154,7 @@ after it. Tests: `engine/tests/overlap.rs`. Not offered upstream; that needs the
 with #1116's, when upstream's delete waits for its check's save.
 
 Source paths below are under `crates/librqbit/src/` at that rev (in
-`~/.cargo/git/checkouts/rqbit-*/8e372bd/` after a build). **Unverified** marks what we couldn't check
+`~/.cargo/git/checkouts/rqbit-*/91f8796/` after a build). **Unverified** marks what we couldn't check
 there. The state of upstream issues and PRs is as of when we last looked, and may have changed.
 
 ## Adding and checking
@@ -286,6 +289,10 @@ there. The state of upstream issues and PRs is as of when we last looked, and ma
   (`take_out` in `engine/actor.rs`, `engine/trash.rs`). Undo needs the `.bitv`, so it is hard-linked
   into a folder kept aside before librqbit deletes it ([ADR 0008](../adr/0008-undo-is-inverse-commands-in-the-service.md),
   `engine/undo.rs`).
+- **With librqbit's own storage, `delete` waits for a read in progress**: it takes the files from the
+  torrent, which locks each one (`take_clone` in `storage/filesystem/opened_file.rs`). A check's later
+  reads then fail, so it ends at about the time of the delete (from reading; upstream `main` too). A
+  storage of one's own, such as Phantom's, decides this for itself.
 - **librqbit's delete drops a `.torrent` copy only for a torrent it has.** One a crash leaves behind
   would pass, at a start, for librqbit having had the next torrent of that hash. *Phantom:*
   `store::forget_librqbits` removes it when a torrent leaves the list (`engine/store.rs`, #334, #336).
@@ -326,14 +333,6 @@ there. The state of upstream issues and PRs is as of when we last looked, and ma
   (`engine/mod.rs`). **Unverified** in the source.
 - **librqbit listens on `[::]`** (IPv4 and IPv6), so the service tests a port on the same address
   (`port_is_free` in `service/src/settings.rs`). **Unverified** in the source.
-- **On macOS, accepting a peer that has already reset fails** (#1475). For a
-  listener on IPv6, as `[::]` is, `accept(2)` there hands out such a connection as a success with no address; mio
-  makes that `InvalidInput` (`to_socket_addr`, 1.2.4 and its master in December 2026), logged as `error accepting TCP: invalid input
-  parameter`. XNU takes the connection off the queue before it looks for its address (`accept_nocancel`, `uipc_syscalls.c`), and gives `EINVAL`
-  only for a socket that doesn't listen. Upstream stops accepting for 10 s after it, and handshakes under way
-  wait too. macOS queues 128 connections, dead ones included: a peer waited 10 s for each dead
-  one ahead of it, and was refused when the queue was full. The fork goes on at once; the line is now at debug. The test:
-  `a_peer_behind_reset_ones_is_served_at_once` (`engine/tests/reset_peers.rs`).
 - **UPnP is a task of the session** (`enable_upnp_port_forwarding`, `session.rs:862`), from the
   `librqbit-upnp` crate (`crates/upnp/src/lib.rs`): an SSDP search on `239.255.255.250:1900` every
   60 s (10 s for answers), then `AddPortMapping` for each router's `WANIPConnection` every 30 s
@@ -392,9 +391,9 @@ Each is described above; this is the list to scan, with what removes it.
 | files download in name order only | the fork's `set_file_order` | rqbit#759 |
 | the UPnP forwarder keeps the address it first had | the fork asks again at each renewal | upstream does |
 | whether peers can connect isn't told | the fork's `ListenerOptions::signals` | upstream has the like |
-| on macOS, a peer that resets before it's accepted stops accepting for 10 s | the fork goes on at once (#1475) | upstream does; a fix in mio alone changes only the error |
+| a fault reported privately | the fork's commit (#1475) | upstream fixes it |
 | a check that ends after its torrent went saves over its successor's pieces | the fork looks whether it was asked to stop, in one step with the save, which a delete waits for (#1116, #1510) | upstream does |
-| a stream's window hands out a piece being hashed; a stream keeps a permit; reads hold the state lock; a piece not read for its hash never completes; a pause can lose a stream's wake | the fork's commits (#126, #1134) | upstream fixes each |
+| a fault reported privately; a stream keeps a permit; reads hold the state lock; a piece not read for its hash never completes; a pause can lose a stream's wake | the fork's commits (#126, #1134) | upstream fixes each |
 | choosing a piece walks every piece of every file | the fork skips those not queued | upstream does |
 | a stream's waiting read never ends, and reads files set Off | `actor/streams.rs` ends it; `lifecycle::streaming` | not expected |
 | reads, writes and checks stuck on one drive use up those of every drive | the fork's `AddTorrentOptions::drive` (#1135) | upstream limits each drive |
@@ -405,8 +404,13 @@ Each is described above; this is the list to scan, with what removes it.
 
 ## Upstream reports
 
-Filed: rqbit#735 (pieces lost at stop), rqbit#773 (pause during a hash check). rqbit#780 (the stop
-sleep) is open upstream; the fork is our fix. The sampled mismatch (#765), the in-place `.torrent` (#847), the idle speed sampling (#928), the forwarder's old address (#9), the streaming faults (#126, #1134), the speed limit's timer (#933), the walk for a piece (#935), the limits for all drives together (#1135) the add that waits for one (#1407), the 10 s without accepting (#1475) and the check saving after its torrent went (#1116, #1510) aren't reported upstream. The `per_file_bytes` races have a reproduction drafted
-for rqbit PR #656, which already fixes both; it hasn't been posted. Post nothing upstream without the
-user's approval.
+Filed: [rqbit#735](https://github.com/ikatson/rqbit/issues/735) (pieces lost at stop),
+[#759](https://github.com/ikatson/rqbit/issues/759) (file order),
+[#773](https://github.com/ikatson/rqbit/issues/773) (pause during a hash check) and
+[#780](https://github.com/ikatson/rqbit/issues/780) (the stop sleep). All four are open, and the fork is our
+fix for #735, #759 and #780. Upstream PRs that cover one of our fixes, in whole or in part, are named beside
+it above. The `per_file_bytes` races have a reproduction drafted for rqbit PR #656, which already fixes
+both; it hasn't been posted. Post nothing upstream without the user's approval: upstream's
+[AI_POLICY.md](https://github.com/ikatson/rqbit/blob/main/AI_POLICY.md) wants AI use disclosed and the text
+reviewed and edited by a person.
 - **Names are decoded by a guessed encoding.** librqbit guesses one for the whole torrent (chardetng) and decodes the folder and file names with it (`validate().name()`, `filename.to_pathbuf()`); a name read as UTF-8 by Phantom named another folder (#1157, item 6). Ask the validated info, never decode the bytes ourselves. A record made before that kept its files in the folder librqbit named at the first add, and in the lossy one after a restart.

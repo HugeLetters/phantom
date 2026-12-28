@@ -67,7 +67,10 @@ fn the_stars_move_fifteen_times_a_second_without_the_view() {
 fn the_stars_stand_still_and_the_window_sleeps() {
     let (mut main, _) = windows(&THIEVES);
     let power = Power::default();
-    main.rt.state.screen.locals.follow_power(power.clone());
+    main.rt.state.screen.locals.follow_power({
+        let power = power.clone();
+        move || power.state()
+    });
     let set_power = |w: &mut Asleep<Phantom>, saving| {
         power.set(|p| p.saving = saving);
         w.handle();
@@ -115,8 +118,9 @@ fn under_reduce_motion_the_stars_are_the_still_picture() {
 fn the_stars_move_in_both_windows_while_either_has_the_keys() {
     let (mut main, mut settings) = windows(&THIEVES);
     let shared = Front::default();
-    main.rt.state.screen.locals.follow_front(shared.clone(), Which::Main);
-    settings.rt.state.locals.follow_front(shared, Which::Settings);
+    let in_front = shared.clone();
+    main.rt.state.screen.locals.follow_front(move |keys| in_front.is_with(Which::Main, keys));
+    settings.rt.state.locals.follow_front(move |keys| shared.is_with(Which::Settings, keys));
     front(&mut settings, true);
     front(&mut main, false);
     assert!(main.pass(1.0) >= 14 && settings.pass(1.0) >= 14, "Settings has the keys");

@@ -108,7 +108,10 @@ pub(super) fn draw(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, picture: &Hal
 
     // The hover's copies; the near one is the focus's while it has it.
     let near = if red_ground { black() } else { red() };
-    let mut back = button::copies(ui, &edge, between(COPIES), amounts, (cyan(), near.mix(cyan(), foc)));
+    let (outline, far) = (edge.clone(), between(COPIES));
+    let copies =
+        button::drifting_layer(ui, amounts, s, s, move |t| button::copies(&outline, far, amounts, t, (cyan(), near.mix(cyan(), foc))));
+    let mut back = Shape::new();
     let focus = foc * (1.0 - e);
     if focus > 0.001 {
         back = back.fill(moved(&edge, between(FOCUS), 3.0), cyan().alpha(focus));
@@ -144,6 +147,7 @@ pub(super) fn draw(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, picture: &Hal
     };
     let drawn = el()
         .size(s, s)
+        .child(copies)
         .child(layer(back, s, s))
         .child(layer(faced, s, s))
         .child(signs.pin(Some(0.0), Some(0.0), None, None).instant_changes().inert());
@@ -163,9 +167,9 @@ fn half_disc(color: Color, s: f32) -> Shape {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::style::ThemeHalf;
     use crate::style::theme::{Appearance, Theme};
     use crate::style::thieves::THIEVES;
-    use crate::style::{Style, ThemeHalf};
     use crate::ui::{CHIP, CHIPS_APART};
 
     fn picture(theme: &Theme, half: Option<Appearance>) -> HalfPicture {
@@ -175,7 +179,7 @@ mod tests {
             Some(Appearance::Dark) => Icon::Dark,
         };
         let halves = half.map_or(Appearance::BOTH.to_vec(), |h| vec![h]);
-        let colors = halves.iter().map(|h| theme.get(*h)).map(|h| h.style.build(&h.settings).tokens.c);
+        let colors = halves.iter().map(|h| theme.get(*h)).map(|h| h.build().tokens.c);
         let (pages, texts) = colors.map(|c| (c.page, c.text_base)).unzip();
         HalfPicture { side: CHIP, glyph, of: PictureOf::Theme, pages, texts, accent: red() }
     }
@@ -231,7 +235,7 @@ mod tests {
     /// Edit… stands right after the ☾ of a theme's row: the look's gap, then the room round a button's slab.
     #[test]
     fn a_card_never_reaches_the_button_beside_it() {
-        let gap = THIEVES.build(&crate::style::setting::Values::defaults(&[])).spacing.s3;
+        let gap = ThemeHalf::defaults(&THIEVES).build().spacing.s3;
         let mut nearest = (f32::MAX, String::new());
         for i in 0..200 {
             let slab = inflate(&button::idle(&format!("preset-{i}-edit"), 60.0, 26.0).0, button::RIM);

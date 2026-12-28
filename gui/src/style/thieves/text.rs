@@ -18,7 +18,7 @@ use crate::ui::{Cut, Figures, Ground, Plain, Role, TextData, TextSize, TextSlot,
 
 /// The block, whole.
 pub fn block() -> TextSlot {
-    TextSlot { draw: Rc::new(draw), measure: Rc::new(measure), plain: Rc::new(plain), whole_titles: true }
+    TextSlot { draw: Rc::new(draw), measure: Rc::new(measure), plain: Rc::new(plain) }
 }
 
 /// A text's look: its size, its line's height, and how it's set.
@@ -39,15 +39,15 @@ enum Kind {
 fn set(ui: &Ui, d: &TextData) -> Set {
     let large = d.size == TextSize::Large;
     let (size, line, kind) = match d.role {
+        // A panel's is a name.
+        Role::Title if ui.ground() == Ground::Panel => (17.0, 22.0, Kind::Ransom(Base::Rounded)),
         Role::Title => (21.0, 26.0, Kind::Ransom(Base::Geometric)),
         Role::Heading if large => (17.0, 22.0, Kind::Ransom(Base::Geometric)),
         Role::Heading | Role::Column => (13.5, 18.0, Kind::Ransom(Base::Geometric)),
-        Role::Name if large => (17.0, 22.0, Kind::Ransom(Base::Rounded)),
         Role::Name => (14.0, 18.0, Kind::Ransom(Base::Rounded)),
         Role::Text if large => (14.5, 19.0, Kind::Plain),
         Role::Text => (13.5, 18.0, Kind::Plain),
-        // A palette row's place and key.
-        Role::Detail if d.quiet && ui.ground() == Ground::Raised => (12.0, 16.0, Kind::Plain),
+        Role::Detail if d.size == TextSize::Small => (12.0, 16.0, Kind::Plain),
         Role::Detail => (13.0, 18.0, Kind::Plain),
         Role::Value => (14.0, 18.0, Kind::Figures),
         Role::Status => (14.0, 18.0, Kind::Capitals),
@@ -206,14 +206,13 @@ fn plate(ui: &Ui, d: &TextData) -> Option<([f32; 2], Plate)> {
     }
 }
 
-/// Whether it's the name of what its panel is about, which lies on an off-white plate. A name typed over
-/// lies on its field instead.
+/// Whether it's a panel's title, which lies on an off-white plate. One typed over lies on its field instead.
 fn titles_a_panel(ui: &Ui, d: &TextData) -> bool {
-    d.role == Role::Name && d.size == TextSize::Large && ui.ground() == Ground::Panel && !d.plain
+    d.role == Role::Title && ui.ground() == Ground::Panel && !d.plain
 }
 
-/// How far that plate reaches past the name each side, and over and under its line. It's drawn there and
-/// takes no room: the name stays where Rename's field, whose frame reaches as far, puts it.
+/// How far that plate reaches past the title each side, and over and under its line. It's drawn there and
+/// takes no room: the title stays where Rename's field, whose frame reaches as far, puts it.
 const NAME_PLATE: [f32; 2] = [12.0, 3.0];
 
 /// How far the strip under a heading on a float reaches past its place each side, and over and under its line: the

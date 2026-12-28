@@ -4,7 +4,7 @@
 //! one line, cut in the middle when long (the whole path in a tooltip), a small Reveal in Finder icon
 //! button at its end (tooltip "Reveal in Finder", accessible label "Reveal <file name> in Finder"); with
 //! more to ask, "Apply to the remaining N" and "Show all N", which unfolds a list of every file with what
-//! was answered so far ([`Ui::file_lines`]); then the buttons ([`DialogButtons`]): Rename… (the default,
+//! was answered so far ([`file_lines`]); then the buttons ([`DialogButtons`]): Rename… (the default,
 //! Return) at the right, Cancel left of it, which skips the whole torrent, as Escape does, and Replace
 //! and Use existing, apart at the far left, each saying what it does only in its tooltip. Return presses
 //! the button with the focus, and the default when none has it. At the smallest window the list gives
@@ -23,11 +23,13 @@ use std::path::Path;
 use client::display;
 use rune::{El, Key, KeyEvent, ScrollSpec, Tx, col, el, row};
 
+use super::file_lines::{FileLine, file_lines};
+use super::sentences::note;
 use crate::model::Phantom;
 use crate::model::moving::{
     Clash, apply_to_rest, cancel, choose, close_name, explain, rename, reveal, show_all, show_in_list, submit_name,
 };
-use crate::ui::{Asks, DialogButtons, FileLine, Icon, Role, Ui};
+use crate::ui::{Asks, DialogButtons, Icon, Role, Ui};
 
 /// What a line's Reveal in Finder button and the gap before it take (the Replace dialog's too).
 pub(super) const REVEAL: f32 = 36.0;
@@ -74,7 +76,7 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
         ui.dialog(asks, content, cancel, |_: &mut Phantom, _: &KeyEvent, _: &mut Tx| false, layer);
         // Over the dialog, under its field.
         if let Some(why) = naming.note() {
-            ui.tooltip_under("clash-name-note", "clash-name-field", why, layer);
+            ui.tooltip_under("clash-name-note", "clash-name-field", note(&why), layer);
         }
         return;
     }
@@ -165,7 +167,7 @@ fn paths(clash: &Clash, ui: &Ui, asks: Asks) -> El {
     };
     let room = ui.dialog_room(asks.window) - REVEAL;
     let lines = files.iter().enumerate().map(|(i, f)| {
-        let path = ui.path(&format!("clash-path-{i}"), f, Some(room), false).shrink().min_w(0.0);
+        let path = super::paths::path(ui, &format!("clash-path-{i}"), f, Some(room), false).shrink().min_w(0.0);
         let name = f.file_name().map_or_else(|| f.display().to_string(), |n| n.to_string_lossy().into_owned());
         let key = format!("clash-reveal-{i}");
         let (tip, explaining) = (key.clone(), ui.clone());
@@ -224,7 +226,7 @@ const PATHS_BESIDE: f32 = 10.0;
 /// The list "Show all N" unfolds.
 fn list(clash: &Clash, ui: &Ui, asks: Asks) -> Option<El> {
     let lines = clash.all.iter().map(|l| FileLine { path: &l.path, below: &l.below, current: l.current, answer: l.answer.as_deref() });
-    clash.show_all.then(|| ui.file_lines("clash-all", lines, asks))
+    clash.show_all.then(|| file_lines(ui, "clash-all", lines, asks))
 }
 
 /// Rename…'s field: Return gives the name, Escape goes back to the choices; a name that isn't taken is

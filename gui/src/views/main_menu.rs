@@ -10,14 +10,14 @@
 //! with the list focused. A click on its button, F10 or a tap of Alt alone opens it; the kit closes
 //! it on Escape or a press outside.
 
-use client::display::Sentence;
 use rune::{El, Key, KeyEvent, Modifier, Tx};
 
+use super::sentences::note;
 use crate::menu::{Event, Menu, Open};
 use crate::menu_bar::{self, Around, Elsewhere, Item, Keys, Own};
 use crate::model::Phantom;
 use crate::overlay::Overlay;
-use crate::ui::{Entry, Icon, Ui};
+use crate::ui::{Entry, Icon, Said, Ui};
 use crate::windows::Which;
 
 /// What the menu bar would be for the main window in front: the band's is the main window's.
@@ -216,7 +216,7 @@ fn own_entry(own: &Own, checked: Option<bool>) -> Entry {
         Some(on) => on.then_some(Icon::Check),
         None => own.icon,
     };
-    choice(&own.id, &own.title, hint, own.enabled, icon, checked, own.why.clone())
+    choice(&own.id, &own.title, hint, own.enabled, icon, checked, own.why.as_ref().map(note))
 }
 
 /// The room after a key hint, so that it ends where a submenu row's arrow does: the arrow's
@@ -233,7 +233,7 @@ fn choice(
     enabled: bool,
     icon: Option<Icon>,
     checked: Option<bool>,
-    why: Option<Sentence>,
+    why: Option<Said>,
 ) -> Entry {
     let hint = hint.map(|h| h + &HINT_END.to_string().repeat(HINT_ROOM));
     let (id, label) = (id.to_owned().into(), label.to_owned());

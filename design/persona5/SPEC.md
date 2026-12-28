@@ -205,6 +205,7 @@ What floats over the page (`gui/src/style/thieves/float.rs`; numbers from the ap
   by up to 1.4, tilted 0.03 rad up to the right, over a hard black shadow 3 off. Black text; a refusal's error sign is
   the only thing red on it. Its words wrap at 340 points, a `.help`'s
   where the window ends; one wider than 400 lies flatter, so its end rises no more than 12.
+  - **Signs** in Phantom's own words (`▸`, `☀`, `☾`) are its icons, as in the rest of its sentences (#1597).
   - **Keys** a tooltip lists are the red chips of a [button's](#buttons) shortcut hint, a quarter larger (the user, 2026-12-27), 6 points after
     their line's words: the command palette's magnifier (a line per key) and Add file…, whose "(⇧⌘A)" they replace.
     A screen reader hears the words, the same as in Phantom.

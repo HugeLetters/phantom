@@ -1,8 +1,7 @@
 //! The notices' blocks (#87): the status bar's notice, a button of the newest's line, a pill with
-//! how many there are and ›; a notice's mark; what its list says; and the popover it opens in,
+//! how many there are and ›; a notice's mark; and the popover it opens in,
 //! attached to the bar by a tail.
 
-use client::display::Sentence;
 use rune::{El, ScrollSpec, col, el, icon, row, text};
 use rune_kit::Placement;
 
@@ -12,7 +11,6 @@ use std::rc::Rc;
 use super::float::{At, Beside, Close, Floating};
 use super::warning::Warns;
 use super::{Float, Icon, Role, Tone, Ui};
-use crate::notice::{Line, Listing};
 
 /// Of the popover's padding (the look's `s5`), what's inside the scrolling body, so a focused
 /// control's ring isn't cut off at its edges; what its pager takes of its height.
@@ -43,12 +41,11 @@ pub struct NoticeParts {
 
 impl Ui {
     /// A button of the status bar's: its notice, keyed `notice`, or another (`key`): the `mark` of the newest's severity
-    /// (none for a receipt), then its `line` (`notice-text`) in the text's own color, cut to `line_room`
-    /// ([`sentence_line`](Self::sentence_line)); the `pill` (`notice-count`), a count tinted by the worst
+    /// (none for a receipt), then its `line` (`notice-text`), one line of text; the `pill` (`notice-count`), a count tinted by the worst
     /// severity; and › (`notice-open`). It fills on hover. A control: Tab reaches it, with the
     /// look's focus ring, and the popover gives focus back to it. The line is a polite live
     /// region: VoiceOver reads a new one out once it's done speaking, and the focus stays put.
-    pub fn notice_button(&self, key: &str, line: &Sentence, line_room: f32, mark: Option<El>, pill: Option<(String, Tone)>) -> El {
+    pub fn notice_button(&self, key: &str, line: El, mark: Option<El>, pill: Option<(String, Tone)>) -> El {
         let k = &self.k;
         let button = row()
             .key(key.to_owned())
@@ -63,11 +60,7 @@ impl Ui {
             .min_w(0.0)
             .shrink()
             .children(mark)
-            .child(
-                self.sentence_line(line, k.ty.text_small, self.tone_color(Tone::Normal), line_room)
-                    .key(format!("{key}-text"))
-                    .live_region(rune::LiveRegion::Polite),
-            )
+            .child(line.key(format!("{key}-text")).live_region(rune::LiveRegion::Polite))
             .children(pill.map(|(count, tone)| self.notice_pill(count, tone)))
             .child(self.sign(Icon::Into, &self.text(Role::Detail, "")).key(format!("{key}-open")));
         super::tab_stop(k.interactive(button))
@@ -95,39 +88,6 @@ impl Ui {
         }
     }
 
-    /// A notice's line in the list: medium weight, in the text's own color (the mark carries the severity), wrapping in `room`.
-    pub fn notice_title(&self, line: &Sentence, room: f32) -> El {
-        self.sentence(line, self.k.ty.text_small_medium, self.tone_color(Tone::Normal), room)
-    }
-
-    /// What a notice's list says under its line: each group (a name with its reason and paths) set
-    /// apart from the next. A name is normal text, a reason muted; a path or a link has a line of
-    /// its own. Every other line wraps in `room`, its paths as [`Ui::sentence`] draws them.
-    pub fn notice_listing(&self, listing: &Listing, room: f32) -> El {
-        let k = &self.k;
-        let line = |l: &Line| match l {
-            Line::Name(t) => self.sentence(t, k.ty.text_small, k.c.text_base, room),
-            Line::Muted(t) => self.sentence(t, k.ty.text_small, k.c.text_muted, room),
-            Line::Path(t) => self.listing_path(t, room),
-        };
-        let groups = listing.groups.iter().map(|group| col().w_full().gap(self.spacing.s1).children(group.iter().map(line)));
-        col().key("notice-listing").w_full().gap(if listing.is_apart() { 6.0 } else { 2.0 }).children(groups)
-    }
-
-    /// A path or a link in a list: a line of its own, cut with "…" when it doesn't fit in `room`, the whole
-    /// of it on the hover. A path is [`Ui::path`]'s; a link is no path, whatever "/" it has: cut in its middle.
-    fn listing_path(&self, path: &str, room: f32) -> El {
-        match std::path::Path::new(path) {
-            path if path.is_absolute() => self.path("notice-path", path, Some(room), false),
-            _ => self.link("notice-path", path, room),
-        }
-    }
-
-    /// How wide the bar's `line` is as a [`notice_button`](Self::notice_button) draws it in `room`.
-    pub fn notice_line_width(&self, line: &Sentence, room: f32) -> f32 {
-        self.sentence_width(line, self.k.ty.text_small, room)
-    }
-
     /// How wide the popover is for a list of notices: as the widest of them needs, within
     /// 320–480 points and no more than 70 % of the `window`'s width; the same on every page.
     pub fn popover_width(&self, needs: impl IntoIterator<Item = f32>, window: f32) -> f32 {
@@ -146,22 +106,16 @@ impl Ui {
         width - (2.0 * sp.s5 + 2.0) - (16.0 + sp.s4) - 2.0
     }
 
-    /// How wide one notice asks the popover to be: its widest line, unwrapped (a path at its real
-    /// width), the mark, ×, and its `buttons` (each label with its hint) beside it, and the
+    /// How wide one notice asks the popover to be: its widest line (its `title` that wide, its `lines` that),
+    /// the mark, ×, and its `buttons` (each label with its hint) beside it, and the
     /// padding and border.
-    pub fn notice_need(&self, line: &Sentence, listing: Option<&Listing>, buttons: &[(String, Option<String>)]) -> f32 {
+    pub fn notice_need(&self, title: f32, lines: impl IntoIterator<Item = f32>, buttons: &[(String, Option<String>)]) -> f32 {
         use rune::text::advance;
         let (k, sp) = (&self.k, &self.spacing);
         // Mark and its gap; × and its gap; the panel's padding and border.
         let (mark, cross, frame) = (16.0 + sp.s4, 8.0 + 24.0, 2.0 * sp.s5 + 2.0);
-        let title = mark + self.sentence_width(line, k.ty.text_small_medium, f32::INFINITY) + cross;
-        // A path counts for its real width; at the popover's widest it wraps.
-        let texts = listing.into_iter().flat_map(Listing::lines).map(|l| {
-            mark + match l {
-                Line::Name(t) | Line::Muted(t) => self.sentence_width(t, k.ty.text_small, f32::INFINITY),
-                Line::Path(t) => self.text(Role::Detail, t).width(),
-            }
-        });
+        let title = mark + title + cross;
+        let texts = lines.into_iter().map(|line| mark + line);
         let row: f32 = buttons
             .iter()
             .map(|(label, hint)| {

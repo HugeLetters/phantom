@@ -17,8 +17,7 @@ use crate::style::{Built, Colors, Spacing, Style, ThemeHalf, begun, styles};
 use crate::ui::highlight::HIGHLIGHTS;
 use crate::ui::wiring::{Attach, BUILT, Flags, PRESSED, TAP, WIRED};
 use crate::ui::{
-    BlockOverrides, Blocks, ButtonData, ButtonWiring, HighlightAttach, HighlightData, HighlightFlags, HighlightWiring, Locals, Shape,
-    Spring, Tokens, Ui,
+    Blocks, ButtonData, ButtonWiring, HighlightAttach, HighlightData, HighlightFlags, HighlightWiring, Locals, Shape, Spring, Tokens, Ui,
 };
 
 /// Where a test's slot puts the wiring.
@@ -132,7 +131,7 @@ fn slot(place: Place) -> crate::ui::blocks::Button {
 fn kit_button<S: 'static>(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
     // rune-kit's text button draws no icon: an icon alone stays Phantom's.
     if b.icon.is_some() && b.label.is_empty() {
-        return crate::ui::button_phantom(ui, b, wiring);
+        return (crate::style::phantom::built(true).blocks.button)(ui, b, wiring);
     }
     let button = rune_kit::Button::new(b.label).disabled(b.flags.disabled).on_press(wiring.on_press::<S>());
     wiring.hand_over(button.build(ui.tokens()))
@@ -153,7 +152,7 @@ fn kit_field(ui: &Ui, d: &crate::ui::FieldData, editor: crate::ui::Editor, wirin
     assert_eq!(wiring.value().is_empty(), d.flags.empty, "the wiring holds the field's text");
     let handlers: KitField = (Rc::new(wiring.on_change::<crate::model::Phantom>()), Rc::new(wiring.on_submit::<crate::model::Phantom>()));
     KIT_FIELDS.with(|f| f.borrow_mut().push((d.key.to_owned(), handlers)));
-    let drawn = (Blocks::phantom(crate::style::phantom::icon).field)(ui, d, editor, wiring);
+    let drawn = (crate::style::phantom::built(true).blocks.field)(ui, d, editor, wiring);
     wiring.hand_over(drawn)
 }
 
@@ -175,31 +174,17 @@ impl Style for KitStyle {
     fn name(&self) -> &'static str {
         "Kit sample"
     }
-    fn parent(&self) -> Option<&'static dyn Style> {
-        Some(&crate::style::phantom::PHANTOM)
-    }
     fn settings(&self) -> &'static [Setting] {
         &[]
     }
-    fn build(&self, _: &Values) -> Built {
+    fn build(&self, _: &Values, parent: crate::style::Parent) -> Built {
+        let parent = parent(false);
         let tokens = rune_kit::Kit::neutral(false);
         Built {
-            grounds: Default::default(),
             colors: Colors::of(&tokens),
-            spacing: Spacing::phantom(),
             tokens,
-            blocks: BlockOverrides {
-                button: Some(Rc::new(kit_button::<crate::model::Phantom>)),
-                field: Some(Rc::new(kit_field)),
-                ..Default::default()
-            },
-            screens: Default::default(),
-            app_icon: "phantom",
-            motion: Default::default(),
-            power_saving: Default::default(),
-            pane_motion: crate::style::phantom::PANE_MOTION,
-            row_motion: Default::default(),
-            resolved: Default::default(),
+            blocks: Blocks { button: Rc::new(kit_button::<crate::model::Phantom>), field: Rc::new(kit_field), ..parent.blocks },
+            ..parent
         }
     }
 }
@@ -228,7 +213,7 @@ fn poll(s: &mut Window, now: f64, tx: &mut Tx) -> bool {
 /// A window with the button drawn by a slot that places its wiring as `place` says.
 fn window(place: Place) -> Runtime<Window> {
     let k = rune_kit::Kit::neutral(true);
-    let blocks = Blocks::phantom(crate::style::phantom::icon).over(&BlockOverrides { button: Some(slot(place)), ..Default::default() });
+    let blocks = Blocks { button: slot(place), ..crate::style::phantom::built(true).blocks };
     let moves = (Default::default(), Default::default(), crate::style::phantom::PANE_MOTION, Default::default());
     let ui = Ui::new(Tokens { kit: k.clone(), colors: Colors::of(&k) }, Default::default(), Spacing::phantom(), blocks, moves);
     let state = Window {
@@ -971,8 +956,7 @@ fn switched_view(s: &Switched, _: &mut rune::Cx<Switched>) -> El {
 #[test]
 fn a_kit_switch_takes_the_wirings_toggle_from_the_mouse_and_space_once_each() {
     let k = rune_kit::Kit::neutral(true);
-    let blocks =
-        Blocks::phantom(crate::style::phantom::icon).over(&BlockOverrides { toggle: Some(Rc::new(kit_switch)), ..Default::default() });
+    let blocks = Blocks { toggle: Rc::new(kit_switch), ..crate::style::phantom::built(true).blocks };
     let moves = (Default::default(), Default::default(), crate::style::phantom::PANE_MOTION, Default::default());
     let ui = Ui::new(Tokens { kit: k.clone(), colors: Colors::of(&k) }, Default::default(), Spacing::phantom(), blocks, moves);
     let mut rt = Runtime::new(
@@ -1346,15 +1330,12 @@ impl Style for OwnRow {
     fn name(&self) -> &'static str {
         "Own row"
     }
-    fn parent(&self) -> Option<&'static dyn Style> {
-        Some(&crate::style::phantom::PHANTOM)
-    }
     fn settings(&self) -> &'static [crate::style::setting::Setting] {
         crate::style::phantom::PHANTOM.settings()
     }
-    fn build(&self, settings: &crate::style::setting::Values) -> crate::style::Built {
-        let mut built = crate::style::phantom::PHANTOM.build(settings);
-        built.blocks.highlight = Some(Rc::new(own_row));
+    fn build(&self, settings: &crate::style::setting::Values, parent: crate::style::Parent) -> crate::style::Built {
+        let mut built = crate::style::phantom::PHANTOM.build(settings, parent);
+        built.blocks.highlight = Rc::new(own_row);
         built
     }
 }
@@ -1437,7 +1418,7 @@ fn phantom_thieves_switch_grows_its_words_without_setting_their_type_anew_or_jum
 }
 
 /// An icon-only button is the kit Button's (`ui.button(..).icon(..)`), so a style draws them all:
-/// rune-kit's icon button is named only by the Button part and by the dialog frame's ×.
+/// rune-kit's icon button is named only by Phantom's drawing of the Button and by its dialog frame's ×.
 #[test]
 fn only_the_button_part_and_the_dialog_frame_build_an_icon_button() {
     fn sources(dir: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
@@ -1452,7 +1433,7 @@ fn only_the_button_part_and_the_dialog_frame_build_an_icon_button() {
     let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut files = Vec::new();
     sources(&src, &mut files);
-    let may = ["ui/button.rs", "ui/surface.rs", "tests/wired.rs"].map(|f| src.join(f));
+    let may = ["style/phantom/button.rs", "style/phantom/surface.rs", "tests/wired.rs"].map(|f| src.join(f));
     for file in files.iter().filter(|f| f.extension().is_some_and(|e| e == "rs") && !may.contains(f)) {
         let source = std::fs::read_to_string(file).expect("a source file");
         assert!(!source.contains("IconButton"), "{}: build it with `ui.button(..).icon(..)`", file.display());

@@ -6,15 +6,20 @@ mod clash;
 pub(crate) mod columns_menu;
 pub(crate) mod details;
 mod empty;
+pub(crate) mod file_lines;
 pub(crate) mod file_menu;
 pub(crate) mod folders;
 pub(crate) mod main_menu;
+pub(crate) mod notices;
 mod open_many;
 pub(crate) mod palette;
 pub(crate) mod pane_motion;
+pub(crate) mod paths;
+mod progress;
 mod replace;
 pub(crate) mod row_menu;
 pub(crate) mod row_motion;
+pub(crate) mod sentences;
 pub mod settings;
 mod space;
 pub mod status_bar;
@@ -128,9 +133,13 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
     cx.zoom(zoom);
     ui.in_room(cx.window_size());
     let mut overlays = Vec::new();
-    // The room the list and the pane share, as last laid out; the window's default size before
-    // the first layout.
-    let [width, room] = cx.layout_size("body").map_or([936.0, 420.0], |[w, h]| [w - 2.0 * sp.margin, h]);
+    // The room the list and the pane share: what the toolbar and the status bar leave of the window. Worked out,
+    // not read as last laid out, which a resize would build the view a second time for.
+    let window = cx.window_size();
+    let status_room = [sp.foot + sp.s4, sp.s5];
+    let status_line = cx.layout_with("status-panel", |[.., h]| h).map_or(sp.status_line, |h| h - status_room[0] - status_room[1]);
+    let status_top = window.1 - status_room[1] - status_line;
+    let [width, room] = [window.0 - 2.0 * sp.margin, status_top - status_room[0] - sp.toolbar - sp.under_toolbar];
     let fitted = table::fitted(s, ui, width);
     let shown: Vec<Column> = fitted.iter().map(|(c, _)| *c).collect();
     s.screen.drawn_columns.borrow_mut().clone_from(&shown);
@@ -165,7 +174,7 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
         }
         // Under a file's Rename… field, the same (#358).
         if let Some(why) = s.placing.rename.as_ref().filter(|r| r.id == torrent.id).and_then(|r| r.note()) {
-            ui.tooltip_under("file-rename-note", details::FILE_RENAME_FIELD, why, &mut overlays);
+            ui.tooltip_under("file-rename-note", details::FILE_RENAME_FIELD, sentences::note(&why), &mut overlays);
         }
     }
     let chosen = s.torrents.iter().position(|t| s.table.cursor() == Some(t.id.to_string().as_str()));
@@ -205,9 +214,9 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
     cx.set_titlebar(crate::ui::titlebar(sp.toolbar, zoom));
     let ends = crate::platform::band::Ends::of(&*s.frame, cx);
     let inset = cx.titlebar_inset();
-    // The band's room, as last laid out (the default window's before the first layout).
+    // The band's room; its buttons as last laid out.
     let band = toolbar::Band {
-        width: cx.layout_size("app").map_or(960.0, |[w, _]| w),
+        width: window.0,
         ends,
         add: cx.layout_size("add-focus").map_or(50.0, |[w, _]| w),
         add_file: cx.layout_size("add-file").map_or(84.0, |[w, _]| w),
@@ -219,18 +228,20 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
     let toolbar = toolbar::toolbar(s, ui, band, menu, &mut overlays);
     // The room above the status bar for its popover, from where it was last drawn: under the
     // toolbar, and under the message by Add while it's shown, which the popover never covers.
-    let under = |key: &str| cx.layout(key).map(|at| at[1] + at[3]);
+    let under = |key: &str| cx.layout_with(key, |[_, y, _, h]| y + h);
     let top = under("toolbar").into_iter().chain(under("add-note-content")).fold(inset, f32::max);
-    let room = cx.layout("totals").map_or(400.0, |totals| totals[1] - (sp.tail + 4.0) - top - sp.s1);
+    // The totals are in the middle of their line.
+    let totals = status_top + (status_line - cx.layout_with("totals", |[.., h]| h).unwrap_or(status_line)) / 2.0;
+    let room = totals - (sp.tail + 4.0) - top - sp.s1;
     let status = ui.status_panel(|ui| {
         let bar = status_bar::status_bar(s, ui, width, room, &mut overlays);
-        row().w_full().px(sp.margin).pt(sp.foot + sp.s4).pb(sp.s5).child(bar)
+        row().key("status-panel").w_full().px(sp.margin).pt(status_room[0]).pb(status_room[1]).child(bar)
     });
     // What a style draws past their boxes: a button's over a panel's, a panel's over the status bar's.
     let page =
         ui.page("app", [toolbar.paint_order(2), body.paint_order(1), status.paint_order(if motion.pushed.is_some() { 2 } else { 0 })]);
     // Last: a menu is modal, and takes what's drawn after it into its own focus.
-    let window = cx.layout("app").map(|at| (at[2], at[3]));
+    let window = Some(window);
     row_menu::overlay(s, ui, window, &mut overlays);
     file_menu::overlay(s, ui, window, &mut overlays);
     columns_menu::overlay(s, ui, window, &shown, &mut overlays);
@@ -290,7 +301,7 @@ fn divider(ui: &Ui, height: f32, [least, most]: [f32; 2], further: [bool; 2]) ->
 /// table's own viewport, as wide as the table, clips the rows as they scroll.
 fn list_panel(ui: &Ui, table: bool, tall: Option<f32>, content: impl FnOnce(&Ui) -> El) -> El {
     let bleed = if table { ui.table_room() } else { 0.0 };
-    let panel = ui.panel("list", PanelPlace::List, bleed > 0.0, |ui| {
+    let panel = ui.panel("list", PanelPlace::Above, bleed > 0.0, |ui| {
         let content = content(ui);
         let content = match tall {
             Some(tall) => content.min_h(tall),

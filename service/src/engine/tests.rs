@@ -3836,6 +3836,30 @@ mod seeding_limits {
         engine.stop().await;
     }
 
+    /// A torrent that only seeds on isn't saved at every size check (#478): only once that's due. An undo brings back all
+    /// the time it seeded, saved or not.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn time_seeded_is_saved_only_when_due() {
+        let dir = temp();
+        let source = complete_torrent(dir.path()).await;
+        let engine = start(dir.path(), Limits { ratio: None, time: None }).await;
+        let id = add(&engine, &dir.path().join("downloads"), source, false).await.unwrap().id;
+        until(&engine, id, &Status::Seeding).await;
+        let saved = || super::super::store::saved_in(&dir.path().join("data")).into_values().next().unwrap().round.seeded;
+        size_checks(&engine, 1).await;
+        let kept = saved();
+        polls(&engine, 2).await;
+        size_checks(&engine, 2).await;
+        let (counted, for_undo) = engine.inspect(move |a| (a.torrents[&id].meter.round, a.torrents[&id].kept().round)).await;
+        assert!(counted.seeded > kept, "it seeded on: {counted:?}, {kept:?} saved");
+        assert_eq!(for_undo, counted);
+        assert_eq!(saved(), kept, "saved before it was due");
+        engine.inspect(|a| a.seeded_kept = None).await;
+        size_checks(&engine, 1).await;
+        assert!(saved() >= counted.seeded, "not saved once due");
+        engine.stop().await;
+    }
+
     /// A leecher on this machine, listening, that a local tracker names to whoever announces:
     /// the engine (which doesn't listen) connects to it and uploads. Its session, the .torrent of
     /// one file, complete in the engine's download dir, and the tracker's gate: it holds the first

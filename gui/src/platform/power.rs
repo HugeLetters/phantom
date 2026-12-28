@@ -4,14 +4,8 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-/// What the system last said.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct State {
-    /// It has a battery and runs on it: the charger isn't connected.
-    pub on_battery: bool,
-    /// Its own power saving is on.
-    pub saving: bool,
-}
+/// What the system last said, as a style saves power by it.
+pub use crate::style::PowerState as State;
 
 /// The latest the system said, one for both windows.
 #[derive(Clone, Default)]

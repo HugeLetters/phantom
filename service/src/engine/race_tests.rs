@@ -224,7 +224,7 @@ type Adds = Arc<Mutex<Vec<Gates>>>;
 /// The packs' destinations, shared with librqbit creating the files.
 #[derive(Default)]
 struct Destinations {
-    /// Each pack's destination is unavailable.
+    /// One of each pack's two destinations is unavailable: `gone_from` says which.
     unavailable: [bool; PACKS],
     /// The pack's destination goes the next time librqbit creates its files: during `init` or
     /// before.
@@ -637,9 +637,14 @@ impl Sut {
         if self.elsewhere.contains(&id) { elsewhere(self.dir.path(), pack) } else { destination(self.dir.path(), pack) }
     }
 
+    /// The pack's destination now ([`Sut::here`]) is the one of its two that went.
+    fn gone(&self, pack: usize, disk: &Destinations) -> bool {
+        disk.gone_from[pack].as_ref() == Some(&self.here(pack))
+    }
+
     /// The pack's own folder, where its destination is now, or where it went.
     fn folder_of(&self, pack: usize, disk: &Destinations) -> std::path::PathBuf {
-        let root = if disk.unavailable[pack] { moved_away(self.dir.path(), pack) } else { self.here(pack) };
+        let root = if self.gone(pack, disk) { moved_away(self.dir.path(), pack) } else { self.here(pack) };
         root.join(format!("pack{pack}"))
     }
 
@@ -1349,7 +1354,7 @@ impl Sut {
     /// The pack's torrent was removed or deleted: it left the list, but for a Delete refused, as
     /// for a torrent with info whose destination is unavailable.
     fn removed(&mut self, pack: usize, delete: bool, disk: &Destinations) {
-        let refused = delete && disk.unavailable[pack] && self.model.get(&pack).is_some_and(|&(_, stage, _)| stage == Stage::Told);
+        let refused = delete && self.gone(pack, disk) && self.model.get(&pack).is_some_and(|&(_, stage, _)| stage == Stage::Told);
         if !refused && let Some((id, stage, _)) = self.model.remove(&pack) {
             self.left.entry(pack).or_default().push((id, stage == Stage::Told));
         }
@@ -2294,4 +2299,36 @@ fn an_add_while_its_torrents_move_waits_is_answered_once_the_move_ends() {
     run(&[&held[..], &[MoveEnds]].concat());
     run(&[&held[..], &[Remove { pack: 0, delete: false }]].concat());
     run(&[&held[..], &[Remove { pack: 0, delete: true }, Undo { held: false }]].concat());
+}
+
+/// #773 (`cc bc537867…`): a torrent moved, then removed, and its pack's first destination goes: the Undo brings
+/// the torrent back where it had moved to, which is still there, and it downloads there. The test counted its
+/// bytes in the destination that went.
+#[test]
+fn a_moved_torrent_brought_back_downloads_while_the_destination_it_left_is_gone() {
+    run(&[
+        Step::Add { pack: 0, paused: false },
+        Step::Pause { pack: 0 },
+        Step::Arrive { pack: 0 },
+        Step::Move { pack: 0, held: false, copies: false },
+        Step::Remove { pack: 0, delete: false },
+        Step::DestinationGone { pack: 0 },
+        Step::Undo { held: false },
+        Step::Resume { pack: 0 },
+        Step::Arrive { pack: 0 },
+    ]);
+}
+
+/// The same, then deleted: its own destination is there, so the Delete goes through. The test took it for refused.
+#[test]
+fn a_moved_torrent_brought_back_is_deleted_while_the_destination_it_left_is_gone() {
+    run(&[
+        Step::Add { pack: 0, paused: false },
+        Step::Arrive { pack: 0 },
+        Step::Move { pack: 0, held: false, copies: false },
+        Step::Remove { pack: 0, delete: false },
+        Step::DestinationGone { pack: 0 },
+        Step::Undo { held: false },
+        Step::Remove { pack: 0, delete: true },
+    ]);
 }

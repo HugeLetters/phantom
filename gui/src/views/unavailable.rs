@@ -3,10 +3,14 @@
 //! about it as a button. The app doesn't know what the service holds then, so it says no "No torrents".
 
 use client::display::connection;
-use rune::El;
+use rune::{Align, El};
 
+use super::sentences::muted_sentence;
 use crate::service::Connection;
 use crate::ui::Ui;
+
+/// The widest what's under the state gets, which the smallest window has room for.
+const HINT_WIDTH: f32 = 420.0;
 
 /// Whether the service is connected: the list, the pane and the toolbar are live.
 pub fn connected(s: &crate::model::Phantom) -> bool {
@@ -20,7 +24,8 @@ pub fn state(s: &crate::model::Phantom, ui: &Ui) -> El {
         Connection::Outdated => connection::outdated_hint().into(),
         _ => connection::connection_why(&s.connection).unwrap_or_else(|| connection::waiting().into()),
     };
-    ui.unavailable_state(connection::connection(&s.connection), &hint, action(s, ui)).key("unavailable")
+    let hint = muted_sentence(ui, &hint, HINT_WIDTH).max_w(HINT_WIDTH).align(Align::Center);
+    ui.unavailable_state(connection::connection(&s.connection), hint, action(s, ui)).key("unavailable")
 }
 
 /// The button the state offers: Show log reveals the service's log; Try again connects anew once
