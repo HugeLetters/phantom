@@ -69,7 +69,7 @@ pub enum Emphasis {
     /// Text only: Phantom's has a fill only under the pointer. `muted`: in the muted text color,
     /// for what shouldn't draw the eye (Dismiss all).
     Quiet { muted: bool },
-    /// It puts something of the person's in the Trash. Phantom's looks as any other button.
+    /// It takes something of the person's away: a file to the Trash, a saved theme. Phantom's looks as any other button.
     Destructive,
 }
 
@@ -198,7 +198,7 @@ impl Button<'_> {
         self
     }
 
-    /// It puts something of the person's in the Trash (Replace).
+    /// It takes something of the person's away (Replace, a saved theme's Delete): [`Emphasis::Destructive`].
     pub fn destructive(mut self) -> Self {
         self.destructive = true;
         self
