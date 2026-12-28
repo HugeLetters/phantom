@@ -84,7 +84,7 @@ pub fn view(s: &SettingsWindow, cx: &mut Cx<SettingsWindow>) -> El {
     ui.in_room(cx.window_size());
     cx.set_titlebar(crate::ui::titlebar(crate::ui::HEADER, zoom));
     // Only a look that cuts the page off round its tabs asks where they are.
-    let tabs = ui.cuts_page().then(|| cx.layout_with("settings-tabs", |[x, _, w, _]| [x, x + w])).flatten();
+    let tabs = ui.cuts_page().then(|| cx.layout("settings-tabs")).flatten();
     let room = PageRoom { window: cx.window_size().into(), tabs };
     let Some(sheet) = &s.sheet else {
         return ui.root(ui.window_page("settings", "Settings", el(), None, room, |_: &mut SettingsWindow| {}), Vec::new());
