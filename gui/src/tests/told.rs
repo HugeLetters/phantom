@@ -12,11 +12,11 @@ use crate::scenes::{MAIN, SETTINGS};
 use crate::style::phantom::PHANTOM;
 use crate::style::setting::Values;
 use crate::style::thieves::THIEVES;
-use crate::style::{AppStyle, Built, Look, Style, ThemeHalf};
+use crate::style::{AppStyle, Built, Style, ThemeHalf};
 use crate::ui::wiring::WIRED;
 use crate::ui::{
-    Backdrop, BackdropData, Backing, ButtonData, ButtonWiring, Float, Ground, HighlightData, HighlightWiring, PaletteParts, PictureData,
-    ScrimData, Shape, Size, StatusData, StatusDot, Surface, Ui,
+    Backdrop, BackdropData, Backing, ButtonData, ButtonWiring, Float, HighlightData, HighlightWiring, PaletteParts, PictureData, ScrimData,
+    Shape, Size, StatusData, StatusDot, Surface, Ui,
 };
 
 /// A table row's own button and one in a line of text are no Tab stops, and a row's has a little room round it,
