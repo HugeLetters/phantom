@@ -116,26 +116,21 @@ fn poster(ui: &Ui, key: &str) -> El {
     poster
 }
 
-/// The status bar's black in its box, which ends at the window's sides and foot: a slab whose top steps up
-/// a third of the way along, on a slant, in the panels' rim.
+/// The status bar's black in its box, which ends at the window's sides and foot: a slab in the panels' rim, whose top
+/// falls from left to right.
 fn foot(w: f32, h: f32) -> Shape {
     let [rim, edge] = FOOT_RIM;
     [(edge, black()), (rim, paper()), (0.0, black())]
         .into_iter()
-        .fold(Shape::new(), |shape, (up, color)| slabs(w, h, up).into_iter().fold(shape, |shape, slab| shape.cut(slab.to_vec(), color)))
+        .fold(Shape::new(), |shape, (up, color)| shape.cut(foot_slab(w, h, up).to_vec(), color))
 }
 
-/// Its two pieces, `up` over the black, since a step in one outline isn't convex. Their tops are so far in from the
-/// box's that the edge of the panel above it doesn't hide the rim. They're measured up from the foot, by the box's
-/// height in whole points: at 110 % zoom it's drawn a hair off that, which mustn't blur their edge.
-///
-/// The upper piece grows to the left as well as up, so the rim goes up the step's side in one line.
-fn slabs(w: f32, h: f32, up: f32) -> [[[f32; 2]; 4]; 2] {
+/// [`foot`]'s black, its top `up` higher. The top is so far in from the box's that the edge of the panel above it
+/// doesn't hide the rim. It's measured up from the foot, by the box's height in whole points: at 110 % zoom it's drawn
+/// a hair off that, which mustn't blur its edge.
+fn foot_slab(w: f32, h: f32, up: f32) -> [[f32; 2]; 4] {
     let at = |down: f32| h - (h.round() - down) - up;
-    // Where the lower piece ends, and how far across the upper one's side goes for each point down, to the foot.
-    let (step, lean) = (w * 0.305 + 1.5, 0.6);
-    let side = [step - up, step - lean * (h.round() - 9.0) - up];
-    [[[0.0, at(14.0)], [step, at(14.0)], [step, h], [0.0, h]], [[side[0], at(9.0)], [w, at(12.0)], [w, h], [side[1], h]]]
+    [[0.0, at(9.0)], [w, at(14.0)], [w, h], [0.0, h]]
 }
 
 /// A pane's paper over its `w` × `h` box. The black reaches past both sides by [`BLACK`] at least; the list's top
@@ -300,30 +295,13 @@ mod tests {
     #[test]
     fn the_status_bars_black_is_drawn_to_its_height() {
         for w in [640.0, 1600.0] {
-            let [low, tall] = [46.0, 70.0].map(|h| slabs(w, h, 0.0));
-            for (low, tall) in low.iter().zip(&tall) {
-                assert_eq!(low[..2], tall[..2]);
-                assert!(tall[2..].iter().all(|p| p[1] == 70.0));
-                assert!(tall[..2].iter().all(|p| p[1] < FOOT), "{tall:?}");
-            }
+            let [low, tall] = [46.0, 70.0].map(|h| foot_slab(w, h, 0.0));
+            assert_eq!(low[..2], tall[..2]);
+            assert!(tall[2..].iter().all(|p| p[1] == 70.0));
+            assert!(tall[..2].iter().all(|p| p[1] < FOOT), "{tall:?}");
             // A hair taller, it's as far from the foot as it was.
-            let more = slabs(w, 46.25, 0.0);
-            assert!(low.as_flattened().iter().zip(more.as_flattened()).all(|(low, more)| more[1] == low[1] + 0.25));
-        }
-    }
-
-    /// The status bar's off-white goes up its step in one piece, at any width: from each point across to the next,
-    /// what shows of it overlaps.
-    #[test]
-    fn the_status_bars_rim_is_one_line() {
-        for w in [640.0, 960.0, 2560.0] {
-            // From the highest paper at `x` down to the highest black on it.
-            let shows =
-                |x: f32| [FOOT_RIM[0], 0.0].map(|up| slabs(w, 46.0, up).iter().map(|q| crossings(q, 0, x)[0]).fold(f32::MAX, f32::min));
-            for x in (1..w as u32 * 4 - 1).map(|i| i as f32 / 4.0) {
-                let ([top, foot], [next_top, next_foot]) = (shows(x), shows(x + 0.25));
-                assert!(foot.min(next_foot) - top.max(next_top) >= 1.5, "{w} wide: torn at {x}");
-            }
+            let more = foot_slab(w, 46.25, 0.0);
+            assert!(low.iter().zip(&more).all(|(low, more)| more[1] == low[1] + 0.25));
         }
     }
 
