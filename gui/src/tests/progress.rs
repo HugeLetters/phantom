@@ -9,10 +9,11 @@ use rune::Runtime;
 use super::asleep::Asleep;
 use super::{FRAME, MIB, app, torrent, wait};
 use crate::model::Phantom;
+use crate::model::layout::Column;
 use crate::service::MemoryService;
 use crate::style::setting::Values;
 use crate::style::theme::Appearance;
-use crate::style::thieves::{SHUTTER, THIEVES};
+use crate::style::thieves::{FINISH, SHUTTER, THIEVES};
 use crate::style::{Style, ThemeHalf, begun, styles};
 
 fn every_style() -> impl Iterator<Item = &'static dyn Style> {
@@ -291,4 +292,161 @@ fn a_new_statuss_number_takes_its_colour_at_once() {
     let first = number_box(&mut rt, "??");
     wait(&mut rt, 1.0);
     assert!(number_box(&mut rt, "??") == first, "red from its first frame");
+}
+
+/// The list in Phantom Thieves, its one torrent all there, standing at `status`.
+fn full(status: Status) -> Runtime<Phantom> {
+    let content = half().map(|c| proto::Content { progress_bytes: Some(c.size_bytes), ..c });
+    let t = proto::TorrentInfo { content, status: Status::Paused, download_bytes_per_sec: 0, ..torrent(7, "Seven") };
+    let mut rt = app(MemoryService::new().with_torrents(vec![t]));
+    in_style(&mut rt, &THIEVES);
+    wait(&mut rt, 0.5);
+    rt.update(|s, _| s.torrents[0].status = status);
+    wait(&mut rt, 1.0);
+    rt
+}
+
+fn done() -> Status {
+    Status::Done { reached: None }
+}
+
+/// What's cut into the bar, along the middle of each row of chequers: how many dark pixels there are
+/// between the white's ends, how far before the bar's right end the leftmost is, in points, the colour of
+/// a square's middle, and how long the white is along the top row.
+struct Chequers {
+    dark: usize,
+    from: f32,
+    color: Option<[u8; 3]>,
+    white: f32,
+}
+
+fn chequers(rt: &mut Runtime<Phantom>) -> Chequers {
+    let bar = rt.elements().into_iter().find(|e| !e.exiting && e.key.as_deref() == Some("progress-bar")).expect("a bar");
+    let [x, y, w, _] = bar.rect;
+    let image = rt.capture_subtree_pixels("app").expect("the window draws on the CPU");
+    let (width, bytes) = (image.size().0 as usize, image.rgba());
+    let px = |v: f32| (v * 2.0).round() as usize;
+    let mut found = Chequers { dark: 0, from: 0.0, color: None, white: 0.0 };
+    // The bar is 2.5 points down its element, and a row of chequers 4 high.
+    for (row, line) in [4.5, 8.5, 12.5].into_iter().enumerate() {
+        let at = px(y + line);
+        let pixel = |col: usize| &bytes[(at * width + col) * 4..][..3];
+        // Green tells paper from both black and red.
+        let light: Vec<usize> = (px(x - 9.0)..px(x + w + 6.0)).filter(|&c| pixel(c)[1] > 128).collect();
+        let (Some(&first), Some(&last)) = (light.first(), light.last()) else { continue };
+        if row == 0 {
+            found.white = (last - first) as f32 / 2.0;
+        }
+        for col in (first..last).filter(|&c| pixel(c)[1] <= 128) {
+            found.dark += 1;
+            found.from = found.from.max(x + w - col as f32 / 2.0);
+            if pixel(col - 2)[1] <= 128 && pixel(col + 2)[1] <= 128 {
+                let p = pixel(col);
+                found.color = Some([p[0], p[1], p[2]]);
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn only_a_full_done_bar_ends_in_chequers() {
+    let finish = chequers(&mut full(done()));
+    // Squares of 4 points, two in each of three rows within the white.
+    assert!((36..=56).contains(&finish.dark) && finish.from < 18.0, "{} dark from {}", finish.dark, finish.from);
+    assert!(has(&full(done()), "100%"), "the number stays");
+    // Waiting to move keeps Downloading's full bar, with no squares.
+    let mut waiting = full(Status::WaitingToMove { reached: None });
+    assert!(pixels(&mut waiting, "progress-bar") != pixels(&mut full(done()), "progress-bar"));
+}
+
+#[test]
+fn the_chequers_keep_their_size_and_only_the_white_stretches() {
+    let at = |width: f32| {
+        let mut rt = full(done());
+        rt.update(|s, _| {
+            s.prefs.resize_to(Column::Progress, width, None);
+            s.prefs.end_resize(false);
+        });
+        wait(&mut rt, 1.0);
+        chequers(&mut rt)
+    };
+    let (narrow, wide) = (at(110.0), at(260.0));
+    assert!(wide.white > narrow.white + 100.0, "{} then {}", narrow.white, wide.white);
+    assert!(narrow.dark.abs_diff(wide.dark) <= 4, "{} then {} dark", narrow.dark, wide.dark);
+    assert!((narrow.from - wide.from).abs() <= 0.5, "{} then {} from the end", narrow.from, wide.from);
+}
+
+#[test]
+fn on_a_selected_row_the_squares_are_red() {
+    let mut rt = full(done());
+    let [r, ..] = chequers(&mut rt).color.expect("a square");
+    assert!(r < 40, "black at rest: {r}");
+    rt.update(|s, _| s.table.select("7"));
+    wait(&mut rt, 1.0);
+    let [r, g, _] = chequers(&mut rt).color.expect("a square");
+    assert!(r > 180 && g < 40, "red on the band: {r}, {g}");
+}
+
+#[test]
+fn a_done_bar_is_heard_as_a_full_one() {
+    // What a screen reader is told of the bar: all but where it is, which the Status column's words move.
+    fn find(node: &rune::rune_json::Value) -> Option<String> {
+        if node["key"] == "progress-bar" {
+            let children = node["children"].as_array().map_or(0, |c| c.len());
+            let [role, value, range] = ["role", "value", "range"].map(|k| node[k].to_string());
+            return Some(format!("{role} {value} {range}, {children} under it"));
+        }
+        node["children"].as_array()?.iter().find_map(find)
+    }
+    let heard = |status: Status| find(&full(status).accessibility_json()).expect("the bar is heard");
+    let done = heard(done());
+    assert!(done.contains("100%"), "{done}");
+    assert_eq!(done, heard(Status::WaitingToMove { reached: None }));
+}
+
+#[test]
+fn a_row_first_shown_done_draws_no_frame() {
+    let content = half().map(|c| proto::Content { progress_bytes: Some(c.size_bytes), ..c });
+    let t = proto::TorrentInfo { content, status: done(), download_bytes_per_sec: 0, ..torrent(7, "Seven") };
+    let mut rt = app(MemoryService::new().with_torrents(vec![t]));
+    in_style(&mut rt, &THIEVES);
+    wait(&mut rt, 1.0);
+    let first = pixels(&mut rt, "progress-bar");
+    let mut window = asleep(rt);
+    assert_eq!(window.pass(2.0), 0);
+    assert!(pixels(&mut window.rt, "progress-bar") == first && first == pixels(&mut full(done()), "progress-bar"));
+}
+
+#[test]
+fn the_change_to_done_runs_once_and_ends_at_the_finish_line() {
+    for from in [Status::Downloading, Status::Paused, Status::Seeding] {
+        let mut window = asleep(full(from.clone()));
+        window.pass(1.0);
+        becomes(&mut window, done());
+        window.pass(0.05);
+        let coming = pixels(&mut window.rt, "progress-bar");
+        let frames = window.pass(1.0);
+        let whole = ((FINISH - 0.05) / FRAME) as usize;
+        assert!((whole - 2..=whole + 12).contains(&frames), "{from:?}: {frames} frames of {whole}");
+        let come = pixels(&mut window.rt, "progress-bar");
+        assert!(coming != come, "{from:?}: on its way");
+        assert!(come == pixels(&mut full(done()), "progress-bar"), "{from:?}: as it stands");
+        // The next report says Done still.
+        becomes(&mut window, done());
+        window.pass(0.1);
+        assert!(pixels(&mut window.rt, "progress-bar") == come, "{from:?}: once");
+        assert_eq!(window.pass(1.0), 0, "{from:?}: at rest");
+    }
+}
+
+#[test]
+fn under_reduce_motion_the_finish_bar_is_simply_there() {
+    let mut rt = full(Status::Seeding);
+    rt.set_system_reduced_motion(true);
+    wait(&mut rt, 0.5);
+    rt.update(|s, _| s.torrents[0].status = done());
+    rt.frame(FRAME);
+    let first = pixels(&mut rt, "progress-bar");
+    assert!(first == pixels(&mut full(done()), "progress-bar"), "from the first frame");
 }

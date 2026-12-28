@@ -63,12 +63,13 @@ from wherever the element is, and no transition is written for a pair of states.
 
 #### Which bar a status takes
 
-Six designs; no status has a bar of its own. A bar standing still is the same drawing with its
-animation stopped.
+Six designs; no status has a bar of its own, but Done in Phantom Thieves
+([its finish line](#progress-bars), the user, 2026-12-27). Elsewhere a full Done takes Downloading's,
+standing still. A bar standing still is the same drawing with its animation stopped.
 
 | bar | running | standing still |
 |---|---|---|
-| Downloading | Downloading, Moving (what's copied) | Done (full), Waiting to move |
+| Downloading | Downloading, Moving (what's copied) | Done (not full), Waiting to move |
 | Seeding | Seeding | |
 | Checking | Checking | |
 | Paused | | Paused |
@@ -88,7 +89,8 @@ exception.
 switches when the new bar shows. Neither has an effect of its own.
 
 - **Phantom Thieves:** a shutter on the bar only: the old bar closes to a line (0.16 s), the new
-  one opens from it (0.16 s), evenly. The number switches at the line. The open shutter is just the
+  one opens from it (0.16 s), evenly. The number switches at the line. A change to Done has no
+  shutter ([Progress bars](#progress-bars)). The open shutter is just the
   bar and its shadow, not the row's height, so it moves from its first frame.
 - **Jose's shop:** a crossfade on one track, which stays as it is: the old fill fades out (1 − k²)
   while the new one fades in (1 − (1 − k)²), so the two never thin out half way. The number
@@ -506,6 +508,18 @@ runs past the end at 100 and is cut flush by the track's edge, so 100 lines up w
 | Paused | frozen grey blocks (`#9a9a9a`) |
 | Fetching | a paper shard sliding to and fro over the whole bar; with progress, a pale paper fill (55%) under it |
 | Error | a torn red edge with a bolt just past it, the bar twitching now and then; near the end the edge stops 20 points short and the bolt itself stretches right until the red fills the bar |
+| Done | no track and no fill: the finish line below |
+
+**Done ends in a finish line** (the user, 2026-12-27, version C of round 4): the whole bar is white, with no
+track and no shadow, and three rows of chequers, squares of 4 points, lie against its right end, leaning
+with it. The dark squares are black, and red on a selected row. A wider or narrower column stretches the
+white alone. Only the status Done has it, on a torrent or a file that's all there; an Off file keeps its
+grey bar. To a screen reader it's the full bar.
+
+- **At rest** it stands still, and a row that's already Done when first shown is simply so.
+- **The change to Done (0.42 s):** the white bar comes from the left, fast and then slowing, over the old one;
+  the chequers show as it reaches them. The new number shows at once. Under Reduce Motion the bar is
+  simply there. A change from Done is the shutter's.
 
 ### Dialog
 
