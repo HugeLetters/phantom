@@ -3070,10 +3070,11 @@ impl Torrent {
     /// Off lands in it, and rule 6 doesn't take that for a change by hand.
     pub(super) fn written(&self) -> super::held::Written {
         let Some(handle) = self.lib.torrent() else { return Default::default() };
-        let normal = self.record.normal();
         let count = self.record.info.as_ref().map_or(0, |info| info.files.len());
-        let off: BTreeSet<usize> = (0..count).filter(|i| !normal.contains(i) && !self.record.stubs.contains(i)).collect();
-        handle.written(&normal, &off)
+        // A stub is written as a file it gets is, a part of it at a time.
+        let writes: BTreeSet<usize> = self.record.normal().into_iter().chain(self.record.stubs.iter().copied()).collect();
+        let off: BTreeSet<usize> = (0..count).filter(|i| !writes.contains(i)).collect();
+        handle.written(&writes, &off)
     }
 
     /// Puts what librqbit has of each file in its record, in bytes, if it says. Saved as it's learnt, not
