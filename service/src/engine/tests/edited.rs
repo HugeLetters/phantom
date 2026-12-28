@@ -288,6 +288,78 @@ async fn a_file_that_keeps_changing_is_checked_in_full_and_a_remove_runs() {
     engine.stop().await;
 }
 
+/// Files that a person cuts short as Phantom reads them again, unasked, are shorter than what was had of them: they're the
+/// person's (rule 2), and stay as they left them. Each read them as not downloaded yet, and downloaded over them (#1642).
+async fn left_as_cut(engine: Engine, id: u64, paths: &[PathBuf]) {
+    until(&engine, id, |s| matches!(s, Status::FilesDontMatch | Status::Downloading | Status::Seeding)).await;
+    settled(&engine).await;
+    let status = find(&engine, id).await.status;
+    let lens: Vec<usize> = paths.iter().map(|p| std::fs::read(p).unwrap().len()).collect();
+    assert_eq!((status, lens), (Status::FilesDontMatch, vec![3; paths.len()]));
+    engine.stop().await;
+}
+
+fn cut(path: &Path) {
+    std::fs::OpenOptions::new().write(true).open(path).unwrap().set_len(3).unwrap();
+}
+
+/// As its edited pieces are checked again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_cut_as_it_is_checked_again_is_left_as_it_is() {
+    let dir = temp();
+    let gate = Arc::new(super::super::files::Gate::default());
+    let _opens = Opens(gate.clone());
+    let CheckedAgain { engine, id, rechecks } = checked_again(dir.path(), &gate, edit).await;
+    let path = file(dir.path(), "a.bin");
+    cut(&path);
+    rechecks.0.hold(false);
+    gate.hold(false);
+    left_as_cut(engine, id, &[path]).await;
+}
+
+/// The second time they are, as the file changed the first time too: the torrent is checked in full then.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_cut_as_it_is_checked_a_second_time_is_left_as_it_is() {
+    let dir = temp();
+    let gate = Arc::new(super::super::files::Gate::default());
+    let _opens = Opens(gate.clone());
+    let CheckedAgain { engine, id, rechecks: first } = checked_again(dir.path(), &gate, edit).await;
+    let path = file(dir.path(), "a.bin");
+    let second = Opens(Arc::new(super::super::files::Gate::default()));
+    second.0.hold(true);
+    let next = second.0.clone();
+    engine.inspect(move |a| a.hooks.rechecks = next).await;
+    let later = std::time::SystemTime::now() + Duration::from_secs(1);
+    std::fs::OpenOptions::new().write(true).open(&path).unwrap().set_modified(later).unwrap();
+    first.0.hold(false);
+    checked_again_held(&second).await;
+    cut(&path);
+    second.0.hold(false);
+    gate.hold(false);
+    left_as_cut(engine, id, &[path]).await;
+}
+
+/// As librqbit samples the pieces it's given back, no file changed before that: it checks in full by itself then.
+#[tokio::test(flavor = "multi_thread")]
+async fn files_cut_as_librqbit_samples_their_pieces_are_left_as_they_are() {
+    let dir = temp();
+    let gate = Arc::new(super::super::files::Gate::default());
+    let _opens = Opens(gate.clone());
+    let (engine, id) = seeding(dir.path(), &gate).await;
+    settled(&engine).await;
+    let destination = dir.path().join("downloads");
+    take_away(&destination);
+    until(&engine, id, |s| matches!(s, Status::DestinationUnavailable { .. })).await;
+    gate.hold(true);
+    bring_back(&destination);
+    assert!(eventually(10, || gate.waiting()).await, "it samples them");
+    // Whichever pieces it samples.
+    let paths = ["a.bin", "b.bin", "c.bin"].map(|name| file(dir.path(), name));
+    paths.iter().for_each(|path| cut(path));
+    gate.hold(false);
+    left_as_cut(engine, id, &paths).await;
+}
+
 /// A stop, or a crash, while a file is checked again waits for none of it and keeps none of it: the next
 /// start finds the file edited, and checks the torrent (rule 10).
 #[tokio::test(flavor = "multi_thread")]
