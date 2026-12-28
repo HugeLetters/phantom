@@ -1662,8 +1662,7 @@ impl MemoryService {
             }
         }
         for id in ended {
-            let have = self.files.get(&id).map(|files| files.iter().map(|f| f.progress_bytes.unwrap_or(0)).collect()).unwrap_or_default();
-            self.event(id, Event::Observed(Observation::Idle { have }));
+            self.event(id, Event::Observed(Observation::Idle));
             self.keep_read(id);
             // As the engine's: what the check found other bytes in, or no piece of, at its path, isn't its own (#374).
             let judged = lifecycle::gate::judged(&self.read(id));

@@ -86,7 +86,7 @@ pub enum Reading {
 
 /// Whose a file is once a check read it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Verdict {
+pub(crate) enum Verdict {
     Own,
     Theirs,
 }
@@ -94,7 +94,7 @@ pub enum Verdict {
 /// The Check's verdict on a file whose note says `noted` of it, from what it `read` now (rule 2).
 /// A note naming another file counts as none.
 #[rustfmt::skip]
-pub fn judge(noted: Noted, read: Reading) -> Verdict {
+pub(crate) fn judge(noted: Noted, read: Reading) -> Verdict {
     match (noted, read) {
         (_, Reading::Other) => Verdict::Theirs,                          // rule 2: any other bytes are someone's data
         (Noted::None | Noted::Differs, Reading::Shared) => Verdict::Theirs, // rule 2, Q1 strict (#858): no note, its bytes fill a piece beside a neighbour not downloaded
@@ -416,7 +416,7 @@ impl There {
 
 impl File {
     /// What the grant opened (`opened`): one Phantom just made counts as noted.
-    pub fn opened(opened: &Opened) -> Self {
+    pub(crate) fn opened(opened: &Opened) -> Self {
         let Opened { len, size, linked, complete, made_now, noted, gone, cut } = *opened;
         let linked = match (linked, complete) {
             (false, _) => Linked::No,

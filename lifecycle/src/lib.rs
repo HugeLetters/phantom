@@ -69,7 +69,7 @@ pub enum Phase {
     FetchFailed { detail: String },
     /// To be checked: librqbit is added again, which checks it (librqbit can't check a torrent it
     /// has). What its check finds at each path is the gate's to judge ([`gate::judged`]). `was`: the
-    /// phase a Cancel check puts back ([`check_from`]).
+    /// phase a Cancel check puts back (`check_from`).
     CheckDue { was: Box<Phase> },
     /// librqbit is checking its files, from `was`, as [`Phase::CheckDue`].
     Checking { was: Box<Phase> },
@@ -83,7 +83,7 @@ pub enum Phase {
     /// aren't the torrent's (a check found too little of them in each, or nothing writes into them),
     /// and `gone` are gone from disk. Stopped in librqbit, which still holds the old files open. Its
     /// Status is Files don't match while there are `files`, else Missing files. `resume_checks`: the last
-    /// size check found one of either [changed since read, at full size](Found::changed_to_full_size),
+    /// size check found one of either changed since read, at full size (`Found::changed_to_full_size`),
     /// so a Resume checks instead of asking.
     FilesDontMatch { files: BTreeSet<usize>, gone: BTreeMap<usize, Gone>, resume_checks: bool },
     /// Its destination can't be reached; stopped in librqbit. `gone`: the files known missing as it
@@ -207,10 +207,8 @@ pub enum Observation {
     FetchFailed(String),
     /// librqbit is checking the files.
     Checking,
-    /// librqbit is running it or has it stopped, with `have` bytes of each file, by index.
-    Idle {
-        have: Vec<u64>,
-    },
+    /// librqbit is running it or has it stopped.
+    Idle,
     /// librqbit stopped it with an error, or adding it again failed.
     Failed(Broke),
     /// The actor added it to librqbit again, which checks it.
@@ -520,7 +518,7 @@ pub fn decide(s: &State, event: &Event) -> Result<State, Refusal> {
             P::FetchingInfo,
             Observed(
                 O::Checking
-                | O::Idle { .. }
+                | O::Idle
                 | O::Failed(_)
                 | O::AddedAgain
                 | O::Files(_)
@@ -540,7 +538,7 @@ pub fn decide(s: &State, event: &Event) -> Result<State, Refusal> {
                 O::InfoArrived { .. }
                 | O::FetchFailed(_)
                 | O::Checking
-                | O::Idle { .. }
+                | O::Idle
                 | O::Failed(_)
                 | O::AddedAgain
                 | O::Files(_)
@@ -653,7 +651,7 @@ pub fn decide(s: &State, event: &Event) -> Result<State, Refusal> {
                 O::InfoArrived { .. }
                 | O::FetchFailed(_)
                 | O::Checking
-                | O::Idle { .. }
+                | O::Idle
                 | O::Failed(_)
                 | O::AddedAgain
                 | O::Files(_)
@@ -693,7 +691,7 @@ pub fn decide(s: &State, event: &Event) -> Result<State, Refusal> {
                 O::InfoArrived { .. }
                 | O::FetchFailed(_)
                 | O::Checking
-                | O::Idle { .. }
+                | O::Idle
                 | O::Failed(_)
                 | O::AddedAgain
                 | O::Files(_)
@@ -712,7 +710,7 @@ pub fn decide(s: &State, event: &Event) -> Result<State, Refusal> {
                 O::InfoArrived { .. }
                 | O::FetchFailed(_)
                 | O::Checking
-                | O::Idle { .. }
+                | O::Idle
                 | O::Failed(_)
                 | O::AddedAgain
                 | O::Files(_)
@@ -743,15 +741,7 @@ pub fn decide(s: &State, event: &Event) -> Result<State, Refusal> {
         // Its files are partly in the Trash on purpose: nothing librqbit says changes it.
         (
             P::DeleteFailed { .. },
-            Observed(
-                O::InfoArrived { .. }
-                | O::FetchFailed(_)
-                | O::Checking
-                | O::Idle { .. }
-                | O::Failed(_)
-                | O::AddedAgain
-                | O::LimitReached(_),
-            ),
+            Observed(O::InfoArrived { .. } | O::FetchFailed(_) | O::Checking | O::Idle | O::Failed(_) | O::AddedAgain | O::LimitReached(_)),
         ) => stays(),
         // The drive goes and comes back, and it waits all the same, with the Trash's work as it was.
         (P::DeleteFailed { kept, unchecked, .. }, Observed(O::DestinationGone { reason })) => {
@@ -775,9 +765,7 @@ pub fn decide(s: &State, event: &Event) -> Result<State, Refusal> {
         (P::CheckDue { .. }, Command(C::Check | C::SetPriority | C::TrashFiles | C::Remove)) => stays(),
         // It's not under way yet: there's nothing to cancel.
         (P::CheckDue { .. }, Command(C::CancelCheck)) => Err(Refusal::NotChecking),
-        (P::CheckDue { .. }, Observed(O::InfoArrived { .. } | O::FetchFailed(_) | O::Idle { .. } | O::Files(_) | O::LimitReached(_))) => {
-            stays()
-        }
+        (P::CheckDue { .. }, Observed(O::InfoArrived { .. } | O::FetchFailed(_) | O::Idle | O::Files(_) | O::LimitReached(_))) => stays(),
         // Adding it again failed.
         (P::CheckDue { .. }, Observed(O::Failed(failure))) => phase(P::Error { failure: failure.clone() }),
         // librqbit checks it already, or now that it has it again.
@@ -796,7 +784,7 @@ pub fn decide(s: &State, event: &Event) -> Result<State, Refusal> {
         }
         // A check ends: what it read at each path is the gate's to judge (`gate::judged`), which the
         // actor tells as files that don't match.
-        (P::Checking { .. }, Observed(O::Idle { .. })) => phase(P::Ready),
+        (P::Checking { .. }, Observed(O::Idle)) => phase(P::Ready),
         (P::Checking { .. }, Observed(O::Failed(failure))) => phase(P::Error { failure: failure.clone() }),
         // A check finds missing files for itself; they're caught once it ends.
         (P::Checking { .. }, Observed(O::Files(_))) => stays(),
@@ -808,7 +796,7 @@ pub fn decide(s: &State, event: &Event) -> Result<State, Refusal> {
         (P::Ready, Command(C::CancelCheck)) => Err(Refusal::NotChecking),
         // The actor does these.
         (P::Ready, Command(C::SetPriority | C::TrashFiles | C::Remove)) => stays(),
-        (P::Ready, Observed(O::InfoArrived { .. } | O::FetchFailed(_) | O::Idle { .. } | O::AddedAgain)) => stays(),
+        (P::Ready, Observed(O::InfoArrived { .. } | O::FetchFailed(_) | O::Idle | O::AddedAgain)) => stays(),
         // librqbit checks again by itself.
         (P::Ready, Observed(O::Checking)) => phase(checking()),
         (P::Ready, Observed(O::Failed(failure))) => phase(P::Error { failure: failure.clone() }),
@@ -841,7 +829,7 @@ pub fn decide(s: &State, event: &Event) -> Result<State, Refusal> {
                 O::InfoArrived { .. }
                 | O::FetchFailed(_)
                 | O::Checking
-                | O::Idle { .. }
+                | O::Idle
                 | O::Failed(_)
                 | O::AddedAgain
                 | O::Files(_)
@@ -867,15 +855,7 @@ pub fn decide(s: &State, event: &Event) -> Result<State, Refusal> {
         // Stopped in librqbit, which doesn't know the files went.
         (
             P::FilesDontMatch { .. },
-            Observed(
-                O::InfoArrived { .. }
-                | O::FetchFailed(_)
-                | O::Checking
-                | O::Idle { .. }
-                | O::Failed(_)
-                | O::AddedAgain
-                | O::LimitReached(_),
-            ),
+            Observed(O::InfoArrived { .. } | O::FetchFailed(_) | O::Checking | O::Idle | O::Failed(_) | O::AddedAgain | O::LimitReached(_)),
         ) => stays(),
         (P::FilesDontMatch { files, gone, .. }, Observed(O::Files(disk))) => phase(dont_match(files, gone, disk)),
         // What was missing is out of reach too: it's checked once the destination is back, which
@@ -892,15 +872,7 @@ pub fn decide(s: &State, event: &Event) -> Result<State, Refusal> {
         // Stopped in librqbit, which can't reach the files either.
         (
             P::DestinationUnavailable { .. },
-            Observed(
-                O::InfoArrived { .. }
-                | O::FetchFailed(_)
-                | O::Checking
-                | O::Idle { .. }
-                | O::Failed(_)
-                | O::AddedAgain
-                | O::LimitReached(_),
-            ),
+            Observed(O::InfoArrived { .. } | O::FetchFailed(_) | O::Checking | O::Idle | O::Failed(_) | O::AddedAgain | O::LimitReached(_)),
         ) => stays(),
         // Its files can be size-checked again: the destination is back, and it's added back there
         // ([`added_back`]). Those known missing as it went are judged as missing files are: a check
@@ -925,7 +897,7 @@ pub fn decide(s: &State, event: &Event) -> Result<State, Refusal> {
         (P::Error { .. }, Observed(O::InfoArrived { .. } | O::FetchFailed(_) | O::AddedAgain | O::LimitReached(_))) => stays(),
         // librqbit is past the error.
         (P::Error { .. }, Observed(O::Checking)) => phase(checking()),
-        (P::Error { .. }, Observed(O::Idle { .. })) => phase(P::Ready),
+        (P::Error { .. }, Observed(O::Idle)) => phase(P::Ready),
         (P::Error { .. }, Observed(O::Failed(failure))) => phase(P::Error { failure: failure.clone() }),
         (P::Error { .. }, Observed(O::Files(disk))) => {
             let found = dont_match(&BTreeSet::new(), &BTreeMap::new(), disk);
@@ -1040,7 +1012,7 @@ fn asked(phase: &Phase) -> Phase {
 /// (with the pieces it had, which the actor keeps in memory), Unchecked, its files not matching or
 /// missing, or the same failure. Any other phase is Unchecked, as every check Phantom starts itself:
 /// restoring a phase a size check left would only make the check due again.
-pub fn check_from(phase: &Phase) -> Phase {
+pub(crate) fn check_from(phase: &Phase) -> Phase {
     match phase {
         Phase::Ready | Phase::Unchecked | Phase::FilesDontMatch { .. } | Phase::Error { .. } => phase.clone(),
         Phase::FetchingInfo
@@ -1565,7 +1537,7 @@ mod tests {
             Row {
                 says: "librqbit idle ends a check: it's Ready, and what the check read is the gate's to judge (the actor tells \
                        the files that don't match). It clears an Error",
-                when: |s, e| active(&s.phase) && matches!(observed(e), Some(Observation::Idle { .. })),
+                when: |s, e| active(&s.phase) && matches!(observed(e), Some(Observation::Idle)),
                 then: |s, _, r| match &s.phase {
                     Phase::Checking { .. } | Phase::Error { .. } => becomes(s, r, Phase::Ready),
                     _ => stays(s, r),
