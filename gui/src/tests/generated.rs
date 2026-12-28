@@ -2299,7 +2299,7 @@ fn check_palette(s: &Phantom, listed: &[String], query: &str) {
         offered.push(crate::changes::menu_title(s));
     }
     if !s.bar.entries().is_empty() {
-        offered.push(client::display::app::dismiss_all().into());
+        offered.push(client::display::app::dismiss_all_notices().into());
     }
     // What `matching` says, from each label's command: its keywords, and the section of its list.
     use crate::commands::Command;

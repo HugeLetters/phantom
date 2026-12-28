@@ -461,7 +461,7 @@ fn undo_is_listed_by_what_it_takes_back() {
 /// finds it, and Return takes every notice, as the popover's button does.
 #[test]
 fn dismiss_all_is_listed_while_there_are_notices_and_takes_them_all() {
-    let all = client::display::app::dismiss_all().to_owned();
+    let all = client::display::app::dismiss_all_notices().to_owned();
     let mut rt = app(with_an_album());
     cmd_p(&mut rt);
     assert!(!labels(&rt).contains(&all), "no notice, no entry: {:?}", labels(&rt));

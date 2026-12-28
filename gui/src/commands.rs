@@ -1158,10 +1158,10 @@ impl InApp {
             InApp::DismissAll => Decl {
                 id: "dismiss-all",
                 hide_when_off: false,
-                name: client::display::app::dismiss_all(),
+                name: client::display::app::dismiss_all_notices(),
                 icon: Some(Icon::Close),
                 keys: Keys::NONE,
-                keywords: &["clear", "close", "notices", "notifications", "errors", "messages"],
+                keywords: &["clear", "close", "notifications", "errors", "messages"],
                 scope: Scope::MAIN,
                 when: Some(|ctx, _| ctx.live() && ctx.notices),
                 run: |s, _, _| s.bar.dismiss_all(),
