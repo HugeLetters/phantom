@@ -11,7 +11,7 @@ use crate::style::{Style, phantom::PHANTOM, thieves::THIEVES};
 use rune::Runtime;
 use rune::render::{Instance, KIND_GLYPH, KIND_RECT};
 
-use super::grounds::{main_window, settings_window, wrong_in};
+use super::grounds::{Open, main_window, settings_window, wrong_in};
 use super::window::tears;
 use super::{app_in, wait};
 
@@ -239,7 +239,7 @@ fn repeats<S: 'static>(scene: &str, rt: &Runtime<S>, cut: &AtomicUsize, wrong: &
 }
 
 /// [`repeats`] nothing whole in any of `scenes`, in either look, and how many tooltips say what's cut in each.
-fn hold<W: 'static>(scenes: &'static [Scene<W>], open: fn(fn(&mut W), &'static dyn Style) -> Runtime<W>) -> [usize; 2] {
+fn hold<W: 'static>(scenes: &'static [Scene<W>], open: Open<W>) -> [usize; 2] {
     LOOKS.map(|style| {
         let cut = AtomicUsize::new(0);
         let wrong = wrong_in(scenes, open, style, |scene, rt, wrong| repeats(scene, rt, &cut, wrong));
