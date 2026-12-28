@@ -18,7 +18,7 @@ use tracing::warn;
 
 use ::undo::{StepPhase, What};
 
-use super::super::notes::{self, Identity, Note};
+use super::super::notes::{Identity, Note};
 use super::super::store::{Info, Record, RecordPhase, Saved};
 use super::super::undo::{self, Back, Doing, Entry, Source, Stash};
 use super::super::{Failure, Fetched, bitv, files, prepare};
@@ -862,26 +862,23 @@ fn had_back(session: &std::path::Path, record: &mut Record, stash: &Stash) {
     // added back (rule 10, `notes::edited`). One it has pieces of that's gone, librqbit's sampling finds and
     // then checks it all: so does this, at once, and a stop before librqbit gets there leaves
     // nothing saved that says it has that file (#542).
-    // Rule 10's row (`notes::resumes`), on what was kept aside: what it had is put back, if anything.
+    // Rule 10's row (`gate::resumes`), on what was kept aside: what it had is put back, if anything.
     let pieces = bitv::path(session, &record.info_hash);
     let (changed, gone) = (!stash.same_files(), has_one_gone(record, &stash.bitv()));
-    match notes::resumes(!changed && !gone, true) {
+    if lifecycle::gate::resumes(!changed && !gone, true) {
         // Checked in full if they can't be put back.
-        lifecycle::gate::May::Allow => {
-            if let Err(e) = stash.restore_pieces(&pieces) {
-                warn!(id = record.id, error = %e, "couldn't put back the pieces it had: checked in full");
-                bitv::forget(&pieces);
-            }
-        }
-        lifecycle::gate::May::Deny(_) => {
-            tracing::info!(
-                id = record.id,
-                changed,
-                gone,
-                "its files changed since it was kept aside, or a file it has pieces of is gone: checked in full"
-            );
+        if let Err(e) = stash.restore_pieces(&pieces) {
+            warn!(id = record.id, error = %e, "couldn't put back the pieces it had: checked in full");
             bitv::forget(&pieces);
         }
+    } else {
+        tracing::info!(
+            id = record.id,
+            changed,
+            gone,
+            "its files changed since it was kept aside, or a file it has pieces of is gone: checked in full"
+        );
+        bitv::forget(&pieces);
     }
 }
 

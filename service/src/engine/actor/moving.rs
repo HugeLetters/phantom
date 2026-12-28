@@ -495,13 +495,12 @@ impl Actor {
                     None if std::fs::symlink_metadata(&old).is_ok() => gate::There::NotFile,
                     None => gate::There::Nothing,
                 };
-                let kind =
-                    match gate::may(gate::Act::Carry, &gate::File { note: notes::noted(note, at.as_ref()), at: there, gone: false }, false)
-                    {
-                        gate::May::Allow => ladder::Kind::Own,
-                        gate::May::Deny(gate::Status::MissingFiles) => ladder::Kind::Missing,
-                        gate::May::Deny(_) => ladder::Kind::Persons,
-                    };
+                let kind = match gate::may(gate::Act::Carry, &gate::File { note: notes::noted(note, at.as_ref()), at: there, gone: false })
+                {
+                    gate::May::Allow => ladder::Kind::Own,
+                    gate::May::Deny(gate::Status::MissingFiles) => ladder::Kind::Missing,
+                    gate::May::Deny(_) => ladder::Kind::Persons,
+                };
                 let new = to.join(new);
                 let own_at_target = at_target.is_some() && note.zip(Identity::at(&new)).is_some_and(|(note, at)| note.file.is(&at));
                 ladder::File { kind, at_target, own_at_target }
@@ -1198,7 +1197,7 @@ impl Actor {
         }
         let (as_kept, pieces) = self.as_kept_and_pieces(&self.torrents[&id]);
         let as_kept = left.is_empty() && as_kept;
-        if notes::resumes(as_kept, pieces) != gate::May::Allow {
+        if !gate::resumes(as_kept, pieces) {
             bitv::forget(&bitv);
         }
         // What's where it is now, for the machine to judge as it does a destination back (#517: a

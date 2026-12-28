@@ -37,9 +37,9 @@ ITEMS = {
         "pub enum Status",
         "impl File",
         "pub fn may(",
-        "pub enum All",
-        "pub struct Torrent",
-        "pub fn may_all(",
+        "pub struct Starting",
+        "pub fn may_start(",
+        "pub fn resumes(",
     ],
 }
 METHODS = {"impl Found": ["pub fn reading("], "impl File": ["pub fn opened("]}

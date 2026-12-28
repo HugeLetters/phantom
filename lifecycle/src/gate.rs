@@ -5,9 +5,10 @@
 //! and what a Delete or a Move takes here, so the fake's tests prove those rules of the engine. The
 //! fake writes nothing, so only the engine asks [`grant`].
 //!
-//! Every decision on a file read without its bytes is a row in one of three tables, each with the rule
-//! (1–10) it implements: [`judge`] (a check's verdict on a file), [`may`] (what may be done to one file)
-//! and [`may_all`] (to a torrent as a whole). The engine reads the facts, and acts on the answer.
+//! The decisions on a file read without its bytes are rows in tables, each with the rule (1–10) it
+//! implements: [`judge`] (a check's verdict on a file), [`may`] (what may be done to one file) and
+//! [`may_start`] (to a torrent as a whole). Beside them: [`off`] (a file set Off), [`as_kept`] and
+//! [`resumes`] (rule 10's compare). The engine reads the facts, and acts on the answer.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -303,7 +304,7 @@ pub enum Grant {
 /// torrent's own (#374). [`may`]'s Write rows, then its Adopt rows.
 pub fn grant(opened: &Opened) -> Grant {
     let file = File::opened(opened);
-    match (may(Act::Write, &file, false), may(Act::Adopt, &file, false)) {
+    match (may(Act::Write, &file), may(Act::Adopt, &file)) {
         (May::Allow, _) => Grant::Write,
         (May::Deny(_), May::Allow) => Grant::Adopt,
         (May::Deny(Status::AsIs), May::Deny(_)) => Grant::Read,
@@ -326,12 +327,13 @@ pub enum Act {
     /// Put a Move's copy at its new path, over what's there (rule 7). `asked`: the person chose
     /// Replace for the file there, as it is. `staged_here`: the copy's staged name is still there: a name
     /// at the path that is the same file is then the person's (#863), not Phantom's rename landed.
-    PlaceOver { staged_here: bool },
+    PlaceOver { staged_here: bool, asked: bool },
     /// Send it to the Trash with its torrent (a Delete, rule 8).
     TrashOrRemove,
-    /// Keep anew what its note keeps of it (rule 10). `written`: librqbit wrote into it since its note
-    /// was last kept ([`wrote`], #859), or the note is new (a check's, a file made), or its time unsettled.
-    Vouch { written: bool },
+    /// Keep anew what its note keeps of it (rule 10). The caller asks it only of a file librqbit wrote
+    /// into since its note was last kept ([`wrote`], #859), or whose note is new (a check's, a file
+    /// made) or its time unsettled: an edit of any other is checked at the start.
+    Vouch,
 }
 
 /// What [`may`] reads of one file.
@@ -380,13 +382,6 @@ pub enum May {
     Deny(Status),
 }
 
-impl Default for May {
-    /// Closed by default.
-    fn default() -> Self {
-        May::Deny(Status::CheckDue)
-    }
-}
-
 /// What a denial comes to for the torrent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
@@ -394,8 +389,6 @@ pub enum Status {
     MissingFiles,
     /// The person's: its files don't match (rules 1, 2).
     FilesDontMatch,
-    /// It's checked (rule 10).
-    CheckDue,
     /// Put off till the next event.
     Waits,
     /// Put off till its let-go is done (rule 6).
@@ -432,7 +425,7 @@ impl File {
 /// top to bottom; the first that fits answers. Closed by default: only the torrent's own is written,
 /// carried, trashed or vouched for (rule 1).
 #[rustfmt::skip]
-pub fn may(act: Act, file: &File, asked: bool) -> May {
+pub fn may(act: Act, file: &File) -> May {
     use {Act::*, Linked as L, May::*, Noted as N, Status as S, There as T};
     match (act, file.note, file.at) {
         (Write | Adopt, _, T::File { too_long: true, .. }) => Deny(S::FilesDontMatch),  // rule 2: longer than the torrent's, it can't be its (#374, #903)
@@ -451,15 +444,14 @@ pub fn may(act: Act, file: &File, asked: bool) -> May {
         (Carry, N::Same, T::File { .. }) => Allow,                                      // rule 7: its own is carried
         (Carry, N::Differs, T::Nothing) => Deny(S::MissingFiles),                       // rule 7: missing, nothing to carry
         (Carry, _, _) => Deny(S::AsIs),                                                 // rule 7: the person's stays where it is
-        (PlaceOver { staged_here: false }, N::Same, _) => Deny(S::AsIs),               // rule 7: its own copy is there already (its rename landed, a crash cut the rest short)
+        (PlaceOver { staged_here: false, .. }, N::Same, _) => Deny(S::AsIs),           // rule 7: its own copy is there already (its rename landed, a crash cut the rest short)
         (PlaceOver { .. }, _, T::Nothing) => Allow,                                     // rule 7: the path is free
-        (PlaceOver { .. }, _, T::File { .. } | T::NotFile) if asked => Allow,           // rule 7: Replace chose it: to the Trash first
+        (PlaceOver { asked: true, .. }, _, T::File { .. } | T::NotFile) => Allow,       // rule 7: Replace chose it: to the Trash first
         (PlaceOver { .. }, _, T::File { .. } | T::NotFile) => Deny(S::Taken),           // rule 1, 7: put there since, it's the person's (also a hard link of the staged copy, its name still here, #863)
         (TrashOrRemove, N::Same, T::File { .. }) => Allow,                              // rule 8: only the torrent's own goes
         (TrashOrRemove, _, _) => Deny(S::AsIs),                                         // rule 8: the person's stays
-        (Vouch { written: true }, N::Same, T::File { .. }) => Allow,                    // rule 10: as librqbit left it (#859)
-        (Vouch { written: false }, _, _) => Deny(S::AsIs),                              // rule 10: not written since: an edit since is checked at the start (#859)
-        (Vouch { .. }, _, _) => Deny(S::AsIs),                                          // rule 1: not the file noted
+        (Vouch, N::Same, T::File { .. }) => Allow,                                      // rule 10: as librqbit left it (#859)
+        (Vouch, _, _) => Deny(S::AsIs),                                                 // rule 1: not the file noted
     }
 }
 
@@ -488,18 +480,10 @@ pub fn as_kept_back(noted: Noted, kept: Option<Kept>, now: Option<&Stamp>, gets:
     noted == Noted::Same || as_kept(noted, kept, now, gets)
 }
 
-/// What [`may_all`] decides for a torrent as a whole.
+/// What [`may_start`] reads of a torrent, without reading a file's bytes: every fact, so a new one
+/// is answered wherever a start is asked about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum All {
-    /// Let librqbit run it, its files granted (decided once, before any is).
-    Start,
-    /// Resume from the pieces librqbit had, with no Check (rule 10).
-    ResumeWithoutCheck,
-}
-
-/// What [`may_all`] reads of a torrent, without reading a file's bytes. Each row reads its own.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Torrent {
+pub struct Starting {
     /// Its drive doesn't answer (`drives::answers`). Whether its destination is there, the grant finds as it begins.
     pub away: bool,
     /// A file set Off is gone, and librqbit may offer its pieces: it's let go of first (rule 6).
@@ -509,27 +493,27 @@ pub struct Torrent {
     pub dont_match: bool,
     /// librqbit's check since the torrent was added is over, and what it read isn't noted yet.
     pub unnoted: bool,
-    /// Every file it compares passes: at a start as its note keeps it ([`as_kept`]), added back any
-    /// other time edited in place too ([`as_kept_back`]).
-    pub as_kept: bool,
-    /// The pieces librqbit saved are at hand.
-    pub pieces: bool,
 }
 
-/// Whether `act` may be done to `torrent` as a whole: the rows go top to bottom.
+/// Whether librqbit may run `torrent`, its files granted (decided once, before any is): the rows go top
+/// to bottom.
 #[rustfmt::skip]
-pub fn may_all(act: All, torrent: &Torrent) -> May {
-    use {All::*, May::*, Status as S};
-    match act {
-        Start if torrent.away => Deny(S::DestinationUnavailable),    // rule 3: nothing of it can be read nor written, nor checked (#890)
-        Start if torrent.off_gone => Deny(S::LettingGo),             // rule 6: librqbit would offer pieces it can't read (#234)
-        Start if torrent.dont_match => Deny(S::FilesDontMatch),      // rule 2: nothing is written into it till a size check (#374, #903)
-        Start if torrent.unnoted => Deny(S::Waits),                  // rule 1: what the check read is noted first, at the next event
-        Start => Allow,
-        ResumeWithoutCheck if !torrent.pieces => Deny(S::CheckDue),  // rule 10: nothing to resume from
-        ResumeWithoutCheck if !torrent.as_kept => Deny(S::CheckDue), // rule 10: a file differs from its note
-        ResumeWithoutCheck => Allow,
+pub fn may_start(torrent: &Starting) -> May {
+    use {May::*, Status as S};
+    match *torrent {
+        Starting { away: true, .. } => Deny(S::DestinationUnavailable),   // rule 3: nothing of it can be read nor written, nor checked (#890)
+        Starting { off_gone: true, .. } => Deny(S::LettingGo),            // rule 6: librqbit would offer pieces it can't read (#234)
+        Starting { dont_match: true, .. } => Deny(S::FilesDontMatch),     // rule 2: nothing is written into it till a size check (#374, #903)
+        Starting { unnoted: true, .. } => Deny(S::Waits),                 // rule 1: what the check read is noted first, at the next event
+        Starting { away: false, off_gone: false, dont_match: false, unnoted: false } => Allow,
     }
+}
+
+/// Rule 10: whether a torrent added back resumes from the pieces librqbit had, with no Check.
+/// `as_kept`: every file it compares passes, at a start as its note keeps it ([`as_kept`]), added back any
+/// other time edited in place too ([`as_kept_back`]); `pieces`: the pieces librqbit saved are at hand.
+pub fn resumes(as_kept: bool, pieces: bool) -> bool {
+    as_kept && pieces
 }
 
 #[cfg(test)]
@@ -573,97 +557,78 @@ mod tests {
         let cut = |empty| T::File { empty, too_long: false, cut: true, linked: L::No };
         let plain = sized(false, false, L::No);
         let empty = sized(true, false, L::No);
-        let rows: [(&str, Act, File, bool, May); 38] = [
-            (
-                "write, a whole hard link, a noted file gone",
-                Write,
-                gone(file(N::Same, sized(false, false, L::Whole))),
-                false,
-                Deny(S::AsIs),
-            ),
-            ("make, a noted file gone (#864)", Make, gone(file(N::None, T::Nothing)), false, Deny(S::MissingFiles)),
-            ("write its own, a noted file gone (#864)", Write, gone(file(N::Same, plain)), false, Deny(S::MissingFiles)),
-            ("adopt an empty one, a noted file gone (#864)", Adopt, gone(file(N::None, empty)), false, Deny(S::MissingFiles)),
-            ("write the person's, a noted file gone: still theirs", Write, gone(file(N::None, plain)), false, Deny(S::FilesDontMatch)),
-            ("make, no note", Make, file(N::None, T::Nothing), false, Allow),
-            ("make, noted and gone (#757)", Make, file(N::Differs, T::Nothing), false, Deny(S::MissingFiles)),
-            ("make over a file", Make, file(N::None, plain), false, Deny(S::Taken)),
-            ("write, too long (#903)", Write, file(N::Same, sized(false, true, L::No)), false, Deny(S::FilesDontMatch)),
-            ("adopt, too long (#903)", Adopt, file(N::None, sized(false, true, L::No)), false, Deny(S::FilesDontMatch)),
-            ("write, cut (#1407)", Write, file(N::Same, cut(false)), false, Deny(S::FilesDontMatch)),
-            ("adopt, cut to nothing (#1407)", Adopt, file(N::None, cut(true)), false, Deny(S::FilesDontMatch)),
-            ("write, a whole hard link", Write, file(N::Same, sized(false, false, L::Whole)), false, Deny(S::AsIs)),
-            ("write, an incomplete hard link", Write, file(N::Same, sized(false, false, L::Incomplete)), false, Deny(S::FilesDontMatch)),
-            ("adopt, an empty hard link", Adopt, file(N::None, sized(true, false, L::Incomplete)), false, Deny(S::FilesDontMatch)),
-            ("write its own", Write, file(N::Same, plain), false, Allow),
-            ("adopt an empty one, no note", Adopt, file(N::None, empty), false, Allow),
-            ("adopt an empty one, another's note", Adopt, file(N::Differs, empty), false, Allow),
-            ("write the person's", Write, file(N::None, plain), false, Deny(S::FilesDontMatch)),
-            ("write an empty one, no note: adopted instead", Write, file(N::None, empty), false, Deny(S::FilesDontMatch)),
-            ("adopt the person's", Adopt, file(N::Differs, plain), false, Deny(S::FilesDontMatch)),
-            ("write, nothing there", Write, file(N::Same, T::Nothing), false, Deny(S::MissingFiles)),
-            ("carry its own", Carry, file(N::Same, T::FILE), false, Allow),
-            ("carry, noted and gone", Carry, file(N::Differs, T::Nothing), false, Deny(S::MissingFiles)),
-            ("carry the person's", Carry, file(N::Differs, T::FILE), false, Deny(S::AsIs)),
-            ("carry, no note, nothing there", Carry, file(N::None, T::Nothing), false, Deny(S::AsIs)),
-            ("carry, a folder there", Carry, file(N::Differs, T::NotFile), false, Deny(S::AsIs)),
+        let rows: [(&str, Act, File, May); 37] = [
+            ("write, a whole hard link, a noted file gone", Write, gone(file(N::Same, sized(false, false, L::Whole))), Deny(S::AsIs)),
+            ("make, a noted file gone (#864)", Make, gone(file(N::None, T::Nothing)), Deny(S::MissingFiles)),
+            ("write its own, a noted file gone (#864)", Write, gone(file(N::Same, plain)), Deny(S::MissingFiles)),
+            ("adopt an empty one, a noted file gone (#864)", Adopt, gone(file(N::None, empty)), Deny(S::MissingFiles)),
+            ("write the person's, a noted file gone: still theirs", Write, gone(file(N::None, plain)), Deny(S::FilesDontMatch)),
+            ("make, no note", Make, file(N::None, T::Nothing), Allow),
+            ("make, noted and gone (#757)", Make, file(N::Differs, T::Nothing), Deny(S::MissingFiles)),
+            ("make over a file", Make, file(N::None, plain), Deny(S::Taken)),
+            ("write, too long (#903)", Write, file(N::Same, sized(false, true, L::No)), Deny(S::FilesDontMatch)),
+            ("adopt, too long (#903)", Adopt, file(N::None, sized(false, true, L::No)), Deny(S::FilesDontMatch)),
+            ("write, cut (#1407)", Write, file(N::Same, cut(false)), Deny(S::FilesDontMatch)),
+            ("adopt, cut to nothing (#1407)", Adopt, file(N::None, cut(true)), Deny(S::FilesDontMatch)),
+            ("write, a whole hard link", Write, file(N::Same, sized(false, false, L::Whole)), Deny(S::AsIs)),
+            ("write, an incomplete hard link", Write, file(N::Same, sized(false, false, L::Incomplete)), Deny(S::FilesDontMatch)),
+            ("adopt, an empty hard link", Adopt, file(N::None, sized(true, false, L::Incomplete)), Deny(S::FilesDontMatch)),
+            ("write its own", Write, file(N::Same, plain), Allow),
+            ("adopt an empty one, no note", Adopt, file(N::None, empty), Allow),
+            ("adopt an empty one, another's note", Adopt, file(N::Differs, empty), Allow),
+            ("write the person's", Write, file(N::None, plain), Deny(S::FilesDontMatch)),
+            ("write an empty one, no note: adopted instead", Write, file(N::None, empty), Deny(S::FilesDontMatch)),
+            ("adopt the person's", Adopt, file(N::Differs, plain), Deny(S::FilesDontMatch)),
+            ("write, nothing there", Write, file(N::Same, T::Nothing), Deny(S::MissingFiles)),
+            ("carry its own", Carry, file(N::Same, T::FILE), Allow),
+            ("carry, noted and gone", Carry, file(N::Differs, T::Nothing), Deny(S::MissingFiles)),
+            ("carry the person's", Carry, file(N::Differs, T::FILE), Deny(S::AsIs)),
+            ("carry, no note, nothing there", Carry, file(N::None, T::Nothing), Deny(S::AsIs)),
+            ("carry, a folder there", Carry, file(N::Differs, T::NotFile), Deny(S::AsIs)),
             (
                 "place over its own copy, its staged name gone: landed",
-                PlaceOver { staged_here: false },
+                PlaceOver { staged_here: false, asked: true },
                 file(N::Same, T::FILE),
-                true,
                 Deny(S::AsIs),
             ),
             (
                 "place over the staged file's other name, its staged name still here (#863)",
-                PlaceOver { staged_here: true },
+                PlaceOver { staged_here: true, asked: false },
                 file(N::Same, T::FILE),
-                false,
                 Deny(S::Taken),
             ),
-            ("place, the path free", PlaceOver { staged_here: true }, file(N::None, T::Nothing), false, Allow),
-            ("place over what Replace chose", PlaceOver { staged_here: true }, file(N::None, T::FILE), true, Allow),
-            ("place over one put there since", PlaceOver { staged_here: true }, file(N::None, T::FILE), false, Deny(S::Taken)),
-            ("trash its own", TrashOrRemove, file(N::Same, T::FILE), false, Allow),
-            ("trash the person's", TrashOrRemove, file(N::Differs, T::FILE), false, Deny(S::AsIs)),
-            ("trash, nothing there", TrashOrRemove, file(N::Same, T::Nothing), false, Deny(S::AsIs)),
-            ("vouch for one written", Vouch { written: true }, file(N::Same, T::FILE), false, Allow),
-            ("vouch for one not written (#859)", Vouch { written: false }, file(N::Same, T::FILE), false, Deny(S::AsIs)),
-            ("vouch for another file", Vouch { written: true }, file(N::Differs, T::FILE), false, Deny(S::AsIs)),
+            ("place, the path free", PlaceOver { staged_here: true, asked: false }, file(N::None, T::Nothing), Allow),
+            ("place over what Replace chose", PlaceOver { staged_here: true, asked: true }, file(N::None, T::FILE), Allow),
+            ("place over one put there since", PlaceOver { staged_here: true, asked: false }, file(N::None, T::FILE), Deny(S::Taken)),
+            ("trash its own", TrashOrRemove, file(N::Same, T::FILE), Allow),
+            ("trash the person's", TrashOrRemove, file(N::Differs, T::FILE), Deny(S::AsIs)),
+            ("trash, nothing there", TrashOrRemove, file(N::Same, T::Nothing), Deny(S::AsIs)),
+            ("vouch for one written", Vouch, file(N::Same, T::FILE), Allow),
+            ("vouch for another file", Vouch, file(N::Differs, T::FILE), Deny(S::AsIs)),
         ];
-        for (says, act, file, asked, answer) in rows {
-            assert_eq!(may(act, &file, asked), answer, "{says}");
+        for (says, act, file, answer) in rows {
+            assert_eq!(may(act, &file), answer, "{says}");
         }
     }
 
-    /// [`may_all`], row by row.
+    /// [`may_start`], row by row.
     #[test]
-    fn may_all_answers_each_row_of_its_table() {
-        use {All::*, May::*, Status as S};
-        let t = Torrent::default();
-        let rows: [(&str, All, Torrent, May); 9] = [
+    fn may_start_answers_each_row_of_its_table() {
+        use {May::*, Status as S};
+        let t = Starting { away: false, off_gone: false, dont_match: false, unnoted: false };
+        let rows: [(&str, Starting, May); 5] = [
             (
-                "start, its destination away",
-                Start,
-                Torrent { away: true, off_gone: true, dont_match: true, unnoted: true, ..t },
+                "its destination away",
+                Starting { away: true, off_gone: true, dont_match: true, unnoted: true },
                 Deny(S::DestinationUnavailable),
             ),
-            ("start, a let-go first", Start, Torrent { off_gone: true, dont_match: true, unnoted: true, ..t }, Deny(S::LettingGo)),
-            (
-                "start, a file that can't be its own (#903)",
-                Start,
-                Torrent { dont_match: true, unnoted: true, ..t },
-                Deny(S::FilesDontMatch),
-            ),
-            ("start, its check not noted yet", Start, Torrent { unnoted: true, ..t }, Deny(S::Waits)),
-            ("start", Start, t, Allow),
-            ("resume, no pieces", ResumeWithoutCheck, Torrent { as_kept: true, ..t }, Deny(S::CheckDue)),
-            ("resume, a file differs", ResumeWithoutCheck, Torrent { pieces: true, ..t }, Deny(S::CheckDue)),
-            ("resume", ResumeWithoutCheck, Torrent { as_kept: true, pieces: true, ..t }, Allow),
-            ("resume reads none of the start's", ResumeWithoutCheck, Torrent { off_gone: true, as_kept: true, pieces: true, ..t }, Allow),
+            ("a let-go first", Starting { off_gone: true, dont_match: true, unnoted: true, ..t }, Deny(S::LettingGo)),
+            ("a file that can't be its own (#903)", Starting { dont_match: true, unnoted: true, ..t }, Deny(S::FilesDontMatch)),
+            ("its check not noted yet", Starting { unnoted: true, ..t }, Deny(S::Waits)),
+            ("nothing holds it", t, Allow),
         ];
-        for (says, act, torrent, answer) in rows {
-            assert_eq!(may_all(act, &torrent), answer, "{says}");
+        for (says, torrent, answer) in rows {
+            assert_eq!(may_start(&torrent), answer, "{says}");
         }
     }
 

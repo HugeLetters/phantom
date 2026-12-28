@@ -8,7 +8,7 @@ service's lifecycle after it ([#1307](https://github.com/HugeLetters/phantom/iss
   replacing, telling to quit, starting, losing a service) in every small world.
 - **Stateright** explores the service's lifecycle with its clients (`service/src/run/explore.rs`):
   two starts racing, an old service asked to make way, an update while an old app runs, a crash.
-- **Verus** proves the gate's tables (`lifecycle/src/gate.rs`: `may`, `grant`, `judge`, `may_all`)
+- **Verus** proves the gate's tables (`lifecycle/src/gate.rs`: `may`, `grant`, `judge`, `may_start`, `resumes`)
   for every input.
 
 ## How to run them

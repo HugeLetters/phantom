@@ -821,7 +821,7 @@ fn is_at(file: &std::fs::File, path: &Path) -> bool {
 /// Whether the gate lets a file be made where nothing was as it was opened, for `want`.
 fn make(want: &Want) -> May {
     let note = if want.noted.is_some() { Noted::Differs } else { Noted::None };
-    gate::may(Act::Make, &gate::File { note, at: There::Nothing, gone: want.gone }, false)
+    gate::may(Act::Make, &gate::File { note, at: There::Nothing, gone: want.gone })
 }
 
 /// Why a file that isn't the one at `path` is refused: another file there, or none where one is open,
