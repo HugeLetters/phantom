@@ -355,7 +355,7 @@ mod tests {
         let (w, h) = (600.0, 30.0);
         let [top_left, top_right, foot_right, foot_left] = header_band(w, h);
         let end = |[a, b]: [[f32; 2]; 2], y: f32| a[0] + (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]);
-        let pad = crate::style::thieves::CELL_PAD;
+        let pad = super::super::CELL_PAD;
         assert!(end([top_left, foot_left], 8.0) + 2.0 <= pad);
         assert!(end([top_right, foot_right], 22.0) - 2.0 >= w - pad);
     }
@@ -491,7 +491,7 @@ mod tests {
             el().key("root").w_full().h_full().child(kept(&ui, "panel", draw))
         };
         let cuts = Rc::new(Cell::new(0));
-        let ui = Ui::of(crate::style::thieves::built());
+        let ui = Ui::of(super::super::built());
         let window = Window { ui, locals: Locals::default(), cuts: cuts.clone() };
         let mut rt = Runtime::new(window, view, (400.0, 300.0), Env { system_dark: true, scale: 1.0 });
         rt.frame(0.0);

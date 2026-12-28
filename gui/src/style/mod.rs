@@ -16,7 +16,13 @@ pub mod saved;
 #[cfg(all(debug_assertions, not(test)))]
 pub mod standin;
 pub mod theme;
+// Phantom Thieves: the look, in the folder that's to be a crate of its own, and the app's adapter for it, which is
+// what the app calls `thieves`.
+#[path = "thieves_app.rs"]
 pub mod thieves;
+mod thieves_ghost;
+#[path = "thieves/mod.rs"]
+pub mod thieves_look;
 
 use std::fmt;
 use std::rc::Rc;
@@ -64,20 +70,6 @@ impl AppStyle for phantom::Phantom {
     fn icon_ghost(&self, resolved: &Resolved, _: Appearance) -> Option<GhostColors> {
         let tile = resolved.color("background")?;
         Some(GhostColors { tile, ghost: resolved.color("text")?, eyes: tile })
-    }
-}
-
-impl AppStyle for thieves::Thieves {
-    /// In Light an off-white ghost with black eyes on a red tile, in Dark a red ghost with off-white
-    /// eyes on a black one.
-    fn icon_ghost(&self, _: &Resolved, half: Appearance) -> Option<GhostColors> {
-        use thieves::palette::{black, paper, red};
-        let [tile, ghost, eyes] = match half {
-            Appearance::Light => [red(), paper(), black()],
-            Appearance::Dark => [black(), red(), paper()],
-        }
-        .map(Rgb::of);
-        Some(GhostColors { tile, ghost, eyes })
     }
 }
 

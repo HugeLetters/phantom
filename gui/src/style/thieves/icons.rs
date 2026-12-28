@@ -32,7 +32,7 @@ fn parts<const N: usize>(drawing: &Drawing) -> [Vec<[f32; 2]>; N] {
 }
 
 /// [`WARNING`]'s star, and the two pieces of its "!", as points on its 24 x 24 box.
-pub(super) fn warning_parts() -> [Vec<[f32; 2]>; 3] {
+pub fn warning_parts() -> [Vec<[f32; 2]>; 3] {
     parts(&WARNING)
 }
 

@@ -512,8 +512,8 @@ pub fn highlight(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiri
 
 #[cfg(test)]
 mod tests {
+    use super::super::backdrop::BLACK;
     use super::*;
-    use crate::style::thieves::backdrop::BLACK;
 
     /// Twice the polygon's signed area: its sign is its winding, which a cut turned inside out flips.
     fn area(pts: &[[f32; 2]]) -> f32 {
@@ -538,7 +538,7 @@ mod tests {
     fn a_band_on_a_panel_covers_the_last_columns_text() {
         let (w, h) = (600.0, 28.0);
         // Its letters end at least 6 points over the row's foot.
-        let (text, foot) = (w - crate::style::thieves::CELL_PAD, h - 6.0);
+        let (text, foot) = (w - super::super::CELL_PAD, h - 6.0);
         for seed in 0..64 {
             let b = band(w, h, seed, Reach::within(BLACK));
             let end = b[2][0] + (b[3][0] - b[2][0]) * (foot - b[2][1]) / (b[3][1] - b[2][1]);

@@ -1,4 +1,4 @@
-//! The status bar's connection state: Phantom's masked ghost, in place of Phantom's dot (#1012). Connected, it's
+//! The status bar's connection state in Phantom Thieves: Phantom's masked ghost, in place of the look's dot (#1012). Connected, it's
 //! whole and still. Peers can't connect: it leans away from the yellow star it holds up. Not connected yet: only its
 //! outline. Lost: red, its sheet torn. The poses and springs are the approved sketch's
 //! (`design/persona5/src/foundation/text_r4/ghost.rs` on branch `1012-p5-ghost-r1`).
@@ -6,15 +6,15 @@
 //! Drawn from amounts that spring toward the tone ([ADR 0010]), so any state follows any other midway. At rest it
 //! asks for no frame.
 //!
-//! [ADR 0010]: ../../../../docs/adr/0010-component-state-as-eased-amounts.md
+//! [ADR 0010]: ../../../docs/adr/0010-component-state-as-eased-amounts.md
 
 use std::rc::Rc;
 
 use rune::{El, Path, Shape, canvas, el};
 
-use super::icons;
-use super::palette::{black, red, sign_yellow, white};
-use super::shapes::{circle, clip_convex, inflate, moved, turned};
+use super::thieves::palette::{black, red, sign_yellow, white};
+use super::thieves::shapes::{circle, clip_convex, inflate, moved, turned};
+use super::thieves::warning_parts;
 use kit::{Glide, Moves, Spring, StatusData, StatusDot, Tone, Ui};
 
 /// The box it's drawn in, square. The star in its hand reaches a little past it.
@@ -182,7 +182,7 @@ fn held(amount: f32, shape: Shape) -> Shape {
     if size < 0.5 {
         return shape;
     }
-    let [star, bar, dot] = icons::warning_parts();
+    let [star, bar, dot] = warning_parts();
     let set = |q: &[[f32; 2]]| -> Vec<[f32; 2]> { q.iter().map(|p| [0, 1].map(|k| HAND[k] + (p[k] - 12.0) * size / 24.0)).collect() };
     // No crumb of the hem shows between the star's points.
     let sh = put(shape, &circle(HAND[0], HAND[1], 6.8 * amount), black());

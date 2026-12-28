@@ -153,8 +153,8 @@ fn grown(pts: &[[f32; 2]], c: [f32; 2], by: f32) -> Vec<[f32; 2]> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::shapes::inside;
     use super::*;
-    use crate::style::thieves::shapes::inside;
 
     #[test]
     fn the_slab_out_takes_the_pointer_all_over_the_box_the_button_took_at_rest() {

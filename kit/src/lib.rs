@@ -37,7 +37,7 @@ mod scroll_fade;
 mod sheet;
 pub mod signs;
 pub mod speed;
-mod status;
+pub mod status;
 pub mod style;
 pub mod surface;
 mod table;

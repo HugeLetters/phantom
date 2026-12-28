@@ -634,7 +634,7 @@ gives a dark tile.
 
 The ghost mask sits by "Connected" on a black strip, with the totals on the right.
 
-In the app the ghost says the state too (`gui/src/style/thieves/ghost.rs`): whole while connected, leaning away from a
+In the app the ghost says the state too (`gui/src/style/thieves_ghost.rs`): whole while connected, leaning away from a
 yellow star it holds while peers can't connect, only its outline while connecting or starting, red with its sheet torn
 once the service is lost. A change takes about half a second; then it stands still.
 

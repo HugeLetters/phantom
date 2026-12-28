@@ -166,8 +166,8 @@ fn half_disc(color: Color, s: f32) -> Shape {
 
 #[cfg(test)]
 mod tests {
+    use super::super::built;
     use super::*;
-    use crate::style::thieves::built;
     use kit::{CHIP, CHIPS_APART, Tokens};
     use rune_kit::Palette;
 

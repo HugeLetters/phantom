@@ -570,8 +570,8 @@ fn empty(card: &Card, open: f32, shape: Shape) -> Shape {
 
 #[cfg(test)]
 mod tests {
+    use super::super::shapes::inside;
     use super::*;
-    use crate::style::thieves::shapes::inside;
 
     fn cards() -> impl Iterator<Item = Card> {
         (0..400).map(|seed| Card::new(seed, 1.0, lean(seed)))
