@@ -30,7 +30,6 @@ mod shortcuts;
 mod style;
 #[cfg(test)]
 mod tests;
-mod ui;
 #[cfg(any(test, not(feature = "headless")))]
 mod unaccepted;
 mod views;
@@ -40,6 +39,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use client::display;
+// The shared UI parts, as the app calls them.
+use kit as ui;
 use rune::{App, AppSpec, ImageCache, Key, KeyEvent, Tx, Waker};
 
 use model::Phantom;
@@ -414,7 +415,7 @@ fn main() {
     // Before anything reads `gui.json`; the notice shows once the window does.
     let reset = if !headless { settings::repair(&proto::files::data_dir().join("gui.json")) } else { Ok(vec![]) };
     // The toolbar is in the band (#33), framed as the OS frames it (`platform::band`).
-    let main_app = platform::band::os().install(wide(App::new(spec())), style::Spacing::phantom().toolbar);
+    let main_app = platform::band::os().install(wide(App::new(spec())), style::phantom::spacing().toolbar);
     let mut app = main_app
         .standard_menus()
         .keep_running()

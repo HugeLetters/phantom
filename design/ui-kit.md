@@ -23,92 +23,92 @@ entries on the design desk.
 
 ## 1. Inventory
 
-Every visual element of today's app, by screen, with the code that draws it. Paths are under
-`gui/src/`. Where that's a slot's part in `ui/`, `ui/` holds its data and wiring, and Phantom's drawing is the file of
-the part's name in `style/phantom/` (a text field's is `field.rs`).
+Every visual element of today's app, by screen, with the code that draws it. Paths under `views/`
+and `style/` are in `gui/src/`. Where that's a slot's part in `kit/src/`, the kit holds its data and wiring, and
+Phantom's drawing is the file of the part's name in `style/phantom/` (a text field's is `field.rs`).
 
 ### Main window
 
 | Element | Drawn by | Notes |
 |---|---|---|
-| Window ground | `ui/mod.rs` `page` | `k.c.page`, edge to edge under the transparent titlebar |
-| Band (toolbar) | `views/toolbar.rs`; free room: slot `Blocks::band` (`ui/tabs.rs`) | link field, Add, Add file…, ☰ off the Mac |
-| Link field | `ui/text_field.rs` (rune-kit `TextInput` + sheen + 1 pt outline inside on focus) | placeholder shortened to fit |
-| Add (primary), Add file… | `ui/button.rs` (rune-kit `Button`, ring 2.5 pt out) | Add's "why it's off" is a note |
-| Add's note | `ui/popover.rs` `note` → `refusal` | tooltip surface with the error icon |
+| Window ground | `kit/src/lib.rs` `page` | `k.c.page`, edge to edge under the transparent titlebar |
+| Band (toolbar) | `views/toolbar.rs`; free room: slot `Blocks::band` (`kit/src/tabs.rs`) | link field, Add, Add file…, ☰ off the Mac |
+| Link field | `kit/src/text_field.rs` (rune-kit `TextInput` + sheen + 1 pt outline inside on focus) | placeholder shortened to fit |
+| Add (primary), Add file… | `kit/src/button.rs` (rune-kit `Button`, ring 2.5 pt out) | Add's "why it's off" is a note |
+| Add's note | `kit/src/popover.rs` `note` → `refusal` | tooltip surface with the error icon |
 | ☰ main menu button | `ui.button` with `Icon::Menu` (`views/main_menu.rs`) | Phantom: rune-kit `IconButton` |
-| Main menu | `ui/menu.rs` `pull_down`: Phantom's own rows; slots `backdrop` (`Float::Menu`) and `highlight` (`lit_by_focus`) | submenus |
-| Torrent list | `ui/table.rs` `table` (rune-kit `Table`, `TableStyle`) | rows' hover and selection are rune-kit's |
-| Column header, sort mark | rune-kit `Table`, the mark an icon of the style's; grip `ui/table.rs` `column_grip` | grip tinted `grip_active` |
-| Cells: text, figures | `ui/text.rs` `Text` (Status, Value), `in_cell` | `Tone` picks the ink |
-| Status with ⚠ | `ui/table.rs` `warned_text`; its sign: slot `Blocks::warning_sign` (`ui/warning.rs`), 14 pt | short of space |
+| Main menu | `kit/src/menu.rs` `pull_down`: Phantom's own rows; slots `backdrop` (`Float::Menu`) and `highlight` (`lit_by_focus`) | submenus |
+| Torrent list | `kit/src/table.rs` `table` (rune-kit `Table`, `TableStyle`) | rows' hover and selection are rune-kit's |
+| Column header, sort mark | rune-kit `Table`, the mark an icon of the style's; grip `kit/src/table.rs` `column_grip` | grip tinted `grip_active` |
+| Cells: text, figures | `kit/src/text.rs` `Text` (Status, Value), `in_cell` | `Tone` picks the ink |
+| Status with ⚠ | `kit/src/table.rs` `warned_text`; its sign: slot `Blocks::warning_sign` (`kit/src/warning.rs`), 14 pt | short of space |
 | Status with a reason | `views/table.rs` `explained` | Rune's help tooltip |
-| Progress bar | slot `Blocks::progress_bar` (`ui/progress.rs`), from `views/progress.rs` | each status is one of the kit's ten (`Doing`) |
-| Row toggle (▶ / ❚❚) | `ui/table.rs` `row_toggle`: the Button, `in_row` | Phantom: own hover and press colors |
-| Row menu, file menu, columns menu | `ui/menu.rs` `context_menu(_subs)`, as the main menu | a greyed item's row takes the press that says why |
-| Divider (list / details) | slot `Blocks::divider` (`ui/divider.rs`) | a grip |
-| Details pane | `ui/mod.rs` `panel`; `views/details.rs` | |
-| Name, renamed in place | `ui/text.rs` `Ui::text` (Title); slot `Blocks::field` (`ui/text_field.rs`) | a file's folder is the field's `prefix`; Phantom's in a row: accent line under the text |
-| Files · Info tabs | slots `Blocks::tab`, `Blocks::tab_bar` (`ui/tabs.rs`) | underline in the accent |
-| Files list | `ui/table.rs` `table` | as the torrent list |
-| Info lines, paths | `ui/text.rs` (Detail, Value); `views/paths.rs` `path` | |
-| Empty list, unavailable | `ui/empty.rs` `empty_state`, `unavailable_state` | |
+| Progress bar | slot `Blocks::progress_bar` (`kit/src/progress.rs`), from `views/progress.rs` | each status is one of the kit's ten (`Doing`) |
+| Row toggle (▶ / ❚❚) | `kit/src/table.rs` `row_toggle`: the Button, `in_row` | Phantom: own hover and press colors |
+| Row menu, file menu, columns menu | `kit/src/menu.rs` `context_menu(_subs)`, as the main menu | a greyed item's row takes the press that says why |
+| Divider (list / details) | slot `Blocks::divider` (`kit/src/divider.rs`) | a grip |
+| Details pane | `kit/src/lib.rs` `panel`; `views/details.rs` | |
+| Name, renamed in place | `kit/src/text.rs` `Ui::text` (Title); slot `Blocks::field` (`kit/src/text_field.rs`) | a file's folder is the field's `prefix`; Phantom's in a row: accent line under the text |
+| Files · Info tabs | slots `Blocks::tab`, `Blocks::tab_bar` (`kit/src/tabs.rs`) | underline in the accent |
+| Files list | `kit/src/table.rs` `table` | as the torrent list |
+| Info lines, paths | `kit/src/text.rs` (Detail, Value); `views/paths.rs` `path` | |
+| Empty list, unavailable | `kit/src/empty.rs` `empty_state`, `unavailable_state` | |
 | Status bar | `views/status_bar.rs`: `status_dot` slot, Text (Name, Value) | |
-| Newest notice's line | `ui/notice.rs` `notice_button`: drawn by hand, `k.interactive` | holds the count pill and › |
-| Count pill | `ui/notice.rs` `notice_pill` | `count_fill` per tone |
-| Notices popover | `ui/notice.rs` `notice_panel`: raised, tail, scrolls | |
-| Notice mark, line, list | `ui/notice.rs` `notice_mark`; `views/notices.rs` `title`, `listing` | |
+| Newest notice's line | `kit/src/notice.rs` `notice_button`: drawn by hand, `k.interactive` | holds the count pill and › |
+| Count pill | `kit/src/notice.rs` `notice_pill` | `count_fill` per tone |
+| Notices popover | `kit/src/notice.rs` `notice_panel`: raised, tail, scrolls | |
+| Notice mark, line, list | `kit/src/notice.rs` `notice_mark`; `views/notices.rs` `title`, `listing` | |
 | ×, ‹, › | `ui.button` with an icon, muted, small (`views/status_bar.rs`) | Phantom: rune-kit `IconButton` |
-| Undo, Show log, Try again | `ui/button.rs`, `.small()` | |
-| Help tooltips (`.help`) | `ui/popover.rs` `help_look`: Rune draws them, or `ui/hover_tip.rs` in a look that draws its own (`Backdrop::draws_tips`) | |
-| Explained tooltips | `ui/popover.rs` `explained`, `tooltip_below` | |
+| Undo, Show log, Try again | `kit/src/button.rs`, `.small()` | |
+| Help tooltips (`.help`) | `kit/src/popover.rs` `help_look`: Rune draws them, or `kit/src/hover_tip.rs` in a look that draws its own (`Backdrop::draws_tips`) | |
+| Explained tooltips | `kit/src/popover.rs` `explained`, `tooltip_below` | |
 
 ### Overlays over the main window
 
 | Element | Drawn by | Notes |
 |---|---|---|
-| Command palette | `ui/palette.rs` `palette` | own panel; rows highlighted in `palette_selected` |
+| Command palette | `kit/src/palette.rs` `palette` | own panel; rows highlighted in `palette_selected` |
 | Palette's field | `views/palette.rs` via `text_field` | |
-| Palette headings, rows, values, places and keys | `ui/palette.rs` | the Text part: `Heading`, `Text`, a quiet `Value`, a small `Detail` |
-| Dialogs: clash, replace, open many | `ui/dialog.rs` `dialog`, `Choices`, `checkbox` | panel, scrim, × |
-| × of a dialog | `ui/dialog.rs`: rune-kit `IconButton` with `k.glyph.close` | not the style's `Icon::Close` |
-| Dialog text | `ui/text.rs` (Detail); `ui/dialog.rs` `dialog_names` | |
+| Palette headings, rows, values, places and keys | `kit/src/palette.rs` | the Text part: `Heading`, `Text`, a quiet `Value`, a small `Detail` |
+| Dialogs: clash, replace, open many | `kit/src/dialog.rs` `dialog`, `Choices`, `checkbox` | panel, scrim, × |
+| × of a dialog | `kit/src/dialog.rs`: rune-kit `IconButton` with `k.glyph.close` | not the style's `Icon::Close` |
+| Dialog text | `kit/src/text.rs` (Detail); `kit/src/dialog.rs` `dialog_names` | |
 | Folder browser | `views/folders.rs` in a `dialog` | rows drawn in the view: `selected_fill`, `c.hover` |
 | New Folder's field | `views/folders.rs` via `text_field` | |
-| Refusals | `ui/popover.rs` `refusal`, `tooltip_under` | error icon + text |
+| Refusals | `kit/src/popover.rs` `refusal`, `tooltip_under` | error icon + text |
 
 ### Settings window and its sheets
 
 | Element | Drawn by | Notes |
 |---|---|---|
-| Window page | `ui/sheet.rs` `window_page`; its end under the tabs: slot `Blocks::page_cut` (`ui/page_cut.rs`) | `layer_01`; ends in a straight line |
-| Tabs (General, Appearance…) | `ui/sheet.rs` `tabs`: rune-kit `SegmentedControl` | not the details pane's tabs |
-| Cards of rows | `ui/sheet.rs` `card`, `headed_card`, `card_with_headers` | hairlines between rows, or a look's own (`Spacing::card_rows`) |
-| Setting row and its notes | `ui/sheet.rs` `setting_row(_in, _under)`, `setting_note` | refused note in `danger.fg` |
-| Section title (folds) | `ui/sheet.rs` `section_title` | its chevrons are the style's icons (`Folded`, `Unfolded`) |
-| Group header | `ui/sheet.rs` `group_header` | |
-| Switch | `ui/sheet.rs` `switch`, `sheet_switch` (rune-kit `Switch`) | |
-| Segmented choice | `ui/sheet.rs` `choice`: drawn by hand | indicator slides on `motion.control` |
-| Dropdown | `ui/sheet.rs` `dropdown`: the Button with `opens` (Phantom: rune-kit `Select`'s trigger) | its list is a menu |
-| Color swatch, color popup | `ui/color_picker.rs` | sliders, hex field |
-| Hex / OKLCH switch | `ui/color_picker.rs` `space_switch`: drawn by hand | a third segmented control |
+| Window page | `kit/src/sheet.rs` `window_page`; its end under the tabs: slot `Blocks::page_cut` (`kit/src/page_cut.rs`) | `layer_01`; ends in a straight line |
+| Tabs (General, Appearance…) | `kit/src/sheet.rs` `tabs`: rune-kit `SegmentedControl` | not the details pane's tabs |
+| Cards of rows | `kit/src/sheet.rs` `card`, `headed_card`, `card_with_headers` | hairlines between rows, or a look's own (`Spacing::card_rows`) |
+| Setting row and its notes | `kit/src/sheet.rs` `setting_row(_in, _under)`, `setting_note` | refused note in `danger.fg` |
+| Section title (folds) | `kit/src/sheet.rs` `section_title` | its chevrons are the style's icons (`Folded`, `Unfolded`) |
+| Group header | `kit/src/sheet.rs` `group_header` | |
+| Switch | `kit/src/sheet.rs` `switch`, `sheet_switch` (rune-kit `Switch`) | |
+| Segmented choice | `kit/src/sheet.rs` `choice`: drawn by hand | indicator slides on `motion.control` |
+| Dropdown | `kit/src/sheet.rs` `dropdown`: the Button with `opens` (Phantom: rune-kit `Select`'s trigger) | its list is a menu |
+| Color swatch, color popup | `kit/src/color_picker.rs` | sliders, hex field |
+| Hex / OKLCH switch | `kit/src/color_picker.rs` `space_switch`: drawn by hand | a third segmented control |
 | Path (default folder) | `views/paths.rs` | folder or drive glyph |
-| Look Preset rows, half chips | `ui/sheet.rs` `theme_row`, `ui/chip.rs` `half_chip`: the Button with a `picture` | in use (`selected`): Phantom outlines it in the accent |
-| Editor sheet, App icon sheet | `ui/sheet.rs` `over_sheet` | the Surface's panel, the window's scrim |
-| Halves (Light / Dark columns) | `ui/sheet.rs` `halves_*`, `half_heading` | |
-| Join / Split | `ui/sheet.rs` `join_toggle` (small button) | |
-| App icon list rows, + Add image… | `ui/sheet.rs` `list_row`, `list_add` | own hover, press and "lit" fill |
-| App icon pictures | `ui/picture.rs` `picture` | a pair's halves split on the diagonal; beside the setting, with ☀ and ☾ |
-| Icon chips | `ui/chip.rs` `icon_chip`: the Button with a `picture` | |
+| Look Preset rows, half chips | `kit/src/sheet.rs` `theme_row`, `kit/src/chip.rs` `half_chip`: the Button with a `picture` | in use (`selected`): Phantom outlines it in the accent |
+| Editor sheet, App icon sheet | `kit/src/sheet.rs` `over_sheet` | the Surface's panel, the window's scrim |
+| Halves (Light / Dark columns) | `kit/src/sheet.rs` `halves_*`, `half_heading` | |
+| Join / Split | `kit/src/sheet.rs` `join_toggle` (small button) | |
+| App icon list rows, + Add image… | `kit/src/sheet.rs` `list_row`, `list_add` | own hover, press and "lit" fill |
+| App icon pictures | `kit/src/picture.rs` `picture` | a pair's halves split on the diagonal; beside the setting, with ☀ and ☾ |
+| Icon chips | `kit/src/chip.rs` `icon_chip`: the Button with a `picture` | |
 
 ### Across the app
 
 | Element | Drawn by |
 |---|---|
-| Icons (36) | `ui/icon.rs` `Icon`, slot `Blocks::icons` (each icon on its own) |
+| Icons (36) | `kit/src/icon.rs` `Icon`, slot `Blocks::icons` (each icon on its own) |
 | rune-kit glyphs used directly | `k.glyph.close` (dialog ×), `Select` chevron |
-| Focus rings | `ui/mod.rs` `ringed` (2 pt, 2.5 out), and per block: see [§3](#3-duplication) |
-| How what scrolls ends: a fade, or a hard cut under the look's line (`Backdrop::cuts_scroll`) | `ui/scroll_fade.rs` `Ui::scroll_ends` |
+| Focus rings | `kit/src/lib.rs` `ringed` (2 pt, 2.5 out), and per block: see [§3](#3-duplication) |
+| How what scrolls ends: a fade, or a hard cut under the look's line (`Backdrop::cuts_scroll`) | `kit/src/scroll_fade.rs` `Ui::scroll_ends` |
 | Motion | `k.motion.overlay` (dialog, palette, sheet), `k.motion.control` (choice indicator), rune-kit's own (menu, popovers, `Select`, `Switch`), Rune's color tween, `group_opacity` reveal (an App icon's ×) |
 
 Outside the kit, as [ADR 0004](../docs/adr/0004-themes-override-building-blocks.md) already
@@ -144,7 +144,7 @@ reads the variant.
 
 ### Grounds: what a part sits on
 
-`ui` carries the ground it draws on (`ui/ground.rs`), and a part takes none as a parameter:
+`ui` carries the ground it draws on (`kit/src/ground.rs`), and a part takes none as a parameter:
 
 | `Ground` | What makes it |
 |---|---|
@@ -169,7 +169,7 @@ a text straight on the window (a Settings heading) from the same text on a panel
 ### Text: what it is, not how it looks
 
 A screen says what a text is, how large, how it's cut and in what tone, never a font or a color
-(`ui/text.rs`):
+(`kit/src/text.rs`):
 
 ```rust
 ui.text(Role::Title, name).cut(Cut::Middle).room(room).build()
@@ -286,25 +286,25 @@ one screen doesn't reach the others.
 |---|---|---|
 | Torrent list, files list | rune-kit `Table` | `TableStyle.selected`, rune-kit's hover |
 | Folder browser | `views/folders.rs:247`, by hand in the view | `selected_fill`, `c.hover` |
-| Palette | `ui/palette.rs:163` | `palette_selected`, its own token |
+| Palette | `kit/src/palette.rs:163` | `palette_selected`, its own token |
 | Menus | rune-kit `Menu` | `surface_raised_hover` |
 | Dropdown list | rune-kit `Select` | rune-kit's own |
-| App icon list | `ui/sheet.rs` `list_row` | `tile_fill`, `tile_hover`, accent "lit" |
-| Segmented choices | `ui/sheet.rs:183`, `ui/color_picker.rs:153`, rune-kit `SegmentedControl` | an indicator; `hover` + `pressed_over_hover` |
-| Details tabs | `ui/tabs.rs` | accent underline |
+| App icon list | `kit/src/sheet.rs` `list_row` | `tile_fill`, `tile_hover`, accent "lit" |
+| Segmented choices | `kit/src/sheet.rs:183`, `kit/src/color_picker.rs:153`, rune-kit `SegmentedControl` | an indicator; `hover` + `pressed_over_hover` |
+| Details tabs | `kit/src/tabs.rs` | accent underline |
 
-"In use" is outlined two ways: `border_focus` on a look chip (`ui/chip.rs`), `bg_accent` on a
-swatch (`ui/color_picker.rs:105`).
+"In use" is outlined two ways: `border_focus` on a look chip (`kit/src/chip.rs`), `bg_accent` on a
+swatch (`kit/src/color_picker.rs:105`).
 
 ### Focus: seven ways
 
 | Ring | Where |
 |---|---|
-| 2 pt, 2.5 out | buttons, glyph buttons (`ui/mod.rs` `ringed`) |
-| 2 pt, 2 out | the notice line (`ui/notice.rs:47`), + Add image… |
+| 2 pt, 2.5 out | buttons, glyph buttons (`kit/src/lib.rs` `ringed`) |
+| 2 pt, 2 out | the notice line (`kit/src/notice.rs:47`), + Add image… |
 | 2 pt, 1 out | segments, chips, swatches, sliders, section titles, App icon rows |
-| 1 pt inside the edge | text fields (`ui/text_field.rs:114`) |
-| an accent line under the text | a field in a row (`ui/text_field.rs` `in_row`) |
+| 1 pt inside the edge | text fields (`kit/src/text_field.rs:114`) |
+| an accent line under the text | a field in a row (`kit/src/text_field.rs` `in_row`) |
 | none, the cursor's outline | lists (`no_focus_ring`; #1320 draws a 1 pt outline when several are selected) |
 | rune-kit's own | switch, checkbox, dropdown, menu items |
 
@@ -314,7 +314,7 @@ swatch (`ui/color_picker.rs:105`).
   `space_switch`. `choice`'s comment says the rune-kit one "is drawn the same, but takes no Tab
   order".
 - **Two kinds of tabs:** the details pane's underline (a slot) and Settings' segmented control.
-- **`ghost()` and `borderless()`** set the same rune-kit variant (`ui/button.rs`).
+- **`ghost()` and `borderless()`** set the same rune-kit variant (`kit/src/button.rs`).
 - **Two ×:** a dialog's is its Surface's: in Phantom a rune-kit `IconButton` with `k.glyph.close`, regular
   size, in Phantom Thieves the rim's white corner; the notices'
   is the Button with `Icon::Close`, small. A style's `Icon::Close` never reaches the dialog.
@@ -342,7 +342,7 @@ tooltips (Rune's help and Phantom's note) differ in edge and shadow.
 ### Marks and tones
 
 - The error red is `tone_color(Error)` (`danger.icon`) everywhere but a refused setting's note,
-  which is `danger.fg` (`ui/sheet.rs` `setting_row_in`).
+  which is `danger.fg` (`kit/src/sheet.rs` `setting_row_in`).
 - Four marks, four sizes: status dot 7 pt, notice mark 16, ⚠ in a cell 14, refusal's icon in its
   line.
 
@@ -381,7 +381,7 @@ A column is never narrower than its header: the title in the look's own letters,
 mark, all inside the column (`Ui::titled`, which `Ui::table` applies to every column). It's the least a drag leaves it, and a
 column's width too where that's more than its own.
 
-A sign among words (↓ ↑ → › ▸ ☀ ☾ ◐) is an icon, never a letter (`ui/signs.rs`, #1434): `ui.signed` draws a
+A sign among words (↓ ↑ → › ▸ ☀ ☾ ◐) is an icon, never a letter (`kit/src/signs.rs`, #1434): `ui.signed` draws a
 line with its signs as the look's icons, `signed_size` measures it, and `ui.sign` is one alone. The words
 keep the letter for screen readers, the CLI and Copy. A `Value`, a `Sentence`, the palette's rows, and a menu
 item go through it. Tooltips and the system's menus take letters only.
@@ -437,12 +437,12 @@ each use as before the kit, with the unifications the user chose (`742bb9fb`):
 | Torrent list | `views/table.rs` | row · Panel, several |
 | Files list | `views/details.rs` | row · Panel, several |
 | Folder browser | `views/folders.rs` | row · Secondary |
-| App icon list | `ui/sheet.rs` `list_row` | row · Secondary, in a grid, in use; its last, vacant |
-| Command palette | `ui/palette.rs` | item · Raised |
-| Menus, a dropdown's list | `ui/menu.rs` | item · Raised, lit by the focus, in use |
-| Details tabs | `ui/tabs.rs` `Ui::tab` (was the `tab` slot) | tab · Panel |
-| Segmented choice | `ui/sheet.rs` `choice`, its indicator too | segment · Panel, slides |
-| Hex's sRGB / P3 | `ui/color_picker.rs` `space_switch`, its indicator too | segment · Raised, slides |
+| App icon list | `kit/src/sheet.rs` `list_row` | row · Secondary, in a grid, in use; its last, vacant |
+| Command palette | `kit/src/palette.rs` | item · Raised |
+| Menus, a dropdown's list | `kit/src/menu.rs` | item · Raised, lit by the focus, in use |
+| Details tabs | `kit/src/tabs.rs` `Ui::tab` (was the `tab` slot) | tab · Panel |
+| Segmented choice | `kit/src/sheet.rs` `choice`, its indicator too | segment · Panel, slides |
+| Hex's sRGB / P3 | `kit/src/color_picker.rs` `space_switch`, its indicator too | segment · Raised, slides |
 
 Settings' tabs are the tab bar's (below).
 
@@ -530,13 +530,15 @@ dialog and popover renders draw Cancel and Show in Files as full slabs.
 ### The kit knows nothing of Phantom
 
 Decided (the user, 2026-12-27, [#1552](https://github.com/HugeLetters/phantom/issues/1552)): the kit
-becomes a package of its own, and Phantom Thieves another on top, so that an app other than Phantom can
-use them. So the kit must not know Phantom: none of its crates, screens, paths or sentences, and no
+is a package of its own, the workspace's crate [`kit`](../kit/src/lib.rs), and Phantom Thieves becomes another on
+top, so that an app other than Phantom can use them. So the kit must not know Phantom: none of its crates, screens, paths or sentences, and no
 style's name. What it needs, Phantom hands in as plain data: a tooltip's words short and whole (`Said`), a notice's line as
 an element, and, as a window is set up, how to tell whether the app is in front and how the system is powered
-(`Locals::follow_front`, `follow_power`). A style draws with the kit and Rune alone.
+(`Locals::follow_front`, `follow_power`). A style draws with the kit and Rune alone; what a style is, is the kit's
+too (`kit::style`). What only Phantom asks of one (its App icon, a screen laid out anew) isn't: it's
+`AppStyle`, in `gui/src/style/mod.rs`, which gui implements for each style.
 Phantom's own drawings are a style like any other, in `gui/src/style/phantom/`, a file per part.
-`scripts/check-style-seam.sh` holds both to it, with no exceptions.
+The compiler holds the kit to it, and `scripts/check-style-seam.sh` the styles and the names, with no exceptions.
 
 ### How a style implements the kit
 

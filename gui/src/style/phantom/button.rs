@@ -5,8 +5,8 @@ use rune::{El, el, icon, row, text};
 use rune_kit::{ButtonVariant, IconButton, IconButtonVariant, Kit, Select, State};
 
 use super::chip::chip;
-use crate::style::Colors;
-use crate::ui::{ButtonData, ButtonWiring, Emphasis, Icon, Size, Ui, marked};
+use kit::style::Colors;
+use kit::{ButtonData, ButtonWiring, Emphasis, Icon, Size, Ui, marked};
 
 /// How opaque a table row's button is while it's off.
 const DISABLED: f32 = 0.5;

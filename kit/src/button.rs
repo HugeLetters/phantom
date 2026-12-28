@@ -5,7 +5,7 @@
 //! the button's data ([`ButtonData`]) and its [`ButtonWiring`], Phantom's behaviour, which the slot
 //! attaches to the part that takes the pointer, or Phantom to all it returns.
 //!
-//! [ADR 0016]: ../../../docs/adr/0016-styles-build-input-blocks.md
+//! [ADR 0016]: ../../docs/adr/0016-styles-build-input-blocks.md
 
 use std::rc::Rc;
 
@@ -59,7 +59,7 @@ enum Kind {
     Muted,
 }
 
-/// How much a button stands out: the kit Button's emphasis ([design/ui-kit.md](../../../design/ui-kit.md)).
+/// How much a button stands out: the kit Button's emphasis ([design/ui-kit.md](../../design/ui-kit.md)).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Emphasis {
     /// The action its group leads with.
@@ -340,7 +340,7 @@ impl Button<'_> {
             flags: wiring.flags(),
             opens: self.opens,
         };
-        #[cfg(test)]
+        #[cfg(feature = "harness")]
         super::wiring::BUILT.with(|b| b.borrow_mut().push((self.key.clone(), data.flags)));
         let drawn = (ui.blocks.button)(ui, &data, &wiring);
         assert!(

@@ -4,7 +4,7 @@
 
 use rune::{El, el, row, text};
 
-use crate::ui::{Editor, FieldData, FieldWiring, Ground, PLACEHOLDER_INSET, Ui};
+use kit::{Editor, FieldData, FieldWiring, Ground, PLACEHOLDER_INSET, Ui};
 
 pub fn field(ui: &Ui, d: &FieldData, editor: Editor, _: &FieldWiring) -> El {
     // A prefix comes only with a name in a row, and the box has no place for one.

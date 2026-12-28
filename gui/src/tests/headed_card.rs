@@ -10,7 +10,7 @@ use crate::model::settings::{SettingsWindow, themes};
 use crate::model::zoom::Step;
 use crate::platform::app_icon::Icons;
 use crate::scenes::SETTINGS;
-use crate::style::Style;
+use crate::style::AppStyle;
 use crate::style::phantom::PHANTOM;
 use crate::style::saved::{Name, SavedTheme};
 use crate::style::theme::Appearance;
@@ -210,7 +210,7 @@ fn a_theme_rows_chips_and_buttons_stay_within_the_card_at_200_percent() {
     ]
     .concat();
     let mut out = Vec::new();
-    for style in [&PHANTOM as &'static dyn Style, &THIEVES] {
+    for style in [&PHANTOM as &'static dyn AppStyle, &THIEVES] {
         for dark in [false, true] {
             // Settings' smallest window, the main window's narrowest, and the narrowest that shows 200 % in full.
             for size in [(480.0, 320.0), (640.0, 600.0), (960.0, 640.0)] {
@@ -257,7 +257,7 @@ fn the_app_icon_rows_name_keeps_its_gap_from_the_value_at_200_percent() {
         one("file:/Users/me/Pictures/A moon over the sea of a very long night.png"),
     ];
     let mut out = Vec::new();
-    for style in [&PHANTOM as &'static dyn Style, &THIEVES] {
+    for style in [&PHANTOM as &'static dyn AppStyle, &THIEVES] {
         for dark in [false, true] {
             for (size, zoom) in [((480.0, 320.0), 0), ((640.0, 600.0), 5), ((760.0, 640.0), 5), ((960.0, 640.0), 0)] {
                 let mut rt = settings_window(*set, style);
@@ -309,7 +309,7 @@ fn the_app_icons_name_is_on_hover_only_while_its_cut() {
         (pair("phantom-thief-alt-2", "sea-of-souls-dark-hour"), narrow, Some("Sea of Souls (Dark Hour) · Phantom Thief (Alt 2)")),
         (pair(long, "phantom"), wide, Some("Phantom · A moon over the sea of a very long night")),
     ];
-    for style in [&PHANTOM as &'static dyn Style, &THIEVES] {
+    for style in [&PHANTOM as &'static dyn AppStyle, &THIEVES] {
         let mut rt = settings_window(*set, style);
         for (choice, seen, says) in &cases {
             rt.update(|s, _| s.app_icon.choice = Some(choice.clone()));

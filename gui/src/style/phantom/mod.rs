@@ -1,9 +1,8 @@
 //! Phantom, the default style: complete, and what every other style builds on ([`built`]). Its tokens
 //! are rune-kit's neutral kit, light or dark as its Tone says, recolored by its Colors (`colors`);
 //! its blocks are drawn plainly, most by rune-kit's own controls, a file each, with its own icons; its App icon is the
-//! bundle's own, or drawn with a Tile color (`app_icon`).
+//! bundle's own, or drawn with a Tile color (`style::icon::ghost`).
 
-pub mod app_icon;
 mod backdrop;
 mod button;
 mod chip;
@@ -14,6 +13,7 @@ mod highlight;
 mod icons;
 mod picture;
 mod progress;
+mod spacing;
 mod speed;
 mod status;
 mod surface;
@@ -27,13 +27,11 @@ use std::sync::LazyLock;
 
 use rune_kit::Kit;
 
-#[cfg(test)]
-use super::Look;
-use super::icon::GhostColors;
-use super::setting::{Choice, Kind, Resolved, Section, Setting, Show, Value, Values};
-use super::theme::Appearance;
-use super::{Built, Colors, Motion, PaneMotion, Parent, Screens, Spacing, Style, ThemeHalf};
-use crate::ui::{Blocks, Pace};
+use kit::style::setting::{Choice, Kind, Section, Setting, Show, Value, Values};
+use kit::style::{Built, Colors, Motion, PaneMotion, Parent, Style};
+use kit::{Blocks, Pace};
+
+pub use spacing::spacing;
 
 /// The details pane slides up from the status bar, and back down.
 pub const PANE_MOTION: PaneMotion = PaneMotion { enter: Pace::Timed(0.18), leave: Pace::Timed(0.18), lean: 0.0, under: 0.0 };
@@ -142,7 +140,7 @@ impl Style for Phantom {
         Built {
             colors: Colors::of(&tokens),
             grounds: Default::default(),
-            spacing: Spacing::phantom(),
+            spacing: spacing(),
             tokens,
             blocks: Blocks {
                 icons: Rc::new(icons::icon),
@@ -165,8 +163,6 @@ impl Style for Phantom {
                 picture: Rc::new(picture::picture),
                 keys: None,
             },
-            screens: Screens::phantom(),
-            app_icon: "phantom",
             motion: motion(settings.get(MOTION)),
             // It has nothing that never stops.
             power_saving: Default::default(),
@@ -175,35 +171,18 @@ impl Style for Phantom {
             resolved,
         }
     }
-
-    fn icons(&self) -> &'static [super::icon::StyleIcon] {
-        &app_icon::ICONS
-    }
-
-    /// Neutral, never the Accent: a tile of its Background, its Text for the ghost, and eyes of the
-    /// tile's color, as if cut out of it.
-    fn icon_ghost(&self, resolved: &Resolved, _: Appearance) -> Option<GhostColors> {
-        let tile = resolved.color("background")?;
-        Some(GhostColors { tile, ghost: resolved.color("text")?, eyes: tile })
-    }
 }
 
-/// Phantom in the Tone `dark` says.
-pub fn theme_half(dark: bool) -> ThemeHalf {
+/// Its settings at their defaults, in the Tone `dark` says.
+pub fn values(dark: bool) -> Values {
     let mut settings = Values::defaults(&SETTINGS);
     settings.set(TONE, Value::Choice(if dark { "dark" } else { "light" }));
-    ThemeHalf { style: &PHANTOM, settings }
+    settings
 }
 
 /// What the other styles build on ([`Parent`]): Phantom at its defaults, in the Tone `dark` says.
 pub fn built(dark: bool) -> Built {
-    PHANTOM.build(&theme_half(dark).settings, built)
-}
-
-/// [`theme_half`], resolved.
-#[cfg(test)]
-pub fn look(dark: bool) -> Look {
-    Look::build(&theme_half(dark))
+    PHANTOM.build(&values(dark), built)
 }
 
 #[cfg(test)]
@@ -212,9 +191,10 @@ mod tests {
     use std::rc::Rc;
 
     use super::*;
+    use crate::style::{Look, ThemeHalf};
 
     fn radii(corners: &str, dark: bool) -> [f32; 5] {
-        let mut look = theme_half(dark);
+        let mut look = ThemeHalf::phantom(dark);
         assert!(look.settings.set(
             CORNERS,
             Value::Choice(match corners {
@@ -232,7 +212,7 @@ mod tests {
         for dark in [false, true] {
             let kit = Kit::neutral(dark).radius;
             assert_eq!(radii("small", dark), [kit.xs, kit.sm, kit.md, kit.lg, kit.xl]);
-            assert_eq!(Look::build(&theme_half(dark)).ui.tokens().radius.md, kit.md);
+            assert_eq!(Look::build(&ThemeHalf::phantom(dark)).ui.tokens().radius.md, kit.md);
         }
         assert_eq!(radii("small", false), [2.0, 4.0, 6.0, 8.0, 10.0]);
     }
@@ -247,7 +227,7 @@ mod tests {
 
     /// Whether a window drawn in `motion`'s look reduces motion, when the Mac does or doesn't.
     fn reduced(motion: &str, system: bool) -> bool {
-        let mut look = theme_half(false);
+        let mut look = ThemeHalf::phantom(false);
         assert!(look.settings.set(
             MOTION,
             Value::Choice(match motion {
@@ -291,7 +271,7 @@ mod tests {
         assert_eq!(Motion::default(), Motion::Follow);
         for system in [false, true] {
             assert_eq!(Motion::Follow.reduced(system), system);
-            let look = theme_half(false);
+            let look = ThemeHalf::phantom(false);
             type Seen = (Rc<Look>, Rc<Cell<Option<bool>>>);
             let seen = Rc::new(Cell::new(None));
             let state = (Rc::new(Look::build(&look)), seen.clone());

@@ -9,5 +9,5 @@ publish = false
 [workspace]
 
 [dependencies]
-# The same pinned rev as gui/Cargo.toml.
+# The same pinned rev as the workspace's, in ../../Cargo.toml.
 rune = { git = "https://github.com/anomalyco/rune", rev = "591bc516d500b169855c176a50eab40f38c11dec", features = ["keys-overlay"] }

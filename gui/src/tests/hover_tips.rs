@@ -8,7 +8,7 @@ use crate::service::MemoryService;
 use crate::style::phantom::PHANTOM;
 use crate::style::theme::Appearance;
 use crate::style::thieves::THIEVES;
-use crate::style::{Look, Style, ThemeHalf};
+use crate::style::{AppStyle, Look, Style, ThemeHalf};
 use crate::ui::{Asks, DialogButtons, Locals, Ui};
 
 const FRAME: f64 = 1.0 / 60.0;
@@ -51,7 +51,7 @@ fn view(s: &Window, cx: &mut Cx<Window>) -> El {
 struct Desk(Runtime<Window>);
 
 impl Desk {
-    fn new(style: &'static dyn Style) -> Desk {
+    fn new(style: &'static dyn AppStyle) -> Desk {
         let ui = Look::build(&ThemeHalf::defaults(style)).ui;
         let state = Window { ui, locals: Locals::default(), zoom: 1.0, dialog: false, one: Some("One's") };
         let mut rt = Runtime::new(state, view, (600.0, 400.0), Env { system_dark: true, scale: 1.0 });
@@ -331,7 +331,7 @@ fn no_tooltip_of_the_app_escapes_it() {
 /// no wider. A screen reader hears the words, the same as in Phantom.
 #[test]
 fn a_tooltip_that_lists_keys_draws_each_on_a_chip() {
-    let open = |style: &'static dyn Style, size: (f32, f32)| {
+    let open = |style: &'static dyn AppStyle, size: (f32, f32)| {
         let service = MemoryService::new().with_torrents(vec![super::torrent(0, "A torrent")]);
         let mut rt = super::wired::in_style_with(style, service);
         rt.set_viewport(size, 1.0);
@@ -425,6 +425,8 @@ fn every_one<S: 'static>(rt: &mut Runtime<S>, drawn: fn(&Runtime<S>)) -> usize {
 #[test]
 fn a_look_says_by_itself_that_it_draws_its_tooltips() {
     struct Tips(bool, Option<f32>);
+    impl AppStyle for Tips {}
+
     impl Style for Tips {
         fn id(&self) -> &'static str {
             "tips"

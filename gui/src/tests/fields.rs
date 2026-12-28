@@ -14,7 +14,7 @@ use crate::ui::{FIELDS_BUILT, FieldFlags};
 const FIELD: &str = "magnet-field";
 
 /// The main window in `style` with the link field holding `text`.
-fn window(style: &'static dyn crate::style::Style, text: &str) -> Runtime<Phantom> {
+fn window(style: &'static dyn crate::style::AppStyle, text: &str) -> Runtime<Phantom> {
     let mut rt = in_style_with(style, MemoryService::new());
     let text = text.to_owned();
     rt.update(move |s, _| s.magnet = TextEdit::new(&text));
@@ -182,7 +182,7 @@ fn in_every_style_the_link_field_with_no_service_is_off() {
 #[test]
 fn a_refused_thieves_field_shakes_unless_motion_is_reduced() {
     use crate::style::thieves::field::SHAKEN;
-    let style: &'static dyn crate::style::Style = &crate::style::thieves::THIEVES;
+    let style: &'static dyn crate::style::AppStyle = &crate::style::thieves::THIEVES;
     for reduced in [false, true] {
         let mut rt = window(style, "not a link");
         rt.set_system_reduced_motion(reduced);

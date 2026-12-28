@@ -34,7 +34,7 @@
 //! every part's, and what only one part has (a toggle's value, a field's text) is on its wiring
 //! alone, so a slot can't reach another part's handlers.
 //!
-//! [ADR 0016]: ../../../docs/adr/0016-styles-build-input-blocks.md
+//! [ADR 0016]: ../../docs/adr/0016-styles-build-input-blocks.md
 
 use std::any::Any;
 use std::cell::{Cell, RefCell};
@@ -45,10 +45,10 @@ use rune::{AnyPressHandler, BoolHandler, El, Key, KeyEvent, KeyHandler, PointerB
 use super::{Locals, ToggleKind};
 
 /// The test id of a wired control's part, the one that took its wiring.
-#[cfg(test)]
+#[cfg(feature = "harness")]
 pub const WIRED: &str = "wired";
 
-#[cfg(test)]
+#[cfg(feature = "harness")]
 thread_local! {
     /// The keys of the wired controls whose press ran, in order.
     pub static PRESSED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
@@ -223,7 +223,7 @@ pub type ButtonWiring = Wiring<Press>;
 /// A toggle carries its value: the wiring says it, the slot draws it, a press asks Phantom to flip
 /// it ([ADR 0016]).
 ///
-/// [ADR 0016]: ../../../docs/adr/0016-styles-build-input-blocks.md
+/// [ADR 0016]: ../../docs/adr/0016-styles-build-input-blocks.md
 pub struct Flip {
     kind: ToggleKind,
     checked: bool,
@@ -267,7 +267,6 @@ pub type EitherWiring = Wiring<super::either::Either>;
 /// component ([`FieldWiring::on_change`], [`FieldWiring::on_submit`]). Phantom attaches nothing to
 /// a field: its editor takes the focus and the keys.
 pub struct Text {
-    #[cfg_attr(not(test), allow(dead_code, reason = "no style that ships builds a field from a kit component yet"))]
     value: String,
     /// Where the builder keeps the text in the window's state: a [`Handler`] of an [`Edit`].
     edit: Option<Handler>,
@@ -415,7 +414,6 @@ impl<P: Part> Wiring<P> {
     /// Puts a kit component's finished element `built` in place: it takes the control's key, and
     /// its place in the Tab order and as the default button. The kit gave it the role, the name,
     /// the focus and the press. Once.
-    #[cfg_attr(not(test), allow(dead_code, reason = "no style that ships builds a control from a kit component yet"))]
     pub fn hand_over(&self, built: El) -> El {
         self.claim(Claim::Kit);
         assert!(!self.placed.replace(true), "control {}: a kit component is put in place once", self.key);
@@ -432,7 +430,7 @@ impl<P: Part> Wiring<P> {
         if self.first_focus {
             part = part.tab_index(1);
         }
-        #[cfg(test)]
+        #[cfg(feature = "harness")]
         let part = part.test_id(WIRED);
         part
     }
@@ -465,7 +463,7 @@ impl<P: Part> Wiring<P> {
         let press = self.press.clone()?;
         let tracked = self.tracked.clone();
         let locals = self.locals.clone();
-        #[cfg(test)]
+        #[cfg(feature = "harness")]
         let key = self.key.clone();
         Some(TxHandler::from_erased(move |state, tx| {
             let mut t = tracked.borrow_mut();
@@ -477,7 +475,7 @@ impl<P: Part> Wiring<P> {
             }
             (t.flags.pressed, t.held) = (false, false);
             drop(t);
-            #[cfg(test)]
+            #[cfg(feature = "harness")]
             PRESSED.with(|p| p.borrow_mut().push(key.clone()));
             press.call(state, tx);
         }))
@@ -520,7 +518,7 @@ impl<P: Part> Wiring<P> {
     /// shape and gives `el` the shape it shows now, and the area never shrinks from under a
     /// pointer that was in it ([ADR 0016]).
     ///
-    /// [ADR 0016]: ../../../docs/adr/0016-styles-build-input-blocks.md
+    /// [ADR 0016]: ../../docs/adr/0016-styles-build-input-blocks.md
     pub fn reach(&self, el: El) -> El {
         // A handler makes it an element the pointer lands on, and its hover the part's.
         let el = el.chain_on_hover_change_handler(BoolHandler::any(|_, _| {}));
@@ -587,7 +585,7 @@ impl<P: Part> Wiring<P> {
         // off; this part turns it off, and a ring the style set on the control still draws.
         part = part.child(el().absolute(0.0, 0.0).size(0.0, 0.0).a11y_hidden().no_focus_ring());
         // What tests look for to press every wired control.
-        #[cfg(test)]
+        #[cfg(feature = "harness")]
         let part = part.test_id(WIRED);
         // A dim control's press that says why goes on an element around it: the part, off,
         // takes none.
@@ -700,16 +698,15 @@ impl ButtonWiring {
     /// `S` is the window's state, as the control's builder was written for. Off, or a control with
     /// no press, it does nothing: the kit takes no press either. The control is the kit's from
     /// here on: it can't be attached, and it has one press.
-    #[cfg_attr(not(test), allow(dead_code, reason = "no style that ships builds a control from a kit component yet"))]
     pub fn on_press<S: 'static>(&self) -> impl Fn(&mut S, &mut Tx) + 'static {
         self.claim(Claim::Kit);
         assert!(!self.part.out.replace(true), "control {}: its press is handed out once", self.key);
         let press = self.part.kit.as_ref().filter(|_| !self.disabled).map(lift::<S>);
-        #[cfg(test)]
+        #[cfg(feature = "harness")]
         let key = self.key.clone();
         move |state, tx| {
             if let Some(press) = &press {
-                #[cfg(test)]
+                #[cfg(feature = "harness")]
                 PRESSED.with(|p| p.borrow_mut().push(key.clone()));
                 press(state, tx);
             }
@@ -719,7 +716,6 @@ impl ButtonWiring {
 
 impl ToggleWiring {
     /// On: Phantom's value, as it is now.
-    #[cfg_attr(not(test), allow(dead_code, reason = "no style that ships builds a toggle from a kit component yet"))]
     pub fn checked(&self) -> bool {
         self.part.checked
     }
@@ -728,17 +724,16 @@ impl ToggleWiring {
     /// the new value: `Switch::new(on).on_toggle_tx(move |s, tx| set(s, !on, tx))` with
     /// `let set = wiring.on_toggle()`. A value it already has changes nothing. `S`, off, and taking
     /// the control from Phantom as [`ButtonWiring::on_press`].
-    #[cfg_attr(not(test), allow(dead_code, reason = "no style that ships builds a toggle from a kit component yet"))]
     pub fn on_toggle<S: 'static>(&self) -> impl Fn(&mut S, bool, &mut Tx) + 'static {
         self.claim(Claim::Kit);
         assert!(!self.part.out.replace(true), "control {}: its toggle is handed out once", self.key);
         let flip = self.part.kit.as_ref().filter(|_| !self.disabled).map(lift::<S>);
         let checked = self.part.checked;
-        #[cfg(test)]
+        #[cfg(feature = "harness")]
         let key = self.key.clone();
         move |state, on, tx| {
             if let Some(flip) = flip.as_ref().filter(|_| on != checked) {
-                #[cfg(test)]
+                #[cfg(feature = "harness")]
                 PRESSED.with(|p| p.borrow_mut().push(key.clone()));
                 flip(state, tx);
             }
@@ -748,7 +743,6 @@ impl ToggleWiring {
 
 impl FieldWiring {
     /// The text, as Phantom holds it now.
-    #[cfg_attr(not(test), allow(dead_code, reason = "no style that ships builds a field from a kit component yet"))]
     pub fn value(&self) -> &str {
         &self.part.value
     }
@@ -756,7 +750,6 @@ impl FieldWiring {
     /// What changes the text, for a kit component that has a handler of its own for it, carrying
     /// the new text: Phantom puts it in its state, the caret at its end, and runs the field's own
     /// change. `S`, off, and taking the control from Phantom as [`ButtonWiring::on_press`].
-    #[cfg_attr(not(test), allow(dead_code, reason = "no style that ships builds a field from a kit component yet"))]
     pub fn on_change<S: 'static>(&self) -> impl Fn(&mut S, String, &mut Tx) + 'static {
         self.claim(Claim::Kit);
         assert!(!self.part.change_out.replace(true), "control {}: its change is handed out once", self.key);
@@ -780,7 +773,6 @@ impl FieldWiring {
     }
 
     /// What Return in the field does, for a kit component's own submit. As [`Self::on_change`].
-    #[cfg_attr(not(test), allow(dead_code, reason = "no style that ships builds a field from a kit component yet"))]
     pub fn on_submit<S: 'static>(&self) -> impl Fn(&mut S, &mut Tx) + 'static {
         self.claim(Claim::Kit);
         assert!(!self.part.submit_out.replace(true), "control {}: its submit is handed out once", self.key);

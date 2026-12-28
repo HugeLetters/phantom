@@ -9,7 +9,7 @@ use rune::{Color, El, LineCap, Shape, el, icon};
 use super::button::{self, Amounts, HEIGHT, PAD, RIM};
 use super::palette::{black, cyan, grey, off_icon, off_on_red, off_strike, paper, red, white};
 use super::shapes::{Leaned, cover, inflate, key_seed, loose, moved};
-use crate::ui::{ButtonData, ButtonWiring, Emphasis, Ground, Icon, Size, Ui};
+use kit::{ButtonData, ButtonWiring, Emphasis, Ground, Icon, Size, Ui};
 
 /// What a button is drawn as: its box in the layout, its slab's box in the middle of it, the slab's
 /// scale and its icon's size.

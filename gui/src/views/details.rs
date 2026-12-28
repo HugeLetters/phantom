@@ -621,7 +621,7 @@ mod tests {
                     let one = || ui.text(Role::Value, &size_label(t)).quiet().build();
                     el().key("root").w_full().h_full().child(rune::row().child(if *split { size_and_off(ui, t).0 } else { one() }))
                 };
-                let state = (Ui::phantom(true), t.clone(), split);
+                let state = (crate::style::Look::phantom(true).ui, t.clone(), split);
                 let mut rt = Runtime::new(state, view, (300.0, 40.0), Env { system_dark: true, scale });
                 rt.frame(0.0);
                 rt.frame(1.0);

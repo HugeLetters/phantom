@@ -2,7 +2,7 @@
 
 use rune::Icon as Drawing;
 
-use crate::ui::Icon;
+use kit::Icon;
 
 static COPY: Drawing = Drawing {
     name: "phantom-copy",

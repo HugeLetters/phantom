@@ -7,7 +7,7 @@ use rune::{Color, El, Family, Span, TextStyle, row, text};
 
 use super::fonts;
 use super::shapes::{key_seed, noise};
-use crate::ui::Cut;
+use kit::Cut;
 
 /// The faces some letters take instead of the one most are set in, as the pause menu mixes them, each
 /// with its weight and cap height: the three bundled ones.

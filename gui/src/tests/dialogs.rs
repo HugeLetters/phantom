@@ -7,7 +7,7 @@
 use super::moving::{answer, press};
 use super::wired::{every_style, in_style_with};
 use super::*;
-use crate::style::Style;
+use crate::style::AppStyle;
 use crate::style::thieves::THIEVES;
 
 const DIALOG: &str = "clash-dialog";
@@ -18,7 +18,7 @@ fn one() -> MemoryService {
 }
 
 /// A file of torrent 0 already in /Films, asked about, in `style`, `frames` after it opened.
-fn asked_after(style: &'static dyn Style, frames: usize) -> Runtime<Phantom> {
+fn asked_after(style: &'static dyn AppStyle, frames: usize) -> Runtime<Phantom> {
     let mut rt = in_style_with(style, one());
     rt.update(|s, _| crate::model::moving::start(s, vec![0], proto::AbsolutePath::new("/Films").expect("a path")));
     for _ in 0..60 {
@@ -34,7 +34,7 @@ fn asked_after(style: &'static dyn Style, frames: usize) -> Runtime<Phantom> {
     rt
 }
 
-fn asked(style: &'static dyn Style) -> Runtime<Phantom> {
+fn asked(style: &'static dyn AppStyle) -> Runtime<Phantom> {
     asked_after(style, 60)
 }
 
@@ -390,7 +390,7 @@ const SWAP: usize = 14;
 /// One dialog takes another's place and the scrim stays exactly as it is, its hatch moving on as it would
 /// have: outside the two, every frame is the one drawn had the first stayed open. `by_answer`: the
 /// service's answer closes the first, else Escape does, and the one that waited behind it is back.
-fn the_scrim_stays(style: &'static dyn Style, by_answer: bool) {
+fn the_scrim_stays(style: &'static dyn AppStyle, by_answer: bool) {
     use crate::model::opening::{OpenMany, What};
     let frames = |swap: bool| {
         let service = MemoryService::new()
@@ -442,7 +442,7 @@ fn phantoms_scrim_stays_as_it_is_while_one_dialog_replaces_another() {
 }
 
 /// Settings' window, wide, on the Appearance tab, in `style`.
-fn settings_in(style: &'static dyn Style) -> Desk {
+fn settings_in(style: &'static dyn AppStyle) -> Desk {
     let mut d = super::settings::appearance_tab();
     d.settings.update(move |s, _| {
         for half in crate::style::theme::Appearance::BOTH {

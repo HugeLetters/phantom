@@ -741,7 +741,7 @@ fn every_notice_line_fits_whole(service: MemoryService) {
     });
     let hard = rt.state.hard_to_reach().is_some();
     // Whatever fits for the widest fits for the rest, so only the widest are drawn.
-    let ui = crate::ui::Ui::phantom(true);
+    let ui = crate::style::Look::phantom(true).ui;
     let mut lines = every_notice_line();
     let width = |line: &str| ui.text(crate::ui::Role::Detail, line).width();
     lines.sort_by(|a, b| width(b).total_cmp(&width(a)));

@@ -1,13 +1,13 @@
 #!/bin/bash
-# Fails when a style or the shared parts (gui/src/ui/) reach past their seam (#1552): the kit must not
-# know Phantom, and a style draws with the kit and Rune alone, so that either can be a package another
-# app uses. Non-test code of gui only:
+# Fails when a style or the kit reaches past its seam (#1552): the kit must not know Phantom, and a style
+# draws with the kit and Rune alone, so that a style can be a package another app uses, as the kit is one.
+# Non-test code only:
 #
-#   a style (gui/src/style/<name>/, and standin.rs) may use std, rune, rune_kit, its own modules,
-#   crate::ui and crate::style. Refused: any other crate or module of gui, another style's name
-#   (Phantom's too), and SCRIM, CHIP, ROW_PIC, window_layout.
-#   gui/src/ui/ may use std, rune, rune_kit, crate::ui and crate::style. Refused: any other crate or
-#   module of gui, and any style's name, inside an identifier too (phantom_dialog).
+#   a style (gui/src/style/<name>/, and standin.rs) may use std, rune, rune_kit, kit and its own modules.
+#   Refused: any other crate or module of gui, another style's name (Phantom's too), and SCRIM, CHIP,
+#   ROW_PIC, window_layout.
+#   kit/ names no style, inside an identifier neither (phantom_dialog), and depends on no crate of this
+#   workspace. With that, the compiler sees to the rest.
 #
 # Phantom's own style is checked like the others, except that it may name Phantom. Comments and strings
 # don't count, and there are no exceptions, by a list or by a comment.
@@ -21,6 +21,8 @@ python3 -I - <<'PY'
 import os, re, subprocess, sys
 
 STYLE_ITEMS = {"SCRIM", "CHIP", "ROW_PIC", "window_layout"}
+# Every folder of gui/src/style/ is a style but this, the App icon's.
+NOT_A_STYLE = "icon"
 STYLE_NAME = re.compile(r"(?:^|_)(phantom|thieves|stand_?in)(?=_|$)")
 
 LEX = re.compile(
@@ -156,10 +158,10 @@ def paths(toks, module):
     return out
 
 
-def refused_crates():
-    # Every dependency of gui but Rune's two.
+def dependencies(manifest):
+    # What it names there, dev-dependencies left out.
     names, inside = set(), False
-    for line in open("gui/Cargo.toml", encoding="utf-8"):
+    for line in open(manifest, encoding="utf-8"):
         if line.startswith("["):
             inside = line.strip().endswith("dependencies]") and "dev-" not in line
             one = re.match(r"\[(?:.*\.)?dependencies\.([\w-]+)\]", line)
@@ -167,17 +169,17 @@ def refused_crates():
                 names.add(one.group(1))
         elif inside and re.match(r"[\w-]+\s*[=.]", line):
             names.add(re.match(r"[\w-]+", line).group())
-    return {n.replace("-", "_") for n in names} - {"rune", "rune_kit"}
+    return {n.replace("-", "_") for n in names}
 
 
 def refused(path, crates):
     # (name, line) for every use in the file that its seam refuses.
-    parts = path[len("gui/src/") : -len(".rs")].split("/")
+    parts = path.split("/src/", 1)[1][: -len(".rs")].split("/")
     if parts[-1] == "mod":
         parts.pop()
-    if parts[0] == "ui":
+    if path.startswith("kit/"):
         own = None
-    elif parts[0] == "style" and len(parts) > 1 and (os.path.isdir("gui/src/style/" + parts[1]) or parts[1] == "standin"):
+    elif parts[0] == "style" and len(parts) > 1 and (os.path.isdir("gui/src/style/" + parts[1]) or parts[1] == "standin") and parts[1] != NOT_A_STYLE:
         own = parts[1].replace("_", "")
     else:
         return []
@@ -190,6 +192,8 @@ def refused(path, crates):
                 hits.add((name, line))
         elif name in STYLE_ITEMS or (word and word.group(1).replace("_", "") != own):
             hits.add((name, line))
+    if own is None:
+        return hits
     for segs, line, module, used in paths(toks, parts):
         if segs[0] in crates and (used or len(segs) > 1):
             hits.add((segs[0], line))
@@ -205,14 +209,18 @@ def refused(path, crates):
                     full.append(s)
         else:
             continue
-        if full and full[0] not in ("ui", "style"):
-            hits.add(("crate::" + full[0], line))
+        # A lone one is a visibility: pub(crate), pub(super).
+        if len(segs) > 1 and full[:2] != parts[:2]:
+            hits.add(("::".join(["crate", *full[:2]]), line))
     return hits
 
 
-crates = refused_crates()
+crates = dependencies("gui/Cargo.toml") - {"rune", "rune_kit", "kit"}
 found = {}
-listed = ["git", "ls-files", "--cached", "--others", "--exclude-standard", "gui/src/*.rs"]
+ours = set(re.findall(r'"(\w+)"', re.search(r"^members = \[(.*?)\]", open("Cargo.toml", encoding="utf-8").read(), re.M | re.S).group(1)))
+for name in dependencies("kit/Cargo.toml") & ours:
+    found["kit/Cargo.toml", name] = {1}
+listed = ["git", "ls-files", "--cached", "--others", "--exclude-standard", "gui/src/style/*.rs", "kit/src/*.rs"]
 for path in subprocess.check_output(listed, text=True).split():
     name = path.rsplit("/", 1)[-1]
     if name == "tests.rs" or name.endswith("_tests.rs") or "/tests/" in path or not os.path.exists(path):
@@ -224,9 +232,9 @@ for (path, used), lines in sorted(found.items()):
     print("%s:%s: %s is past the style seam" % (path, ",".join(map(str, sorted(lines))), used))
 if found:
     sys.exit(
-        "scripts/check-style-seam.sh: a style and gui/src/ui/ know nothing of Phantom (#1552, design/ui-kit.md). "
+        "scripts/check-style-seam.sh: a style and the kit know nothing of Phantom (#1552, design/ui-kit.md). "
         "Have gui hand in what's needed as plain data: a field of the slot's data or wiring, a Spacing length, "
-        "or something crate::ui offers."
+        "or something the kit offers."
     )
 print("style seam ok")
 PY

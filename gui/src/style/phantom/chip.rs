@@ -2,7 +2,7 @@
 
 use rune::{Color, El, el, icon};
 
-use crate::ui::{ButtonData, CHIP_REACH, Ground, HalfPicture, Ui, marked};
+use kit::{ButtonData, CHIP_REACH, Ground, HalfPicture, Ui, marked};
 
 /// How big a chip's glyph is.
 const GLYPH: f32 = 14.0;

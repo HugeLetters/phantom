@@ -38,7 +38,7 @@ use crate::model::Phantom;
 use crate::notice::{Notice, Severity};
 use crate::service::MemoryService;
 use crate::shortcuts;
-use crate::style::Style;
+use crate::style::AppStyle;
 use crate::style::phantom::PHANTOM;
 use crate::style::thieves::THIEVES;
 
@@ -316,11 +316,11 @@ fn drawn_color(rt: &Runtime<Phantom>, key: &str) -> Option<rune::Color> {
 /// The color of a notice of `severity` (0 info, 1 warning, 2 error) in the look the tests draw.
 fn color(severity: u8) -> rune::Color {
     let severity = [Severity::Info, Severity::Warning, Severity::Error][severity as usize];
-    crate::ui::Ui::phantom(true).tone_color(crate::views::status_bar::tone_of(severity))
+    crate::style::Look::phantom(true).ui.tone_color(crate::views::status_bar::tone_of(severity))
 }
 
 fn normal() -> rune::Color {
-    crate::ui::Ui::phantom(true).tone_color(crate::ui::Tone::Normal)
+    crate::style::Look::phantom(true).ui.tone_color(crate::ui::Tone::Normal)
 }
 
 fn check(rt: &Runtime<Phantom>, m: &Model) {
@@ -1070,7 +1070,7 @@ fn a_restart_that_cannot_start_says_so_and_can_be_tried_again() {
 /// In a look that cuts what scrolls, nothing lies between the top row and the notice until some of it is scrolled away.
 #[test]
 fn the_top_row_has_no_hairline_in_a_look_that_cuts() {
-    for (style, ruled) in [(&PHANTOM as &'static dyn Style, true), (&THIEVES, false)] {
+    for (style, ruled) in [(&PHANTOM as &'static dyn AppStyle, true), (&THIEVES, false)] {
         let mut rt = app(MemoryService::new());
         super::progress::in_style(&mut rt, style);
         for i in 0..2 {

@@ -98,7 +98,7 @@ impl Ui {
 }
 
 /// Whether `text` has a sign written as a letter.
-pub(crate) fn has_sign(text: &str) -> bool {
+pub fn has_sign(text: &str) -> bool {
     text.chars().any(|c| sign(c).is_some())
 }
 

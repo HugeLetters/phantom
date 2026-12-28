@@ -458,7 +458,7 @@ Scripts: `r9_keyhole.ts` (63–64), `overview9.ts`; `shortlist.py` (since replac
 
 ## Round 10: default icon for the neutral theme
 
-The app's current look is rune-kit's neutral kit (`Kit::neutral` in `gui/src/ui/mod.rs`): a
+The app's current look is rune-kit's neutral kit (`Kit::neutral` in `gui/src/style/phantom/mod.rs`): a
 near-black `#0a0a0a` ground with `#ededed` ink. Brief from the user: a simple Pac-Man-like ghost
 on black, maybe with a bit of gradient. It's a plain arcade-style ghost (round dome, straight
 sides, a hem of three scallops, two dark oval eyes), deliberately not Pac-Man's: monochrome, no

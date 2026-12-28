@@ -13,7 +13,7 @@ use rune::{Color, El, Live, Pixels, Shape, canvas, el, icon, row};
 
 use super::palette::{black, paper, surface};
 use super::shapes::{clip_convex, inflate, key_seed, moved, noise, turned};
-use crate::ui::{Art, Glide, Icon, Moves, PictureData, Pictured, Spring, Ui};
+use kit::{Art, Glide, Icon, Moves, PictureData, Pictured, Spring, Ui};
 
 type Pts = Vec<[f32; 2]>;
 
@@ -46,7 +46,7 @@ const SMALL_H: f32 = 54.0;
 const TAG: [f32; 2] = [44.5, 44.0];
 const TAG_K: f32 = 0.66;
 
-/// The Picture's slot ([`crate::ui::picture::Picture`]).
+/// The Picture's slot ([`kit::picture::Picture`]).
 pub fn picture(ui: &Ui, d: &PictureData) -> El {
     let small = |art: &Art, half: Option<bool>| {
         let seed = key_seed(art.id);
@@ -536,8 +536,8 @@ mod tests {
     /// A card with its shadow, parted too, stays in its row and clear of the name beside it.
     #[test]
     fn a_card_stays_in_its_row_and_clear_of_its_name() {
-        let side = crate::ui::ROW_PIC;
-        let row = side + 2.0 * crate::ui::ROW_PAD;
+        let side = kit::ROW_PIC;
+        let row = side + 2.0 * kit::ROW_PAD;
         for card in cards() {
             for open in [0.0, 1.0, 1.1] {
                 for dark in [false, true] {
@@ -545,7 +545,7 @@ mod tests {
                     let half = moved(&card.half(&card.paper, dark), x + side / 2.0 - MID[0], y + side / 2.0 - MID[1]);
                     let (across, down) = (ends(&half, 0), ends(&half, 1));
                     // The name starts 10 points past the picture's place.
-                    assert!(across.0 > -crate::ui::ROW_PAD - 3.0 && across.1 + SHADOW < side + 9.0, "across {across:?}");
+                    assert!(across.0 > -kit::ROW_PAD - 3.0 && across.1 + SHADOW < side + 9.0, "across {across:?}");
                     let over = (row - side) / 2.0;
                     // Rows are 6 points apart.
                     assert!(down.0 > -over - 4.0 && down.1 + SHADOW < side + over + 4.0, "down {down:?}");
@@ -562,7 +562,7 @@ mod tests {
             let next = pts.iter().cycle().skip(1);
             pts.iter().zip(next).map(|(a, b)| a[0] * b[1] - b[0] * a[1]).sum::<f32>().abs() / 2.0
         };
-        let (h, side) = (crate::ui::ROW_PIC + 2.0 * crate::ui::ROW_PAD, crate::ui::ROW_PIC);
+        let (h, side) = (kit::ROW_PIC + 2.0 * kit::ROW_PAD, kit::ROW_PIC);
         for (i, card) in cards().enumerate() {
             for open in [0.0, 1.0, 1.1] {
                 let [x, y] = card.moved_by(true, open);

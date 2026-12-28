@@ -1016,10 +1016,10 @@ pub(super) fn widest(texts: &[&str], font: rune::TextStyle) -> f32 {
 /// line, `NAME_CHIPS` and the chips; the row is that and its padding, so no row is taller than its
 /// picture needs. Rows share the sheet's width in as many equal columns of at least `ROW_MIN_W` as
 /// fit: two in the sheet's widest, one where the window is at its smallest.
-pub(crate) const NAME_LH: f32 = 18.0;
+pub const NAME_LH: f32 = 18.0;
 const NAME_CHIPS: f32 = 6.0;
-pub(crate) const ROW_PIC: f32 = NAME_LH + NAME_CHIPS + CHIP;
-pub(crate) const ROW_PAD: f32 = 4.0;
+pub const ROW_PIC: f32 = NAME_LH + NAME_CHIPS + CHIP;
+pub const ROW_PAD: f32 = 4.0;
 const ROW_H: f32 = ROW_PIC + 2.0 * ROW_PAD;
 const ROW_MIN_W: f32 = 220.0;
 

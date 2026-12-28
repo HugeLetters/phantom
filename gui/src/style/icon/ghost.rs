@@ -7,10 +7,10 @@
 //! the look's Surface in Light and its Text in Dark; the eyes the tile color darkened (55%, 60%). A half whose look isn't Phantom takes that ghost from a
 //! fresh install's look for the half. Every tile is a gradient of its color, whoever gave it.
 
-use super::super::icon::{GhostColors, IconSetting, IconValues, StyleIcon, Tint, ghost_colors};
-use super::super::setting::Rgb;
-use super::super::theme::Appearance;
-use super::super::{Look, Style};
+use super::{GhostColors, IconSetting, IconValues, StyleIcon, Tint, ghost_colors};
+use crate::style::setting::Rgb;
+use crate::style::theme::Appearance;
+use crate::style::{Look, Style, ThemeHalf, phantom::PHANTOM};
 
 /// The tile's color setting.
 pub const TILE: &str = "tile";
@@ -52,10 +52,10 @@ fn color(key: &str, values: &IconValues, look: &Look, half: Appearance) -> Rgb {
 /// The colors of a `tile` set by hand in `half`, and whether its look is dark.
 fn by_hand(tile: Rgb, look: &Look, half: Appearance) -> (GhostColors, bool) {
     let fresh;
-    let look = if look.style == super::PHANTOM.id() {
+    let look = if look.style == PHANTOM.id() {
         look
     } else {
-        fresh = Look::build(&super::theme_half(half == Appearance::Dark));
+        fresh = Look::build(&ThemeHalf::phantom(half == Appearance::Dark));
         &fresh
     };
     let dark = look.ui.tokens().dark;
@@ -108,7 +108,6 @@ fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::style::ThemeHalf;
 
     fn values(tint: Tint) -> IconValues {
         [(TILE.to_owned(), tint)].into()
@@ -128,7 +127,7 @@ mod tests {
     /// `color(display-p3 …)`, each in P3's bytes; one sRGB holds is drawn as ever.
     #[test]
     fn a_p3_tile_is_drawn_keeping_p3() {
-        let look = super::super::look(false);
+        let look = Look::phantom(false);
         let green = Rgb::DisplayP3([0, 255, 0]);
         let svg = draw(&values(Tint::Color(green)), &look, Appearance::Light).expect("drawn");
         assert!(svg.contains(r#"<stop offset="0" stop-color="color(display-p3 "#), "the top stop: {svg}");
@@ -146,7 +145,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn the_docks_png_of_a_p3_tile_is_tagged_display_p3() {
-        let look = super::super::look(false);
+        let look = Look::phantom(false);
         let svg = draw(&values(Tint::Color(Rgb::DisplayP3([0xff, 0x66, 0x0d]))), &look, Appearance::Light).expect("drawn");
         let png = crate::platform::app_icon::appkit::drawn_png(&svg, &rune::ImageCache::new(std::sync::Arc::new(|| {}))).expect("drawn");
         if let Some(dir) = std::env::var_os("PHANTOM_DUMP_P3_PNG") {
@@ -165,7 +164,7 @@ mod tests {
 
     #[test]
     fn original_is_the_shipped_picture_and_its_swatch_the_tiles_own() {
-        let look = super::super::look(false);
+        let look = Look::phantom(false);
         assert_eq!(draw(&IconValues::new(), &look, Appearance::Light), None);
         assert_eq!(draw(&values(Tint::Original), &look, Appearance::Dark), None);
         assert_eq!(color(TILE, &IconValues::new(), &look, Appearance::Light), ORIGINAL);
@@ -176,7 +175,7 @@ mod tests {
     #[test]
     fn follow_theme_is_its_background_tile_text_ghost_and_tile_colored_eyes() {
         for dark in [false, true] {
-            let look = super::super::look(dark);
+            let look = Look::phantom(dark);
             let tile = look.resolved.color("background").unwrap();
             let ghost = look.resolved.color("text").unwrap();
             assert_ne!(tile, look.resolved.color("accent").unwrap(), "not the accent");

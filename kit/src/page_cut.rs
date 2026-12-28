@@ -1,5 +1,5 @@
 //! The page cut: how a style ends a window's page of settings under its tabs
-//! ([design/ui-kit.md](../../../design/ui-kit.md) §2, part 1). With one, the page scrolls up to the window's top, behind
+//! ([design/ui-kit.md](../../design/ui-kit.md) §2, part 1). With one, the page scrolls up to the window's top, behind
 //! the tabs, and the slot erases what goes past an edge of its own shape: the window's background shows there. The edge never moves; what the
 //! style draws along it may come and go as the page is scrolled past a threshold. Without one, as in
 //! Phantom, the page ends in a straight line under the tabs' band.

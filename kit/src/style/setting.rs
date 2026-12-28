@@ -9,7 +9,7 @@
 //! default or from the setting it follows ([`Kind::Color`]), and tells Settings what it came to and
 //! any warning about it ([`Resolved`]). Only a color set by hand is stored.
 //!
-//! [ADR 0011]: ../../../../docs/adr/0011-look-themes.md
+//! [ADR 0011]: ../../../docs/adr/0011-look-themes.md
 
 use serde::Deserialize;
 use serde_json::{Map, Value as Json};
@@ -70,7 +70,6 @@ pub struct Section {
 /// What a setting holds, from a small closed set, with its default. A new kind is added when a
 /// style needs one.
 #[derive(Debug, PartialEq)]
-#[cfg_attr(not(test), allow(dead_code, reason = "Phantom's only setting is a choice; the tests' theme has the others"))]
 pub enum Kind {
     Toggle {
         default: bool,
@@ -232,7 +231,7 @@ impl Rgb {
     }
 
     /// Whether it's in sRGB: a P3 color never is.
-    #[cfg(test)]
+    #[cfg(feature = "harness")]
     pub fn fits_srgb(self) -> bool {
         matches!(self, Rgb::Srgb(_))
     }
@@ -258,7 +257,7 @@ impl Kind {
     }
 
     /// `json` as a value of this kind; `None` if it's of another kind, or not one of the choices.
-    pub(crate) fn read(&self, json: &Json) -> Option<Value> {
+    pub fn read(&self, json: &Json) -> Option<Value> {
         match self {
             Kind::Toggle { .. } => json.as_bool().map(Value::Toggle),
             Kind::Choice { choices, .. } => json.as_str().and_then(|id| choices.iter().find(|c| c.id == id)).map(|c| Value::Choice(c.id)),
@@ -330,7 +329,7 @@ impl Resolved {
     }
 
     /// Every warning, by the setting it's about.
-    #[cfg(test)]
+    #[cfg(feature = "harness")]
     pub fn every_warning(&self) -> &[(&'static str, String)] {
         &self.warnings
     }
@@ -404,11 +403,60 @@ impl Values {
     }
 }
 
+/// Settings and values for tests, this crate's and those of an app that draws with it.
+#[cfg(feature = "harness")]
+pub mod harness {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    /// Any color: sRGB bytes, or a P3 color (one sRGB holds is its bytes).
+    pub fn rgb() -> BoxedStrategy<Rgb> {
+        prop_oneof![any::<[u8; 3]>().prop_map(Rgb::Srgb), any::<[u8; 3]>().prop_map(Rgb::p3)].boxed()
+    }
+
+    /// One setting of every kind.
+    pub static SAMPLE: [Setting; 3] = [
+        Setting::new("pulse", "Pulse", Kind::Toggle { default: true }),
+        Setting::new(
+            "shape",
+            "Shape",
+            Kind::Choice {
+                choices: &[
+                    Choice { id: "round", label: "Round" },
+                    Choice { id: "square", label: "Square" },
+                    Choice { id: "cut", label: "Cut" },
+                ],
+                default: "square",
+                show: Show::Dropdown,
+            },
+        ),
+        Setting::new("accent", "Accent", Kind::Color { follows: None }),
+    ];
+
+    /// Any value of `setting`'s kind.
+    pub fn value_of(setting: &'static Setting) -> BoxedStrategy<Value> {
+        match &setting.kind {
+            Kind::Toggle { .. } => any::<bool>().prop_map(Value::Toggle).boxed(),
+            Kind::Choice { choices, .. } => {
+                proptest::sample::select(choices.iter().map(|c| c.id).collect::<Vec<_>>()).prop_map(Value::Choice).boxed()
+            }
+            Kind::Color { .. } => proptest::option::of(rgb()).prop_map(Value::Color).boxed(),
+        }
+    }
+
+    /// Values for `of`, each any of its kind.
+    pub fn values_of(of: &'static [Setting]) -> impl Strategy<Value = Values> {
+        of.iter().map(value_of).collect::<Vec<_>>().prop_map(move |values| Values { of, values })
+    }
+}
+
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use proptest::prelude::*;
     use serde_json::json;
 
+    use super::harness::{SAMPLE, rgb, values_of};
     use super::*;
 
     /// A picked color is sRGB; `rune::Color` is linear, so it is decoded as Rune decodes a hex.
@@ -520,41 +568,6 @@ pub(crate) mod tests {
         }
     }
 
-    /// Any color: sRGB bytes, or a P3 color (one sRGB holds is its bytes).
-    pub fn rgb() -> BoxedStrategy<Rgb> {
-        prop_oneof![any::<[u8; 3]>().prop_map(Rgb::Srgb), any::<[u8; 3]>().prop_map(Rgb::p3)].boxed()
-    }
-
-    /// One setting of every kind.
-    pub static SAMPLE: [Setting; 3] = [
-        Setting::new("pulse", "Pulse", Kind::Toggle { default: true }),
-        Setting::new(
-            "shape",
-            "Shape",
-            Kind::Choice {
-                choices: &[
-                    Choice { id: "round", label: "Round" },
-                    Choice { id: "square", label: "Square" },
-                    Choice { id: "cut", label: "Cut" },
-                ],
-                default: "square",
-                show: Show::Dropdown,
-            },
-        ),
-        Setting::new("accent", "Accent", Kind::Color { follows: None }),
-    ];
-
-    /// Any value of `setting`'s kind.
-    pub fn value_of(setting: &'static Setting) -> BoxedStrategy<Value> {
-        match &setting.kind {
-            Kind::Toggle { .. } => any::<bool>().prop_map(Value::Toggle).boxed(),
-            Kind::Choice { choices, .. } => {
-                proptest::sample::select(choices.iter().map(|c| c.id).collect::<Vec<_>>()).prop_map(Value::Choice).boxed()
-            }
-            Kind::Color { .. } => proptest::option::of(rgb()).prop_map(Value::Color).boxed(),
-        }
-    }
-
     /// `values` with every color following: what a fresh install's half has, the only base
     /// settings are read over (a color not set by hand isn't stored, so it reads as the base's).
     fn following(mut values: Values) -> Values {
@@ -564,11 +577,6 @@ pub(crate) mod tests {
             }
         }
         values
-    }
-
-    /// Values for `of`, each any of its kind.
-    pub fn values_of(of: &'static [Setting]) -> impl Strategy<Value = Values> {
-        of.iter().map(value_of).collect::<Vec<_>>().prop_map(move |values| Values { of, values })
     }
 
     /// JSON that's of no kind `setting` holds: of another kind, or a choice that isn't one.
@@ -676,7 +684,7 @@ pub(crate) mod tests {
         #[test]
         fn a_p3_color_is_past_srgb(rgb in rgb()) {
             if let Rgb::DisplayP3(bytes) = rgb {
-                let srgb = super::super::oklab::p3_to_srgb(bytes.map(|c| f64::from(c) / 255.0)).map(|c| (c * 255.0).round());
+                let srgb = crate::style::oklab::p3_to_srgb(bytes.map(|c| f64::from(c) / 255.0)).map(|c| (c * 255.0).round());
                 prop_assert!(srgb.iter().any(|c| !(0.0..=255.0).contains(c)), "{rgb:?} as sRGB is {srgb:?}");
             }
         }

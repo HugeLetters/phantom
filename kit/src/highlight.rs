@@ -1,4 +1,4 @@
-//! The Highlight, a kit part ([design/ui-kit.md](../../../design/ui-kit.md) §2, part 3;
+//! The Highlight, a kit part ([design/ui-kit.md](../../design/ui-kit.md) §2, part 3;
 //! [ADR 0016]): how a row, an item, a tab or a segment shows it's under the pointer, chosen, the
 //! cursor, in use or off. Every list, menu item, tab and segment Phantom draws itself
 //! goes through the look's `highlight` slot ([`super::blocks::Highlight`]), so a style that draws
@@ -11,7 +11,7 @@
 //! double-click that opens it, its menu, and the handlers that keep its flags. Phantom attaches the
 //! wiring to all the slot returns unless the slot attaches it to a part.
 //!
-//! [ADR 0016]: ../../../docs/adr/0016-styles-build-input-blocks.md
+//! [ADR 0016]: ../../docs/adr/0016-styles-build-input-blocks.md
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -439,7 +439,7 @@ impl<'u> HighlightBuilder<'u> {
             indicator: self.indicator,
             flags,
         };
-        #[cfg(test)]
+        #[cfg(feature = "harness")]
         HIGHLIGHTS.with(|b| b.borrow_mut().push((self.key.clone(), self.shape, flags)));
         let drawn = (ui.blocks.highlight)(ui, &data, content, &wiring);
         if wiring.claimed() { drawn } else { wiring.attach(drawn) }
@@ -477,7 +477,7 @@ impl Ui {
     }
 }
 
-#[cfg(test)]
+#[cfg(feature = "harness")]
 thread_local! {
     /// Each highlight's key, shape and flags, as each build handed them to its slot.
     pub static HIGHLIGHTS: RefCell<Vec<(String, Shape, HighlightFlags)>> = const { RefCell::new(Vec::new()) };

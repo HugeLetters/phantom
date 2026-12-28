@@ -12,7 +12,7 @@ macro_rules! icons {
 
         impl $name {
             /// One of each, in the order they're listed.
-            #[cfg(test)]
+            #[cfg(feature = "harness")]
             pub const ALL: &[$name] = &[$($name::$icon),*];
         }
     };

@@ -5,7 +5,7 @@
 use rune::Color;
 use rune_kit::Kit;
 
-use crate::ui::Tone;
+use crate::Tone;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Colors {

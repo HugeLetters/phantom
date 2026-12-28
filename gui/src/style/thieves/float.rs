@@ -12,9 +12,9 @@ use super::palette::{black, cyan, error_on_paper, menu_rule, menu_shadow, paper,
 use super::paper::{Edge, Paper, RIM, Side, depth};
 use super::shapes::{inflate, key_seed, loose, moved};
 use super::surface;
-use crate::style::spacing::PaletteRoom;
-use crate::style::{Sides, Tokens};
-use crate::ui::{BackdropData, Float, PaletteParts, Ui};
+use kit::style::spacing::PaletteRoom;
+use kit::{BackdropData, Float, PaletteParts, Ui};
+use kit::{Tokens, style::Sides};
 
 /// How long one takes to leave.
 pub const CLOSES: f32 = 0.12;

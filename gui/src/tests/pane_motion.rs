@@ -10,7 +10,7 @@ use crate::model::Phantom;
 use crate::service::MemoryService;
 use crate::style::phantom::PHANTOM;
 use crate::style::setting::{Setting, Values};
-use crate::style::{Built, PaneMotion, Style};
+use crate::style::{AppStyle, Built, PaneMotion, Style};
 use crate::ui::{Pace, Spring};
 
 const TICK: f64 = 1.0 / 120.0;
@@ -23,7 +23,7 @@ fn service(count: u64) -> MemoryService {
     MemoryService::new().with_torrents(torrents).paused()
 }
 
-fn window_on(service: MemoryService, style: &'static dyn Style, size: (f32, f32)) -> Runtime<Phantom> {
+fn window_on(service: MemoryService, style: &'static dyn AppStyle, size: (f32, f32)) -> Runtime<Phantom> {
     let mut rt = app(service);
     in_style(&mut rt, style);
     rt.set_viewport(size, 2.0);
@@ -35,7 +35,7 @@ fn window_on(service: MemoryService, style: &'static dyn Style, size: (f32, f32)
     rt
 }
 
-fn window(style: &'static dyn Style, count: u64) -> Runtime<Phantom> {
+fn window(style: &'static dyn AppStyle, count: u64) -> Runtime<Phantom> {
     window_on(service(count), style, (960.0, 600.0))
 }
 
@@ -108,7 +108,7 @@ fn way(rt: &mut Runtime<Phantom>, row: &str) -> Vec<Seen> {
 }
 
 /// They meet on every frame, and the foot goes only one way but for a slap's overshoot, no more than 8 points.
-fn meets(at: &str, style: &'static dyn Style, seen: &[Seen], up: bool) {
+fn meets(at: &str, style: &'static dyn AppStyle, seen: &[Seen], up: bool) {
     let feet: Vec<f32> = seen.iter().map(|s| s.foot).collect();
     for (i, s) in seen.iter().enumerate() {
         assert!(s.pane.is_none_or(|top| (top - s.foot).abs() < 0.01), "{at}, frame {i}: {s:?} of {feet:?}");
@@ -235,7 +235,7 @@ fn in_every_style_turned_round_midway_it_goes_on_from_where_it_is() {
     every_style().for_each(turned_round);
 }
 
-fn turned_round(style: &'static dyn Style) {
+fn turned_round(style: &'static dyn AppStyle) {
     let mut rt = window(style, 15);
     press(&mut rt, "rows/1");
     let mut feet: Vec<f32> = frames(&mut rt, "rows/1", 7).iter().map(|s| s.foot).collect();
@@ -251,6 +251,8 @@ fn turned_round(style: &'static dyn Style) {
 #[test]
 fn a_spring_and_a_timed_way_take_over_from_each_other() {
     struct Mixed(PaneMotion);
+    impl AppStyle for Mixed {}
+
     impl Style for Mixed {
         fn id(&self) -> &'static str {
             "mixed"
@@ -414,7 +416,7 @@ fn in_every_style_in_the_smallest_window_they_ride_together_too() {
 }
 
 /// Its way out from where it stands: no frame of it is further from there than one of the way's steps.
-fn leaves_from_where_it_stands(at: &str, style: &'static dyn Style, rt: &mut Runtime<Phantom>) {
+fn leaves_from_where_it_stands(at: &str, style: &'static dyn AppStyle, rt: &mut Runtime<Phantom>) {
     let stands = rect(rt, "list").map(|r| r[1] + r[3]).expect("the list");
     escape(rt);
     let mut seen = vec![Seen { foot: stands, pane: None, row: None, views: 0 }];

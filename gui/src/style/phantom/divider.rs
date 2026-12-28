@@ -2,7 +2,7 @@
 
 use rune::{El, el};
 
-use crate::ui::{DividerData, Ui};
+use kit::{DividerData, Ui};
 
 pub fn divider(ui: &Ui, _: &DividerData, gap: El) -> El {
     gap.child(el().w(36.0).h(4.0).radius(2.0).fill(ui.tokens().c.border_weak))

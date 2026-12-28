@@ -1972,7 +1972,7 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
     ("settings-customize-joined-picker", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
         model::settings::customize::open(s);
-        model::settings::customize::open_picker(s, model::settings::Side::Both, style::phantom::app_icon::TILE);
+        model::settings::customize::open_picker(s, model::settings::Side::Both, style::icon::ghost::TILE);
     }),
     // The halves differing: the row is split, with its Join.
     ("settings-customize-split", |s| {
@@ -2644,15 +2644,15 @@ fn set_colors(s: &mut SettingsWindow, colors: &[(theme::Appearance, &str, &str)]
 /// Phantom's Tile as `tints` set it in each half, drawn (#417).
 fn tint(s: &mut SettingsWindow, tints: &[(theme::Appearance, Tint)]) {
     for (half, tint) in tints {
-        s.app_icon.set_tint("phantom", *half, style::phantom::app_icon::TILE, *tint);
+        s.app_icon.set_tint("phantom", *half, style::icon::ghost::TILE, *tint);
     }
     s.app_icon.redraw(&s.looks.borrow());
 }
 
 /// Customize's Tile row split, its picker open on `half`'s swatch.
 fn split_open(s: &mut SettingsWindow, half: theme::Appearance) {
-    model::settings::customize::split(s, style::phantom::app_icon::TILE);
-    model::settings::customize::open_picker(s, model::settings::Side::Only(half), style::phantom::app_icon::TILE);
+    model::settings::customize::split(s, style::icon::ghost::TILE);
+    model::settings::customize::open_picker(s, model::settings::Side::Only(half), style::icon::ghost::TILE);
 }
 
 /// An orange past sRGB (a hex in P3's space), which only a wide-color screen shows.

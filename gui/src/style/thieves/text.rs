@@ -13,7 +13,7 @@ use super::palette::{
 };
 use super::shapes::{key_seed, loose};
 use super::{backdrop, fonts};
-use crate::ui::{Cut, Figures, Ground, Plain, Role, TextData, TextSize, TextSlot, Tone, Ui};
+use kit::{Cut, Figures, Ground, Plain, Role, TextData, TextSize, TextSlot, Tone, Ui};
 
 /// The block, whole.
 pub fn block() -> TextSlot {
@@ -160,7 +160,7 @@ fn value(s: &Set, shown: &str) -> Vec<(String, TextStyle)> {
 
 /// How wide a part of a value is, its signs drawn.
 fn figure_width(part: &str, font: TextStyle) -> f32 {
-    crate::ui::signed_size(part, font, None).0
+    kit::signed_size(part, font, None).0
 }
 
 fn measure(ui: &Ui, d: &TextData, shown: &str, wrap: Option<f32>) -> (f32, f32) {
