@@ -930,7 +930,6 @@ impl Ui {
 
     /// The list's last row: "+ Add image…", which `on_press` follows with a file dialog.
     pub fn list_add<S: 'static>(&self, key: &str, on_press: impl Fn(&mut S, &mut rune::Tx) + 'static) -> El {
-        let k = &self.k;
         let tile = row()
             .key(key.to_owned())
             .role("button")
@@ -941,17 +940,12 @@ impl Ui {
             .gap(ROW_PAD * 2.0 + 2.0)
             .center_y()
             .focusable(true)
-            .on_press(on_press)
-            .child(
-                el().key("picture")
-                    .size(ROW_PIC, ROW_PIC)
-                    .radius(super::icon_radius(ROW_PIC))
-                    .border(1.0, k.c.border_strong)
-                    .center()
-                    .child(text("+".to_owned()).font(k.ty.ui_medium.lh(24.0)).color(k.c.text_muted).a11y_hidden()),
-            )
-            .child(self.text(Role::Detail, "Add image…").build().a11y_hidden());
-        self.highlight(key.to_owned(), super::Shape::Row).vacant().takes_focus().build(|_| tile)
+            .on_press(on_press);
+        self.highlight(key.to_owned(), super::Shape::Row).vacant().takes_focus().build_with(|ui, f| {
+            // Large: a look may set it as tall as the icons' names beside it.
+            let words = ui.text(Role::Detail, "Add image…").large().build();
+            tile.child(ui.row_picture(key, super::Pictured::Vacant, f.hovered || f.focused)).child(words.a11y_hidden())
+        })
     }
 
     /// The list's rows in two columns, the most that fit the sheet; one column where two don't.

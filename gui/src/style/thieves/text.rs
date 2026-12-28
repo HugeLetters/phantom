@@ -48,6 +48,7 @@ fn set(ui: &Ui, d: &TextData) -> Set {
         Role::Text if large => (14.5, 19.0, Kind::Plain),
         Role::Text => (13.5, 18.0, Kind::Plain),
         Role::Detail if d.size == TextSize::Small => (12.0, 16.0, Kind::Plain),
+        Role::Detail if large => (14.5, 19.0, Kind::Plain),
         Role::Detail => (13.0, 18.0, Kind::Plain),
         Role::Value => (14.0, 18.0, Kind::Figures),
         Role::Status => (14.0, 18.0, Kind::Capitals),

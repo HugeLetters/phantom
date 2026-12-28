@@ -138,7 +138,7 @@ reads the variant.
 | 13 | **Text** | kind: title, heading, column, name, text, detail, value, status · size: small, regular, large · figures: free, equal, column · cut · tone: error, warning, off · quiet | — | every text a screen sets: [kinds](#text-what-it-is-not-how-it-looks); what's left off: [§3 text](#text) | `text` |
 | 14 | **Icons** | the `Icon` list · size · tone | — | every glyph; rune-kit's glyphs move here | `icons` |
 | 15 | **Speed** | way: down, up · value: a figure, none | — | the torrent list's Down and Up columns | `speed` |
-| 16 | **Picture** | shows: one icon, a pair as one picture, two side by side with ☀ and ☾ · side: the list's place for it, or none (small, beside a value) | active (its row is hovered, has the keyboard or is chosen) | the App icon list, the App icon's row in Settings | `picture` ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-picture)) |
+| 16 | **Picture** | shows: one icon, a pair as one picture, two side by side with ☀ and ☾, none yet (the place for one more) · side: the list's place for it, or none (small, beside a value) | active (its row is hovered, has the keyboard or is chosen) | the App icon list, the App icon's row in Settings | `picture` ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-picture)) |
 | 17 | **Keys** | the keys pressed together | — | tooltips that list keys (the palette's magnifier, Add file…), in a look that draws its own tooltips; in Phantom's, Rune draws them | `keys` |
 | — | **Motion primitives** | appear and leave (per Surface level), highlight move, press, value change, status change, list add and remove, reveal on hover | — | every part reads them; see [§5](#motion-primitives) | — (`k.motion`) |
 
