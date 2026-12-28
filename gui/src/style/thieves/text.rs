@@ -18,7 +18,7 @@ use crate::ui::{Cut, Figures, Ground, Plain, Role, TextData, TextSize, TextSlot,
 
 /// The block, whole.
 pub fn block() -> TextSlot {
-    TextSlot { draw: Rc::new(draw), measure: Rc::new(measure), plain: Rc::new(plain) }
+    TextSlot { draw: Rc::new(draw), measure: Rc::new(measure), plain: Rc::new(plain), whole_titles: true }
 }
 
 /// A text's look: its size, its line's height, and how it's set.

@@ -376,6 +376,8 @@ Two glyphs bypass the style's icons: the dialog's × and the dropdown's chevron.
 
 The sort mark is two icons, `SortAscending` and `SortDescending`: `ui.table` hands them to rune-kit's table in place of
 its own chevrons, in the same 14-point box, so a style's mark moves no title. Phantom's are the kit's.
+A column is never narrower than its title, in the look's own letters. With the mark beside it a title gives way, or, where the look
+says so (`TextSlot::whole_titles`: Phantom Thieves), its column is wide enough for both.
 
 A sign among words (↓ ↑ → › ▸ ☀ ☾ ◐) is an icon, never a letter (`ui/signs.rs`, #1434): `ui.signed` draws a
 line with its signs as the look's icons, `signed_size` measures it, and `ui.sign` is one alone. The words

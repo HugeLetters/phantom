@@ -1,7 +1,7 @@
 //! What a style's lengths say (#1552): each is only the room it names. What the kit draws there, and how rows lie, a
 //! style says by itself.
 
-use rune::{Key, KeyEvent, Mods, Runtime};
+use rune::{Align, Key, KeyEvent, Mods, Runtime};
 
 use super::grounds::{main_window, settings_window};
 use super::settle;
@@ -9,7 +9,7 @@ use crate::scenes::{MAIN, SETTINGS, Scene};
 use crate::style::phantom::PHANTOM;
 use crate::style::setting::{Setting, Values};
 use crate::style::{Built, CardRows, Look, Sides, Style, ThemeHalf};
-use crate::ui::Ground;
+use crate::ui::{Ground, TableColumn, TextSlot};
 
 /// Phantom, but for what it changes.
 pub(super) struct Altered(pub fn(&mut Built));
@@ -134,5 +134,28 @@ fn the_pane_goes_as_far_under_the_bar_as_its_motion_says() {
     for (style, under) in [(&PHANTOM as &'static dyn Style, 0.0), (&ROOM, 0.0), (&UNDER, 20.0)] {
         let goes = under_the_bar(style);
         assert!((goes - under).abs() < 0.6, "{goes}, not {under}");
+    }
+}
+
+/// A column is as wide as its title takes in the look's own letters; with the sort mark, where the look keeps it whole.
+#[test]
+fn a_column_is_as_wide_as_its_title_takes() {
+    static WHOLE: Altered = Altered(|b| b.blocks.text = Some(TextSlot { whole_titles: true, ..TextSlot::phantom() }));
+    const MARK: f32 = 16.0;
+    for (style, marks) in [(&PHANTOM as &'static dyn Style, [0.0, 0.0]), (&WHOLE, [MARK, 0.0])] {
+        let ui = Look::build(&ThemeHalf::defaults(style)).ui;
+        let title = ui.header_width("Priority") - MARK;
+        for (align, mark) in [Align::Start, Align::End].into_iter().zip(marks) {
+            let column = TableColumn::new("priority", "Priority").align(align);
+            assert_eq!([10.0, 500.0].map(|own| ui.column_width(&column, own)), [(title + mark).ceil(), 500.0], "{align:?}, {mark}");
+        }
+        // The narrowest column, sorted by.
+        let mut rt = shown(main_window(scene(MAIN, "thieves-details"), style));
+        rt.set_viewport((1300.0, 700.0), 1.0);
+        rt.update(|s, _| s.table.set_sort("peers", rune_kit::SortDir::Descending));
+        let rt = shown(rt);
+        let elements = rt.elements();
+        let peers = elements.iter().find(|e| !e.exiting && e.path.contains("table/header/peers") && e.text.is_some()).expect("Peers");
+        assert_eq!(peers.text_cut, marks == [0.0; 2], "{:?}", peers.rect);
     }
 }
