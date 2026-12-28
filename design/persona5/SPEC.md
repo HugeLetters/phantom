@@ -102,6 +102,9 @@ switches when the new bar shows. Neither has an effect of its own.
 - **A torrent added** slides its row in while the rows below make room (0.25 s).
 - **A torrent removed** slides its row out (0.3 s), then the rows below close the gap (0.25 s).
 - **Scrolling:** in Phantom Thieves no fade: its panels (2026-12-25 and 26) cut the rows along their uneven rim.
+  So does what scrolls in a dialog, a sheet or the notices (2026-12-28, `cut` in `gui/src/style/thieves/backdrop.rs`): it
+  ends at an off-white line that climbs to the right, 1.6 thick at one end and 3.8 at the other, a little past the rows on both
+  sides. It's there only while 7 points or more are hidden past it, at once as the tabs' line is. A menu's rows are cut by the panel's own rim.
   Jose's shop still has the first design's, over the last 30 points at the list's top and bottom.
 - **Multi-select:** each selected row gets its own band, the same as a single selection.
 
@@ -482,6 +485,8 @@ figures, one small wedge for › and ▸, and the chips' ☀ ☾ ◐. Punctuatio
   - **Motion:** the star turns, once in 7.85 s, 30 pictures a second, and the "!" stands upright. It stands still as what
     never stops does ([Power saving](#power-saving)).
   - **The other warning signs** (a folder that can't be reached, a notice) stand still, cut out of one colour.
+- **Every warning is that yellow** (the user, 2026-12-28): a setting's note, a notice's mark, the count of notices (on 18% of it).
+  Only where it can't be read is it another: white on the red band, black on an off-white slip. Errors stay red.
 - **Rows added and removed** ([clip](reference/phantom-thieves-row-added.mp4), [clip](reference/phantom-thieves-row-removed.mp4)):
   - **Added:** slams in from the right with an overshoot (0.38 s), from 900 points away, or the list's width in a wider window.
     The rows below make room as in [The list](#the-list), and the row shows no more of itself than that room.
@@ -583,6 +588,8 @@ Photo cards (desk, rounds 4 and 5 of the texts; `gui/src/style/thieves/picture.r
   sheet's grey showing through, and an off-white plus with a shadow of its own. Under the pointer or with the keyboard
   the plus turns a quarter with a small bounce and grows from 25 points to 29; it goes back with none. Reduce Motion:
   at once. No press of its own, and no red. The words are plain letters at 14.5, as tall as the icons' names.
+- **In Edit App icon** (2026-12-28): the same two cards as large as the sheet has room for (64 points), leaning the same, with no
+  tag, since Light and Dark stand over them.
 
 ### The Phantom ghost on Follow theme
 

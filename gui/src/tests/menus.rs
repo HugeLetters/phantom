@@ -785,3 +785,16 @@ fn a_menu_at_rest_draws_no_frames() {
     let right = (row[0] + row[2] + 6.0, row[1] + row[3] / 2.0 - 4.0);
     assert!(painted(&mut window.rt, &[left, right]).into_iter().all(is_red), "under Reduce Motion it's there at once");
 }
+
+/// A menu too tall for its window ends as the look ends what scrolls: Phantom's fades, and Phantom Thieves' is cut at
+/// its panel's rim.
+#[test]
+fn a_menu_that_scrolls_fades_only_where_the_look_fades() {
+    for style in styles() {
+        let mut d = Desk::sized(style, true, all, true, (400.0, 160.0));
+        d.opens(At::Below);
+        let edges = d.0.instances.iter().map(|i| i.fade).chain(d.0.spatial_nodes().iter().map(|n| n.fade));
+        let fades = edges.into_iter().any(|fade| rune::render::unpack_fade(fade).0[3] > 0.0);
+        assert_eq!(fades, style.id() == PHANTOM.id(), "{}", style.id());
+    }
+}

@@ -84,7 +84,6 @@ pub use palette::{PaletteParts, PaletteRow};
 pub use picture::{Art, PictureData, Pictured};
 pub use popover::Said;
 pub use progress::{Bar, Doing, ProgressData, percent};
-pub use scroll_fade::fading;
 pub use sheet::{Fit, HEADER, Halves, HalvesOn, IMAGES, ListRowParts, titlebar};
 #[cfg(feature = "harness")]
 pub use sheet::{NAME_LH, ROW_PAD, ROW_PIC};

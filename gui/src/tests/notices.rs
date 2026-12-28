@@ -38,6 +38,9 @@ use crate::model::Phantom;
 use crate::notice::{Notice, Severity};
 use crate::service::MemoryService;
 use crate::shortcuts;
+use crate::style::AppStyle;
+use crate::style::phantom::PHANTOM;
+use crate::style::thieves::THIEVES;
 
 #[derive(Debug, Clone)]
 enum Step {
@@ -1062,6 +1065,24 @@ fn a_restart_that_cannot_start_says_so_and_can_be_tried_again() {
     rt.state.relauncher = Box::new(relaunched.clone());
     rt.update(crate::platform::restart);
     assert_eq!(relaunched.times(), 1, "a failed try doesn't lock Restart");
+}
+
+/// In a look that cuts what scrolls, nothing lies between the top row and the notice until some of it is scrolled away.
+#[test]
+fn the_top_row_has_no_hairline_in_a_look_that_cuts() {
+    for (style, ruled) in [(&PHANTOM as &'static dyn AppStyle, true), (&THIEVES, false)] {
+        let mut rt = app(MemoryService::new());
+        super::progress::in_style(&mut rt, style);
+        for i in 0..2 {
+            rt.update(move |s, _| s.bar.tell(error_with_list(format!("Failed {i}"))));
+        }
+        settle(&mut rt);
+        tap(&mut rt, "notice-text");
+        settle(&mut rt);
+        assert!(rt.find("notices-head").is_some(), "open");
+        assert_eq!(rt.find("notices-head-rule").is_some(), ruled, "{}", style.id());
+        assert!(rt.find("cut-top").is_none(), "{}: nothing is scrolled away", style.id());
+    }
 }
 
 /// × and Dismiss all (#87): where they sit, and that each dismisses what it says, the one

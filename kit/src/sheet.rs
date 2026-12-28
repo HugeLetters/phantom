@@ -35,7 +35,7 @@ use super::ground::{Ground, marked};
 use super::page_cut::{BODY, PageRoom};
 use super::surface::{Acts, Level, SurfaceData, SurfaceParts};
 use super::{Backing, Cut, Icon, Role, ToggleKind, Tone, Ui, WindowPlace};
-use crate::style::CardRows;
+use crate::style::{CardRows, Sides};
 
 /// What a sheet runs on a press, on its state `S`.
 pub(super) type OnSheet<S> = Box<dyn Fn(&mut S)>;
@@ -449,7 +449,9 @@ impl Ui {
         let parts = |ui: &Ui| {
             let (body, leading) = content(ui);
             let k = &ui.k;
-            // A hairline right under the body, the card's width, drawn only while the body can scroll.
+            // A hairline right under the body, the card's width, drawn only while the body can scroll; or, in a look that
+            // cuts what scrolls, its own line at each end with more past it.
+            let cuts = ui.blocks.backdrop.cuts_scroll;
             let scrolls = rune::runtime_slot(|| BodyScrolls(Live::new(0.0)), None).borrow().0.clone();
             let watch = scrolls.clone();
             let body = col()
@@ -463,21 +465,25 @@ impl Ui {
                     watch.set(if at.max[1] > 0.5 { 1.0 } else { 0.0 });
                 })
                 .child(body);
-            let rule = col().key("body-rule-pad").w_full().px(ui.spacing.s7).a11y_hidden().child(
-                el().key("body-rule")
-                    .w_full()
-                    .h(1.0)
-                    .fill(k.c.text_base.alpha(0.2))
-                    .a11y_hidden()
-                    .live_opacity(scrolls.smooth(Spring::new(0.15, 0.0))),
-            );
+            let sides = Sides { left: ui.spacing.s7, right: ui.spacing.s7, ..Sides::default() };
+            let body = if cuts { ui.scroll_ends(key, body, sides) } else { body };
+            let rule = (!cuts).then(|| {
+                col().key("body-rule-pad").w_full().px(ui.spacing.s7).a11y_hidden().child(
+                    el().key("body-rule")
+                        .w_full()
+                        .h(1.0)
+                        .fill(k.c.text_base.alpha(0.2))
+                        .a11y_hidden()
+                        .live_opacity(scrolls.smooth(Spring::new(0.15, 0.0))),
+                )
+            });
             let done = ui.button(format!("{key}-done"), "Done").primary().default_button().tab_stop().on_press(on_done).build();
             let mut buttons = super::DialogButtons::new(done).other_all(leading);
             if let Some(cancel) = on_cancel {
                 buttons =
                     buttons.cancel(ui.button(format!("{key}-cancel"), "Cancel").tab_stop().on_press(move |s: &mut S| cancel(s)).build());
             }
-            let body = col().key("body-and-rule").w_full().shrink().min_h(0.0).child(body).child(rule);
+            let body = col().key("body-and-rule").w_full().shrink().min_h(0.0).child(body).children(rule);
             SurfaceParts { body, body_pad: ui.spacing.s7, buttons: ui.dialog_buttons(buttons) }
         };
         let acts = Acts { on_close: Rc::new(on_escape), on_key: Rc::new(|_: &mut S, _: &rune::KeyEvent, _: &mut rune::Tx| false) };

@@ -9,8 +9,7 @@ use rune::{Color as Paint, El, Family, TextStyle, row, text};
 
 use super::lettering::{self, Base};
 use super::palette::{
-    black, error, error_on_paper, error_on_surface, off_on_red, off_text, off_text_on_surface, paper, red, sign_yellow, slip_muted,
-    surface, white,
+    black, error, error_on_paper, error_on_surface, off_on_red, off_text, off_text_on_surface, paper, red, slip_muted, surface, white,
 };
 use super::shapes::{key_seed, loose};
 use super::{backdrop, fonts};
@@ -98,8 +97,6 @@ fn ink(ui: &Ui, d: &TextData) -> Paint {
         Tone::Error if ground == Ground::Secondary => error_on_surface(),
         Tone::Error if ground == Ground::Slip => error_on_paper(),
         Tone::Error => error(),
-        // A torrent short of disk space, as its star.
-        Tone::Warning if d.role == Role::Status => sign_yellow(),
         tone => ui.tone_color(tone),
     }
 }

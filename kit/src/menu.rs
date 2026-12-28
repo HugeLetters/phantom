@@ -588,13 +588,12 @@ impl Ui {
     /// that it reaches out past the menu's sides where the look draws there
     /// ([`Spacing::menu_bleed`](crate::style::Spacing::menu_bleed)), the rows staying where they were.
     fn menu_scroll(&self, rows: El) -> El {
-        const FADE: f32 = 16.0;
         let bleed = self.spacing.menu_bleed;
         if bleed == 0.0 {
             return popover::fit_scroll(rows);
         }
         let list = col().key("scroll").self_stretch().mx(-bleed).px(bleed).shrink().min_h(0.0);
-        list.scroll(rune::ScrollSpec { stick_bottom: false }).scroll_edge_fade(FADE).scroll_margin(FADE).child(rows)
+        self.ends_bare(list.scroll(rune::ScrollSpec { stick_bottom: false })).child(rows)
     }
 
     /// How tall a menu of `entries` is.

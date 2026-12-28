@@ -44,6 +44,11 @@ pub enum Pictured<'a> {
         dark: Art<'a>,
         faces: [(Color, Color); 2],
     },
+    /// The one an Appearance shows, by itself, under a heading that says which.
+    Half {
+        art: Art<'a>,
+        dark: bool,
+    },
 }
 
 /// What a style's slot draws from.
@@ -51,8 +56,8 @@ pub struct PictureData<'a> {
     /// The key of its local state ([`Ui::local`]): unique in the window.
     pub key: &'a str,
     pub shows: Pictured<'a>,
-    /// How big the place a list's row keeps for it is, square: the slot returns an element of that size. `None`: small,
-    /// beside a setting's value, its size the style's.
+    /// How big the place a list's row or a sheet keeps for it is, square: the slot returns an element of that size.
+    /// `None`: small, beside a setting's value, its size the style's.
     pub side: Option<f32>,
     /// Its row is under the pointer, has the keyboard or is chosen.
     pub active: bool,
@@ -67,6 +72,11 @@ impl Ui {
     /// An App icon's picture beside a setting's value, small.
     pub fn small_picture(&self, key: &str, shows: Pictured) -> El {
         self.picture(key, &PictureData { key, shows, side: None, active: false })
+    }
+
+    /// The App icon's picture `art` in the `dark` Appearance or the light one, `side` points large, where it's edited.
+    pub fn half_picture(&self, key: &str, art: Art, dark: bool, side: f32) -> El {
+        self.picture(key, &PictureData { key, shows: Pictured::Half { art, dark }, side: Some(side), active: false })
     }
 
     fn picture(&self, key: &str, data: &PictureData) -> El {

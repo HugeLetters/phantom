@@ -51,6 +51,8 @@ pub fn slip(tokens: Tokens) -> Tokens {
     (c.text_strong, c.text_base, c.icon_base) = (black(), black(), black());
     (c.text_weak, c.text_muted, c.text_faint) = (slip_muted(), slip_muted(), slip_muted());
     (c.danger.icon, c.danger.fg) = (error_on_paper(), error_on_paper());
+    // The yellow can't be read on off-white.
+    (c.warning.icon, c.warning.fg) = (black(), black());
     t
 }
 

@@ -73,7 +73,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
-use super::{Desk, FRAME, Showing, desk, on_screen, torrent};
+use super::{Desk, FRAME, Showing, desk, on_screen, settle, torrent};
 use crate::changes::{Target, Themes};
 use crate::model::settings::SettingsWindow;
 use crate::model::settings::{AppIcon, IconChange, Side, Switch, Tab};
@@ -4530,6 +4530,32 @@ fn a_sheet_has_its_hairline_only_while_its_body_scrolls() {
     d.settle();
     press(&mut d, "active-edit");
     assert!(shown(&d), "opened scrolling: {:?}", body_rule(&d));
+}
+
+/// In a look that cuts what scrolls, a sheet has no hairline: its body ends along the look's own line, at each end that has
+/// more past it.
+#[test]
+fn a_sheet_cut_hard_has_the_looks_line_for_a_hairline() {
+    let (_, scene) = crate::scenes::SETTINGS.iter().find(|(name, _)| *name == "thieves-settings-theme").expect("the scene");
+    let mut rt = super::grounds::settings_window(*scene, &crate::style::thieves::THIEVES);
+    let lines = |rt: &Runtime<SettingsWindow>| {
+        let elements = rt.elements();
+        assert!(!elements.iter().any(|e| e.key.as_deref() == Some("body-rule")), "a hairline");
+        ["cut-top", "cut-foot"].map(|edge| elements.iter().any(|e| e.key.as_deref() == Some(edge)))
+    };
+    for (size, by, shown) in [
+        ((600.0, 2000.0), 0.0, [false; 2]),
+        ((480.0, 320.0), 0.0, [false, true]),
+        ((480.0, 320.0), -30.0, [true; 2]),
+        ((480.0, 320.0), -100_000.0, [true, false]),
+    ] {
+        rt.set_viewport(size, 1.0);
+        settle(&mut rt);
+        let (x, y) = rt.find("body").expect("the body");
+        rt.wheel(x, y, by);
+        settle(&mut rt);
+        assert_eq!(lines(&rt), shown, "{size:?}, scrolled by {by}");
+    }
 }
 
 /// The hairline spans the card exactly, and sits right under the body, with no gap.

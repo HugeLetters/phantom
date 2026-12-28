@@ -501,7 +501,9 @@ their own there.
 The line of a list's column titles is a background of its own (`Header`, as wide as its panel) and not a ground: the
 titles are a kind of text ([`Column`](../../design/ui-kit.md#text-what-it-is-not-how-it-looks)), so a style knows
 what to set on it from that alone. The hairlines under the titles and between them are the table's, and a style whose own
-band does without them says so (`Backdrop::header_lines`). The headers' presses, their sort mark and what a screen reader hears stay the
+band does without them says so (`Backdrop::header_lines`). A style that ends what scrolls in a dialog, a sheet or a popover hard
+rather than fading it says that too (`Backdrop::cuts_scroll`), and draws each edge (`Backing::Cut`); when there's more past one
+is the kit's to know. The headers' presses, their sort mark and what a screen reader hears stay the
 table's.
 
 **What floats** is a background too: the notices popover, the color picker, the command palette, the menus with their
@@ -574,8 +576,9 @@ its edge and draws over them, under the tabs. Phantom has none: its page ends in
 The Picture ([design/ui-kit.md](../../design/ui-kit.md) §2, part 16) draws the App icon's pictures (the user,
 2026-12-26): `Fn(&Ui, &PictureData) -> El`. It takes no wiring, since its row takes the input.
 
-- **`shows` says what, never where:** one icon, a designed pair as one picture, or the light one and the dark one side by side.
-  `side` is how big the list's place for it is; none beside a setting's value.
+- **`shows` says what, never where:** one icon, a designed pair as one picture, the light one and the dark one side by side,
+  or one of those two by itself where it's edited, under a heading that says which.
+  `side` is how big the list's or the sheet's place for it is; none beside a setting's value.
 - **`active` is its row's:** under the pointer, with the keyboard or chosen. A row's content is told by
   `HighlightBuilder::build_with`, which hands it the highlight's flags, so a part in a row can move with it.
 - **The size is the style's** beside a setting: the row grows with it. In the list a picture has a place as tall as
