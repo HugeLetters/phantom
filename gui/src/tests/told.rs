@@ -1,5 +1,6 @@
 //! What a style isn't left to know by itself (#1552): the kit sees to it, or tells it.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use rune::{Color, ElementInfo, el};
@@ -11,7 +12,7 @@ use crate::scenes::{MAIN, SETTINGS};
 use crate::style::Style;
 use crate::style::phantom::PHANTOM;
 use crate::ui::wiring::WIRED;
-use crate::ui::{ButtonData, ButtonWiring, PictureData, ScrimData, Size, Surface, Ui};
+use crate::ui::{ButtonData, ButtonWiring, PictureData, ScrimData, Size, StatusData, StatusDot, Surface, Ui};
 
 /// A table row's own button and one in a line of text are no Tab stops, and a row's has a little room round it,
 /// however a style's slot wires what it draws.
@@ -107,4 +108,37 @@ fn a_style_neednt_know_what_the_scrim_is_found_by() {
         assert!(scrim < dialog, "{}: under it", style.id());
         assert_eq!(elements[scrim].rect, [0.0, 0.0, 960.0, 600.0], "{}: over the window", style.id());
     }
+}
+
+thread_local!(static DOTS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) });
+
+/// The status bar keeps the room the look's mark says it takes, and tells the mark its key.
+#[test]
+fn the_bar_makes_room_for_the_mark_a_style_draws() {
+    fn wide(width: f32) -> StatusDot {
+        let draw = move |_: &Ui, d: &StatusData| {
+            DOTS.with(|dots| dots.borrow_mut().push(d.key.to_owned()));
+            el().size(width, 7.0)
+        };
+        StatusDot { draw: Rc::new(draw), width }
+    }
+    static NARROW: Altered = Altered(|b| b.blocks.status_dot = Some(wide(7.0)));
+    static WIDE: Altered = Altered(|b| b.blocks.status_dot = Some(wide(67.0)));
+    // The narrowest bar that shows the totals beside its notice.
+    let least = |style| {
+        let mut rt = shown(main_window(scene(MAIN, "clashes"), style));
+        let dot = rt.elements().into_iter().find(|e| !e.exiting && e.key.as_deref() == Some("status-dot")).expect("the dot").rect;
+        let shows = |rt: &mut rune::Runtime<Phantom>, width: u16| {
+            rt.set_viewport((f32::from(width), 600.0), 1.0);
+            rt.frame(1.0 / 60.0);
+            rt.frame(1.0 / 60.0);
+            rt.elements().iter().any(|e| !e.exiting && e.key.as_deref() == Some("totals") && e.rect[2] > 0.0)
+        };
+        let least = (200..1200).find(|width| shows(&mut rt, *width)).expect("room for them");
+        (least, dot[2])
+    };
+    let [phantom, narrow, wide] = [&PHANTOM as &'static dyn Style, &NARROW, &WIDE].map(least);
+    assert_eq!((phantom, narrow.1), (narrow, 7.0));
+    assert_eq!(wide, (narrow.0 + 60, 67.0));
+    assert!(DOTS.with(|dots| dots.borrow().iter().all(|key| key == "status-dot")));
 }

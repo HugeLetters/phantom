@@ -1,5 +1,7 @@
 //! What a status is colored by, and its dot.
 
+use std::rc::Rc;
+
 use rune::{Color, El, el};
 
 use super::Ui;
@@ -30,13 +32,39 @@ impl Ui {
         }
     }
 
-    /// A dot in the color of `tone`, as the look draws it.
-    pub fn status_dot(&self, tone: Tone) -> El {
-        (self.blocks.status_dot)(self, tone)
+    /// A dot in the color of `tone`, keyed `key`, as the look draws it.
+    pub fn status_dot(&self, key: &str, tone: Tone) -> El {
+        (self.blocks.status_dot.draw)(self, &StatusData { key, tone }).key(key.to_owned())
+    }
+
+    /// How wide [`Ui::status_dot`] is.
+    pub fn status_dot_width(&self) -> f32 {
+        self.blocks.status_dot.width
     }
 }
 
-/// Phantom's status dot: a small disc.
-pub(super) fn phantom_dot(ui: &Ui, tone: Tone) -> El {
-    el().size(7.0, 7.0).radius(3.5).fill(ui.tone_color(tone))
+/// What a style's slot draws a status dot from.
+pub struct StatusData<'a> {
+    /// The key of its local state ([`Ui::local`]).
+    pub key: &'a str,
+    pub tone: Tone,
+}
+
+/// Draws a status dot from its data ([`StatusDot`]).
+pub type DrawStatusDot = Rc<dyn Fn(&Ui, &StatusData) -> El>;
+
+/// How a style draws a status's mark, and how wide what it returns is, for a row that lays out round it.
+#[derive(Clone)]
+pub struct StatusDot {
+    pub draw: DrawStatusDot,
+    pub width: f32,
+}
+
+impl StatusDot {
+    /// Phantom's: a small disc.
+    pub(super) fn phantom_dot() -> StatusDot {
+        const SIZE: f32 = 7.0;
+        let draw = |ui: &Ui, d: &StatusData| el().size(SIZE, SIZE).radius(SIZE / 2.0).fill(ui.tone_color(d.tone));
+        StatusDot { draw: Rc::new(draw), width: SIZE }
+    }
 }

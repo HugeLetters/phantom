@@ -59,7 +59,7 @@ impl Style for Sample {
             blocks: BlockOverrides {
                 icons: Some(Rc::new(|icon| (icon == Icon::Copy).then_some(&SAMPLE_COPY))),
                 progress_bar: Some(Rc::new(move |_: &Ui, _: &crate::ui::ProgressData| rune::el().key(sample_bar_key(motion)))),
-                status_dot: Some(Rc::new(|_: &Ui, _| rune::el())),
+                status_dot: Some(StatusDot { draw: Rc::new(|_: &Ui, _| rune::el()), width: 0.0 }),
                 ..Default::default()
             },
             screens: Default::default(),
@@ -164,7 +164,7 @@ impl Draws {
                 .then(|| Rc::new(|_: &Ui, _: &crate::ui::ToggleData, _: &crate::ui::ToggleWiring| rune::el()) as crate::ui::blocks::Toggle),
             progress_bar: self.bar.then(|| Rc::new(|_: &Ui, _: &crate::ui::ProgressData| rune::el()) as ProgressBar),
             speed: self.bar.then(|| Rc::new(|_: &Ui, _: &crate::ui::SpeedData| rune::el()) as crate::ui::speed::DrawSpeed),
-            status_dot: self.dot.then(|| Rc::new(|_: &Ui, _| rune::el()) as StatusDot),
+            status_dot: self.dot.then(|| StatusDot { draw: Rc::new(|_: &Ui, _| rune::el()), width: 0.0 }),
             warning_sign: self
                 .dot
                 .then(|| Rc::new(|_: &Ui, _: &crate::ui::warning::WarningData| rune::el()) as crate::ui::warning::DrawWarningSign),
@@ -222,7 +222,7 @@ proptest! {
         prop_assert!(nearest(&blocks.toggle, drawn.iter().map(|(b, _)| b.toggle.as_ref()).collect()), "the toggle");
         prop_assert!(nearest(&blocks.progress_bar, drawn.iter().map(|(b, _)| b.progress_bar.as_ref()).collect()), "the progress bar");
         prop_assert!(nearest(&blocks.speed, drawn.iter().map(|(b, _)| b.speed.as_ref()).collect()), "a speed");
-        prop_assert!(nearest(&blocks.status_dot, drawn.iter().map(|(b, _)| b.status_dot.as_ref()).collect()), "the status dot");
+        prop_assert!(nearest(&blocks.status_dot.draw, drawn.iter().map(|(b, _)| b.status_dot.as_ref().map(|d| &d.draw)).collect()), "the status dot");
         prop_assert!(nearest(&blocks.warning_sign, drawn.iter().map(|(b, _)| b.warning_sign.as_ref()).collect()), "the warning sign");
         prop_assert!(nearest(&blocks.highlight, drawn.iter().map(|(b, _)| b.highlight.as_ref()).collect()), "the Highlight");
         prop_assert!(nearest(&blocks.tab_bar, drawn.iter().map(|(b, _)| b.tab_bar.as_ref()).collect()), "the tab bar");

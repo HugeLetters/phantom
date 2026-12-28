@@ -8,12 +8,14 @@
 //!
 //! [ADR 0010]: ../../../../docs/adr/0010-component-state-as-eased-amounts.md
 
+use std::rc::Rc;
+
 use rune::{El, Path, Shape, canvas, el};
 
 use super::icons;
 use super::palette::{black, red, sign_yellow, white};
 use super::shapes::{circle, clip_convex, inflate, moved, turned};
-use crate::ui::{Glide, Moves, Spring, Tone, Ui};
+use crate::ui::{Glide, Moves, Spring, StatusData, StatusDot, Tone, Ui};
 
 /// The box it's drawn in, square. The star in its hand reaches a little past it.
 const SIZE: f32 = 30.0;
@@ -21,8 +23,6 @@ const SIZE: f32 = 30.0;
 /// them; as tall as Phantom's dot, so the bar is no taller.
 const LEAD: f32 = 8.0;
 const HEIGHT: f32 = 7.0;
-/// What the slot takes past Phantom's dot, 7 wide ([`crate::style::Spacing::status_mark_over`]).
-pub(super) const OVER: f32 = LEAD + SIZE - 7.0;
 /// How far its box starts above the slot's: where the sketch had it over the bar, its head under the rim.
 const RAISE: f32 = 12.5;
 
@@ -192,10 +192,14 @@ fn held(amount: f32, shape: Shape) -> Shape {
     put(put(sh, &set(&bar), black()), &set(&dot), black())
 }
 
-/// The status dot's slot ([`crate::ui::StatusDot`]).
-pub fn ghost(ui: &Ui, tone: Tone) -> El {
-    let doing = Doing { tone, still: ui.reduced_motion() };
-    let moving = ui.moves::<Ghost>("status-ghost", |g| g.doing = doing);
+/// The block, whole.
+pub fn block() -> StatusDot {
+    StatusDot { draw: Rc::new(ghost), width: LEAD + SIZE }
+}
+
+fn ghost(ui: &Ui, d: &StatusData) -> El {
+    let doing = Doing { tone: d.tone, still: ui.reduced_motion() };
+    let moving = ui.moves::<Ghost>(d.key, |g| g.doing = doing);
     // On its way, it's drawn from its springs as it's painted, and the view isn't built for it.
     let drawing = if moving.borrow().on_its_way() {
         let now = moving.clone();

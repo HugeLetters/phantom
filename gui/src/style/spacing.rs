@@ -51,9 +51,6 @@ pub struct Spacing {
     pub row_step: f32,
     /// The status bar's notice line, a button.
     pub status_line: f32,
-    /// How much wider than Phantom's dot a style's status mark is: the status bar keeps that much more room
-    /// beside its words.
-    pub status_mark_over: f32,
     /// The divider between the list and the pane, which the model lays the pane out with.
     pub divider: f32,
     /// The pane's header: the name's line and the path's under it.
@@ -185,7 +182,6 @@ impl Spacing {
             cell_pad: 10.0,
             row_step: 0.0,
             status_line: 20.0,
-            status_mark_over: 0.0,
             divider: 10.0,
             pane_name_line: 22.0,
             pane_line: 18.0,

@@ -57,9 +57,9 @@ use rune_kit::Kit;
 use crate::style::{Colors, Motion, PaneMotion, PowerSaving, RowMotion, Spacing};
 
 pub use backdrop::{Backdrop, BackdropData, Backing, PanelPlace, WindowPlace};
-pub use blocks::{BlockOverrides, Blocks};
 #[cfg(test)]
-pub use blocks::{ProgressBar, StatusDot};
+pub use blocks::ProgressBar;
+pub use blocks::{BlockOverrides, Blocks};
 #[cfg(test)]
 pub use button::phantom as button_phantom;
 pub use button::{Button, ButtonData, Emphasis, Size};
@@ -101,7 +101,7 @@ pub(crate) use sheet::{NAME_LH, ROW_PAD, ROW_PIC};
 pub(crate) use signs::has_sign;
 pub(crate) use signs::signed_size;
 pub use speed::{SpeedData, Way};
-pub use status::Tone;
+pub use status::{StatusData, StatusDot, Tone};
 #[cfg(test)]
 pub use surface::{Level, SurfacePlace};
 pub use surface::{Room, ScrimData, Surface, SurfaceData, SurfaceParts, SurfaceWiring};
