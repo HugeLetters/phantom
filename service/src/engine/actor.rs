@@ -3102,7 +3102,7 @@ impl Torrent {
 
     /// What's had of each file ([`progress`]), for its record: while a check nobody asked for isn't noted yet, no less than
     /// as it was added. That check's end says whether less of a file is right, or it was cut short (rule 2, #1599).
-    fn had(&self) -> Vec<u64> {
+    pub(super) fn had(&self) -> Vec<u64> {
         let mut had = progress(self);
         let Some(added) = &self.unnoted else { return had };
         let files = self.record.info.as_ref().map_or(0, |info| info.files.len());
@@ -3145,7 +3145,16 @@ impl Torrent {
     /// only at a stop, as taking it out of librqbit drops the pieces it saved (#370).
     pub(super) fn keep_had(&mut self) {
         let had = match &self.lifecycle.phase {
-            Phase::CheckDue { .. } | Phase::Checking { .. } => Vec::new(),
+            // Nothing while the person's Check is to say (rule 5). Any other lowers nothing of a file cut short till its end
+            // is noted: a crash or a quit in it leaves the next start what was had (rule 2, #1649). But a stub's, which
+            // went with it (rule 6).
+            Phase::CheckDue { .. } | Phase::Checking { .. } if self.asked || self.unnoted.as_ref().is_some_and(|added| added.asked) => {
+                Vec::new()
+            }
+            Phase::CheckDue { .. } | Phase::Checking { .. } => {
+                let had = self.had().into_iter().enumerate();
+                had.map(|(i, had)| if self.unstubbed.contains(&i) { 0 } else { had }).collect()
+            }
             phase if phase.unchecked() => Vec::new(),
             // librqbit says nothing while it checks, nor the last poll of one away at a start.
             Phase::FetchingInfo
