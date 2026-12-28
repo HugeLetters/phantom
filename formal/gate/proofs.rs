@@ -22,7 +22,7 @@ proof fn written_only_into_a_plain_file_of_a_size_it_can_have(file: File, asked:
     requires
         may(Act::Write, &file, asked) == May::Allow,
     ensures
-        file.at matches There::File { too_long: false, linked: Linked::No, .. },
+        file.at matches There::File { too_long: false, cut: false, linked: Linked::No, .. },
         !file.gone,
 {
 }
@@ -32,7 +32,7 @@ proof fn adopted_only_when_empty_and_no_ones(file: File, asked: bool)
     requires
         may(Act::Adopt, &file, asked) == May::Allow,
     ensures
-        file.at matches There::File { empty: true, too_long: false, linked: Linked::No },
+        file.at matches There::File { empty: true, too_long: false, cut: false, linked: Linked::No },
         file.note != Noted::Same,
         !file.gone,
 {
@@ -93,14 +93,15 @@ proof fn nothing_made_or_written_while_a_noted_file_is_gone(act: Act, file: File
 // ---- the grant: what librqbit may write ----
 
 /// Rule 1: the grant opens for writing only a file Phantom made just now, one its note names, or an
-/// empty one (no one's yet); never one longer than the torrent's, a hard link, or while a noted file
-/// is gone.
+/// empty one (no one's yet); never one longer than the torrent's, one shorter than what was had of it, a hard
+/// link, or while a noted file is gone.
 proof fn the_grant_writes_only_what_is_phantoms(o: Opened)
     requires
         grant(&o) is Write || grant(&o) is Adopt,
     ensures
         o.made_now || o.noted == Noted::Same || o.len == 0,
         o.len <= o.size,
+        !o.cut,
         !o.linked,
         !o.gone,
 {
@@ -121,6 +122,7 @@ proof fn the_grant_is_mays_rows(o: Opened)
 proof fn its_own_is_written_and_an_empty_one_adopted(o: Opened)
     requires
         o.len <= o.size,
+        !o.cut,
         !o.linked,
         !o.gone,
     ensures
@@ -145,7 +147,7 @@ proof fn a_hard_link_is_never_written(o: Opened)
     requires
         o.linked,
     ensures
-        grant(&o) == (if o.len > o.size { Grant::Theirs } else if o.complete { Grant::Read } else { Grant::Theirs }),
+        grant(&o) == (if o.len > o.size || o.cut { Grant::Theirs } else if o.complete { Grant::Read } else { Grant::Theirs }),
 {
 }
 
@@ -153,6 +155,15 @@ proof fn a_hard_link_is_never_written(o: Opened)
 proof fn a_file_too_long_is_theirs(o: Opened)
     requires
         o.len > o.size,
+    ensures
+        grant(&o) == Grant::Theirs,
+{
+}
+
+/// Rule 2 (#1407): a file shorter than what was had of it was cut: the person's, never lengthened.
+proof fn a_file_cut_is_theirs(o: Opened)
+    requires
+        o.cut,
     ensures
         grant(&o) == Grant::Theirs,
 {

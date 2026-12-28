@@ -46,7 +46,10 @@ pub(super) fn window(setting: &'static str, shown: &[Endless]) -> (Asleep<Phanto
     let mut window = Asleep::new(rt, 1.0, |s| &s.screen.locals);
     window.rt.state.screen.locals.hold_turning(!shown.contains(&Endless::Stars));
     let power = Power::default();
-    window.rt.state.screen.locals.follow_power(power.clone());
+    window.rt.state.screen.locals.follow_power({
+        let power = power.clone();
+        move || power.state()
+    });
     if shown.contains(&Endless::Hovered) {
         let (x, y) = window.middle("add-file");
         window.rt.pointer_move(x, y);

@@ -1,7 +1,7 @@
 //! A menu of choices, for a context menu at a point ([`Ui::context_menu`]) or a list under its trigger
 //! ([`Ui::menu_at_least`], [`Ui::pull_down`]). Screens say what the choices are and what a pick or a
 //! dismissal does. Its rows, its submenus and what its keys and the pointer do in them are here; its
-//! background is the look's ([`Float::Menu`](super::Float::Menu)), and so is a lit row's highlight ([`Place::Menu`]).
+//! background is the look's ([`Float::Menu`](super::Float::Menu)), and so is a lit row's highlight ([`HighlightBuilder::lit_by_focus`](super::HighlightBuilder::lit_by_focus)).
 //!
 //! The arrows, Home and End, typing to a row, the row the pointer is on taking the focus, a press held
 //! into the menu, scrolling and the focus going back as it closes are Rune's own, for whatever has the
@@ -16,7 +16,6 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use client::display::Sentence;
 use rune::{Direction, El, HasPopup, Key, KeyEvent, Mods, Pick, PointerButton, PointerEvent, TextStyle, Tx, TxHandler, col, el, row};
 use rune_kit::headless::{self, MenuAimTracker};
 use rune_kit::{Placement, popover, scroll_bar};
@@ -24,8 +23,8 @@ use rune_kit::{Placement, popover, scroll_bar};
 use super::backdrop::Backing;
 use super::float::{At as FloatAt, Beside, Close, Floating};
 use super::ground::marked;
-use super::highlight::{Place, Shape};
-use super::{Float, Ground, Icon, Ui, note_words, shorten_middle};
+use super::highlight::Shape;
+use super::{Float, Ground, Icon, Said, Ui, shorten_middle};
 
 /// One entry of a menu.
 pub enum Entry {
@@ -42,14 +41,14 @@ pub enum Entry {
         checked: Option<bool>,
     },
     /// A choice that can't be picked now: drawn dimmed, its shortcut too, `checked` as
-    /// [`Entry::Choice`]'s; `why`, its tip, says why it can't (`commands::Offer::why`).
+    /// [`Entry::Choice`]'s; `why`, its tip, says why it can't.
     Disabled {
         id: Cow<'static, str>,
         label: String,
         hint: Option<String>,
         icon: Option<Icon>,
         checked: Option<bool>,
-        why: Option<Sentence>,
+        why: Option<Said>,
     },
     /// A choice that opens more to its right while `open` (Move to ▸): picking it calls the pick's
     /// handler with `id`, to open or close it, or in a [`Ui::pull_down`] its submenu handler; its
@@ -442,7 +441,7 @@ impl Ui {
             let row = of(item).build_menu_item(key.to_owned(), checked == Some(true));
             row.h(ROW).pl(ENDS[0]).pr(ENDS[1])
         };
-        let lit = |key: &str| self.highlight(key, Shape::Item, Place::Menu).index(i).over_edge(self.spacing.menu_bleed).lit_by_focus();
+        let lit = |key: &str| self.highlight(key, Shape::Item).index(i).over_edge(self.spacing.menu_bleed).lit_by_focus();
         match entry {
             Entry::Separator => el(),
             Entry::Choice { id, .. } => {
@@ -452,7 +451,7 @@ impl Ui {
             }
             Entry::Disabled { id, why, .. } => {
                 let key = why.as_ref().map_or_else(|| row_key(parent, i), |_| off_key(menu.key, &id));
-                let words = why.as_ref().map(note_words);
+                let words = why.as_ref().map(|why| why.shown.clone());
                 let row = match (&why, &menu.why_off) {
                     // A press says why, so it's no tip under the pointer too.
                     (Some(why), Some(WhyOff { shown, press })) => {
@@ -461,7 +460,7 @@ impl Ui {
                         }
                         let press = *press;
                         wired(&key, |item| item.aria_disabled(true), None)
-                            .description(note_words(why))
+                            .description(why.shown.clone())
                             .focusable(false)
                             .aria_disabled_pressable(true)
                             .on_press(move |s: &mut S| press(s, &id))

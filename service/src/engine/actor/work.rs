@@ -148,7 +148,8 @@ pub(super) enum Held {
     Looking,
     /// It had it, or needs none.
     Looked,
-    /// It's done, and answered once what librqbit wrote is noted (`noting.rs`).
+    /// It's done, and answered once what librqbit wrote is noted (`noting.rs`), and the first slice of what it has
+    /// opened answered (`opening.rs`): files that can't be are its answer.
     Done,
 }
 

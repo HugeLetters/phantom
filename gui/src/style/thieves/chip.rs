@@ -108,7 +108,10 @@ pub(super) fn draw(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, picture: &Hal
 
     // The hover's copies; the near one is the focus's while it has it.
     let near = if red_ground { black() } else { red() };
-    let mut back = button::copies(ui, &edge, between(COPIES), amounts, (cyan(), near.mix(cyan(), foc)));
+    let (outline, far) = (edge.clone(), between(COPIES));
+    let copies =
+        button::drifting_layer(ui, amounts, s, s, move |t| button::copies(&outline, far, amounts, t, (cyan(), near.mix(cyan(), foc))));
+    let mut back = Shape::new();
     let focus = foc * (1.0 - e);
     if focus > 0.001 {
         back = back.fill(moved(&edge, between(FOCUS), 3.0), cyan().alpha(focus));
@@ -144,6 +147,7 @@ pub(super) fn draw(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, picture: &Hal
     };
     let drawn = el()
         .size(s, s)
+        .child(copies)
         .child(layer(back, s, s))
         .child(layer(faced, s, s))
         .child(signs.pin(Some(0.0), Some(0.0), None, None).instant_changes().inert());

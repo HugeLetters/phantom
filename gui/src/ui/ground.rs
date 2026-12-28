@@ -139,13 +139,14 @@ impl Ground {
     }
 }
 
-/// `el`, as `ground` to what's in it: what the tests hold its parts to (`tests::grounds`).
+/// `el`, as `ground` to what's in it, for a part that has a ground of its own inside: what the tests hold its parts to
+/// (`tests::grounds`).
 #[cfg(test)]
-pub(super) fn marked(el: El, ground: Ground) -> El {
+pub fn marked(el: El, ground: Ground) -> El {
     el.trace_name(ground.mark())
 }
 
 #[cfg(not(test))]
-pub(super) fn marked(el: El, _: Ground) -> El {
+pub fn marked(el: El, _: Ground) -> El {
     el
 }

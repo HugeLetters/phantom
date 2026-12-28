@@ -4,9 +4,8 @@
 //! (deep red with a cyan sliver on a selected row).
 //!
 //! **Only Done has a bar of its own** ([`drawing`]): a full white bar ending in a chequered finish line
-//! ([`finish`]). Every other status takes one of the six, moving or standing still. A file that's all
-//! there while its torrent downloads takes Seeding's, and one that's off Paused's in grey, its number's
-//! block too, whatever its torrent does, unless something is wrong with it. What moves is drawn from the
+//! ([`finish`]). Everything else takes one of the six, moving or standing still, and what's off Paused's in
+//! grey, its number's block too, whatever goes on with it, unless something is wrong. What moves is drawn from the
 //! window's clock as it's painted ([`Ui::canvas_on_clock`]), so a running bar repaints itself alone and
 //! the list isn't built again for it; an error's bar draws only while it twitches, and one standing
 //! still never. While the window reduces motion or saves power ([`Ui::still`]) they all stand still,
@@ -18,16 +17,14 @@
 //! A change to Done has no shutter: the white bar comes from the left over the old one ([`FINISH`]).
 
 use std::cell::{Cell, RefCell};
-use std::mem::{Discriminant, discriminant};
 use std::rc::Rc;
 
-use proto::{Halted, Status};
 use rune::{Color as Paint, El, Family, LineCap, Shape, Spring, TextStyle, canvas_with, el, row, text};
 
 use super::fonts;
 use super::palette::{black, cyan, deep_red, frozen, off_frozen, off_text, paper, red, unknown_number};
 use super::shapes::{circle, clip_convex, clip_segment, inside, moved, noise};
-use crate::ui::{Bar, Ground, ProgressData, Ui, percent};
+use crate::ui::{Bar, Doing, Ground, ProgressData, Ui, percent};
 
 /// How long a change of status takes, in seconds: half to close, half to open.
 pub const SHUTTER: f64 = 0.32;
@@ -84,42 +81,24 @@ impl Drawing {
     }
 }
 
-/// The bar `status` takes, with `bar`'s value, in a row that's `off` or not. A halted torrent's says why it is; a file's can say
-/// otherwise than its torrent's status (beside the files at fault, the others are only unchecked).
-fn drawing(status: &Status, bar: Bar, off: bool) -> Drawing {
-    let halted = match bar {
-        Bar::Halted(halted) => Some(halted),
-        Bar::Fraction(_) | Bar::NoInfo => status.halted(),
-    };
-    let (design, moves) = match (halted, status) {
-        (Some(Halted::Unchecked), _) => (Design::Fetching, false),
-        (Some(Halted::WaitingForDrive), _) => (Design::Fetching, true),
-        (Some(Halted::MissingFiles | Halted::FilesDontMatch | Halted::DestinationUnavailable | Halted::Error), _) => (Design::Error, true),
-        (None, Status::FetchingInfo) => (Design::Fetching, true),
-        (None, Status::Checking) => (Design::Checking, true),
-        (None, Status::Seeding) => (Design::Seeding, true),
-        (None, Status::Paused) => (Design::Paused, false),
-        // All there while others still come (a file of it): it's done, as a seeding one is.
-        (None, Status::Downloading) if bar == Bar::Fraction(1.0) => (Design::Seeding, true),
-        (None, Status::Downloading | Status::Moving { .. }) => (Design::Downloading, true),
-        (None, Status::Done { .. }) if bar == Bar::Fraction(1.0) => (Design::Finish, false),
-        (None, Status::Done { .. } | Status::WaitingToMove { .. }) => (Design::Downloading, false),
-        // Each of these is halted, so it's one of the first three.
-        (
-            None,
-            Status::Unchecked
-            | Status::WaitingForDrive
-            | Status::MissingFiles
-            | Status::FilesDontMatch
-            | Status::DestinationUnavailable { .. }
-            | Status::Error { .. },
-        ) => (Design::Error, true),
+/// The bar what's `doing` takes, with `bar`'s value, in a row that's `off` or not.
+fn drawing(doing: Doing, bar: Bar, off: bool) -> Drawing {
+    let (design, moves) = match doing {
+        Doing::Running | Doing::Moving => (Design::Downloading, true),
+        Doing::Sharing => (Design::Seeding, true),
+        Doing::Checking => (Design::Checking, true),
+        Doing::Paused => (Design::Paused, false),
+        Doing::Waiting => (Design::Fetching, true),
+        Doing::Unknown => (Design::Fetching, false),
+        Doing::Done if bar == Bar::Fraction(1.0) => (Design::Finish, false),
+        Doing::Done | Doing::Queued => (Design::Downloading, false),
+        Doing::Failed => (Design::Error, true),
     };
     let value = match bar {
         Bar::Fraction(f) => Some(f.clamp(0.0, 1.0)),
-        Bar::Halted(_) | Bar::NoInfo => None,
+        Bar::Unknown | Bar::NotYet => None,
     };
-    // What's wrong with a file is red, off or not.
+    // What's wrong is red, off or not.
     let off = off && design != Design::Error;
     match value {
         Some(_) if off => Drawing { design: Design::Paused, moves: false, value, off },
@@ -147,8 +126,8 @@ fn number(d: Drawing, selected: bool) -> (String, Paint) {
 /// A bar's change of status, on its way: what it showed before, and since when.
 #[derive(Default)]
 struct Shutter {
-    /// The status it last showed, and how that was drawn.
-    now: Option<(Discriminant<Status>, Drawing)>,
+    /// The status it last showed, in the app's words, and how that was drawn.
+    now: Option<(String, Drawing)>,
     was: Option<(Drawing, f64)>,
     /// How wide the finish bar was last painted while it came: where the old one is cut follows it,
     /// and only painting knows it.
@@ -166,9 +145,8 @@ impl Shutter {
     /// Changed again while the old one still goes, it goes on going; while the new one still comes,
     /// that one goes from as far as it came. Changed while the finish bar still comes, the shutter starts
     /// on the whole of it.
-    fn follow(&mut self, status: &Status, new: Drawing, clock: impl FnOnce() -> f64) -> Option<(Drawing, f32)> {
-        let status = discriminant(status);
-        let old = self.now.replace((status, new)).filter(|(was, _)| *was != status);
+    fn follow(&mut self, status: &str, new: Drawing, clock: impl FnOnce() -> f64) -> Option<(Drawing, f32)> {
+        let old = self.now.replace((status.to_owned(), new)).filter(|(was, _)| was != status);
         if old.is_none() && self.was.is_none() {
             return None;
         }
@@ -189,13 +167,13 @@ impl Shutter {
 
 /// The progress bar's slot ([`crate::ui::blocks::ProgressBar`]).
 pub fn bar(ui: &Ui, d: &ProgressData) -> El {
-    let new = drawing(d.status, d.bar, ui.is_off());
+    let new = drawing(d.doing, d.bar, ui.is_off());
     let shutter = ui.local::<Shutter>(d.key);
     let changing = if ui.reduced_motion() {
-        *shutter.borrow_mut() = Shutter { now: Some((discriminant(d.status), new)), ..Shutter::default() };
+        *shutter.borrow_mut() = Shutter { now: Some((d.words.to_owned(), new)), ..Shutter::default() };
         None
     } else {
-        shutter.borrow_mut().follow(d.status, new, || ui.clock())
+        shutter.borrow_mut().follow(d.words, new, || ui.clock())
     };
     // To Done the finish bar comes over what was there: that one, and the seconds since.
     let coming = changing.filter(|_| new.design == Design::Finish).map(|(old, k)| (old, f64::from(k) * FINISH));
@@ -476,10 +454,13 @@ fn patterned(d: Drawing, p: f32, t: f64, mut sh: Shape, quad: &[[f32; 2]], w: f3
             }
             // The stripes, short of its tip.
             let clip = arrow(6.0);
+            let inner = between(&clip, h);
             let pitch = 9.0;
             let mut x = -20.0 - h + gone(t, 26.0, pitch);
             while x < w + 10.0 && clip.len() >= 3 {
-                if let Some((a, b)) = clip_segment([x, h], [x + h, 0.0], &clip) {
+                let (a, b) = ([x, h], [x + h, 0.0]);
+                let whole = inner[0] <= x && x + h <= inner[1];
+                if let Some((a, b)) = if whole { Some((a, b)) } else { clip_segment(a, b, &clip) } {
                     sh = sh.line(a, b, 3.0, LineCap::Butt, paper().alpha(0.85));
                 }
                 x += pitch;
@@ -488,11 +469,13 @@ fn patterned(d: Drawing, p: f32, t: f64, mut sh: Shape, quad: &[[f32; 2]], w: f3
         Design::Seeding => {
             let area = region(vec![[0.0, 0.0], [fw, 0.0], [fw, h], [0.0, h]]);
             sh = sh.fill(area.clone(), paper());
+            let inner = between(&area, h);
             let pitch = 12.0;
             let mut x = -24.0 + gone(t, 10.0, pitch);
             while x < fw + 8.0 {
+                let whole = inner[0] <= x - CHEVRON[0] && x + CHEVRON[1] <= inner[1];
                 for piece in chevron(x, h) {
-                    let r = clip_convex(&piece, &area);
+                    let r = if whole { piece } else { clip_convex(&piece, &area) };
                     if r.len() >= 3 {
                         sh = sh.fill(r, red());
                     }
@@ -574,6 +557,18 @@ fn patterned(d: Drawing, p: f32, t: f64, mut sh: Shape, quad: &[[f32; 2]], w: f3
     sh
 }
 
+/// From where to where, across, the convex `area`, whose top is at 0 and whose foot is at `h`, is whole all the way
+/// down: what's drawn there needs no cutting.
+fn between(area: &[[f32; 2]], h: f32) -> [f32; 2] {
+    [0.0, h].into_iter().fold([f32::MIN, f32::MAX], |[from, to], y| {
+        let xs = || area.iter().filter(|p| p[1] == y).map(|p| p[0]);
+        [from.max(xs().fold(f32::MAX, f32::min)), to.min(xs().fold(f32::MIN, f32::max))]
+    })
+}
+
+/// How far a chevron reaches left and right of its back, at most.
+const CHEVRON: [f32; 2] = [2.0, 7.0];
+
 /// A chevron with its back at `x`, 2.4 points thick with a mitred tip and round ends, in convex
 /// pieces (cut whole, the concave outline would fill its notch).
 fn chevron(x: f32, h: f32) -> [Vec<[f32; 2]>; 4] {
@@ -604,20 +599,49 @@ fn chevron(x: f32, h: f32) -> [Vec<[f32; 2]>; 4] {
 mod tests {
     use super::*;
 
+    /// What isn't cut is what the cut would have left, to the bit.
+    #[test]
+    fn a_stripe_between_a_bars_ends_is_whole() {
+        let h = BAR;
+        let (mut stripes, mut chevrons) = (0, 0);
+        for i in 0..400 {
+            let (w, x) = (30.0 + 1.7 * i as f32, 0.37 * i as f32);
+            let quad = [[0.5, 0.0], [w + 5.0, 0.0], [w + 0.5, h], [-9.0, h]];
+            let arrow = [[0.5, 0.0], [w * 0.6, 0.0], [w * 0.6 + 6.0, h / 2.0], [w * 0.6 - 4.0, h], [-9.0, h]];
+            for area in [quad.to_vec(), clip_convex(&arrow, &quad)] {
+                let [from, to] = between(&area, h);
+                assert!(to - from > 8.0 && (0..=6).all(|y| inside(&area, [from, 2.0 * y as f32]) && inside(&area, [to, 2.0 * y as f32])));
+                if from <= x && x + h <= to {
+                    let ([a, b], (c, d)) = ([[x, h], [x + h, 0.0]], clip_segment([x, h], [x + h, 0.0], &area).expect("inside"));
+                    assert!(a == c && b[1] == d[1] && (b[0] - d[0]).abs() < 1e-4, "{a:?} {b:?}, cut {c:?} {d:?}");
+                    stripes += 1;
+                }
+                let pieces = chevron(x, h);
+                let reach = |p: &[f32; 2]| (x - CHEVRON[0]..=x + CHEVRON[1]).contains(&p[0]) && (0.0..=h).contains(&p[1]);
+                assert!(pieces.iter().flatten().all(reach), "{pieces:?}");
+                if from <= x - CHEVRON[0] && x + CHEVRON[1] <= to {
+                    assert!(pieces.iter().all(|p| clip_convex(p, &area) == *p));
+                    chevrons += 1;
+                }
+            }
+        }
+        assert!(stripes > 100 && chevrons > 100, "{stripes}, {chevrons}");
+    }
+
     /// A row that changes from Downloading to Paused at 1 s, then to Error at `again`: the bar it comes
     /// from and how far along, at `at`.
     fn changed(again: Option<f64>, at: f64) -> Option<(Design, f32)> {
-        let draw = |status: &Status| drawing(status, Bar::Fraction(0.5), false);
+        let draw = |doing| drawing(doing, Bar::Fraction(0.5), false);
         let mut s = Shutter::default();
-        let mut follow = |status: Status, now: f64| s.follow(&status, draw(&status), || now).map(|(old, k)| (old.design, k));
-        assert_eq!(follow(Status::Downloading, 0.0), None, "the first status is no change");
-        follow(Status::Paused, 1.0);
+        let mut follow = |doing: Doing, now: f64| s.follow(&format!("{doing:?}"), draw(doing), || now).map(|(old, k)| (old.design, k));
+        assert_eq!(follow(Doing::Running, 0.0), None, "the first status is no change");
+        follow(Doing::Paused, 1.0);
         match again {
             Some(again) => {
-                follow(Status::Checking, again);
-                follow(Status::Checking, at)
+                follow(Doing::Checking, again);
+                follow(Doing::Checking, at)
             }
-            None => follow(Status::Paused, at),
+            None => follow(Doing::Paused, at),
         }
     }
 
@@ -635,88 +659,58 @@ mod tests {
         near(changed(Some(1.5), 1.5), Design::Paused, FIRST / SHUTTER, "landed: a new change");
     }
 
-    /// The bar each status takes, moving or still, as the design lists them (SPEC: "Which bar a status
+    /// Two of the app's statuses may be one to the kit, and so drawn alike: the shutter goes by the app's words.
+    #[test]
+    fn a_change_of_words_alone_is_a_change_of_status() {
+        let failed = drawing(Doing::Failed, Bar::Unknown, false);
+        let mut s = Shutter::default();
+        assert_eq!(s.follow("Missing files", failed, || 0.0), None);
+        assert_eq!(s.follow("Missing files", failed, || panic!("no clock while nothing changes")), None);
+        let (old, _) = s.follow("Destination unavailable", failed, || 2.0).expect("a change");
+        assert_eq!(old, failed);
+    }
+
+    /// The bar each state takes, moving or still, as the design lists them (SPEC: "Which bar a status
     /// takes").
     #[test]
-    fn each_status_takes_the_designs_bar() {
+    fn each_state_takes_the_designs_bar() {
         use Design::*;
-        let error = Status::Error { failure: proto::TorrentFailure::DiskFull };
-        let away = Status::DestinationUnavailable { reason: proto::Unavailable::DriveNotConnected { name: "MyDisk".into() } };
-        for (status, design, moves) in [
-            (Status::Downloading, Downloading, true),
-            (Status::Moving { done: 1, total: 2, reached: None }, Downloading, true),
-            (Status::Done { reached: None }, Downloading, false),
-            (Status::WaitingToMove { reached: None }, Downloading, false),
-            (Status::Seeding, Seeding, true),
-            (Status::Checking, Checking, true),
-            (Status::Paused, Paused, false),
-            (Status::FetchingInfo, Fetching, true),
-            (Status::WaitingForDrive, Fetching, true),
-            (Status::Unchecked, Fetching, false),
-            (error, Error, true),
-            (Status::MissingFiles, Error, true),
-            (Status::FilesDontMatch, Error, true),
-            (away, Error, true),
+        for (doing, design, moves) in [
+            (Doing::Running, Downloading, true),
+            (Doing::Moving, Downloading, true),
+            (Doing::Done, Downloading, false),
+            (Doing::Queued, Downloading, false),
+            (Doing::Sharing, Seeding, true),
+            (Doing::Checking, Checking, true),
+            (Doing::Paused, Paused, false),
+            (Doing::Waiting, Fetching, true),
+            (Doing::Unknown, Fetching, false),
+            (Doing::Failed, Error, true),
         ] {
-            let bar = if status == Status::FetchingInfo { Bar::NoInfo } else { Bar::of(status.halted().is_none().then_some(0.4), &status) };
-            let d = drawing(&status, bar, false);
-            assert_eq!((d.design, d.moves), (design, moves), "{status:?}");
             // Unknown: "??", grey, or red for an error; off-white on a selected row, whatever it is.
             let unknown = matches!(design, Fetching | Error);
-            assert_eq!(d.value, (!unknown).then_some(0.4), "{status:?}");
+            let d = drawing(doing, if unknown { Bar::Unknown } else { Bar::Fraction(0.4) }, false);
+            assert_eq!((d.design, d.moves), (design, moves), "{doing:?}");
+            assert_eq!(d.value, (!unknown).then_some(0.4), "{doing:?}");
             let ink = match design {
                 Error => red(),
                 Fetching => unknown_number(),
                 _ => black(),
             };
             let label = if unknown { "??" } else { "40%" };
-            assert_eq!(number(d, false), (label.into(), ink), "{status:?}");
-            assert_eq!(number(d, true), (label.into(), paper()), "{status:?}, selected");
+            assert_eq!(number(d, false), (label.into(), ink), "{doing:?}");
+            assert_eq!(number(d, true), (label.into(), paper()), "{doing:?}, selected");
+            assert_eq!(drawing(doing, Bar::NotYet, false).value, None, "{doing:?}");
         }
-    }
-
-    /// While its torrent downloads, what's all there marches as a seeding one does, and only then: a hair short of
-    /// it is still coming. Every other status keeps its own fill, full or not.
-    #[test]
-    fn a_full_bar_of_a_downloading_torrent_is_seedings() {
-        let design = |status: Status, missing: u64| {
-            let size = 1 << 40;
-            let content = proto::Content { size_bytes: size, full_size_bytes: size, progress_bytes: Some(size - missing) };
-            let d = drawing(&status, Bar::of(content.progress(), &status), false);
-            (d.design, number(d, false).0)
-        };
-        assert_eq!(design(Status::Downloading, 0), (Design::Seeding, "100%".into()));
-        assert_eq!(design(Status::Downloading, 1), (Design::Downloading, "99%".into()));
-        for (status, own) in [
-            (Status::Paused, Design::Paused),
-            (Status::Checking, Design::Checking),
-            (Status::Done { reached: None }, Design::Finish),
-            (Status::Moving { done: 1, total: 1, reached: None }, Design::Downloading),
-        ] {
-            assert_eq!(design(status.clone(), 0).0, own, "{status:?}");
-        }
-        let error = Status::Error { failure: proto::TorrentFailure::DiskFull };
-        assert_eq!(drawing(&error, Bar::Fraction(1.0), false).design, Design::Error);
     }
 
     /// Done's finish line is for what's all there, on a row that isn't off.
     #[test]
     fn only_a_done_full_bar_has_the_finish_line() {
-        let done = Status::Done { reached: None };
-        let design = |fraction, off| drawing(&done, Bar::Fraction(fraction), off).design;
+        let design = |fraction, off| drawing(Doing::Done, Bar::Fraction(fraction), off).design;
         assert_eq!(design(1.0, false), Design::Finish);
         assert_eq!(design(0.999, false), Design::Downloading);
         assert_eq!(design(1.0, true), Design::Paused);
-    }
-
-    /// A torrent that moves or is deleted from Unchecked, and a file beside those at fault, are
-    /// unchecked, whatever the torrent's status is.
-    #[test]
-    fn a_halted_bar_says_why_before_the_status_does() {
-        for status in [Status::Moving { done: 0, total: 0, reached: None }, Status::MissingFiles] {
-            let d = drawing(&status, Bar::Halted(Halted::Unchecked), false);
-            assert_eq!(d, Drawing { design: Design::Fetching, moves: false, value: None, off: false }, "{status:?}");
-        }
     }
 
     #[test]

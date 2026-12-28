@@ -53,8 +53,6 @@ struct Cover {
     rect: Option<([f32; 4], f64)>,
     /// How much of its box, from the top and the foot, may let the stars show: the paper's torn edges.
     torn: [f32; 2],
-    /// How tall it's opaque at most, from its foot.
-    tall: f32,
 }
 
 impl Cover {
@@ -68,26 +66,24 @@ impl Cover {
     /// What it hides all of, `[left, top, right, foot]`, once it has settled.
     fn hides(&self, now: f64) -> Option<[f32; 4]> {
         let ([x, y, w, h], since) = self.rect?;
-        let [top, foot] = [(y + self.torn[0]).max(y + h - self.tall), y + h - self.torn[1]];
+        let [top, foot] = [y + self.torn[0], y + h - self.torn[1]];
         (now - since >= SETTLES && foot > top).then_some([x, top, x + w, foot])
     }
 }
 
-/// What covers the window's stars: what the view being built has so far, which the poster, built last, takes.
+/// What covers the window's stars: what the view being built has so far, which the poster takes: a window's background
+/// is drawn after all that's in it ([`crate::ui::backdrop::DrawBackdrop`]).
 #[derive(Default)]
 struct Covers(Vec<Rc<RefCell<Cover>>>);
 
 const COVERS: &str = "\u{0}over the stars";
 const STARS: &str = "\u{0}stars";
 
-/// An element to put in what covers the stars, keyed `key`, as large as it: but for `torn` at its top and foot, and
-/// what's further than `tall` from its foot, it's opaque from side to side.
-pub(super) fn covers(ui: &Ui, key: &str, torn: [f32; 2], tall: f32) -> El {
+/// An element to put in what covers the stars, keyed `key`, as large as it: but for `torn` at its top and foot
+/// it's opaque from side to side.
+pub(super) fn covers(ui: &Ui, key: &str, torn: [f32; 2]) -> El {
     let cover = ui.local::<Cover>(&format!("{key}{COVERS}"));
-    {
-        let mut cover = cover.borrow_mut();
-        (cover.torn, cover.tall) = (torn, tall);
-    }
+    cover.borrow_mut().torn = torn;
     ui.local::<Covers>(COVERS).borrow_mut().0.push(cover.clone());
     let again = ui.turning_again(STARS);
     behind(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).on_layout_any_exact(move |rect, tx| {
@@ -218,12 +214,10 @@ mod tests {
     /// What's still fading in, or just moved, hides nothing yet.
     #[test]
     fn a_pane_hides_the_stars_once_it_stands() {
-        let cover = |rect| Cover { rect, torn: [8.0, 4.0], tall: f32::MAX };
+        let cover = |rect| Cover { rect, torn: [8.0, 4.0] };
         let at = Some(([18.0, 60.0, 924.0, 200.0], 10.0));
         assert_eq!(cover(None).hides(99.0), None, "not laid out");
         assert_eq!(cover(at).hides(10.0 + SETTLES / 2.0), None);
         assert_eq!(cover(at).hides(10.0 + SETTLES), Some([18.0, 68.0, 942.0, 256.0]));
-        let foot = Cover { rect: Some(([0.0, 550.0, 960.0, 50.0], 0.0)), torn: [0.0; 2], tall: 31.0 };
-        assert_eq!(foot.hides(1.0), Some([0.0, 569.0, 960.0, 600.0]), "only its lowest part");
     }
 }

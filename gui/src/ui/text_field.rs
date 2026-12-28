@@ -6,8 +6,7 @@
 //! slot the field's data ([`FieldData`]) and its [`Editor`], Rune's text editing with Phantom's
 //! handlers on it. The slot draws the frame, the focus, the refused and the off states around the editor and
 //! may set the text's font and colors; the editing (typing, the caret, selection, IME, what the
-//! value is) stays Rune's and Phantom's. [`phantom`] is Phantom's own: rune-kit's box with a sheen
-//! and, focused, a ring; in a list's row (a file being renamed), the row's own fill and an accent line under the text.
+//! value is) stays Rune's and Phantom's.
 //! Its text starts where the style says ([`Spacing::field_text`](crate::style::Spacing)).
 //!
 //! [ADR 0016]: ../../../docs/adr/0016-styles-build-input-blocks.md
@@ -163,6 +162,9 @@ impl Editor {
         inner.build(&k)
     }
 }
+
+/// The room [`Ui::placeholder_fits`] leaves a placeholder at either end.
+pub const PLACEHOLDER_INSET: f32 = 8.0;
 
 /// The least a text keeps of its field's width beside a prefix: some fourteen letters.
 pub const TYPING: f32 = 96.0;
@@ -352,50 +354,4 @@ impl TextField<'_> {
 thread_local! {
     /// Each field built, by its key, with the flags its slot was handed.
     pub static BUILT: std::cell::RefCell<Vec<(String, FieldFlags)>> = const { std::cell::RefCell::new(Vec::new()) };
-}
-
-/// Phantom's field ([`super::blocks::Field`]): rune-kit's box with a sheen and, focused, a ring
-/// around it, and its placeholder; in a chosen row ([`in_row`]), no box. Refused, it draws as it does otherwise: the screen's note says
-/// why. Off, it's all at half its opacity.
-pub fn phantom(ui: &Ui, d: &FieldData, editor: Editor, w: &FieldWiring) -> El {
-    // A prefix comes only with a name in a row, and the box has no place for one.
-    let field = if ui.ground() == Ground::Chosen || !d.prefix.is_empty() { in_row(ui, d, editor) } else { phantom_on(ui, d, editor, w) };
-    if d.flags.disabled { field.opacity(0.5) } else { field }
-}
-
-fn phantom_on(ui: &Ui, d: &FieldData, editor: Editor, _: &FieldWiring) -> El {
-    let k = &ui.k;
-    // The kit's field is flat, its focus ring inside its edge; Phantom's keeps a sheen, and its
-    // ring around it.
-    let mut inner = editor.boxed(ui).gradient(ui.colors.field_sheen.0, ui.colors.field_sheen.1);
-    if d.flags.focused {
-        inner = inner.outline(1.0, 0.0, k.c.border_focus);
-    }
-    let field = el().child(inner);
-    if !d.flags.empty || d.placeholder.is_empty() {
-        return field;
-    }
-    // Drawn here rather than by the kit's field, whose placeholder wraps onto a second line and
-    // spills out of the field when it's narrower than the text. Lines up with the text the field
-    // would draw (its 2-point spacer and 6-point gap), and lets presses through.
-    let hint = text(d.placeholder.to_owned()).font(k.ty.ui_compact).color(k.c.text_faint).truncate();
-    field.child(row().pin(Some(PLACEHOLDER_INSET), Some(0.0), Some(PLACEHOLDER_INSET), Some(0.0)).center_y().inert().child(hint))
-}
-
-/// Where the placeholder starts and ends in Phantom's field, where its text starts.
-const PLACEHOLDER_INSET: f32 = 8.0;
-
-/// Phantom's field in a list's chosen row: the row's own fill, so the name's letters stay where they were on it,
-/// and an accent line under the text. Opaque: the row's fill is see-through in some themes.
-fn in_row(ui: &Ui, d: &FieldData, editor: Editor) -> El {
-    let k = &ui.k;
-    let c = &k.c;
-    let radius = k.radius.sm;
-    let text = editor.plain_after(ui, d.prefix, c.text_muted).grow(1.0).min_w(0.0);
-    // Under the text, not the whole box: from the text's start to the field's end, less the same
-    // inset there.
-    let inset = ui.spacing.field_text;
-    let line = el().pin(Some(inset), None, Some(inset), Some(3.0)).h(1.5).fill(c.text_accent).inert();
-    let face = row().w_full().h_full().radius(radius).fill(ui.selected_fill());
-    row().radius(radius).fill(c.bg_base).child(face.child(text).child(line))
 }

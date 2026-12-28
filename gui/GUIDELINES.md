@@ -37,9 +37,11 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
 - **A dynamic value takes one line, cut in the middle, with the whole value on hover** (#87). A path,
   and any text that can be long (a torrent, folder, theme or icon name), is one line: cut with "…" in
   its middle when it doesn't fit, its whole text in a tooltip while it's cut. A path is cut by
-  segments (next rule) and drawn by `Ui::path`; any other text keeps both ends (`Ui::text` with `Cut::Middle`).
+  segments (next rule) and drawn by `paths::path`; any other text keeps both ends (`Ui::text` with `Cut::Middle`).
   It wraps only where wrapping clearly reads better (a sentence, a note). A fixed word (a column title,
-  a button) is never cut: its place is made wide enough. A placeholder is a hint, not a name, so it's
+  a button) is never cut: its place is made wide enough. No column, as laid out or
+  dragged, is narrower than its title, its sort mark and its padding, all inside it (`Ui::titled`;
+  `no_column_is_dragged_narrower_than_its_header` in `gui/src/tests/thieves_lists.rs`). A placeholder is a hint, not a name, so it's
   cut with "…" and needs no tooltip: the band's link field stays in the window's middle at every width, and its placeholder gives way (`gui/src/tests/band.rs`, `the_band_fits_whole_wherever_the_window_buttons_are`). Enforced: `moving.rs` (a clash's path), `ui/text.rs` (the cut). A notice's list cuts a path or a link, and the status bar a long name in a title, with the same functions (`shorten_path`, `shorten_middle`).
 - **A tooltip that only repeats a text shows only while the text is cut** (the user, 2026-12-27): nothing on hover
   while all of it is on screen, all of it on hover while it's cut with "…" or clipped. One that says more shows always:
@@ -91,21 +93,21 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   while it's cut. The words wrap around it; the path never breaks over lines, and the punctuation after it stays
   with it. On one line (the status bar, the default folder's warning) the paths and the torrent's name give way,
   never Phantom's words. A `client::display` sentence that names a path is a `Sentence`: pieces, not a string. Draw it with
-  `Ui::sentence` (wrapping) or `Ui::sentence_line` (`ui/sentence.rs`); the CLI prints it whole, and screen readers
-  read it whole. Nothing inside a tooltip can be hovered, so there (`Ui::helped`, `ui::note_words`) a path is only cut, to a
+  `sentence` (wrapping) or `sentence_line` (`views/sentences.rs`); the CLI prints it whole, and screen readers
+  read it whole. Nothing inside a tooltip can be hovered, so there (`sentences::helped`, `sentences::note`) a path is only cut, to a
   tooltip's width. Enforced: `gui/src/tests/sentences.rs`, `the_path_in_the_warning_is_cut_with_its_own_hover` (`tests/settings.rs`),
   `a_sentence_has_its_paths_as_pieces_and_whole_is_the_clis_words` (`client/src/display/tests.rs`).
-- **A path is drawn by `Ui::path`, everywhere** (the user, 2026-12-16): small, muted, regular weight,
+- **A path is drawn by `path` (`views/paths.rs`), everywhere** (the user, 2026-12-16): small, muted, regular weight,
   one line, cut in pairs of segments (`shorten_path`), the whole path on hover. The block writes
   where the path is (the user, 2026-12-18): the home folder as `~`
   on every platform (`~\Downloads` on Windows), and a volume of the person's (macOS `/Volumes/<Name>`,
   Linux `/media/<me>/<Name>` and `/run/media/<me>/<Name>`; another user's mount is shown as it is) as
   its name after a drive glyph, the whole path on hover; drive letters stay as they are. A Windows
-  path is cut at its `\` as at a `/` (`ui/path.rs` and `ui/text.rs` tests,
+  path is cut at its `\` as at a `/` (`views/paths.rs` and `ui/text.rs` tests,
   `a_default_folder_on_a_volume_shows_its_name_after_a_drive_glyph`). A
   folder icon marks it only where the path is a value a person can change (Settings' default
   folder), not in lists or notices. Where its place sets its own size it keeps it, and only the cut
-  and the hover are `Ui::path`'s (`Ui::path_of`): the Files list's File column, in the list's font
+  and the hover are `path`'s (`paths::path_of`): the Files list's File column, in the list's font
   and ink, cut to the column, the whole path on disk on hover; the Replace dialog's paths, below the
   torrent's folder, the whole path on hover (`tests/files.rs`:
   `a_long_path_in_the_files_list_is_cut_and_is_whole_on_hover`, `tests/resuming.rs`:

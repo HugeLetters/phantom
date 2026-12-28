@@ -8,10 +8,11 @@ use rune_kit::{SortDir, TableState, TableStyle};
 
 use super::wired::{every_style, in_style_with};
 use super::*;
+use crate::model::layout::Column;
 use crate::style::phantom::PHANTOM;
 use crate::style::thieves::{THIEVES, palette};
 use crate::style::{Look, Style, ThemeHalf};
-use crate::ui::{Ground, Locals, Place, Role, Shape, Table, TableColumn, Tone, Ui, Way};
+use crate::ui::{Ground, Locals, Role, Shape, Table, TableColumn, Tone, Ui, Way};
 
 fn ui(style: &'static dyn Style) -> Ui {
     Look::build(&ThemeHalf::defaults(style)).ui
@@ -42,13 +43,13 @@ fn alike(table: impl Fn() -> TableState, ours: fn(&Drawn) -> El, before: fn(&Dra
     }
 }
 
-/// Titles that fit, one that's cut, at either end.
+/// Titles at either end, each column as wide as its header: a narrower one is widened ([`Ui::titled`]).
 fn columns() -> Vec<TableColumn> {
     vec![
         TableColumn::new("name", "Name").flex(1.0).sortable().resizable(false),
-        TableColumn::new("progress", "Progress").width(60.0).sortable().resizable(false),
+        TableColumn::new("progress", "Progress").width(100.0).sortable().resizable(false),
         TableColumn::new("size", "Size").width(84.0).align(Align::End).sortable().resizable(false),
-        TableColumn::new("peers", "Peers").width(60.0).align(Align::End).sortable().resizable(false),
+        TableColumn::new("peers", "Peers").width(84.0).align(Align::End).sortable().resizable(false),
     ]
 }
 
@@ -239,12 +240,13 @@ fn the_widest_speed_fits_on_its_plate() {
     }
 }
 
-/// Wider titles leave Name the room for a common name, with every column there.
+/// Wider titles leave Name the room for a common name, with every column there: at the default 960 less what Peers'
+/// header takes from Name (a column is never narrower than its title and sort mark).
 #[test]
 fn a_common_name_is_whole_beside_every_column() {
     let t = TorrentInfo { download_bytes_per_sec: 20 << 20, ..torrent(1, "Big Buck Bunny (2008)") };
     let mut rt = in_style_with(&THIEVES, MemoryService::new().with_torrents(vec![t]));
-    rt.set_viewport((960.0, 600.0), 2.0);
+    rt.set_viewport((975.0, 600.0), 2.0);
     settle(&mut rt);
     settle(&mut rt);
     rect(&rt, "table/header/eta");
@@ -254,39 +256,98 @@ fn a_common_name_is_whole_beside_every_column() {
     assert!(!words.is_empty() && !words.iter().any(|w| w.contains('…')), "{words:?}");
 }
 
-/// In both lists, at any width, each title is whole, sorted by or not.
+/// In both lists, in every style, at any width and sorted by any column, each title is whole.
 #[test]
 fn the_column_titles_are_whole() {
-    let mut rt = album(&THIEVES);
     let lists = [
         ("table", &["name", "progress", "status", "size", "down", "up", "peers", "eta"][..]),
         ("files", &["path", "progress", "size", "priority"]),
     ];
-    for (width, shown) in [(640.0, 3), (960.0, 8)] {
-        rt.set_viewport((width, 600.0), 2.0);
-        for (list, columns) in lists {
-            for sorted in columns {
-                rt.update(|s, _| if list == "table" { &mut s.table } else { &mut s.pane.files }.set_sort(*sorted, SortDir::Descending));
-                settle(&mut rt);
-                settle(&mut rt);
-                let elements = rt.elements();
-                let (mut drawn, mut end) = (0, f32::MIN);
-                for column in columns {
-                    let header = format!("{list}/header/{column}");
-                    let Some(cell) = elements.iter().find(|e| !e.exiting && e.path.ends_with(&header)) else { continue };
-                    drawn += 1;
-                    let letters: Vec<_> = elements.iter().filter(|e| e.path.contains(&header) && e.text.is_some()).collect();
-                    assert!(letters.len() > 1, "{header}: in letters of its own");
-                    // Sorted, it may start in the padding of the column before, clear of its title.
-                    let before = end;
-                    for letter in letters {
-                        let [x, _, w, _] = letter.rect;
-                        end = end.max(x + w);
-                        let inside = x > before + 2.0 && x + w <= cell.rect[0] + cell.rect[2];
-                        assert!(!letter.text_cut && inside, "{header}, by {sorted}, {width} wide: {:?}", letter.text);
+    for style in every_style() {
+        let mut rt = album(style);
+        for (width, shown) in [(640.0, 3), (960.0, 8)] {
+            rt.set_viewport((width, 600.0), 2.0);
+            for (list, columns) in lists {
+                for sorted in columns {
+                    rt.update(|s, _| if list == "table" { &mut s.table } else { &mut s.pane.files }.set_sort(*sorted, SortDir::Descending));
+                    settle(&mut rt);
+                    settle(&mut rt);
+                    let elements = rt.elements();
+                    let (mut drawn, mut end) = (0, f32::MIN);
+                    for column in columns {
+                        let header = format!("{list}/header/{column}");
+                        let Some(cell) = elements.iter().find(|e| !e.exiting && e.path.ends_with(&header)) else { continue };
+                        drawn += 1;
+                        let letters: Vec<_> = elements.iter().filter(|e| e.path.contains(&header) && e.text.is_some()).collect();
+                        let own = style.id() == THIEVES.id();
+                        assert!(letters.len() > usize::from(own), "{header}: {}", if own { "in letters of its own" } else { "a title" });
+                        let before = end;
+                        for letter in letters {
+                            let [x, _, w, _] = letter.rect;
+                            end = end.max(x + w);
+                            let inside = x > before + 2.0 && x >= cell.rect[0] && x + w <= cell.rect[0] + cell.rect[2];
+                            assert!(
+                                !letter.text_cut && inside,
+                                "{header}, by {sorted}, {width} wide, in {}: {:?}",
+                                style.id(),
+                                letter.text
+                            );
+                        }
                     }
+                    assert!(drawn >= columns.len().min(shown), "{list} at {width}: {drawn}");
                 }
-                assert!(drawn >= columns.len().min(shown), "{list} at {width}: {drawn}");
+            }
+        }
+    }
+}
+
+/// In both lists, in every style, a column dragged as narrow as it goes and sorted by has its title whole and its sort
+/// mark, both inside its padding.
+#[test]
+fn no_column_is_dragged_narrower_than_its_header() {
+    let lists = [("table", &Column::ALL.map(Column::id)[..]), ("files", &["path", "progress", "size", "priority"])];
+    for style in every_style() {
+        let pad = ui(style).spacing().cell_pad;
+        for (list, columns) in lists {
+            for column in columns {
+                // A window each, wide enough for every column: a drag leaves widths behind.
+                let mut rt = album(style);
+                rt.set_viewport((1400.0, 700.0), 2.0);
+                settle(&mut rt);
+                settle(&mut rt);
+                let header = format!("{list}/header/{column}");
+                let handle = if list == "table" { format!("grips/{column}/resize") } else { format!("{header}/resize") };
+                // Status is as wide as its longest word: no edge to drag.
+                if *column != "status" {
+                    let (x, y) = rt.find(&handle).unwrap_or_else(|| panic!("no {handle}"));
+                    rt.pointer_down(x, y);
+                    for step in 1..=20 {
+                        rt.pointer_move(x - 60.0 * step as f32, y);
+                        rt.frame(1.0 / 60.0);
+                    }
+                    rt.pointer_up(x - 1200.0, y);
+                }
+                rt.update(|s, _| if list == "table" { &mut s.table } else { &mut s.pane.files }.set_sort(*column, SortDir::Descending));
+                settle(&mut rt);
+                settle(&mut rt);
+                let [x, _, w, _] = rect(&rt, &header);
+                let elements = rt.elements();
+                let inner = format!("{header}/inner");
+                let parts: Vec<_> = elements
+                    .iter()
+                    .filter(|e| !e.exiting && e.path.contains(&inner) && (e.text.is_some() || e.path.ends_with("/sort")))
+                    .collect();
+                assert!(parts.iter().any(|e| e.path.ends_with("/sort")), "{header} in {}: a mark", style.id());
+                for part in parts {
+                    let [from, _, wide, _] = part.rect;
+                    // A boxed letter stands a little inside or outside its box.
+                    assert!(
+                        !part.text_cut && from > x + pad - 2.0 && from + wide < x + w - pad + 2.0,
+                        "{header} in {}, {x} + {w}: {:?} at {from} + {wide}",
+                        style.id(),
+                        part.text
+                    );
+                }
             }
         }
     }
@@ -414,12 +475,7 @@ fn two_rows(selected: [bool; 2]) -> Runtime<Rows> {
         let lit = |i: usize| {
             let key = format!("row{i}");
             let content = row().key(key.clone()).w_full().h(28.0);
-            ui.highlight(key, Shape::Row, Place::List)
-                .index(i)
-                .several(true)
-                .end_room(ui.spacing().row_step)
-                .selected(s.selected[i])
-                .build(|_| content)
+            ui.highlight(key, Shape::Row).index(i).several(true).end_room(ui.spacing().row_step).selected(s.selected[i]).build(|_| content)
         };
         let rows = rune::col().key("rows").size(400.0, 56.0).child(lit(0)).child(lit(1).mt(-OVERLAP));
         el().key("root").w_full().h_full().child(rows.absolute(10.0, 10.0))
@@ -475,8 +531,8 @@ fn a_dialogs_rows_step_and_a_grids_dont() {
             let content = row().key(format!("{list}{i}")).w_full().h(28.0).child(el().key("start").size(9.0, 9.0));
             content.child(el().grow(1.0)).child(el().key("end").size(9.0, 9.0))
         };
-        let rows = (0..12).map(|i| ui.highlight(format!("row{i}"), Shape::Row, Place::Folders).index(i).build(|_| line("row", i)));
-        let tiles = (0..12).map(|i| ui.highlight(format!("tile{i}"), Shape::Row, Place::Icons).build(|_| line("tile", i)));
+        let rows = (0..12).map(|i| ui.highlight(format!("row{i}"), Shape::Row).index(i).build(|_| line("row", i)));
+        let tiles = (0..12).map(|i| ui.highlight(format!("tile{i}"), Shape::Row).build(|_| line("tile", i)));
         let list = |lines: Vec<rune::El>| rune::col().w(300.0).children(lines);
         el().key("root").w_full().h_full().child(list(rows.collect())).child(list(tiles.collect()))
     };
@@ -529,12 +585,7 @@ fn marked_row(mark: Mark, row: usize) -> Marked {
             let [lit, cursor] = [Mark::Lit, Mark::Cursor].map(|m| s.mark == m && s.row == i);
             let content = rune::row().key(format!("row{i}")).w_full().h(28.0).center_y();
             let content = content.child(el().key("letter").size(LETTER, LETTER));
-            ui.highlight(format!("row{i}"), Shape::Row, Place::Folders)
-                .index(i)
-                .room(ui.list_reach())
-                .selected(lit)
-                .cursor(cursor)
-                .build(|_| content)
+            ui.highlight(format!("row{i}"), Shape::Row).index(i).room(ui.list_reach()).selected(lit).cursor(cursor).build(|_| content)
         });
         let list = rune::col().key("list").max_h(336.0).scroll(rune::ScrollSpec { stick_bottom: false });
         let list = ui.list_room(list, 0.0).children(rows.collect::<Vec<_>>());
@@ -594,7 +645,8 @@ fn a_dialogs_row_is_marked_from_left_of_its_first_letter() {
 /// The real lists: in the conflict dialog the file asked about has its first letter on the band, whichever it is.
 #[test]
 fn the_file_asked_about_lies_whole_on_its_band() {
-    use crate::ui::{Asks, FileLine};
+    use crate::ui::Asks;
+    use crate::views::file_lines::{FileLine, file_lines};
     struct List {
         ui: Ui,
         locals: Locals,
@@ -606,7 +658,7 @@ fn the_file_asked_about_lies_whole_on_its_band() {
         let path = std::path::Path::new("Planet Earth/S01E01.mkv");
         let lines = (0..8).map(|i| FileLine { path, below: path, current: i == s.current, answer: None });
         let asks = Asks { key: "asks", title: "?", name: None, window: Some((960.0, 600.0)) };
-        el().key("root").w_full().h_full().child(rune::col().w(484.0).child(ui.file_lines("all", lines, asks)).absolute(40.0, 10.0))
+        el().key("root").w_full().h_full().child(rune::col().w(484.0).child(file_lines(&ui, "all", lines, asks)).absolute(40.0, 10.0))
     };
     for current in 0..8 {
         let state = List { ui: ui(&THIEVES), locals: Locals::default(), current };
@@ -637,7 +689,7 @@ fn band_starts_before(room: f32, over_edge: bool) -> f32 {
     let view = |s: &Float, _: &mut rune::Cx<Float>| {
         s.locals.begin();
         let ui = s.ui.in_window(&s.locals).on(Ground::Raised).into_owned();
-        let item = ui.highlight("item", Shape::Item, Place::Palette).index(0).selected(true);
+        let item = ui.highlight("item", Shape::Item).index(0).selected(true);
         let item = if s.over_edge { item.over_edge(s.room) } else { item.room(s.room) };
         let item = item.build(|_| row().size(300.0, 28.0));
         el().key("root").w_full().h_full().child(item.absolute(60.0, 20.0))
@@ -682,7 +734,7 @@ fn row_parts(several: bool, end_room: f32) -> Vec<[f32; 2]> {
         let rows = (0..8).map(|i| {
             let content = row().key(format!("row{i}")).w_full().h(28.0).child(part(i, "start")).child(el().grow(1.0));
             let content = content.child(part(i, "end")).child(el().w(s.end_room));
-            ui.highlight(format!("row{i}"), Shape::Row, Place::List).index(i).several(s.several).end_room(s.end_room).build(|_| content)
+            ui.highlight(format!("row{i}"), Shape::Row).index(i).several(s.several).end_room(s.end_room).build(|_| content)
         });
         el().key("root").w_full().h_full().child(rune::col().w(300.0).children(rows.collect::<Vec<_>>()))
     };

@@ -11,7 +11,7 @@ use super::float::{At, Close, Dismiss, Float, Floating};
 use super::ground::marked;
 use super::hover_tip::KeyLine;
 use super::text::{Cut, Role, Text};
-use super::{Backing, Ground, Icon, Place, Shape, Ui};
+use super::{Backing, Ground, Icon, Shape, Ui};
 
 /// One command as the palette lists it.
 pub struct PaletteRow {
@@ -56,6 +56,30 @@ fn key_lines() -> Vec<KeyLine> {
     ]
 }
 
+/// The palette's element in its parts, for a look that moves its search row apart from its rows
+/// ([`Backing::Float`] of [`Float::Palette`]).
+pub struct PaletteParts {
+    /// What holds them, empty.
+    pub frame: El,
+    /// The search row, on its own background ([`Backing::Search`]).
+    pub search: El,
+    pub rows: El,
+    /// How tall all of it was last drawn. None as it comes: its first frame lays it out.
+    pub height: Option<f32>,
+}
+
+impl PaletteParts {
+    /// `panel`, as [`Ui::palette_content`] puts it together.
+    pub fn of(mut panel: El) -> PaletteParts {
+        let height = panel.key_ref().and_then(rune::memo::window_layout).map(|[_, _, _, h]| h);
+        let mut parts = std::mem::take(&mut panel.children).into_iter();
+        let (Some(search), Some(rows), None) = (parts.next(), parts.next(), parts.next()) else {
+            panic!("the palette is a search row and its rows");
+        };
+        PaletteParts { frame: panel, search, rows, height }
+    }
+}
+
 impl Ui {
     /// The panel keyed `<key>-panel` in `layer` (which the page hands to [`Ui::root`]), at its top the
     /// field that `field` builds with the panel's own `Ui`, `rows` under it with the `at`-th highlighted,
@@ -94,7 +118,7 @@ impl Ui {
         let content = |ui: &Ui| ui.palette_content(key, field, choices, rows, at, empty, width, height, row_key, on_pick, on_hover);
         self.floats(Floating { key, kind: Float::Palette, at: At::Own(Rc::new(place)) }, Close::Dismiss(close), content, layer);
     }
-    /// The panel, `width` wide: the search row, then the rows ([`Float::Palette`]).
+    /// The panel, `width` wide: the search row, then the rows ([`PaletteParts::of`] takes them apart).
     #[allow(clippy::too_many_arguments)]
     fn palette_content<S: 'static>(
         &self,
@@ -205,7 +229,7 @@ impl Ui {
             // An item of a list on a float, chosen while it's the highlighted row (the keys move
             // it), hovered under the pointer (which previews it, and runs it on a click).
             let item = self
-                .highlight(format!("{key}\u{0}{}", row_key(i)), Shape::Item, Place::Palette)
+                .highlight(format!("{key}\u{0}{}", row_key(i)), Shape::Item)
                 .index(i)
                 // Nothing clips it in the list's own padding, nor in the room past the panel's sides.
                 .room(room.rows.left.min(room.rows.right) + self.spacing.list_bleed)
@@ -241,7 +265,7 @@ impl Ui {
 
     /// Its place and its key.
     fn palette_small<'a>(&'a self, text: &'a str) -> Text<'a> {
-        self.text(Role::Detail, text).quiet()
+        self.text(Role::Detail, text).small()
     }
 
     /// How tall the list can be, in a window `height` tall, to end after a whole row: the room under

@@ -4,7 +4,7 @@
 
 use std::rc::Rc;
 
-use rune::{Drag, El, Phase, Tx, el, row};
+use rune::{Drag, El, Phase, Tx, row};
 
 use super::Ui;
 
@@ -70,9 +70,4 @@ impl Ui {
 thread_local! {
     /// Each divider built: hovered, dragging, up, down.
     pub static DIVIDERS: std::cell::RefCell<Vec<[bool; 4]>> = const { std::cell::RefCell::new(Vec::new()) };
-}
-
-/// Phantom's: a grip in its middle, the same whatever the pointer does.
-pub(super) fn phantom(ui: &Ui, _: &DividerData, gap: El) -> El {
-    gap.child(el().w(36.0).h(4.0).radius(2.0).fill(ui.k.c.border_weak))
 }

@@ -9,6 +9,7 @@
 use proto::{AbsolutePath, TorrentId};
 use rune::{El, PointerPress, Tx};
 
+use super::sentences::note;
 use crate::commands::{Offer, OnTorrents, Selected, on_torrents, on_torrents_offered, run_on_torrents};
 use crate::menu::{Event, Menu, Open};
 use crate::model::recent;
@@ -161,9 +162,14 @@ pub fn entries(items: &[(OnTorrents, Offer)], selected: &Selected, folders: &[re
             item => item.wording(selected.counted(*item), can_delete),
         };
         entries.push(match (item, offer) {
-            (_, Offer::Disabled(_) | Offer::Hidden) => {
-                Entry::Disabled { id: spec.id.into(), label, hint: None, icon: spec.icon, checked: None, why: offer.why() }
-            }
+            (_, Offer::Disabled(_) | Offer::Hidden) => Entry::Disabled {
+                id: spec.id.into(),
+                label,
+                hint: None,
+                icon: spec.icon,
+                checked: None,
+                why: offer.why().as_ref().map(note),
+            },
             (OnTorrents::MoveTo, Offer::Enabled) => Entry::Sub {
                 id: spec.id.into(),
                 label,
@@ -184,7 +190,7 @@ fn copy_sub(copies: &[(OnTorrents, Offer)], torrents: usize, open: bool) -> Entr
     use client::display::app::{copy_item, copy_magnet_item, copy_submenu};
     let (id, label, icon) = (COPY.into(), copy_submenu().to_owned(), Some(crate::ui::Icon::Copy));
     if !copies.iter().any(|(_, offer)| offer.enabled()) {
-        let why = copies.iter().find_map(|(_, offer)| offer.why());
+        let why = copies.iter().find_map(|(_, offer)| offer.why().as_ref().map(note));
         return Entry::Disabled { id, label, hint: None, icon, checked: None, why };
     }
     let entries = copies
@@ -197,9 +203,14 @@ fn copy_sub(copies: &[(OnTorrents, Offer)], torrents: usize, open: bool) -> Entr
             };
             match offer {
                 Offer::Enabled => Entry::Choice { id: spec.id.into(), label, hint: spec.hint(), icon: None, checked: None },
-                Offer::Disabled(_) | Offer::Hidden => {
-                    Entry::Disabled { id: spec.id.into(), label, hint: None, icon: None, checked: None, why: offer.why() }
-                }
+                Offer::Disabled(_) | Offer::Hidden => Entry::Disabled {
+                    id: spec.id.into(),
+                    label,
+                    hint: None,
+                    icon: None,
+                    checked: None,
+                    why: offer.why().as_ref().map(note),
+                },
             }
         })
         .collect();

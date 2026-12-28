@@ -10,9 +10,10 @@ use client::display;
 use rune::{El, KeyEvent, Tx, col};
 
 use super::clash::{REVEAL, above, return_does, reveal_line};
+use super::file_lines::{FileLine, file_lines};
 use crate::model::Phantom;
 use crate::model::replacing::{Answer, Ask, answer, apply_to_rest, cancel, explain, reveal, show_all, shown};
-use crate::ui::{Asks, Cut, DialogButtons, FileLine, Icon, Role, Ui};
+use crate::ui::{Asks, Cut, DialogButtons, Icon, Role, Ui};
 
 /// The dialog, in `layer`, while it's drawn.
 pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec<El>) {
@@ -59,7 +60,7 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
         if ask.show_all {
             let listed = ask.listed();
             let lines = listed.iter().map(|l| FileLine { path: &l.path, below: &l.below, current: l.current, answer: l.answer });
-            body = body.child(ui.file_lines("replace-all", lines, asks));
+            body = body.child(file_lines(ui, "replace-all", lines, asks));
         }
         (body, foot)
     };
@@ -95,6 +96,6 @@ fn path(ask: &Ask, ui: &Ui, window: Option<(f32, f32)>) -> El {
         })
         .build();
     let room = ui.dialog_room(window) - REVEAL;
-    let path = ui.path_of("replace-path", yours).whole(ask.folder().join(yours)).room(room).build().shrink().min_w(0.0);
+    let path = super::paths::path_of(ui, "replace-path", yours).whole(ask.folder().join(yours)).room(room).build().shrink().min_w(0.0);
     reveal_line(ui, path, button)
 }
