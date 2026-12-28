@@ -129,7 +129,7 @@ impl TextSlot {
 pub struct Text<'a> {
     ui: &'a Ui,
     data: TextData<'a>,
-    hover: bool,
+    tip: Option<Cow<'a, str>>,
 }
 
 impl Ui {
@@ -147,7 +147,7 @@ impl Ui {
             line: None,
             plain: false,
         };
-        Text { ui: self, data, hover: false }
+        Text { ui: self, data, tip: None }
     }
 }
 
@@ -205,8 +205,14 @@ impl<'a> Text<'a> {
     }
 
     /// All of it on hover, while it's cut.
-    pub fn whole_on_hover(mut self) -> Self {
-        self.hover = true;
+    pub fn whole_on_hover(self) -> Self {
+        let whole = self.data.text;
+        self.tip(whole)
+    }
+
+    /// What it says on hover: words that only repeat it while it's cut, any others always (gui/GUIDELINES.md).
+    pub fn tip(mut self, words: impl Into<Cow<'a, str>>) -> Self {
+        self.tip = Some(words.into());
         self
     }
 
@@ -260,12 +266,31 @@ impl<'a> Text<'a> {
     pub fn build(self) -> El {
         let (shown, whole) = (self.shown(), self.data.text);
         let drawn = (self.ui.blocks.text.draw)(self.ui, &self.data, &shown).label(whole);
-        match (self.hover, shown == whole) {
-            (false, _) => drawn,
+        match self.tip {
+            None => drawn,
             // Where the room is a guess or unknown, its own box may still cut it.
-            (true, true) => drawn.help_when_truncated(whole),
-            (true, false) => drawn.help(whole),
+            Some(tip) if tip == whole && shown == whole => tip_while_cut(drawn, whole),
+            Some(tip) => drawn.help(tip),
         }
+    }
+}
+
+/// `el`, which shows a text, with `words` that only repeat it as its tooltip: while Rune cuts the text, as it's laid
+/// out, and no other time. A look may set a text in elements of its own; the first of them that Rune cuts tells.
+pub(super) fn tip_while_cut(el: El, words: &str) -> El {
+    fn cuts(el: &El) -> Option<String> {
+        el.children.iter().enumerate().find_map(|(i, child)| {
+            // As Rune names an element's place in its parent.
+            let at = child.key_ref().map_or_else(|| format!("#{i}"), str::to_owned);
+            match &child.text {
+                Some(text) => text.truncate.then_some(at),
+                None => cuts(child).map(|below| format!("{at}/{below}")),
+            }
+        })
+    }
+    match cuts(&el) {
+        Some(at) => el.help_when_descendant_truncated(at, words, None),
+        None => el.help_when_truncated(words),
     }
 }
 

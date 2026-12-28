@@ -1084,11 +1084,18 @@ fn app_icon(icon: &AppIcon, sheet: &SettingsSheet, ui: &Ui, faces: [(rune::Color
             }
         })
         .build();
-    // One line: the caption (whole on hover), the previews, Edit… and Choose….
+    // One line: the caption (whole on hover, while it's cut), the previews, Edit… and Choose…. With no room for all of it, the
+    // setting's name keeps its width and the caption gives way, cut in its middle.
     let name = icon_name(icon, icon.choice.as_ref());
-    let caption = ui.text(Role::Name, &name).quiet().build().key("app_icon-note").help(icon_full_name(icon, icon.choice.as_ref()));
-    let controls = row().gap(ui.spacing().s4).center_y().child(caption).child(preview).children(customize).child(edit);
-    ui.setting_row("app_icon", label, controls, Vec::new())
+    let caption = ui.text(Role::Name, &name).quiet().cut(Cut::Middle).tip(icon_full_name(icon, icon.choice.as_ref()));
+    let caption = caption.build().key("app_icon-note").min_w(0.0).shrink();
+    // A look's letters may not cut as short as the room left, so the caption is clipped, with the room its letters'
+    // ink reaches into left around it.
+    let slack = ui.spacing().s2;
+    let caption = row().min_w(0.0).shrink().px(slack).py(slack).mx(-slack).my(-slack).clip_rounded(0.0).child(caption);
+    let controls = row().gap(ui.spacing().s4).center_y().min_w(0.0).shrink().child(caption).child(preview);
+    let controls = controls.children(customize).child(edit);
+    ui.setting_row_in("app_icon", label, controls, Vec::new(), crate::ui::Fit::Compact)
 }
 
 /// The icon `id` as `half` shows it, for a picture.
