@@ -43,6 +43,7 @@ impl From<&str> for Said {
         words.to_owned().into()
     }
 }
+
 impl Ui {
     /// How Rune draws every `.help` tooltip: in nothing, where the look draws its own in the box Rune gives it
     /// ([`hover_tip`](super::hover_tip)); else the notices popover's fill, an edge that is the popover's
