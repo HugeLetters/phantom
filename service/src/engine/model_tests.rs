@@ -11145,6 +11145,7 @@ fn an_off_file_gone_isnt_let_go_of_before_what_a_starts_check_found_is_read() {
 fn a_file_edited_while_off_is_told_as_its_set_normal_again_at_once() {
     use Step::*;
     let off = SetPriority { id: 0, file: 0, priority: Priority::Off };
-    let at_once = AtOnce(vec![Edit { pack: 0, file: 0 }, NORMAL]);
+    let normal = SetPriority { id: 0, file: 0, priority: Priority::Normal };
+    let at_once = AtOnce(vec![Edit { pack: 0, file: 0 }, normal]);
     ends(&[Add { pack: Some(0), paused: false }, off, at_once], &Status::FilesDontMatch);
 }
