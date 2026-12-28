@@ -1729,8 +1729,9 @@ fn a_one_line_header_holds_the_tabs_at_its_right() {
 }
 
 /// The widest size and speed, "999.9" of a unit, say themselves one unit smaller on hover in the list and in
-/// Files, in both looks, on the chosen row and another (#1479). Phantom Thieves shows them whole; Phantom's
-/// columns are narrower than its figures, which isn't settled.
+/// Files, in both looks, on the chosen row and another (#1479). Whole in Phantom Thieves. Phantom's figures are
+/// the system's, which this runtime sets wider than the app draws them (66.8 points for "999.9 MiB", against 59.2
+/// in a render, which shows it whole), so whether they're cut isn't asked here.
 #[test]
 fn the_widest_size_and_speed_are_finer_on_hover() {
     for style in [&PHANTOM as &'static dyn Style, &THIEVES] {
