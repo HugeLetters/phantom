@@ -325,7 +325,7 @@ and the list's foot rides on them.
     button's red zigzag. They don't turn red.
   - **Press:** the same, with the zigzag thicker.
 
-- **Destructive (Replace):** a brighter deep red slab (`#c8000f`) under a hatch (`#8a0a12`) that runs
+- **Destructive (Replace, a saved theme's Delete):** a brighter deep red slab (`#c8000f`) under a hatch (`#8a0a12`) that runs
   a little past its edges, with no rim and no shadow. Its letters are paper, the boxed one deep red
   on paper. Hovered, its copies are paper and red; pressed, it wipes to paper with deep red letters
   (desk 8d7cc379). Scene `phantom-thieves-dialog-34` with `P5_DESTR=4` draws it.

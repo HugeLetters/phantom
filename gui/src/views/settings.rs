@@ -701,8 +701,13 @@ fn save_as(sheet: &SettingsSheet, ui: &Ui) -> Option<El> {
     let line = ui.theme_line("save-as").gap(ui.spacing().s3).justify_end();
     if let Some(name) = &save_as.replace {
         let ask = ui.text(Role::Detail, &display::settings::replace_theme(name.as_str())).build().key("save-as-replace-ask");
-        let replace =
-            ui.button(themes::REPLACE, "Replace").fill().first_focus(first(sheet, themes::REPLACE)).on_press(themes::replace).build();
+        let replace = ui
+            .button(themes::REPLACE, "Replace")
+            .destructive()
+            .fill()
+            .first_focus(first(sheet, themes::REPLACE))
+            .on_press(themes::replace)
+            .build();
         let cancel = ui.button("save-as-cancel", "Cancel").fill().on_press(themes::cancel_replace).build();
         // Together at the right, the verb last; Replace keeps the focus, an undoable step.
         return Some(line.child(ask).child(ui.theme_edit_column(cancel)).child(ui.theme_last_column(replace)));
@@ -910,6 +915,7 @@ fn theme_rows(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, appearance: Ap
         let edit =
             button("edit", "Edit…", format!("Edit {name}")).fill().on_press(move |s: &mut SettingsWindow| themes::edit(s, i)).build();
         let delete = button("delete", "Delete", format!("Delete {name}"))
+            .destructive()
             .fill()
             .on_press(move |s: &mut SettingsWindow| themes::delete(s, i))
             .build();
