@@ -178,6 +178,8 @@ impl Moves for Way {
         let sprung = matches!(self.pace, Pace::Spring(_));
         let other = std::mem::replace(&mut self.sprung, sprung) != sprung;
         let further = if first || self.still || settles() {
+            // As tall as it stands: a way out by spring is measured against that.
+            self.unit = self.whole;
             self.glide.land(self.to / self.unit, now);
             (self.at, self.speed, self.set_off, self.aim) = (self.to, 0.0, None, self.to);
             false

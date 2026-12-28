@@ -413,3 +413,51 @@ fn in_every_style_in_the_smallest_window_they_ride_together_too() {
         meets(&format!("{}, out", style.id()), style, &seen, false);
     }
 }
+
+/// Its way out from where it stands: no frame of it is further from there than one of the way's steps.
+fn leaves_from_where_it_stands(at: &str, style: &'static dyn Style, rt: &mut Runtime<Phantom>) {
+    let stands = rect(rt, "list").map(|r| r[1] + r[3]).expect("the list");
+    escape(rt);
+    let mut seen = vec![Seen { foot: stands, pane: None, row: None, views: 0 }];
+    seen.extend(way(rt, "rows/1"));
+    meets(at, style, &seen, false);
+}
+
+/// Open as the window draws its first frame, as when it's closed and opened again on a selection.
+#[test]
+fn in_every_style_a_pane_open_from_the_first_frame_leaves_from_where_it_stands() {
+    for style in every_style() {
+        let mut rt = Runtime::new(
+            Phantom::new(Box::new(service(15))),
+            crate::views::view,
+            (960.0, 600.0),
+            rune::Env { system_dark: true, scale: 2.0 },
+        );
+        rt.poll = Some(crate::poll);
+        rt.on_key = Some(crate::on_key);
+        in_style(&mut rt, style);
+        rt.state.table.select("1");
+        rt.check_live_only(false);
+        for _ in 0..4 {
+            settle(&mut rt);
+        }
+        rt.state.screen.locals.hold_turning(true);
+        assert!(rect(&rt, "details").is_some(), "{}: open", style.id());
+        leaves_from_where_it_stands(style.id(), style, &mut rt);
+    }
+}
+
+#[test]
+fn in_every_style_a_pane_dragged_taller_leaves_from_where_it_stands() {
+    for style in every_style() {
+        let mut rt = window(style, 15);
+        press(&mut rt, "rows/1");
+        way(&mut rt, "rows/1");
+        let (x, y) = rt.find("divider").expect("the divider");
+        rt.pointer_down(x, y);
+        rt.pointer_move(x, y - 100.0);
+        rt.pointer_up(x, y - 100.0);
+        settle(&mut rt);
+        leaves_from_where_it_stands(style.id(), style, &mut rt);
+    }
+}
