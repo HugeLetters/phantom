@@ -6,13 +6,12 @@ use super::super::files::{At, Factory};
 use super::*;
 
 const FILES: usize = 60;
-/// At [`SLOW`] each, one question for each of so many files takes longer than the drive is waited for ([`SHORT`]). Few
-/// and long: a sleep takes some 60 ms more on GitHub's macOS runner.
-const SLOW_FILES: usize = 7;
-const SLOW: Duration = Duration::from_millis(100);
-const SHORT: Patience = Patience { wait: Duration::from_millis(500), ..PATIENCE };
+/// At [`SLOW`] each, one question for each of so many files takes longer than the drive is waited for ([`SHORT`]).
+const SLOW_FILES: usize = 40;
+const SLOW: Duration = Duration::from_millis(10);
+const SHORT: Patience = Patience { wait: Duration::from_millis(350), ..PATIENCE };
 /// How long a slice is there: well within that.
-const SLICE: Duration = Duration::from_millis(200);
+const SLICE: Duration = Duration::from_millis(40);
 const PATIENCE: Patience = Patience { wait: Duration::from_secs(1), unavailable_after: Duration::from_secs(60) };
 
 fn many(count: usize) -> AddSource {
@@ -190,13 +189,13 @@ async fn a_quit_waits_for_a_silent_drive_once() {
 #[tokio::test(flavor = "multi_thread")]
 async fn many_big_torrents_starting_at_once_dont_make_a_slow_drive_silent() {
     let dir = temp();
-    // Two slices each. A question waits for one; behind one of each torrent's it would wait for longer than this.
-    const EACH: usize = 4;
-    let patience = Patience { wait: Duration::from_millis(800), ..PATIENCE };
+    // A file a slice. A question waits for one; behind one of each torrent's it would wait for longer than this.
+    const EACH: usize = 2;
+    let patience = Patience { wait: Duration::from_millis(250), ..PATIENCE };
     let Paused { engine, id, downloads, drive, .. } = paused(dir.path(), EACH, patience, plain()).await;
-    engine.inspect(|a| a.hooks.slice = Some(SLICE)).await;
+    engine.inspect(|a| a.hooks.slice = Some(Duration::ZERO)).await;
     let mut ids = vec![id];
-    for torrent in 0..4 {
+    for torrent in 0..15 {
         let names: Vec<String> = (0..EACH).map(|n| format!("t{torrent}-{n}")).collect();
         let source = multi_file_torrent(&names.iter().map(String::as_str).collect::<Vec<_>>());
         let id = add(&engine, &downloads, source, true).await.unwrap().id;
@@ -204,7 +203,7 @@ async fn many_big_torrents_starting_at_once_dont_make_a_slow_drive_silent() {
         ids.push(id);
     }
     settled(&engine).await;
-    drive.slow(SLOW);
+    drive.slow(Duration::from_millis(15));
     // All at once: none waits for the one before to be answered.
     let resumed: Vec<_> = ids.iter().map(|id| tokio::spawn(engine.command_later(*id, TorrentCommand::Resume))).collect();
     let all_started = async {

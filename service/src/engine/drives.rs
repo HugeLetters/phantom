@@ -625,8 +625,14 @@ pub fn wait_if_silenced(path: &Path) {
         silenced.looks.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     }
     let slow = *silenced.slow.lock().unwrap();
-    if !slow.is_zero() {
+    if slow > Duration::from_millis(20) {
         std::thread::sleep(slow);
+    } else {
+        // Many short sleeps would add up: each takes some 60 ms more on GitHub's macOS runner.
+        let began = Instant::now();
+        while began.elapsed() < slow {
+            std::thread::yield_now();
+        }
     }
     if folder && silenced.folder_answers.load(std::sync::atomic::Ordering::SeqCst) {
         return;

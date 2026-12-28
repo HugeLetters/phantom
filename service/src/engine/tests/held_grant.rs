@@ -2484,9 +2484,16 @@ async fn a_slice_that_panics_leaves_no_torrent_stuck() {
         a.torrents[&id].runs() || matches!(a.torrents[&id].lifecycle.phase, lifecycle::Phase::Error { .. })
     })
     .await;
+    answers_again(&dir.path().join("downloads")).await;
     engine.command(id, TorrentCommand::Resume).await.unwrap();
     starts(&engine, id).await;
     engine.stop().await;
+}
+
+/// The drive of `downloads` is past a test's panic: its backtrace can take longer to print than a drive is waited for.
+async fn answers_again(downloads: &Path) {
+    let at = downloads.to_owned();
+    assert!(eventually(20, || drives::ask(&at, || ()).is_ok()).await, "the drive answers");
 }
 
 /// The same as its files are opened to be added back.
@@ -2506,6 +2513,7 @@ async fn an_opening_that_panics_leaves_no_torrent_stuck() {
     armed.store(true, SeqCst);
     let checked = tokio::time::timeout(Duration::from_secs(8), engine.command(id, TorrentCommand::Check)).await;
     assert!(checked.is_ok(), "the Check is answered");
+    answers_again(&dir.path().join("downloads")).await;
     let again = tokio::time::timeout(Duration::from_secs(8), engine.command(id, TorrentCommand::Check)).await;
     assert!(matches!(again, Ok(Ok(()))), "checked again: {again:?}");
     wait_for(&engine, id, Status::Paused).await;
