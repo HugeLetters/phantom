@@ -1208,7 +1208,7 @@ impl InApp {
                 name: client::display::app::actual_size(),
                 icon: Some(Icon::ActualSize),
                 keys: ACTUAL_SIZE_KEYS,
-                keywords: &["reset", "default", "100", "scale", "text"],
+                keywords: &["reset", "zoom", "default", "100", "scale", "text"],
                 scope: Scope::MAIN,
                 when: Some(|ctx, _| ctx.zoom_open() && ctx.zoom != Zoom::ACTUAL),
                 run: |s, _, tx| crate::model::zoom::apply(s, Step::Actual, tx),
