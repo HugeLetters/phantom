@@ -13,7 +13,7 @@ use std::rc::Rc;
 
 use rune::{El, Family, LineCap, Shape, TextStyle, Transition, canvas, canvas_with, col, el};
 
-use super::cut::{Cut, part, stretch, strips};
+use super::cut::{Cut, part, stretch, strips, strips_of};
 use super::lettering::{self, Base, Glyph};
 use super::palette::{black, cyan, paper, red, scrim_lines, surface, surface_muted};
 use super::shapes::{cover, inflate, moved, noise, turned};
@@ -206,7 +206,7 @@ fn middle_cut(name: &str, keep: usize) -> String {
 #[derive(Default)]
 struct Open {
     since: Option<f64>,
-    /// It has opened: only the hatch behind it still moves.
+    /// It has opened: only the hatch behind it still moves, and that's painted by itself.
     open: bool,
     seed: u32,
     height: Rc<Cell<f32>>,
@@ -229,9 +229,8 @@ fn draw(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiring
     let (u, seed, height) = {
         let open = ui.local::<Open>(&format!("{key}\u{0}surface"));
         let mut open = open.borrow_mut();
-        // Read each frame: the hatch drifts while the surface is open. With nothing moving, once, for
-        // the shape; where what never stops doesn't run, until it has opened.
-        let landed = still || !ui.runs() && open.open;
+        // Read until it has opened; with nothing moving, once, for the shape.
+        let landed = still || open.open;
         let now = if landed && open.seed != 0 { 0.0 } else { ui.clock() };
         let since = *open.since.get_or_insert(now);
         if open.seed == 0 {
@@ -512,12 +511,11 @@ struct Hatch {
 }
 
 impl Hatch {
-    /// Its seconds by `clock`, which has the next frame drawn; `still`, it stops once it has covered the window.
-    fn at(&mut self, still: bool, clock: impl FnOnce() -> f64) -> f32 {
+    /// Its seconds at `now`; `still`, it stops once it has covered the window.
+    fn at(&mut self, still: bool, now: f64) -> f32 {
         if let Some(held) = self.held.filter(|_| still) {
             return held;
         }
-        let now = clock();
         if let Some(held) = self.held.take() {
             self.since = Some(now - f64::from(held));
         }
@@ -528,47 +526,65 @@ impl Hatch {
 }
 
 fn scrim(ui: &Ui, data: &ScrimData) -> El {
-    const PITCH: f32 = 14.0;
-    /// How far the sweep's edge leans.
-    const LEAN: f32 = 80.0;
-    let (w, h) = data.window.unwrap_or((960.0, 600.0));
+    let window @ (w, h) = data.window.unwrap_or((960.0, 600.0));
     // Its seconds, and how far in it is.
-    let t = if ui.reduced_motion() {
-        None
-    } else {
-        let hatch = ui.local::<Hatch>(data.key);
-        Some(hatch.borrow_mut().at(!ui.runs(), || ui.clock()))
-    };
+    let hatch = (!ui.reduced_motion()).then(|| ui.local::<Hatch>(data.key));
+    let [now, painted] = ui.clocks();
+    let t = hatch.as_ref().map(|hatch| hatch.borrow_mut().at(!ui.runs(), now));
     let k = t.map_or(1.0, |t| ease_out(t / OPENS)) * (1.0 - ease_out(data.gone));
-    let x = (w + LEAN) * k - LEAN;
-    let mut drawn = Vec::new();
-    if k > 0.001 {
-        let dark = [[-1.0, 0.0], [x + LEAN, 0.0], [x, h], [-1.0, h]];
-        let mut lines = Vec::new();
-        let mut at = -h - PITCH + (t.unwrap_or(0.0) * 9.0).rem_euclid(PITCH);
-        while at < w {
-            // The line runs through (at + u, h - u), as far as the window and the sweep's edge.
-            let (from, to) = ((-at).max(0.0), h.min(w - at).min((x - at) / (1.0 - LEAN / h)));
-            if to > from {
-                lines.push([[at + from, h - from], [at + to, h - to]]);
-            }
-            at += PITCH;
+    let drawn = match hatch {
+        _ if k <= 0.001 => Vec::new(),
+        // All the way in, only its lines move: they're painted from the clock, with no view built for them.
+        Some(hatch) if k >= 1.0 && ui.runs() => {
+            let ahead = now - painted;
+            strips_of([w, h], 32.0, |between| {
+                let hatch = hatch.clone();
+                ui.canvas_on_clock(
+                    |_| 0.0,
+                    move |_, at, shape| {
+                        let t = hatch.borrow_mut().at(false, at + ahead);
+                        hatched(shape, window, t, k, between)
+                    },
+                )
+            })
         }
-        let color = scrim_lines().alpha(0.6 * k);
-        drawn = strips([w, h], 32.0, |shape, between| {
-            // Once it's all the way in, a box: a box is shaded once, and two triangles twice.
-            let shape = match x >= w {
-                true => shape.rect([0.0, between[0], w, between[1] - between[0]], black().alpha(0.62)),
-                false => shape.fill(part(&dark, between), black().alpha(0.62)),
-            };
-            let lines = lines.iter().filter_map(|line| stretch(*line, between));
-            lines.fold(shape, |shape, [a, b]| shape.segment(a, b, 2.0, LineCap::Butt, color))
-        });
-    }
+        _ => {
+            if t.is_some_and(|t| t < OPENS) {
+                ui.clock();
+            }
+            strips([w, h], 32.0, |shape, between| hatched(shape, window, t.unwrap_or(0.0), k, between))
+        }
+    };
     el().children(drawn)
         // The strips come with the first line in them: whole, not fading in.
         .instant_changes()
         .transition(Transition::none())
+}
+
+/// The scrim's black and its lines `between` two heights of the window, `t` seconds in and `k` of the way across.
+fn hatched(shape: Shape, (w, h): (f32, f32), t: f32, k: f32, between: [f32; 2]) -> Shape {
+    const PITCH: f32 = 14.0;
+    /// How far the sweep's edge leans.
+    const LEAN: f32 = 80.0;
+    let x = (w + LEAN) * k - LEAN;
+    // Once it's all the way in, a box: a box is shaded once, and two triangles twice.
+    let mut shape = match x >= w {
+        true => shape.rect([0.0, between[0], w, between[1] - between[0]], black().alpha(0.62)),
+        false => shape.fill(part(&[[-1.0, 0.0], [x + LEAN, 0.0], [x, h], [-1.0, h]], between), black().alpha(0.62)),
+    };
+    let color = scrim_lines().alpha(0.6 * k);
+    let mut at = -h - PITCH + (t * 9.0).rem_euclid(PITCH);
+    while at < w {
+        // The line runs through (at + u, h - u), as far as the window and the sweep's edge.
+        let (from, to) = ((-at).max(0.0), h.min(w - at).min((x - at) / (1.0 - LEAN / h)));
+        if to > from
+            && let Some([a, b]) = stretch([[at + from, h - from], [at + to, h - to]], between)
+        {
+            shape = shape.segment(a, b, 2.0, LineCap::Butt, color);
+        }
+        at += PITCH;
+    }
+    shape
 }
 
 #[cfg(test)]

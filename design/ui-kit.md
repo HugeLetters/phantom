@@ -138,7 +138,7 @@ reads the variant.
 | 13 | **Text** | kind: title, heading, column, name, text, detail, value, status · size: small, regular, large · figures: free, equal, column · cut · tone: error, warning, off · quiet | — | every text a screen sets: [kinds](#text-what-it-is-not-how-it-looks); what's left off: [§3 text](#text) | `text` |
 | 14 | **Icons** | the `Icon` list · size · tone | — | every glyph; rune-kit's glyphs move here | `icons` |
 | 15 | **Speed** | way: down, up · value: a figure, none | — | the torrent list's Down and Up columns | `speed` |
-| 16 | **Picture** | shows: one icon, a pair as one picture, two side by side with ☀ and ☾ · side: the list's place for it, or none (small, beside a value) | active (its row is hovered, has the keyboard or is chosen) | the App icon list, the App icon's row in Settings | `picture` ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-picture)) |
+| 16 | **Picture** | shows: one icon, a pair as one picture, two side by side with ☀ and ☾, none yet (the place for one more) · side: the list's place for it, or none (small, beside a value) | active (its row is hovered, has the keyboard or is chosen) | the App icon list, the App icon's row in Settings | `picture` ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-picture)) |
 | 17 | **Keys** | the keys pressed together | — | tooltips that list keys (the palette's magnifier, Add file…), in a look that draws its own tooltips; in Phantom's, Rune draws them | `keys` |
 | — | **Motion primitives** | appear and leave (per Surface level), highlight move, press, value change, status change, list add and remove, reveal on hover | — | every part reads them; see [§5](#motion-primitives) | — (`k.motion`) |
 
@@ -377,8 +377,9 @@ Two glyphs bypass the style's icons: the dialog's × and the dropdown's chevron.
 
 The sort mark is two icons, `SortAscending` and `SortDescending`: `ui.table` hands them to rune-kit's table in place of
 its own chevrons, in the same 14-point box, so a style's mark moves no title. Phantom's are the kit's.
-A column is never narrower than its title, in the look's own letters. With the mark beside it a title gives way, or, where the look
-says so (`TextSlot::whole_titles`: Phantom Thieves), its column is wide enough for both.
+A column is never narrower than its header: the title in the look's own letters, the cell's padding and, where it sorts, the
+mark, all inside the column (`Ui::titled`, which `Ui::table` applies to every column). It's the least a drag leaves it, and a
+column's width too where that's more than its own.
 
 A sign among words (↓ ↑ → › ▸ ☀ ☾ ◐) is an icon, never a letter (`ui/signs.rs`, #1434): `ui.signed` draws a
 line with its signs as the look's icons, `signed_size` measures it, and `ui.sign` is one alone. The words

@@ -1372,7 +1372,11 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.service = Box::new(demo_service());
         s.table.select("0");
         for n in 0..var("PT_N").parse().unwrap_or(1) {
+            let long =
+                std::path::PathBuf::from("/Volumes/Archive/Films/2026/Season 1/Big Buck Bunny (2008) 2160p Remastered Director's Cut.mkv");
             s.bar.tell(match var("PT_SEV").as_str() {
+                "path" => Notice::error(client::display::Sentence::from("Can't open ").and(long.as_path())),
+                "long" => Notice::error("Couldn't move the torrent's files to the new folder, as the drive they were on has gone"),
                 "error" => Notice::error("Can't open Finder").with_text(format!("Attempt {n}")),
                 "warning" => Notice::warning("Settings were reset").with_text(format!("Attempt {n}")),
                 _ => Notice::new("Added the torrent").with_text(format!("Big Buck Bunny ({n})")),

@@ -8,7 +8,7 @@ use super::icons;
 use super::palette::{black, cyan, error_on_paper, paper, red, sign_yellow, white};
 use super::shapes::{Zigzag, clip_convex, inflate, moved, turned};
 use super::text::figures;
-use crate::ui::{ButtonData, ButtonWiring, Icon, NoticeData, Tone, Ui};
+use crate::ui::{ButtonData, ButtonWiring, Icon, NoticeData, Spring, Tone, Ui};
 
 type Pts = Vec<[f32; 2]>;
 
@@ -73,7 +73,7 @@ pub fn draw(ui: &Ui, d: &NoticeData, b: &ButtonData, wiring: &ButtonWiring) -> E
     let drawn = match super::option("PT_NOTICE").as_str() {
         "A" => line(ui, d, a),
         "B" => slab(ui, d, a),
-        _ => cards(ui, d, a),
+        _ => cards(ui, b, d, a),
     };
     wiring.attach(drawn.no_focus_ring())
 }
@@ -172,47 +172,62 @@ fn slab(ui: &Ui, d: &NoticeData, a: Amounts) -> El {
     }
 }
 
-/// C. The notices as calling cards: the count and › on the top one, the next one's edge behind it; they fan out.
-fn cards(ui: &Ui, d: &NoticeData, a: Amounts) -> El {
+/// C, round 2. The count and › on the top card of a small stack, one white card's edge behind it. Under the pointer the
+/// stack opens as a hand of cards: that card, then one more, turn up round the top card's bottom left corner. Pressed, it
+/// stays as it was; the keyboard's focus is a cyan shadow of the top card.
+fn cards(ui: &Ui, b: &ButtonData, d: &NoticeData, a: Amounts) -> El {
     let (plate, ink) = d.count.as_ref().map_or((paper(), black()), |(_, tone)| colors(*tone));
     let count = d.count.as_ref().map(|(count, _)| count.clone());
     let words = count.as_ref().map_or(0.0, |count| wide(count, 12.5) + 3.5);
     let several = count.is_some();
     let w = words + INTO[0] + 11.0;
-    let (e, prs, foc) = (a.hov.max(0.0), a.prs, a.foc.clamp(0.0, 1.0));
-    let ink = ink.mix(paper(), prs);
+    // The second card starts once the first is on its way, and goes back with it.
+    let (e, foc) = (a.hov, a.foc);
+    let to = f32::from(u8::from((b.flags.hovered || b.flags.pressed) && e > 0.45));
+    let f = if ui.reduced_motion() { e } else { ui.spring(b.key, "second card", to, Spring { omega: 18.0, zeta: 0.7 }) };
+    // The line over the bar falls from left to right: the hand opens as far as there's black over it, an edge and a hair less.
+    let rise = (9.2 - 5.0 * d.across - 0.9 + 0.025 * (38.0 - w)).clamp(3.0, 7.4);
+    let split = super::option("PT_FAN") == "2";
     let under = drawing(move |w, h| {
-        let mid = [w / 2.0, h / 2.0];
-        let card = |turn: f32, dx: f32, dy: f32| {
-            let q = [[0.4, 0.6], [w + 0.4, 0.0], [w - 0.4, h - 0.4], [-0.2, h + 0.4]];
-            moved(&turned(&q, turn, mid[0], mid[1]), dx, dy)
-        };
-        // Pressed, the hand closes.
-        let out = e * (1.0 - 0.75 * prs);
-        let mut s = Shape::new();
-        if foc > 0.001 {
-            s = s.fill(card(-0.05, 3.4 * foc, 3.4 * foc), cyan());
-        }
-        // The far card, the near one and the top one, each in a black edge that parts it from the next.
-        let put = |s: Shape, q: Pts, color: Color| s.fill(inflate(&q, 1.2), black()).fill(q, color);
-        if several || out > 0.01 {
-            let rest = if several { 1.0 } else { 0.0 };
-            let far = card(0.06 * rest + 0.20 * out, 3.6 * rest + 3.4 * out, -2.0 * rest - 0.6 * out);
-            s = put(s, far, paper().mix(red(), (4.0 * e).min(1.0)));
-            if out > 0.01 {
-                s = put(s, card(-0.05 - 0.16 * out, -4.6 * out, 0.8 * out), cyan());
+        let q = [[0.4, 0.6], [w + 0.4, 0.0], [w - 0.4, h - 0.4], [-0.2, h + 0.4]];
+        let card = |turn: f32, dx: f32, dy: f32| moved(&turned(&q, turn, w / 2.0, h / 2.0), dx, dy);
+        let top = card(LEAN, 0.0, 0.0);
+        // A card turned so far round the top one's bottom left corner that its right end is `rise` higher.
+        let open = |rise: f32| -> Pts {
+            let turn = (w - (w * w - 2.0 * h * rise).max(0.0).sqrt()) / h;
+            let mut card = turned(&top, -turn, top[3][0], top[3][1]);
+            // A wide card's other end would show as a scratch beside the top one.
+            if several {
+                card[0][0] = card[0][0].max(top[0][0] + 0.4);
             }
+            card
+        };
+        let between = |a: &Pts, b: &Pts, k: f32| -> Pts {
+            a.iter().zip(b).map(|(a, b)| [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k]).collect()
+        };
+        let put = |s: Shape, q: Pts, color: Color| s.fill(inflate(&q, 0.8), black()).fill(q, color);
+        let rest = if several { card(0.06, 3.6, -2.0) } else { top.clone() };
+        let (first, second) = if split { (card(0.2, 6.0, -2.4), open(rise)) } else { (open(0.55 * rise), open(rise)) };
+        let near = between(&rest, &first, e);
+        let mut s = Shape::new();
+        if foc > 0.01 {
+            // Under the whole stack as it lies closed, so the card behind keeps its edge.
+            let by = 3.4 * foc;
+            s = s.fill(moved(&between(&rest, &top, e.clamp(0.0, 1.0)), by, by), cyan()).fill(moved(&top, by, by), cyan());
         }
-        put(s, card(-0.05, 0.0, 0.0), plate.mix(red(), prs))
+        if f > 0.01 {
+            let from = if split { &top } else { &near };
+            s = put(s, between(from, &second, f), paper());
+        }
+        if several || e > 0.01 {
+            s = put(s, near, paper());
+        }
+        s.fill(inflate(&top, 0.9), black()).fill(top, plate)
     });
-    let label = row().gap(3.5).center_y().rotate(-0.05).children(count.map(|count| figure(&count, 12.5, ink))).child(into(ui, ink, 0.0));
+    let label = row().gap(3.5).center_y().rotate(LEAN).children(count.map(|count| figure(&count, 12.5, ink))).child(into(ui, ink, 0.0));
     let card = el().key("notice-count").size(w, 16.0).ml(3.0).mr(3.0).center().child(under).child(label);
-    let from = from(d);
-    let tape = drawing(move |full, h| {
-        let to = full - GAP - w - 6.0 - GAP - 3.0;
-        let tape = vec![[from - 2.0, h - 2.6], [to + 3.0, h - 4.2], [to + 1.0, h + 1.4], [from - 4.0, h + 2.4]];
-        Shape::new().fill(tape, cyan().alpha(foc * (1.0 - e.min(1.0))))
-    });
-    let frame = frame(ui, d, 0.0);
-    if foc > 0.001 { frame.child(tape).child(card) } else { frame.child(card) }
+    frame(ui, d, 0.0).child(card)
 }
+
+/// How the top card leans.
+const LEAN: f32 = -0.05;

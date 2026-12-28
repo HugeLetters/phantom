@@ -38,7 +38,9 @@ pub fn status_bar(s: &Phantom, ui: &Ui, width: f32, room: f32, layer: &mut Vec<E
             let port = s.service_settings.as_ref().map(|settings| settings.listening_on);
             let words = ui.text(Role::Name, line);
             let width = words.width();
-            (words.build().key("reach").help(display::hover(cause, port)), width)
+            let why = display::hover(cause, port);
+            ui.tip_signs(&why);
+            (words.build().key("reach").help(why), width)
         }
         None => {
             let words = ui.text(Role::Name, said).tone(if tone == Tone::Error { Tone::Error } else { Tone::Normal });
@@ -103,7 +105,13 @@ fn notices(s: &Phantom, newest: &crate::notice::Notice, ui: &Ui, window: f32, li
     // The severity is the mark's: ⓘ, ⚠ or ⛔ before the words; a receipt (✓) has none.
     let mark = Some(mark_of(newest)).filter(|(icon, _)| *icon != Icon::Done).map(|(icon, tone)| ui.notice_mark(icon, tone));
     let words = sentence_line(ui, &newest.short, ui.tokens().ty.text_small, ui.tone_color(Tone::Normal), line_room);
-    let data = NoticeData { line: words.clone(), mark: Some(mark_of(newest)).filter(|(icon, _)| *icon != Icon::Done), count: pill.clone() };
+    let across = (window - line_room + sentence_width(&newest.short, ui.tokens().ty.text_small, line_room) + 30.0) / window;
+    let data = NoticeData {
+        line: words.clone(),
+        mark: Some(mark_of(newest)).filter(|(icon, _)| *icon != Icon::Done),
+        count: pill.clone(),
+        across,
+    };
     let line = ui
         .drawn_notice("notice", newest.short.as_str(), data, crate::overlay::press_notices)
         .unwrap_or_else(|| ui.notice_button("notice", words, mark, pill).on_press(crate::overlay::press_notices));

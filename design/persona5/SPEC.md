@@ -137,7 +137,8 @@ starburst, its cut window corners and the torn sheet round the list are gone. Co
   black line, 6.5 to 9 points of the poster left at the window's sides. The list's top edge falls to the right, away
   from the toolbar's buttons. The two are torn from one sheet: the details' top is the other side of the list's foot,
   so the gap is as wide all along. Rows are cut along the bent foot, whose rim lies over them.
-- **Status bar:** a black band out to the window's sides and foot, its rim stepping up a third of the way along.
+- **Status bar:** a black band out to the window's sides and foot, its rim one unbroken line that falls gently
+  from left to right, with no step (the user, 2026-12-28).
 - **Settings' rows:** a black plate each in the same rim, cut on the slant, a little different for each.
 - **Rows under a head row** (Settings ▸ Appearance: the saved themes and Save as…'s line, under Current theme) have no
   plates (the user, 2026-12-26). They lie on one black field 26 points further in, that comes out from behind the head's
@@ -206,6 +207,7 @@ What floats over the page (`gui/src/style/thieves/float.rs`; numbers from the ap
   by up to 1.4, tilted 0.03 rad up to the right, over a hard black shadow 3 off. Black text; a refusal's error sign is
   the only thing red on it. Its words wrap at 340 points, a `.help`'s
   where the window ends; one wider than 400 lies flatter, so its end rises no more than 12.
+  - **Signs** in Phantom's own words (`▸`, `☀`, `☾`) are its icons, as in the rest of its sentences (#1597).
   - **Keys** a tooltip lists are the red chips of a [button's](#buttons) shortcut hint, a quarter larger (the user, 2026-12-27), 6 points after
     their line's words: the command palette's magnifier (a line per key) and Add file…, whose "(⇧⌘A)" they replace.
     A screen reader hears the words, the same as in Phantom.
@@ -566,6 +568,10 @@ Photo cards (desk, rounds 4 and 5 of the texts; `gui/src/style/thieves/picture.r
   opens with a small bounce and closes with none. Reduce Motion: it's apart, or whole, at once.
 - **In Settings:** the light one and the dark one at 0.92, leaning toward each other (10 and 7.5 degrees), each with a small paper tag
   over its lower right corner, ☀ on paper and ☾ on black. The row grows to hold them. One icon in both has no tag.
+- **Add image…:** the list's last tile is a card with no photo (the user, 2026-12-28): the frame and its shadow, the
+  sheet's grey showing through, and an off-white plus with a shadow of its own. Under the pointer or with the keyboard
+  the plus turns a quarter with a small bounce and grows from 25 points to 29; it goes back with none. Reduce Motion:
+  at once. No press of its own, and no red. The words are plain letters at 14.5, as tall as the icons' names.
 
 ### The Phantom ghost on Follow theme
 

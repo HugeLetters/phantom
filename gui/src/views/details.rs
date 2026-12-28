@@ -428,14 +428,18 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
     )
     .name("Files");
     let column = |column: TableColumn, own: f32| {
-        let width = ui.column_width(&column, own);
-        column.width(width).sortable()
+        let column = ui.titled(column.sortable());
+        let width = column.clamp(own);
+        column.width(width)
     };
+    // Each no narrower than its header ([`Ui::table`]); a `min` here is for what the column holds.
     let columns = [
+        // Room to tell paths apart.
         TableColumn::new("path", "File").flex(3.0).min(160.0).sortable(),
-        column(TableColumn::new("progress", "Progress"), 150.0).min(110.0).max(260.0),
-        column(TableColumn::new("size", "Size").align(Align::End), 84.0).min(70.0),
-        column(TableColumn::new("priority", "Priority"), 72.0).min(60.0),
+        // The bar and its percentage.
+        column(TableColumn::new("progress", "Progress").min(110.0).max(260.0), 150.0),
+        column(TableColumn::new("size", "Size").align(Align::End), 84.0),
+        column(TableColumn::new("priority", "Priority"), 72.0),
     ];
     let table = table
         .cell(move |s: &Phantom, i, column| {

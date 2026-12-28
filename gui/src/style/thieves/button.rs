@@ -44,7 +44,7 @@
 //! [ADR 0010]: ../../../../docs/adr/0010-component-state-as-eased-amounts.md
 //! [ADR 0016]: ../../../../docs/adr/0016-styles-build-input-blocks.md
 
-use rune::{Color, El, Family, LineCap, Shape, TextStyle, canvas, el, row, text};
+use rune::{Color, El, Family, LineCap, Shape, TextStyle, canvas, canvas_with, el, row, text};
 
 use super::fonts;
 use super::lettering::MIXED;
@@ -86,7 +86,41 @@ struct Activations {
 
 /// A drawing that takes no pointer, pinned over the `w` × `h` box at its top left.
 pub(super) fn layer(shape: Shape, w: f32, h: f32) -> El {
-    canvas(shape).size(w, h).pin(Some(0.0), Some(0.0), None, None).inert()
+    over(canvas(shape), w, h)
+}
+
+fn over(canvas: El, w: f32, h: f32) -> El {
+    canvas.size(w, h).pin(Some(0.0), Some(0.0), None, None).inert()
+}
+
+/// [`layer`] of what `draw` makes of the hover's time, painted again by itself as that goes on ([`drifting`]).
+pub(super) fn drifting_layer(ui: &Ui, a: Amounts, w: f32, h: f32, draw: impl Fn(f32) -> Shape + 'static) -> El {
+    if drifts(ui, a) {
+        over(drifting(ui, a, move |_, t| draw(t)), w, h)
+    } else {
+        // Drawn here: a window's many buttons at rest needn't be drawn again for each view.
+        layer(draw(0.0), w, h)
+    }
+}
+
+/// Whether the hover's corners and copies drift: at rest it draws no frames.
+fn drifts(ui: &Ui, a: Amounts) -> bool {
+    !a.at_once && !ui.still() && a.hov > 0.001
+}
+
+/// The time they drift by in this frame.
+pub(super) fn drift(ui: &Ui, a: Amounts) -> f32 {
+    if drifts(ui, a) { ui.clocks()[1] as f32 } else { 0.0 }
+}
+
+/// A canvas of what `draw` makes of its size and of the time the hover's corners and copies drift by. While the hover
+/// shows it's painted from the window's clock, with no view built for it.
+pub(super) fn drifting(ui: &Ui, a: Amounts, draw: impl Fn([f32; 2], f32) -> Shape + 'static) -> El {
+    if drifts(ui, a) {
+        ui.canvas_on_clock(|_| 0.0, move |size, t, _| draw(size, t as f32))
+    } else {
+        canvas_with(move |size, _| draw(size, 0.0))
+    }
 }
 
 /// The sketch's spring on the pose itself, over the amounts': a quick kick with a bounce, its
@@ -154,8 +188,12 @@ pub fn slab(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
 
     let (slab, hit) = idle(b.key, w, h);
     let e = hov.max(0.0);
-    let face_pts = living_face(ui, &slab, [w, h], k, amounts, seed);
-    let back = copies(ui, &face_pts, k, amounts, copy_colors(b.emphasis, prs, red()));
+    let living = {
+        let slab = slab.clone();
+        move |t: f32| living_face(&slab, [w, h], k, amounts, t, seed)
+    };
+    let (outline, colors) = (living.clone(), copy_colors(b.emphasis, prs, red()));
+    let back = drifting_layer(ui, amounts, w, h, move |t| copies(&outline(t), k, amounts, t, colors));
     // Behind the slab, over the copies: the focus's cyan copy, and the shadow fading.
     let focus_copy = foc.clamp(0.0, 1.0) * (1.0 - e.clamp(0.0, 1.0));
     let mut behind = Shape::new();
@@ -170,23 +208,29 @@ pub fn slab(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
 
     // The face, in its rest colors, the red coming in as the wipe from the right; off, both
     // sides grey out.
-    let off = |c: Color| c.mix(grey(c), dis);
+    let off = move |c: Color| c.mix(grey(c), dis);
     let (rest_fill, rest_edge, _) = rest_colors(b.emphasis);
     let (press_fill, press_edge, pressed_ink) = press_colors(b.emphasis);
     let fill = off(rest_fill);
     let edge = off(if trashes { rest_edge } else { rest_edge.mix(black(), prs) });
-    let rim = inflate(&face_pts, RIM);
-    let mut face = wiped(&rim, &face_pts, [w, h], prs, [fill, edge], [off(press_fill), off(press_edge)]);
-    let wipe_x = wipe(&rim, w, prs).0;
-    if trashes {
-        // Over all of the box, so its lines run a little past the slab's loose corners.
-        let cut = wipe_x.clamp(0.0, w);
-        for ((from, to), color) in [(0.0, cut), (cut, w)].into_iter().zip(destructive_hatch()) {
-            for line in hatch([from, to], w, h, k) {
-                face = face.fill(line, off(color));
+    // Where the wipe crosses the box, over a rim. At rest and whole it's at the box's ends, however the rim drifts.
+    let cut = move |rim: &[[f32; 2]]| wipe(rim, w, prs).0.clamp(0.0, w);
+    let labels_cut = cut(&inflate(&living(drift(ui, amounts)), RIM));
+    let face = drifting_layer(ui, amounts, w, h, move |t| {
+        let pts = living(t);
+        let rim = inflate(&pts, RIM);
+        let mut face = wiped(&rim, &pts, [w, h], prs, [fill, edge], [off(press_fill), off(press_edge)]);
+        if trashes {
+            // Over all of the box, so its lines run a little past the slab's loose corners.
+            let cut = cut(&rim);
+            for ((from, to), color) in [(0.0, cut), (cut, w)].into_iter().zip(destructive_hatch()) {
+                for line in hatch([from, to], w, h, k) {
+                    face = face.fill(line, off(color));
+                }
             }
         }
-    }
+        face
+    });
     // Off, the strike goes through the slab on the slant, over the letters and past the
     // slab's ends.
     let mut strike = Shape::new();
@@ -208,8 +252,8 @@ pub fn slab(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
             .clip_rounded(0.0)
             .child(el().size(w, h).pin(Some(-x), Some(0.0), None, None).center().child(label))
     };
-    // The labels change sides where the wipe crosses the box.
-    let cut = wipe_x.clamp(0.0, w);
+    // The labels change sides there too: while it's on its way the view is built each frame.
+    let cut = labels_cut;
     let labels = el()
         .size(w, h)
         .pin(Some(0.0), Some(0.0), None, None)
@@ -220,28 +264,17 @@ pub fn slab(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
 
     let picture = el()
         .size(w, h)
-        .child(layer(back, w, h))
+        .child(back)
         .child(layer(behind, w, h))
-        .child(el().size(w, h).pin(Some(0.0), Some(0.0), None, None).child(layer(face, w, h)).child(labels).child(layer(strike, w, h)));
+        .child(el().size(w, h).pin(Some(0.0), Some(0.0), None, None).child(face).child(labels).child(layer(strike, w, h)));
     let part = wired(ui, b, wiring, amounts, seed, [hit, hit], [w, h], picture);
     el().size(w + 2.0 * PAD, h + 2.0 * PAD).child(part.pin(Some(PAD + hit.x), Some(PAD + hit.y), None, None))
 }
 
-/// The face's corners: `slab`'s, or, as the hover `e` comes in, the living slab's, 4 points in from
+/// The face's corners at the hover's time `t`: `slab`'s, or, as the hover comes in, the living slab's, 4 points in from
 /// the `w` × `h` box at the sides and 3 at the top and bottom, its corners drifting at most 2 points
-/// so its edges stay clear of what's on it. They move with [`Ui::endless_clock`], read only while the
-/// hover shows, so a button at rest draws no frames.
-pub(super) fn living_face(ui: &Ui, slab: &[[f32; 2]], size: [f32; 2], k: f32, a: Amounts, seed: u32) -> Vec<[f32; 2]> {
-    living_at(slab, size, k, a, drift(ui, a), seed)
-}
-
-/// The time the hover's corners and copies drift by, read only while the hover shows.
-pub(super) fn drift(ui: &Ui, a: Amounts) -> f32 {
-    if a.at_once || ui.still() || a.hov <= 0.001 { 0.0 } else { ui.endless_clock() as f32 }
-}
-
-/// [`living_face`] at `t`.
-pub(super) fn living_at(slab: &[[f32; 2]], [w, h]: [f32; 2], k: f32, a: Amounts, t: f32, seed: u32) -> Vec<[f32; 2]> {
+/// so its edges stay clear of what's on it. Drawn by [`drifting`].
+pub(super) fn living_face(slab: &[[f32; 2]], [w, h]: [f32; 2], k: f32, a: Amounts, t: f32, seed: u32) -> Vec<[f32; 2]> {
     let e = a.hov.max(0.0);
     if e <= 0.001 {
         return slab.to_vec();
@@ -251,14 +284,9 @@ pub(super) fn living_at(slab: &[[f32; 2]], [w, h]: [f32; 2], k: f32, a: Amounts,
     slab.iter().zip(tight).map(|(a, b)| [a[0] + (b[0] - a[0]) * m, a[1] + (b[1] - a[1]) * m]).collect()
 }
 
-/// The two copies that drift out from behind the face `pts` as the hover `e` comes in, each on its
-/// own wave.
-pub(super) fn copies(ui: &Ui, pts: &[[f32; 2]], k: f32, a: Amounts, colors: (Color, Color)) -> Shape {
-    copies_at(pts, k, a, drift(ui, a), colors)
-}
-
-/// [`copies`] at `t`.
-pub(super) fn copies_at(pts: &[[f32; 2]], k: f32, a: Amounts, t: f32, (far, near): (Color, Color)) -> Shape {
+/// The two copies that drift out from behind the face `pts` as the hover comes in, each on its
+/// own wave, at the hover's time `t`.
+pub(super) fn copies(pts: &[[f32; 2]], k: f32, a: Amounts, t: f32, (far, near): (Color, Color)) -> Shape {
     let e = a.hov.max(0.0);
     if e <= 0.001 {
         return Shape::new();
@@ -700,6 +728,78 @@ mod tests {
             }
             let [hovered, off] = [(1.0, 0.0), (0.0, 1.0)].map(|(e, dis)| contrast(QuietColors::of(&ui, muted, e, dis).ink, red()));
             assert!(off < hovered, "off is the weaker, muted {muted}: {off}, {hovered}");
+        }
+    }
+
+    use crate::ui::{HalfPicture, Icon, Locals, PictureOf};
+
+    const KINDS: [&str; 8] = ["primary", "secondary", "destructive", "small", "icon", "quiet-icon", "picture", "dropdown"];
+
+    struct One {
+        ui: Ui,
+        locals: Locals,
+        kind: &'static str,
+    }
+
+    fn one(s: &One, _: &mut rune::Cx<One>) -> El {
+        s.locals.begin();
+        let ui = s.ui.in_window(&s.locals);
+        let button = ui.button("p", if matches!(s.kind, "icon" | "quiet-icon" | "picture") { "" } else { "Replace" });
+        let button = match s.kind {
+            "primary" => button.primary(),
+            "destructive" => button.destructive(),
+            "small" => button.small(),
+            "icon" => button.icon(Icon::Close),
+            "quiet-icon" => button.icon(Icon::Close).muted(),
+            "picture" => button.picture(HalfPicture {
+                side: crate::ui::CHIP,
+                glyph: Icon::Dark,
+                of: PictureOf::Appearance,
+                pages: Vec::new(),
+                texts: Vec::new(),
+                accent: red(),
+            }),
+            "dropdown" => button.opens(false),
+            _ => button,
+        };
+        el().key("all").w_full().h_full().center().child(button.on_press(|_: &mut One| {}).build())
+    }
+
+    /// Hovered, and pressed, every kind of button is painted otherwise on each frame, and the view isn't built for it.
+    #[test]
+    fn a_hovered_button_drifts_without_building_the_view() {
+        use crate::style::{Look, ThemeHalf, thieves::THIEVES};
+        for kind in KINDS {
+            let ui = Look::build(&ThemeHalf::defaults(&THIEVES)).ui;
+            let state = One { ui, locals: Locals::default(), kind };
+            let mut rt = rune::Runtime::new(state, one, (200.0, 100.0), rune::Env { system_dark: true, scale: 2.0 });
+            rt.poll = Some(|s, now, tx| s.locals.poll(now, tx));
+            rt.state.locals.set_focused(true);
+            let goes = |rt: &mut rune::Runtime<One>, frames: usize| {
+                let built = rt.state.locals.views();
+                let mut changed = 0;
+                let mut last = Vec::new();
+                for _ in 0..frames {
+                    rt.frame(1.0 / 60.0);
+                    let now = rt.capture_subtree_pixels("all").expect("drawn without a graphics chip").rgba().to_vec();
+                    changed += usize::from(now != last);
+                    last = now;
+                }
+                (rt.state.locals.views() - built, changed)
+            };
+            goes(&mut rt, 30);
+            for press in [false, true] {
+                if press {
+                    rt.pointer_down(100.0, 50.0);
+                } else {
+                    rt.pointer_move(100.0, 50.0);
+                }
+                // Its springs land.
+                goes(&mut rt, 90);
+                let (views, changed) = goes(&mut rt, 60);
+                assert_eq!(views, 0, "{kind}, pressed: {press}");
+                assert!(changed >= 55, "{kind}, pressed: {press}: painted {changed} times in 60 frames");
+            }
         }
     }
 }

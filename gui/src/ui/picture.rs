@@ -30,6 +30,8 @@ pub struct Art<'a> {
 #[derive(Clone, Copy)]
 pub enum Pictured<'a> {
     One(Art<'a>),
+    /// None yet: the place for one more, which adds it (a list's "Add image…").
+    Vacant,
     /// Two icons as one picture, split along the diagonal from bottom left to top right: the light one top left.
     Pair {
         light: Art<'a>,

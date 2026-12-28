@@ -44,9 +44,9 @@ fn dragged(s: &Phantom, ui: &Ui, c: Column) -> f32 {
     if c == Column::Status {
         return longest_status(s, ui);
     }
-    let own = |c: Column| ui.column_width(&declared(c), c.width());
+    let own = |c: Column| declared(ui, c).clamp(c.width());
     match s.prefs.width(c) {
-        Some(w) => declared(c).clamp(w),
+        Some(w) => declared(ui, c).clamp(w),
         None if c == Column::Name => {
             let others = Column::ALL.into_iter().filter(|c| !matches!(c, Column::Name | Column::Status));
             c.width() - others.map(|c| own(c) - c.width()).sum::<f32>()
@@ -55,20 +55,21 @@ fn dragged(s: &Phantom, ui: &Ui, c: Column) -> f32 {
     }
 }
 
-/// The narrowest a dragged Name gets.
+/// The narrowest a dragged Name gets: room to tell names apart, far more than its title takes.
 const NAME_LEAST: f32 = 120.0;
 
-/// A column as the table declares it, its width aside.
-fn declared(c: Column) -> TableColumn {
+/// A column as the table declares it, its width aside: never narrower than its header ([`Ui::titled`]).
+fn declared(ui: &Ui, c: Column) -> TableColumn {
     // The table's own resize handles are off: the edges are the grips' ([`grips`]), which keep the
     // widths in the person's choices and know Name takes the rest.
     let column = TableColumn::new(c.id(), c.title()).sortable().resizable(false);
-    match c {
+    ui.titled(match c {
         Column::Name => column.min(NAME_LEAST),
+        // The bar and its percentage.
         Column::Progress => column.min(110.0).max(260.0),
         Column::Status => column,
-        Column::Size | Column::Down | Column::Up | Column::Peers | Column::Eta => column.min(50.0).align(Align::End),
-    }
+        Column::Size | Column::Down | Column::Up | Column::Peers | Column::Eta => column.align(Align::End),
+    })
 }
 
 /// A status's word that explains itself on hover: `why`.
@@ -80,8 +81,8 @@ fn explained(ui: &Ui, word: &str, status: &Status, why: impl Into<display::Sente
 fn columns(s: &Phantom, ui: &Ui, fitted: &Fitted) -> Vec<TableColumn> {
     let toggle = TableColumn::new(TOGGLE_ID, "").width(layout::TOGGLE).min(layout::TOGGLE).max(layout::TOGGLE).resizable(false);
     let rest = fitted.iter().map(|(c, width)| match width {
-        None => declared(*c).flex(1.0).min(dragged(s, ui, *c)),
-        Some(w) => declared(*c).width(*w),
+        None => declared(ui, *c).flex(1.0).min(dragged(s, ui, *c)),
+        Some(w) => declared(ui, *c).width(*w),
     });
     std::iter::once(toggle).chain(rest).collect()
 }
@@ -367,7 +368,7 @@ fn grips(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
         let mut cell = cell.paint_order(i16::from(above)).key(c.id()).h_full().px(GRIP_INSET).child(grip);
         // Status is as wide as its longest word: no edge to drag.
         if c != Column::Status {
-            let bounds = declared(c);
+            let bounds = declared(ui, c);
             let bounds = (bounds.clamp(0.0), bounds.clamp(f32::MAX));
             cell = cell.child(resize_handle(c, drawn, width - (start - layout::TOGGLE), bounds, name));
         }

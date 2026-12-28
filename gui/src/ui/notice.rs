@@ -46,6 +46,8 @@ pub struct NoticeData {
     pub mark: Option<(Icon, Tone)>,
     /// How many there are, and the worst one's tone; none for one.
     pub count: Option<(String, Tone)>,
+    /// How far across the window its line ends, 0 to 1.
+    pub across: f32,
 }
 
 impl Ui {

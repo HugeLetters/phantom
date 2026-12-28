@@ -57,6 +57,22 @@ pub struct Identity {
     pub birth: Option<SystemTime>,
 }
 
+/// A file Phantom made, or changed as it granted it, as it left it: read off the file it has open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Made {
+    pub file: Identity,
+    pub kept: Kept,
+}
+
+impl Made {
+    /// The file open as `file`, on a file system whose times tick by `tick`; none known, its time isn't kept.
+    pub fn of(file: &std::fs::File, tick: Option<Duration>) -> Option<Self> {
+        let meta = fs::opened(file).ok()?;
+        let stamp = Stamp { inode: meta.ino(), len: meta.len(), modified: meta.modified().ok().filter(|_| tick.is_some()) };
+        Some(Self { file: Identity::of(&meta), kept: seen(&stamp, SystemTime::now(), tick.unwrap_or_default()) })
+    }
+}
+
 /// Why a file is the torrent's.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Why {
@@ -158,6 +174,17 @@ pub fn unsettled(notes: &BTreeMap<usize, Note>) -> impl Iterator<Item = usize> +
     notes.iter().filter(|(_, n)| n.kept.is_none_or(|k| k.modified.is_none())).map(|(i, _)| *i)
 }
 
+/// The drive didn't say how `files` are as they were set Off: each whose note keeps no time keeps one no file has, so
+/// it's told as changed whatever is found there, and read (rule 6). A person may have changed it before it's seen again.
+pub fn unseen(notes: &mut BTreeMap<usize, Note>, files: &BTreeSet<usize>) {
+    // Not 1970 itself, which some drives say of every file.
+    let never = UNIX_EPOCH + Duration::from_nanos(1);
+    let untimed: BTreeSet<usize> = unsettled(notes).filter(|i| files.contains(i)).collect();
+    for (_, note) in notes.iter_mut().filter(|(i, _)| untimed.contains(i)) {
+        note.kept = Some(Kept { len: note.kept.map_or(0, |k| k.len), modified: Some(never) });
+    }
+}
+
 /// Rule 10 at a start: whether a file of the torrent is at its path that makes it a Check
 /// ([`differs_at_start`]): one noted (whether it gets it or not), or one it gets (`gets`), each with
 /// its path (`paths`, by index). Reads no bytes. One it gets that isn't there doesn't count: it's made
@@ -235,14 +262,17 @@ pub fn checked(notes: &mut BTreeMap<usize, Note>, read: &BTreeMap<usize, Identit
 }
 
 /// `notes` with the files Phantom made, or changed as it granted them, `made` (by index), noted Made: one a
-/// check read too, but not one the person chose, which stays Chosen. One noted already keeps the size it had, its time
-/// unsettled, until it's looked at ([`refresh`]).
-pub fn made(notes: &mut BTreeMap<usize, Note>, made: BTreeMap<usize, Identity>) {
-    for (i, file) in made {
+/// check read too, but not one the person chose, which stays Chosen. Each keeps the size and time it was left with; one
+/// shorter than it was is as someone else left it, as in [`refresh`].
+pub fn made(notes: &mut BTreeMap<usize, Note>, made: BTreeMap<usize, Made>) {
+    for (i, Made { file, kept }) in made {
         let was = notes.get(&i).filter(|n| n.file.is(&file));
-        let why = if was.is_some_and(|n| n.why == Why::Chosen) { Why::Chosen } else { Why::Made };
-        let kept = was.and_then(|n| n.kept).map(|k| Kept { modified: None, ..k });
-        notes.insert(i, Note { file, why, kept });
+        let why = match was {
+            Some(Note { kept: Some(was), .. }) if kept.len < was.len => Why::Matched,
+            Some(Note { why: Why::Chosen, .. }) => Why::Chosen,
+            Some(_) | None => Why::Made,
+        };
+        notes.insert(i, Note { file, why, kept: Some(kept) });
     }
 }
 
@@ -345,6 +375,24 @@ mod tests {
         std::fs::remove_file(&paths[0]).unwrap();
         assert!(!start_checks(&notes, &BTreeSet::from([0]), &paths), "one it gets, gone: missing, not a check");
         assert!(start_checks(&notes, &BTreeSet::new(), &paths), "one set Off and noted, gone (rule 6)");
+    }
+
+    /// Its drive silent as it's set Off, a file whose time wasn't settled is read, whatever's found there, and no look
+    /// settles its note first; one with a time is told by that (#1534).
+    #[test]
+    fn a_file_not_seen_as_it_was_set_off_is_told_as_changed() {
+        let time = UNIX_EPOCH + Duration::from_secs(5);
+        let note = |modified| Note { file: id(5, None), why: Why::Made, kept: Some(Kept { len: 10, modified }) };
+        let mut notes = BTreeMap::from([(0, note(None)), (1, note(Some(time))), (2, note(None)), (3, Note { kept: None, ..note(None) })]);
+        unseen(&mut notes, &BTreeSet::from([0, 1, 3]));
+        assert_eq!(unsettled(&notes).collect::<Vec<_>>(), [2], "not set Off");
+        let off = |i: usize, modified| gate::off(Noted::Same, notes[&i].kept, Some(&Stamp { inode: 5, len: 10, modified }));
+        for modified in [None, Some(UNIX_EPOCH), Some(time)] {
+            assert_eq!((off(0, modified), off(3, modified)), (gate::Off::Read, gate::Off::Read), "{modified:?}");
+        }
+        assert_eq!(off(1, Some(time)), gate::Off::Kept);
+        let json = serde_json::to_string(&notes[&0]).unwrap();
+        assert_eq!(serde_json::from_str::<Note>(&json).unwrap(), notes[&0], "{json}");
     }
 
     #[test]
