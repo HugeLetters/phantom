@@ -39,6 +39,8 @@ use proto::{
 /// Torrents to add, each a folder of two files; the odd ones miss a file on disk, so they download.
 const PACKS: usize = 4;
 const PIECE: usize = 16 * 1024;
+/// Ports the steps pin, few enough that a case meets one again.
+const PINNED: usize = 8;
 
 #[derive(Debug, Clone)]
 enum Step {
@@ -53,7 +55,8 @@ enum Step {
     Destination(Option<usize>),
     /// A folder that doesn't exist: refused.
     MissingDestination,
-    Port(Option<NonZeroU16>),
+    /// Pin the `n`th of the case's ports, or pick automatically.
+    Port(Option<usize>),
     /// Text that isn't a port, refused before it's sent.
     BadPort(String),
     Upnp(Option<bool>),
@@ -66,8 +69,9 @@ enum Step {
         direction: Direction,
         limit: Option<SpeedLimit>,
     },
-    /// A new port, with another client connecting again and again until it's answered.
-    ConnectDuringRestart(NonZeroU16),
+    /// A new port, the `n`th or the one after it, with another client connecting again and again
+    /// until it's answered.
+    ConnectDuringRestart(usize),
     /// Pin a port another program has, so the service listens on a temporary one; change the
     /// folder, which mustn't restart the engine; then let the port go and the service pick it.
     FolderWhilePinnedTaken {
@@ -75,11 +79,6 @@ enum Step {
     },
     /// Stop the service and start a new one.
     Restart,
-}
-
-fn port() -> impl Strategy<Value = NonZeroU16> {
-    // A range nothing on a test machine listens on, as a rule.
-    (40_000..41_000u16).prop_map(|p| NonZeroU16::new(p).unwrap())
 }
 
 fn speed() -> impl Strategy<Value = SpeedLimit> {
@@ -93,7 +92,7 @@ fn step() -> impl Strategy<Value = Step> {
         1 => (0..PACKS).prop_map(Step::Resume),
         1 => proptest::option::of(0..2usize).prop_map(Step::Destination),
         1 => Just(Step::MissingDestination),
-        2 => proptest::option::of(port()).prop_map(Step::Port),
+        2 => proptest::option::of(0..PINNED).prop_map(Step::Port),
         1 => prop_oneof!["[a-z]{1,5}", "[7-9][0-9]{4}", Just("0".to_owned())].prop_map(Step::BadPort),
         2 => proptest::option::of(any::<bool>()).prop_map(Step::Upnp),
         2 => proptest::option::of(any::<bool>()).prop_map(Step::KeepAwake),
@@ -106,7 +105,7 @@ fn step() -> impl Strategy<Value = Step> {
             .prop_map(|h| Step::SeedRatio(h.map(|h| Ratio::new(h).unwrap()))),
         1 => proptest::option::of(prop_oneof![Just(1), Just(SeedTime::MAX_MINUTES), 1..=SeedTime::MAX_MINUTES])
             .prop_map(|m| Step::SeedTime(m.map(|m| SeedTime::new(m).unwrap()))),
-        1 => port().prop_map(Step::ConnectDuringRestart),
+        1 => (0..PINNED).prop_map(Step::ConnectDuringRestart),
         1 => (0..2usize).prop_map(|folder| Step::FolderWhilePinnedTaken { folder }),
         1 => Just(Step::Restart),
     ]
@@ -151,6 +150,12 @@ struct Case {
     /// asked once per service, not once per check.
     pid: String,
     stored: Stored,
+    /// The ports the steps pin.
+    pinned: [NonZeroU16; PINNED],
+    /// Ports the test listens on itself, to take them from the service: two, as the service may
+    /// still listen on the one the last such step picked.
+    spare: [NonZeroU16; 2],
+    _ports: fake::Ports,
     /// By pack.
     added: BTreeMap<usize, Added>,
     /// In the order they were added.
@@ -262,7 +267,11 @@ impl Case {
         let mut client = connect();
         let pid = service_pid();
         let stored = Stored::of(&client.settings().unwrap());
-        Self { root: root.to_owned(), client, pid, stored, added: BTreeMap::new(), order: Vec::new(), torrents, _log: log }
+        let mut ports = fake::Ports::reserve();
+        let pinned = std::array::from_fn(|_| ports.take());
+        let spare = std::array::from_fn(|_| ports.take());
+        let (added, order) = Default::default();
+        Self { root: root.to_owned(), client, pid, stored, pinned, spare, _ports: ports, added, order, torrents, _log: log }
     }
 
     /// The list once no torrent is checking: what a restart's done with them.
@@ -397,7 +406,8 @@ impl Case {
                 prop_assert!(matches!(&refused, Err(Failure::Refused(r)) if *r == expected), "{:?}", refused);
                 self.client.settings().unwrap()
             }
-            Step::Port(port) => {
+            Step::Port(n) => {
+                let port = n.map(|n| self.pinned[n]);
                 let (was, restarts) = (self.stored.listen_port.port(), engine_restarts());
                 self.stored.listen_port = match port {
                     Some(port) => ListenPort::Pinned(port),
@@ -432,7 +442,9 @@ impl Case {
                 self.stored.speed_limits.set(direction, limit);
                 self.client.set_setting(Setting::SpeedLimit { direction, limit }).unwrap()
             }
-            Step::ConnectDuringRestart(port) => {
+            Step::ConnectDuringRestart(n) => {
+                let was = self.stored.listen_port.port();
+                let port = if self.pinned[n] == was { self.pinned[(n + 1) % PINNED] } else { self.pinned[n] };
                 self.stored.listen_port = ListenPort::Pinned(port);
                 let mut changer = connect();
                 let change = std::thread::spawn(move || changer.set_setting(Setting::ListenPort(Some(port))));
@@ -449,9 +461,9 @@ impl Case {
                 change.join().unwrap().unwrap()
             }
             Step::FolderWhilePinnedTaken { folder: i } => {
-                // The test takes the port itself, from the OS: a fixed one may already be held by another program.
-                let held = std::net::TcpListener::bind((std::net::Ipv6Addr::UNSPECIFIED, 0)).unwrap();
-                let port = NonZeroU16::new(held.local_addr().unwrap().port()).unwrap();
+                // The test takes the port itself: one reserved, as it's picked again once let go.
+                let port = self.spare[usize::from(self.stored.listen_port.port() == self.spare[0])];
+                let held = std::net::TcpListener::bind((std::net::Ipv6Addr::UNSPECIFIED, port.get())).unwrap();
                 let pinned = self.client.set_setting(Setting::ListenPort(Some(port))).unwrap();
                 prop_assert_ne!(pinned.listening_on, port, "a temporary port while it's taken");
                 let restarts = engine_restarts();
@@ -499,6 +511,10 @@ fn settings_and_torrents_survive_changes_and_restarts() {
         prop_assert!(matches!(case.stored.listen_port, ListenPort::Picked(_)), "picked at the first start");
         let first = case.client.settings().unwrap();
         case.check(&first)?;
+        // The port picked at the first start came from the system's range, where any connection can
+        // take it while the service restarts: from here on, pick a reserved one automatically.
+        case.run(Step::Port(Some(0)))?;
+        case.run(Step::Port(None))?;
         for step in steps {
             case.run(step)?;
         }

@@ -6,6 +6,8 @@
 
 use std::fs::File;
 use std::io::{BufRead, BufReader, Write};
+use std::net::{Ipv6Addr, TcpListener};
+use std::num::NonZeroU16;
 use std::os::unix::net::UnixListener;
 use std::path::Path;
 use std::thread;
@@ -42,6 +44,34 @@ impl Drop for ServiceLog {
         if let Ok(log) = std::fs::read_to_string(&self.0) {
             eprintln!("--- service.log ---\n{log}--- end of service.log ---");
         }
+    }
+}
+
+/// Ports for a test to have its service listen on. They're below the ranges the system gives
+/// connections and port-0 listeners (32768 up on Linux, 49152 up on macOS), so none of those takes
+/// one while the service isn't listening on it, and no other run of these tests gets them until
+/// this is dropped.
+pub struct Ports {
+    untaken: std::ops::Range<u16>,
+    _lock: File,
+}
+
+impl Ports {
+    /// The first block of 100 that no other process has locked.
+    pub fn reserve() -> Self {
+        for first in (20_000..30_000u16).step_by(100) {
+            let lock = File::create(std::env::temp_dir().join(format!("phantom-test-ports-{first}.lock"))).unwrap();
+            if lock.try_lock().is_ok() {
+                return Self { untaken: first..first + 100, _lock: lock };
+            }
+        }
+        panic!("every block of test ports is locked");
+    }
+
+    /// The block's next port that nothing listens on.
+    pub fn take(&mut self) -> NonZeroU16 {
+        let port = self.untaken.by_ref().find(|&port| TcpListener::bind((Ipv6Addr::UNSPECIFIED, port)).is_ok());
+        NonZeroU16::new(port.expect("a free port in the block")).unwrap()
     }
 }
 
