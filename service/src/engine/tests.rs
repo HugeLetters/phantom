@@ -6662,6 +6662,7 @@ mod folders;
 mod gone_as_added;
 mod held_grant;
 mod held_open;
+mod kept_aside;
 mod late_save;
 mod letgo;
 mod links;

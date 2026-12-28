@@ -21,7 +21,7 @@
 //!
 //! A leaf lock: taken under a file's slot, nothing is taken under it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -154,6 +154,11 @@ impl Parts {
             at = at.max(to);
         }
         (at >= end).then_some(differ)
+    }
+
+    /// The files anything is kept of, by index.
+    pub fn files(&self) -> BTreeSet<usize> {
+        self.lock().by_file.keys().copied().collect()
     }
 
     /// Whether anything of file `index` is kept.

@@ -1,0 +1,407 @@
+//! Rule 6's kept-aside bytes of a stopped torrent (#1640, #1634): once a file is its own again, they're written into it
+//! though the torrent stays stopped, so one that says Done has whole files. Never into a file a person changed.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use super::super::drives;
+use super::super::files::{At, Gate};
+use super::checks::bytes;
+use super::*;
+
+/// Of four blocks: a file added with blocks of zeros in a piece is one not downloaded yet, not another file.
+const PIECE: usize = 65536;
+/// a.bin's part of the piece it shares with b.bin.
+const SHARED: usize = 23 * 1024;
+
+/// A stopped torrent of a.bin and b.bin, b.bin whole. a.bin is Off, all of it on disk but its part of the piece it shares
+/// with b.bin, which came with b.bin's and is kept aside. It says Done, as it gets only b.bin.
+struct Stopped {
+    engine: Engine,
+    id: u64,
+    a: usize,
+    path: PathBuf,
+    whole: Vec<u8>,
+    torrent: Vec<u8>,
+    hash: String,
+    /// Holds a grant as it's about to write into a file.
+    writes: Opens,
+}
+
+async fn stopped(dir: &Path) -> Stopped {
+    let gate = Arc::new(Gate::default());
+    let engine = engine_gated_at(dir, At::Growing, &gate).await;
+    stopped_on(engine, gate, dir, false).await
+}
+
+/// [`stopped`] on `engine`; `seeds`: it isn't paused.
+async fn stopped_on(engine: Engine, gate: Arc<Gate>, dir: &Path, seeds: bool) -> Stopped {
+    let seeded = dir.join("seed/pack");
+    let whole = bytes(2 * PIECE + SHARED, 3);
+    std::fs::create_dir_all(&seeded).unwrap();
+    std::fs::write(seeded.join("a.bin"), &whole).unwrap();
+    std::fs::write(seeded.join("b.bin"), bytes(2 * PIECE - SHARED, 5)).unwrap();
+    let (seeder, torrent, hash, _) = seed(dir, &seeded, PIECE as u32).await;
+    // The piece they share is in the middle: a.bin's end if it comes first, else its start.
+    let at = |name: &[u8]| torrent.windows(name.len()).position(|w| w == name).unwrap();
+    let mut partly = whole.clone();
+    let hole = if at(b"a.bin") < at(b"b.bin") { 2 * PIECE..whole.len() } else { 0..SHARED };
+    partly[hole].fill(0);
+    let path = file(dir, "a.bin");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, &partly).unwrap();
+    let id = add(&engine, &dir.join("downloads"), AddSource::TorrentFile(torrent.clone()), true).await.unwrap().id;
+    wait_for(&engine, id, Status::Paused).await;
+    let a = index_of(&engine, id, "a.bin").await;
+    set(&engine, id, a, Priority::Off).await;
+    engine.command(id, TorrentCommand::Resume).await.unwrap();
+    wait_for(&engine, id, Status::Seeding).await;
+    // From here nothing can be downloaded again.
+    seeder.stop().await;
+    if !seeds {
+        engine.command(id, TorrentCommand::Pause).await.unwrap();
+        wait_for(&engine, id, Status::Done { reached: None }).await;
+    }
+    let made = Stopped { engine, id, a, path, whole, torrent, hash, writes: Opens(gate) };
+    assert_eq!(made.kept().await, SHARED as u64, "kept aside of a.bin");
+    assert!(made.on_disk() == partly, "a.bin set Off isn't written into");
+    made
+}
+
+async fn set(engine: &Engine, id: u64, file: usize, priority: Priority) {
+    engine.command(id, TorrentCommand::SetPriority { files: vec![file], priority }).await.unwrap();
+}
+
+impl Stopped {
+    async fn kept(&self) -> u64 {
+        let (hash, a) = (self.hash.clone(), self.a);
+        self.engine.inspect(move |x| x.factory.storage().torrent(&hash).slots.parts().bytes(a)).await
+    }
+
+    fn on_disk(&self) -> Vec<u8> {
+        std::fs::read(&self.path).unwrap()
+    }
+
+    async fn normal(&self) {
+        set(&self.engine, self.id, self.a, Priority::Normal).await;
+    }
+
+    async fn status(&self) -> Status {
+        find(&self.engine, self.id).await.status
+    }
+
+    /// It says Done in the end, and a.bin is whole as soon as it does.
+    async fn done_once_whole(&self, says: &str) {
+        for _ in 0..2000 {
+            if matches!(self.status().await, Status::Done { .. }) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(matches!(self.status().await, Status::Done { .. }), "{says}: {:?}", self.status().await);
+        assert!(self.on_disk() == self.whole, "{says}: Done over a hole");
+        assert_eq!(self.kept().await, 0, "{says}: kept aside no more");
+        settled(&self.engine).await;
+        assert!(matches!(self.status().await, Status::Done { .. }), "{says}: stays Done");
+        assert!(!librqbit_live(&self.engine, self.id).await, "{says}: stays stopped");
+        let hash = self.hash.clone();
+        let open = self.engine.inspect(move |x| x.factory.storage().torrent(&hash).slots.held_open()).await;
+        assert_eq!(open, 0, "{says}: its files are let go of");
+    }
+
+    /// The engine gone, and another started in its place.
+    async fn again(&mut self, dir: &Path, crash: bool) {
+        match crash {
+            true => self.engine.kill().await,
+            false => self.engine.stop().await,
+        }
+        self.writes.0.hold(false);
+        self.engine = engine_gated_at(dir, At::Growing, &self.writes.0).await;
+    }
+}
+
+/// Every way a stopped torrent's file becomes its own again.
+#[derive(Debug, Clone, Copy)]
+enum Route {
+    /// Set Normal again: #1640.
+    Normal,
+    /// ⌘Z of its Off.
+    UndoneOff,
+    /// The service quits, or dies, before the bytes are in the file.
+    Quits,
+    Dies,
+    /// A Move, asked at once with the Normal.
+    Moved,
+    /// A Remove, asked at once with the Normal, and its ⌘Z.
+    RemovedAndBack,
+    /// Removed as a.bin was Off, and added again over its files.
+    AddedAgain,
+    /// The seeding limit stopped it, not a Pause.
+    Limit,
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stopped_torrent_is_done_only_once_its_files_are_whole() {
+    use Route::*;
+    let routes = [Normal, UndoneOff, Quits, Dies, Moved, RemovedAndBack, AddedAgain, Limit];
+    side_by_side(4, routes, |route| async move {
+        let dir = temp();
+        let mut t = match route {
+            Limit => {
+                let gate = Arc::new(Gate::default());
+                let t = stopped_on(engine_gated_at(dir.path(), At::Growing, &gate).await, gate, dir.path(), true).await;
+                let time = Some((Duration::from_millis(1), proto::SeedTime::new(1).unwrap()));
+                t.engine.set_seeding(lifecycle::seeding::Limits { time, ..Default::default() }).await;
+                until(&t.engine, t.id, |s| matches!(s, Status::Done { reached: Some(_) })).await;
+                t
+            }
+            Normal | UndoneOff | Quits | Dies | Moved | RemovedAndBack | AddedAgain => stopped(dir.path()).await,
+        };
+        match route {
+            Normal | Limit => t.normal().await,
+            UndoneOff => drop(t.engine.undo().await.unwrap()),
+            Quits | Dies => {
+                let _patience = patient(dir.path());
+                t.writes.0.hold(true);
+                t.normal().await;
+                let gate = t.writes.0.clone();
+                assert!(eventually(20, move || gate.waiting()).await, "{route:?}: nothing is written in");
+                assert_eq!(t.status().await, Status::Paused, "{route:?}: not Done while the bytes aren't in it");
+                match route {
+                    Dies => t.again(dir.path(), true).await,
+                    _ => t.again(dir.path(), false).await,
+                }
+            }
+            Moved => {
+                let to = dir.path().join("elsewhere");
+                std::fs::create_dir_all(&to).unwrap();
+                let command = TorrentCommand::Move { to: AbsolutePath::new(to.clone()).unwrap(), clash: None, name: None };
+                let normal = t.engine.sent(t.id, TorrentCommand::SetPriority { files: vec![t.a], priority: Priority::Normal }).await;
+                let moved = t.engine.sent(t.id, command).await;
+                normal.await.unwrap();
+                moved.await.unwrap();
+                t.path = to.join("pack/a.bin");
+            }
+            RemovedAndBack => {
+                let normal = t.engine.sent(t.id, TorrentCommand::SetPriority { files: vec![t.a], priority: Priority::Normal }).await;
+                let removed = t.engine.sent(t.id, TorrentCommand::Remove).await;
+                normal.await.unwrap();
+                removed.await.unwrap();
+                assert!(t.on_disk() == t.whole, "a Remove leaves a hole");
+                t.engine.undo().await.unwrap();
+            }
+            AddedAgain => {
+                t.engine.command(t.id, TorrentCommand::Remove).await.unwrap();
+                let source = AddSource::TorrentFile(t.torrent.clone());
+                t.id = add(&t.engine, &dir.path().join("downloads"), source, true).await.unwrap().id;
+            }
+        }
+        t.done_once_whole(&format!("{route:?}")).await;
+        t.engine.stop().await;
+    })
+    .await;
+}
+
+/// The drive of the files in `dir`, held by a test for as long as it takes.
+fn patient(dir: &Path) -> drives::Silence {
+    let patience = drives::Patience { wait: Duration::from_millis(500), unavailable_after: Duration::from_secs(60) };
+    let silence = drives::silence(&dir.join("downloads"), patience);
+    silence.answers(true);
+    silence
+}
+
+/// A Remove waits till the bytes are in the file, and the service's stop waits for both.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_remove_waits_for_the_bytes_kept_aside_and_so_does_a_quit_after_it() {
+    side_by_side(2, [false, true], |quits| async move {
+        let dir = temp();
+        let t = stopped(dir.path()).await;
+        let _patience = patient(dir.path());
+        t.writes.0.hold(true);
+        t.normal().await;
+        let gate = t.writes.0.clone();
+        assert!(eventually(20, move || gate.waiting()).await, "nothing is written in");
+        let mut removed = std::pin::pin!(t.engine.sent(t.id, TorrentCommand::Remove).await);
+        assert!(unanswered(&mut removed).await, "a Remove over a hole");
+        let opens = async {
+            if quits {
+                stop_begun(&t.engine).await;
+            }
+            t.writes.0.hold(false);
+        };
+        let stops = async {
+            if quits {
+                t.engine.stop().await;
+            }
+        };
+        let (_, _, removed) = tokio::join!(stops, opens, removed);
+        assert!(removed.is_ok(), "{removed:?}");
+        assert!(t.on_disk() == t.whole, "quits {quits}: a Remove leaves a hole");
+        if !quits {
+            t.engine.stop().await;
+        }
+    })
+    .await;
+}
+
+/// What keeps the bytes out of a stopped torrent's file: it never says Done, and the file stays as it is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Keeps {
+    /// The person changed it since it was set Off, or it has another name too: written into, that would change with it.
+    Edited,
+    Linked,
+    /// It may not be written into.
+    ReadOnly,
+    /// Changed as Phantom is about to open it, after the look it went by.
+    EditedLate,
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_that_isnt_as_phantom_left_it_isnt_written_into() {
+    use std::os::unix::fs::PermissionsExt;
+    side_by_side(4, [Keeps::Edited, Keeps::Linked, Keeps::ReadOnly, Keeps::EditedLate], |keeps| async move {
+        let dir = temp();
+        let gate = Arc::new(Gate::default());
+        let at = if keeps == Keeps::EditedLate { At::Granting } else { At::Growing };
+        let t = stopped_on(engine_gated_at(dir.path(), at, &gate).await, gate, dir.path(), false).await;
+        let mine = || {
+            let mut mine = t.on_disk();
+            mine[PIECE + 5..PIECE + 9].copy_from_slice(b"mine");
+            edit_in_place(&t.path, &mine);
+        };
+        match keeps {
+            Keeps::Edited => mine(),
+            Keeps::Linked => std::fs::hard_link(&t.path, dir.path().join("another")).unwrap(),
+            Keeps::ReadOnly => std::fs::set_permissions(&t.path, std::fs::Permissions::from_mode(0o444)).unwrap(),
+            Keeps::EditedLate => {}
+        }
+        let before = t.on_disk();
+        if keeps == Keeps::EditedLate {
+            let _patience = patient(dir.path());
+            t.writes.0.hold(true);
+            t.normal().await;
+            let gate = t.writes.0.clone();
+            assert!(eventually(20, move || gate.waiting()).await, "never about to be written into");
+            mine();
+            t.writes.0.hold(false);
+        } else {
+            t.normal().await;
+        }
+        if keeps == Keeps::ReadOnly {
+            until(&t.engine, t.id, |s| matches!(s, Status::Error { .. })).await;
+        }
+        settled(&t.engine).await;
+        let status = t.status().await;
+        match keeps {
+            Keeps::ReadOnly => assert!(matches!(status, Status::Error { .. }), "{keeps:?}: {status:?}"),
+            Keeps::Linked => assert_eq!(status, Status::Paused, "{keeps:?}"),
+            Keeps::Edited | Keeps::EditedLate => assert!(!matches!(status, Status::Done { .. }), "{keeps:?}: {status:?}"),
+        }
+        if keeps == Keeps::EditedLate {
+            assert_eq!(&t.on_disk()[PIECE + 5..PIECE + 9], b"mine", "{keeps:?}");
+        } else {
+            assert!(t.on_disk() == before, "{keeps:?}: written into");
+        }
+        assert_ne!(t.on_disk(), t.whole);
+        t.engine.stop().await;
+    })
+    .await;
+}
+/// A relay to the peer on local `port`: its port. Once a piece is asked for, which `asked` says, nothing more of the
+/// peer's gets through till `open`.
+async fn relay(port: u16, asked: Arc<AtomicBool>, open: Arc<tokio::sync::Notify>) -> u16 {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::{TcpListener, TcpStream};
+    let relay = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let at = relay.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        while let Ok((mut from, _)) = relay.accept().await {
+            let Ok(mut to) = TcpStream::connect(("127.0.0.1", port)).await else { continue };
+            let (asked, open) = (asked.clone(), open.clone());
+            tokio::spawn(async move {
+                let ((mut asks, mut gets), (mut gives, mut told)) = (from.split(), to.split());
+                let ask = async {
+                    let (mut all, mut buf) = (Vec::new(), [0; 4096]);
+                    while let Ok(n @ 1..) = asks.read(&mut buf).await {
+                        all.extend_from_slice(&buf[..n]);
+                        // BEP 3's request: its length, 13, then its id, 6. Said before the peer can answer.
+                        if all.windows(5).any(|w| w == [0, 0, 0, 13, 6]) {
+                            asked.store(true, Ordering::SeqCst);
+                        }
+                        if told.write_all(&buf[..n]).await.is_err() {
+                            break;
+                        }
+                    }
+                };
+                let give = async {
+                    let mut buf = [0; 4096];
+                    while let Ok(n @ 1..) = gives.read(&mut buf).await {
+                        if asked.load(Ordering::SeqCst) {
+                            open.notified().await;
+                            open.notify_one();
+                        }
+                        if gets.write_all(&buf[..n]).await.is_err() {
+                            break;
+                        }
+                    }
+                };
+                tokio::select! {
+                    () = ask => {}
+                    () = give => {}
+                }
+            });
+        }
+    });
+    at
+}
+
+/// #1634: a piece of `a.bin` on its way as a Move to Trash took the file comes aside. Back in its place, by ⌘Z or put back
+/// by hand and set Normal, the file gets those bytes, though the torrent is stopped by then.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_piece_that_comes_as_its_file_goes_to_the_trash_is_in_it_once_its_back() {
+    side_by_side(2, [false, true], |by_hand| async move {
+        let dir = temp();
+        let (seeded, film) = (dir.path().join("seed/film"), dir.path().join("downloads/film"));
+        let whole = bytes(4 * PIECE, 3);
+        // On disk but for its second piece; b.bin whole.
+        let half = [&whole[..PIECE], &vec![0; PIECE], &whole[2 * PIECE..]].concat();
+        for (folder, a) in [(&seeded, &whole), (&film, &half)] {
+            std::fs::create_dir_all(folder).unwrap();
+            std::fs::write(folder.join("a.bin"), a).unwrap();
+            std::fs::write(folder.join("b.bin"), bytes(2 * PIECE, 5)).unwrap();
+        }
+        let (_seeder, torrent, hash, port) = seed(dir.path(), &seeded, PIECE as u32).await;
+        let (asked, open) = (Arc::new(AtomicBool::new(false)), Arc::new(tokio::sync::Notify::new()));
+        let announce = tracker(relay(port, asked.clone(), open.clone()).await);
+        let info = torrent.windows(6).position(|w| w == b"4:info").unwrap();
+        let torrent = [format!("d8:announce{}:{announce}", announce.len()).as_bytes(), &torrent[info..]].concat();
+        let trash = super::super::trash::Gate::default();
+        let _opens = OpensTrash(trash.clone());
+        let factory = super::super::files::Factory::default();
+        let engine = super::letgo::engine_factory(dir.path(), factory, trash.clone()).await;
+        let id = add(&engine, &dir.path().join("downloads"), AddSource::TorrentFile(torrent), false).await.unwrap().id;
+        assert!(eventually(20, || asked.load(Ordering::SeqCst)).await, "the piece is asked for");
+        let a = index_of(&engine, id, "a.bin").await;
+        super::super::trash::hold(&trash, true);
+        let trashing = engine.sent(id, TorrentCommand::TrashFiles { files: vec![a] }).await;
+        held_at_the_gate(&trash).await;
+        open.notify_one();
+        let aside = move |x: &super::super::actor::Actor| x.factory.storage().torrent(&hash).slots.parts().bytes(a) == PIECE as u64;
+        until_actor(&engine, "the piece comes, aside", aside).await;
+        super::super::trash::hold(&trash, false);
+        trashing.await.unwrap();
+        engine.command(id, TorrentCommand::Pause).await.unwrap();
+        wait_for(&engine, id, Status::Done { reached: None }).await;
+        let path = film.join("a.bin");
+        if by_hand {
+            let went = std::fs::read_dir(dir.path().join("trash")).unwrap().next().unwrap().unwrap().path();
+            std::fs::rename(went, &path).unwrap();
+            set(&engine, id, a, Priority::Normal).await;
+        } else {
+            engine.undo().await.unwrap();
+        }
+        wait_for(&engine, id, Status::Done { reached: None }).await;
+        assert!(std::fs::read(&path).unwrap() == whole, "by hand {by_hand}: Done over a hole");
+        engine.stop().await;
+    })
+    .await;
+}

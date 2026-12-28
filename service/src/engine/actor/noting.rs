@@ -103,6 +103,10 @@ impl Actor {
         }
         torrent.record.notes.extend(kept);
         self.save();
+        // What's kept aside of its files waited for it.
+        if !self.kept_aside(&self.torrents[&id]).is_empty() {
+            self.begin_anew(id);
+        }
     }
 
     /// Waits for every such job: each is over in a few seconds at most, whatever its drive does.

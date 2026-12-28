@@ -1476,18 +1476,24 @@ impl Actor {
         for _ in 0..4 {
             let Some(torrent) = self.torrents.get(&id) else { return Ok(()) };
             let todo = self.reconcile(id, torrent);
-            // Its grant under way is for a start, or for files it's to get as it runs: anything else ends it.
+            // Stopped, with nothing else to do: what's kept aside of its files goes into them (#1640).
+            let write_in = if todo.is_none() { self.to_write_in(id) } else { BTreeSet::new() };
+            // Its grant under way is for a start, for files it's to get as it runs, or for what's kept aside: anything else
+            // ends it.
             let waits = |why: lib::Why| matches!(why, lib::Why::Start(gate::Status::Waits) | lib::Why::Priorities(gate::Status::Waits));
             let grants = match todo {
                 Some(lib::Do::Start | lib::Do::Priorities | lib::Do::Order) => true,
                 Some(lib::Do::Hold(why)) => waits(why),
-                Some(lib::Do::Resume | lib::Do::Check | lib::Do::TakeOut | lib::Do::Stop) | None => false,
+                Some(lib::Do::Resume | lib::Do::Check | lib::Do::TakeOut | lib::Do::Stop) => false,
+                None => !write_in.is_empty(),
             };
             if !grants || torrent.granting.as_ref().is_some_and(|grant| grant.outdated(&torrent.gets_here())) {
                 self.drop_grant(id);
             }
             let Some(torrent) = self.torrents.get(&id) else { return Ok(()) };
-            let Some(todo) = todo else { return Ok(()) };
+            let Some(todo) = todo else {
+                return if write_in.is_empty() { Ok(()) } else { self.write_in(id, &write_in).await };
+            };
             let handle = torrent.lib.torrent().cloned();
             match (todo, handle) {
                 (lib::Do::Resume, _) => self.add_to_librqbit(id, false).await?,
@@ -2957,7 +2963,7 @@ impl Actor {
         let own = t.shown();
         let lifecycle = lifecycle.unwrap_or(&own);
         match t.record.info {
-            Some(_) => torrent_info(id, t, priorities, lifecycle),
+            Some(_) => torrent_info(id, t, t.polled.finished && !self.lacks_kept(t, lifecycle), priorities, lifecycle),
             None => fetching_info(id, t, lifecycle),
         }
     }
@@ -3826,17 +3832,23 @@ pub(super) fn files(record: &Record, progress: &[u64], missing: &BTreeSet<usize>
 
 /// Torrent `t` as listed, its files' priorities as `priorities` says where it has them; none while
 /// it's leaving the list.
-fn torrent_info(id: TorrentId, t: &Torrent, priorities: &BTreeMap<usize, Priority>, lifecycle: &State) -> Option<TorrentInfo> {
+fn torrent_info(
+    id: TorrentId,
+    t: &Torrent,
+    finished: bool,
+    priorities: &BTreeMap<usize, Priority>,
+    lifecycle: &State,
+) -> Option<TorrentInfo> {
     let stats = &t.polled;
     // Size and progress from the files you're getting: librqbit counts whole pieces, which
     // spill into neighbouring files that may be Off.
     let mut files = files(&t.record, &stats.file_progress, &missing(&t.lifecycle.phase));
     shown_as(&mut files, priorities);
     let size_bytes = files.iter().filter(|f| f.priority.gets()).map(|f| f.size_bytes).sum();
-    let status = lifecycle.status(stats.finished)?;
+    let status = lifecycle.status(finished)?;
     // Shown as commands waiting for it will leave it (#190): its rates and progress are of that too.
     let progress_bytes = shown_had(t, lifecycle, &mut files).bytes();
-    let same = t.lifecycle.status(stats.finished).as_ref() == Some(&status);
+    let same = t.lifecycle.status(finished).as_ref() == Some(&status);
     Some(TorrentInfo {
         id,
         info_hash: t.record.info_hash.clone(),
