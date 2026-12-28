@@ -1,7 +1,7 @@
 # GitHub-hosted CI (free on a public repo): the checks of docs/agent-workflow.md step 4, run in
 # the background. Rendering tests need a Vulkan adapter: mesa-vulkan-drivers gives Linux a software one (lavapipe). Hosted runners only, never self-hosted (the repo is public).
 # A PR that touches only gui/, design/, docs/ or *.md runs gui's tests alone, or none (scripts/ci-scope.sh);
-# master runs everything.
+# master runs everything. A PR with only interface or docs changes and no code for the Mac skips the macOS tests.
 # The long runs also run on a PR that touches the engine, lifecycle, undo, settings, the GUI model or the generated tests (the "Long runs" job).
 # scripts/windows-check.sh stays for local use: it type-checks with a stubbed C compiler.
 # Only master saves a build cache: GitHub keeps 10 GB per repository and drops the oldest, so with every
@@ -106,8 +106,32 @@ jobs:
       - run: cargo test -p gui --no-default-features --test unaccepted_flags
         if: steps.scope.outputs.scope != 'none'
 
+  # GitHub's Macs are short: a PR that needs none doesn't ask for one (scripts/without-mac.sh).
+  mac-scope:
+    name: Mac scope
+    runs-on: ubuntu-latest
+    outputs:
+      mac: ${{ steps.scope.outputs.mac }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      # On a PR checkout HEAD is the merge commit, so HEAD^1 is the base.
+      - id: scope
+        run: |
+          mac=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && scripts/without-mac.sh HEAD^1 HEAD; then mac=false; fi
+          echo "Needs a Mac: $mac"
+          echo "mac=$mac" >> "$GITHUB_OUTPUT"
+
   macos-tests:
     name: macOS tests
+    needs: mac-scope
+    # If the scope job failed, they run.
+    if: ${{ !cancelled() && needs.mac-scope.outputs.mac != 'false' }}
+    # On master one run at a time, and only the newest waits: an older one still waiting is cancelled.
+    concurrency:
+      group: mac-${{ github.event_name == 'push' && 'master' || github.run_id }}
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4

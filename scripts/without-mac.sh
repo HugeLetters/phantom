@@ -1,8 +1,8 @@
 #!/bin/bash
 # Usage: scripts/without-mac.sh BASE HEAD
 #
-# Whether the PR from BASE to HEAD may merge without its macOS tests when GitHub had no free Mac to
-# run them on (scripts/land.sh, rule 1). It may if it touches only the interface or docs
+# Whether the PR from BASE to HEAD may merge without the macOS tests, which CI then skips
+# (.github/workflows/ci.yml, "Mac scope"). It may if it touches only the interface or docs
 # (scripts/ci-scope.sh), whose tests the Linux job runs too, and nothing made for the Mac:
 #   gui/src/platform/ and gui/tests/ (the AppKit and opening-files tests)
 #   a file of gui with code only the Mac compiles, before the PR or after it (test files may)

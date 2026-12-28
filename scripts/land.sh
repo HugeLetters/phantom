@@ -8,8 +8,7 @@
 #
 # 1. Every check must be green on the PR's head, macOS included: GitHub requires only some, and
 #    #1206 merged with its macOS tests red, #1249 with them cancelled (only "pass" and "skipping"
-#    buckets count). One exception: a PR that touches only the interface merges without its macOS
-#    tests if GitHub had no free Mac to start them on (scripts/without-mac.sh).
+#    buckets count). CI skips the macOS tests of a PR that needs no Mac (scripts/without-mac.sh).
 # 2. It's merged onto the latest origin/master in a scratch worktree. A conflict stops here:
 #    rebase the PR.
 # 3. `cargo clippy -D warnings` on the whole workspace (it checks all `cargo check` does), then
@@ -47,20 +46,6 @@ state=$(gh pr view "$pr" --repo "$repo" --json state --jq .state)
 checks=$(gh pr checks "$pr" --repo "$repo" --json name,bucket,state --jq '.[] | "\(.bucket)\t\(.name)\t\(.state)"') ||
 	[ -n "${checks:-}" ] || { echo "PR $pr: can't read its checks"; exit 1; }
 red=$(echo "$checks" | awk -F'\t' '$1 != "pass" && $1 != "skipping"')
-# The macOS tests, and only they, cancelled before their first step: GitHub had no free Mac.
-if [[ $red == cancel$'\t''macOS tests'$'\t'* && $red != *$'\n'* ]]; then
-	job=$(gh pr checks "$pr" --repo "$repo" --json name,link --jq '.[] | select(.name == "macOS tests") | .link' || true)
-	steps=$(gh api "repos/$repo/actions/jobs/${job##*/}" --jq '.steps | length' || true)
-	if [ "$steps" = 0 ]; then
-		if why=$(git -C "$main" fetch -q origin master "+pull/$pr/head:refs/land/$pr" && cd "$main" &&
-			scripts/without-mac.sh origin/master "$head"); then
-			echo "PR $pr: GitHub had no free Mac; it touches only the interface, so the Linux tests do"
-			red=
-		else
-			echo "PR $pr: GitHub had no free Mac, and it can't merge without its tests: ${why:-scripts/without-mac.sh failed}"
-		fi
-	fi
-fi
 if [ -z "$checks" ] || [ -n "$red" ]; then
 	echo "PR $pr: checks aren't all green on ${head:0:8}"
 	echo "$checks" | awk -F'\t' '{ printf "  %-9s %s (%s)\n", $1, $2, $3 }'
