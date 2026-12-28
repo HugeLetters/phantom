@@ -1,4 +1,4 @@
-//! The Speed, a kit part ([design/ui-kit.md](../../../design/ui-kit.md) §2, part 15): how fast a torrent
+//! The Speed, a kit part ([design/ui-kit.md](../../design/ui-kit.md) §2, part 15): how fast a torrent
 //! comes down or goes up now, in its list's column. The look's slot ([`DrawSpeed`]) draws it from which way
 //! it goes, the figure and the ground it's on ([`Ui::ground`]).
 

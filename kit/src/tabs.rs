@@ -1,4 +1,4 @@
-//! The tab bar, a kit part's use ([design/ui-kit.md](../../../design/ui-kit.md) §2, part 7,
+//! The tab bar, a kit part's use ([design/ui-kit.md](../../design/ui-kit.md) §2, part 7,
 //! Segments: tabs), and what a style puts in the titlebar band's free room (a logo).
 //!
 //! The tab bar is headless in Phantom: the screen gives its tabs, the one shown and what a pick
@@ -6,7 +6,7 @@
 //! reaching the shown tab, the arrows picking the one beside it); the look's `tab_bar` slot draws
 //! it all ([ADR 0016]).
 //!
-//! [ADR 0016]: ../../../docs/adr/0016-styles-build-input-blocks.md
+//! [ADR 0016]: ../../docs/adr/0016-styles-build-input-blocks.md
 
 use std::any::Any;
 use std::cell::{Cell, RefCell};

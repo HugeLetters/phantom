@@ -1,5 +1,5 @@
 //! The Backdrop: what a style draws as the background of a window, a panel, the status bar, a card, a
-//! settings row, a menu's separator and what floats over a window ([design/ui-kit.md](../../../design/ui-kit.md) §2, part 1). The kit lays the element out and
+//! settings row, a menu's separator and what floats over a window ([design/ui-kit.md](../../design/ui-kit.md) §2, part 1). The kit lays the element out and
 //! hands it to the look's slot, which draws behind and around it.
 
 use std::rc::Rc;

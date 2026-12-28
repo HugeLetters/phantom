@@ -5,7 +5,7 @@
 //!
 //! Local state is view state: it never reaches the model or `gui.json`.
 //!
-//! [ADR 0016]: ../../../docs/adr/0016-styles-build-input-blocks.md
+//! [ADR 0016]: ../../docs/adr/0016-styles-build-input-blocks.md
 
 use std::any::{Any, TypeId};
 use std::cell::{Cell, RefCell};
@@ -54,7 +54,7 @@ struct Store {
     /// When its look saves power, as its view last said ([`Ui::motion`]).
     saving: Cell<PowerSaving>,
     /// A test counts the frames of something else ([`Locals::hold_turning`]).
-    #[cfg(test)]
+    #[cfg(feature = "harness")]
     held: Cell<bool>,
     /// The last poll asked for the next frame.
     asked: Cell<bool>,
@@ -191,7 +191,7 @@ impl Store {
 
     /// Whether a background moves in this window.
     fn turns(&self) -> bool {
-        #[cfg(test)]
+        #[cfg(feature = "harness")]
         if self.held.get() {
             return false;
         }
@@ -461,19 +461,20 @@ impl Locals {
 
     /// Has what turns ([`Ui::turning`]) stand still, or go on: a test that counts the frames something else asks
     /// for has none of its.
-    #[cfg(test)]
+    #[cfg(feature = "harness")]
     pub fn hold_turning(&self, held: bool) {
         self.0.held.set(held);
     }
 
     /// How many times the window's view was built.
-    #[cfg(test)]
+    #[cfg(feature = "harness")]
     pub fn views(&self) -> u64 {
         self.0.view.get()
     }
 
     /// How many elements have local state now.
-    #[cfg(test)]
+    #[cfg(feature = "harness")]
+    #[allow(clippy::len_without_is_empty)]
     pub fn len(&self) -> usize {
         self.0.entries.borrow().len()
     }

@@ -15,9 +15,9 @@ use rune::{Color, El, Shape, el, icon};
 use super::button::{self, Amounts, layer};
 use super::palette::{black, cyan, paper, red, white};
 use super::shapes::{Leaned, inflate, key_seed, moved, noise, turned};
-use crate::style::oklab::contrast;
-use crate::ui::wiring::Flags;
-use crate::ui::{ButtonData, ButtonWiring, Ground, HalfPicture, Icon, PictureOf, Spring, Ui};
+use kit::style::oklab::contrast;
+use kit::wiring::Flags;
+use kit::{ButtonData, ButtonWiring, Ground, HalfPicture, Icon, PictureOf, Spring, Ui};
 
 /// The sketch's card against the app's chips, which stand closer: three in use side by side keep clear of each other.
 const K: f32 = 0.92;
@@ -170,7 +170,7 @@ mod tests {
     use crate::style::ThemeHalf;
     use crate::style::theme::{Appearance, Theme};
     use crate::style::thieves::THIEVES;
-    use crate::ui::{CHIP, CHIPS_APART};
+    use kit::{CHIP, CHIPS_APART};
 
     fn picture(theme: &Theme, half: Option<Appearance>) -> HalfPicture {
         let glyph = match half {

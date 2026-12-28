@@ -6,7 +6,7 @@
 use rune::{Align, El, el, row, text};
 use rune_kit::Progress;
 
-use crate::ui::{Bar, Doing, ProgressData, Role, Tone, Ui, percent};
+use kit::{Bar, Doing, ProgressData, Role, Tone, Ui, percent};
 
 pub fn bar(ui: &Ui, d: &ProgressData) -> El {
     let k = ui.tokens();

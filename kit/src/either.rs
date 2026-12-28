@@ -6,7 +6,7 @@
 //! one chosen and the arrows pick the other, as in every segmented choice. The pointer and Space take
 //! it as one control, as they do a switch: a press anywhere on it, or of Space, picks the other option.
 //!
-//! [ADR 0016]: ../../../docs/adr/0016-styles-build-input-blocks.md
+//! [ADR 0016]: ../../docs/adr/0016-styles-build-input-blocks.md
 
 use std::rc::Rc;
 
@@ -110,7 +110,7 @@ impl Part for Either {
         if let (true, Some(press)) = (attach.press, press) {
             part = part.on_press(press);
         }
-        #[cfg(test)]
+        #[cfg(feature = "harness")]
         let part = part.test_id(super::wiring::WIRED);
         // Beside a leaning part the pointer is on nothing, rather than on the radios under it.
         let cover = el().a11y_hidden().preserve_focus_on_press(true).on_press(TxHandler::from_erased(|_, _| {})).child(part);
@@ -146,7 +146,7 @@ impl Ui {
         };
         let wiring = EitherWiring::new(part, parts, self.local::<Tracked>(&of.key), self.locals.clone());
         let data = EitherData { key: &of.key, words, chosen, flags: wiring.flags() };
-        #[cfg(test)]
+        #[cfg(feature = "harness")]
         super::wiring::BUILT.with(|b| b.borrow_mut().push((of.key.clone(), data.flags)));
         let drawn = (slot.draw)(self, &data, &wiring);
         Some(if wiring.claimed() { drawn } else { wiring.attach(drawn) })

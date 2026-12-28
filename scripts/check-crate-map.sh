@@ -5,7 +5,7 @@
 # Workspace edges come from `cargo metadata --no-deps` (normal, dev and optional dependencies
 # alike: the diagram's dotted arrows). Diagram edges are the mermaid arrows (`a --> b`,
 # `a -. label .-> b`) of the first block, plus the rule written under it: every crate but
-# `machine`, `cases` and `docktile` imports `proto` (not one arrow each). An edge in only one of the two fails.
+# `machine`, `kit`, `cases` and `docktile` imports `proto` (not one arrow each). An edge in only one of the two fails.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 cargo metadata --no-deps --format-version 1 --offline 2>/dev/null | python3 -I -c '

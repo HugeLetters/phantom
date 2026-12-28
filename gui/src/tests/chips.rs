@@ -9,7 +9,7 @@ use super::{FRAME, wait};
 use crate::model::settings::{AppIcon, SettingsWindow};
 use crate::style::theme::{Appearance, Looks};
 use crate::style::thieves::THIEVES;
-use crate::style::{Style, ThemeHalf, begun, styles};
+use crate::style::{AppStyle, ThemeHalf, begun, styles};
 use crate::ui::{CHIP, CHIPS_APART};
 use crate::{scenes, views};
 
@@ -19,7 +19,7 @@ const THEMES: &str = "thieves-settings-chips";
 const ICONS: &str = "thieves-settings-icons-one";
 
 /// Settings on `scene`, in `style`.
-fn window(scene: &str, style: &'static dyn Style) -> Runtime<SettingsWindow> {
+fn window(scene: &str, style: &'static dyn AppStyle) -> Runtime<SettingsWindow> {
     let mut s = SettingsWindow::detached();
     s.app_icon = AppIcon::new(Some(manifest()), None, Looks::default().app_icons(), |_| {});
     let wear = |s: &SettingsWindow| {

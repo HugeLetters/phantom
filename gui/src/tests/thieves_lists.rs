@@ -11,10 +11,10 @@ use super::*;
 use crate::model::layout::Column;
 use crate::style::phantom::PHANTOM;
 use crate::style::thieves::{THIEVES, palette};
-use crate::style::{Look, Style, ThemeHalf};
+use crate::style::{AppStyle, Look, Style, ThemeHalf};
 use crate::ui::{Ground, Locals, Role, Shape, Table, TableColumn, Tone, Ui, Way};
 
-fn ui(style: &'static dyn Style) -> Ui {
+fn ui(style: &'static dyn AppStyle) -> Ui {
     Look::build(&ThemeHalf::defaults(style)).ui
 }
 
@@ -24,7 +24,7 @@ struct Drawn {
     draw: fn(&Drawn) -> El,
 }
 
-fn drawn(style: &'static dyn Style, table: TableState, scale: f32, draw: fn(&Drawn) -> El) -> Runtime<Drawn> {
+fn drawn(style: &'static dyn AppStyle, table: TableState, scale: f32, draw: fn(&Drawn) -> El) -> Runtime<Drawn> {
     let view = |s: &Drawn, _: &mut rune::Cx<Drawn>| el().key("root").w_full().h_full().child((s.draw)(s));
     let mut rt = Runtime::new(Drawn { ui: ui(style), table, draw }, view, (420.0, 90.0), Env { system_dark: true, scale });
     settle(&mut rt);
@@ -143,7 +143,7 @@ fn share(rt: &mut Runtime<Phantom>, [x, y, w, h]: [f32; 4], color: rune::Color) 
 }
 
 /// An album, its second file off, both half there.
-fn album(style: &'static dyn Style) -> Runtime<Phantom> {
+fn album(style: &'static dyn AppStyle) -> Runtime<Phantom> {
     let files = (0..3).map(|index| proto::File {
         original: None,
         index,
@@ -447,7 +447,7 @@ fn the_column_titles_lie_on_a_band() {
 /// The header is heard as the table says it, once, and never its letters.
 #[test]
 fn a_column_is_heard_by_its_title() {
-    for style in [&PHANTOM as &'static dyn Style, &THIEVES] {
+    for style in [&PHANTOM as &'static dyn AppStyle, &THIEVES] {
         let mut rt = album(style);
         rt.update(|s, _| s.table.set_sort("status", SortDir::Ascending));
         settle(&mut rt);

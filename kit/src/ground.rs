@@ -1,4 +1,4 @@
-//! Grounds: what a part sits on ([design/ui-kit.md](../../../design/ui-kit.md) §2). A [`Ui`] carries the
+//! Grounds: what a part sits on ([design/ui-kit.md](../../design/ui-kit.md) §2). A [`Ui`] carries the
 //! one it draws on, and whatever makes a new one (a dialog, a popover, a chosen row) hands what's in it a
 //! `Ui` of its own ([`Ui::on`]). No part takes its ground as an argument, and a style that draws otherwise
 //! on one asks [`Ui::ground`], never what color is under it.
@@ -124,7 +124,7 @@ pub fn inked(kit: &mut Kit, ink: Color) {
     }
 }
 
-#[cfg(test)]
+#[cfg(feature = "harness")]
 impl Ground {
     /// What marks an element as this ground.
     pub fn mark(self) -> &'static str {
@@ -141,12 +141,12 @@ impl Ground {
 
 /// `el`, as `ground` to what's in it, for a part that has a ground of its own inside: what the tests hold its parts to
 /// (`tests::grounds`).
-#[cfg(test)]
+#[cfg(feature = "harness")]
 pub fn marked(el: El, ground: Ground) -> El {
     el.trace_name(ground.mark())
 }
 
-#[cfg(not(test))]
+#[cfg(not(feature = "harness"))]
 pub fn marked(el: El, _: Ground) -> El {
     el
 }

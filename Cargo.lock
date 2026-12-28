@@ -1447,6 +1447,7 @@ dependencies = [
  "blocking",
  "client",
  "docktile",
+ "kit",
  "lifecycle",
  "machine",
  "objc2",
@@ -2011,6 +2012,18 @@ dependencies = [
  "thiserror 2.0.21",
  "windows",
  "zbus",
+]
+
+[[package]]
+name = "kit"
+version = "0.1.0"
+dependencies = [
+ "kit",
+ "proptest",
+ "rune",
+ "rune-kit",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

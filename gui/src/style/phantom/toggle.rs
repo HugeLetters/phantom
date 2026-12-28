@@ -7,8 +7,8 @@
 use rune::El;
 use rune_kit::{Checkbox, ControlSize, Switch};
 
-use crate::ui::wiring::Attach;
-use crate::ui::{ToggleData, ToggleKind, ToggleWiring, Ui};
+use kit::wiring::Attach;
+use kit::{ToggleData, ToggleKind, ToggleWiring, Ui};
 
 pub fn toggle(ui: &Ui, t: &ToggleData, wiring: &ToggleWiring) -> El {
     match t.kind {

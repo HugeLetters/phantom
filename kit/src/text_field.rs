@@ -9,7 +9,7 @@
 //! value is) stays Rune's and Phantom's.
 //! Its text starts where the style says ([`Spacing::field_text`](crate::style::Spacing)).
 //!
-//! [ADR 0016]: ../../../docs/adr/0016-styles-build-input-blocks.md
+//! [ADR 0016]: ../../docs/adr/0016-styles-build-input-blocks.md
 
 use std::rc::Rc;
 
@@ -311,7 +311,7 @@ impl TextField<'_> {
                 disabled: self.disabled,
             },
         };
-        #[cfg(test)]
+        #[cfg(feature = "harness")]
         BUILT.with(|b| b.borrow_mut().push((self.key.clone(), data.flags)));
         let parts = Parts {
             key: self.key.clone(),
@@ -350,7 +350,7 @@ impl TextField<'_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(feature = "harness")]
 thread_local! {
     /// Each field built, by its key, with the flags its slot was handed.
     pub static BUILT: std::cell::RefCell<Vec<(String, FieldFlags)>> = const { std::cell::RefCell::new(Vec::new()) };

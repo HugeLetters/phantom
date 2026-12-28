@@ -11,11 +11,13 @@ use super::settle;
 use crate::scenes::{MAIN, SETTINGS, Scene};
 use crate::style::phantom::PHANTOM;
 use crate::style::setting::{Setting, Values};
-use crate::style::{Built, CardRows, Look, Sides, Style, ThemeHalf};
+use crate::style::{AppStyle, Built, CardRows, Look, Sides, Style, ThemeHalf};
 use crate::ui::{Backdrop, BackdropData, Backing, Ground, TableColumn, Ui};
 
 /// Phantom, but for what it changes.
 pub(super) struct Altered(pub fn(&mut Built));
+
+impl AppStyle for Altered {}
 
 impl Style for Altered {
     fn id(&self) -> &'static str {
@@ -46,7 +48,7 @@ pub(super) fn shown<W: 'static>(mut rt: Runtime<W>) -> Runtime<W> {
 }
 
 /// How many hairlines the column titles of the list and of the files have.
-fn header_lines(style: &'static dyn Style) -> [usize; 2] {
+fn header_lines(style: &'static dyn AppStyle) -> [usize; 2] {
     let rt = shown(main_window(scene(MAIN, "thieves-details"), style));
     ["table/header", "files/header"].map(|header| {
         let lines = rt.elements();
@@ -75,14 +77,14 @@ fn a_list_with_room_past_its_edges_keeps_its_headers_lines() {
 fn a_dialogs_list_has_the_room_a_style_leaves_there() {
     static PANEL: Altered = Altered(|b| b.spacing.list_bleed = 4.0);
     static DIALOG: Altered = Altered(|b| b.spacing.dialog_bleed = 9.0);
-    for (style, reach) in [(&PHANTOM as &'static dyn Style, [0.0; 2]), (&PANEL, [4.0, 0.0]), (&DIALOG, [0.0, 9.0])] {
+    for (style, reach) in [(&PHANTOM as &'static dyn AppStyle, [0.0; 2]), (&PANEL, [4.0, 0.0]), (&DIALOG, [0.0, 9.0])] {
         let ui = Look::build(&ThemeHalf::defaults(style)).ui;
         assert_eq!([Ground::Panel, Ground::Secondary].map(|ground| ui.on(ground).list_reach()), reach);
     }
 }
 
 /// How much lies between a card's rows, each two of them.
-fn between(style: &'static dyn Style, name: &str, card: &str) -> Vec<f32> {
+fn between(style: &'static dyn AppStyle, name: &str, card: &str) -> Vec<f32> {
     let rt = shown(settings_window(scene(SETTINGS, name), style));
     let elements = rt.elements();
     let at = elements.iter().position(|e| e.key.as_deref() == Some(card) && !e.exiting).expect("the card");
@@ -99,7 +101,7 @@ fn a_cards_rows_lie_as_the_style_says() {
     static TOUCH: Altered = Altered(|b| b.spacing.card_rows = CardRows::Gap(0.0));
     static APART: Altered = Altered(|b| b.spacing.card_rows = CardRows::Gap(5.0));
     static JOINED: Altered = Altered(|b| b.spacing.under_head = Some(Sides::default()));
-    let looks = [(&PHANTOM as &'static dyn Style, [1.0, 1.0]), (&TOUCH, [0.0, 0.0]), (&APART, [5.0, 5.0]), (&JOINED, [1.0, 0.0])];
+    let looks = [(&PHANTOM as &'static dyn AppStyle, [1.0, 1.0]), (&TOUCH, [0.0, 0.0]), (&APART, [5.0, 5.0]), (&JOINED, [1.0, 0.0])];
     for (style, [plain, headed]) in looks {
         for (name, card, gap) in [("settings-network", "service-card", plain), ("thieves-settings-themes", "themes-card", headed)] {
             let gaps = between(style, name, card);
@@ -109,7 +111,7 @@ fn a_cards_rows_lie_as_the_style_says() {
 }
 
 /// How far the details pane reaches past the list's place, in under the status bar, on its way out.
-fn under_the_bar(style: &'static dyn Style) -> f32 {
+fn under_the_bar(style: &'static dyn AppStyle) -> f32 {
     let mut rt = shown(main_window(scene(MAIN, "thieves-details"), style));
     let foot = |rt: &Runtime<_>, key: &str| {
         let at = rt.elements().into_iter().find(|e| !e.exiting && e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("{key}")).rect;
@@ -129,7 +131,7 @@ fn under_the_bar(style: &'static dyn Style) -> f32 {
 fn the_pane_goes_as_far_under_the_bar_as_its_motion_says() {
     static ROOM: Altered = Altered(|b| b.spacing.foot = 10.0);
     static UNDER: Altered = Altered(|b| b.pane_motion.under = 20.0);
-    for (style, under) in [(&PHANTOM as &'static dyn Style, 0.0), (&ROOM, 0.0), (&UNDER, 20.0)] {
+    for (style, under) in [(&PHANTOM as &'static dyn AppStyle, 0.0), (&ROOM, 0.0), (&UNDER, 20.0)] {
         let goes = under_the_bar(style);
         assert!((goes - under).abs() < 0.6, "{goes}, not {under}");
     }
@@ -156,7 +158,7 @@ fn a_list_of_buttons_clips_past_what_the_look_draws_round_them() {
         let rt = shown(main_window(scene(MAIN, "clash"), style));
         rt.elements().into_iter().find(|e| !e.exiting && e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("{key}")).rect
     };
-    let past = |style: &'static dyn Style| {
+    let past = |style: &'static dyn AppStyle| {
         let ([x, y, w, h], [bx, by, bw, bh]) = (place(style, "clash-files"), place(style, "clash-reveal-0"));
         [y - by, x + w - bx - bw, y + h - by - bh]
     };
@@ -182,7 +184,7 @@ fn the_look_draws_a_menus_separators() {
         };
         b.blocks.backdrop = Backdrop { draw: Rc::new(draw), ..own };
     });
-    let separators = |style: &'static dyn Style| -> Vec<_> {
+    let separators = |style: &'static dyn AppStyle| -> Vec<_> {
         let rt = shown(main_window(scene(MAIN, "row-menu"), style));
         let all = rt.elements().into_iter().filter(|e| !e.exiting && e.role == "separator" && e.path.contains("/sep"));
         all.map(|e| (e.rect, e.fill)).collect()

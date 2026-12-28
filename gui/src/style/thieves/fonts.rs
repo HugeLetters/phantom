@@ -11,7 +11,7 @@ pub const ROUNDED: &str = "Nunito, Arial Rounded MT Bold, DejaVu Sans";
 /// a list of names as CSS does, where a bare name can't hold an asterisk and is passed over.
 pub const GEOMETRIC: &str = "'Jost*', Jost, Futura, DejaVu Sans";
 
-/// The font files ([`Style::fonts`](crate::style::Style::fonts)).
+/// The font files ([`Style::fonts`](kit::style::Style::fonts)).
 pub static FILES: [&[u8]; 3] =
     [include_bytes!("fonts/Besley-Black.ttf"), include_bytes!("fonts/Jost-800-Heavy.ttf"), include_bytes!("fonts/Nunito-Bold.ttf")];
 

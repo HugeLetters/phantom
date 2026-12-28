@@ -9,11 +9,11 @@ use proptest::prelude::*;
 use rune_kit::Kit;
 use serde_json::{Value as Json, json};
 
-use super::setting::tests::{SAMPLE as SAMPLE_SETTINGS, values_of};
-use super::setting::{Kind, Value};
+use super::setting::harness::{SAMPLE as SAMPLE_SETTINGS, values_of};
+use super::setting::{Kind, Setting, Value};
 use super::theme::{Appearance, Looks, SETTING, Stored, StoredHalf, Theme};
 use super::*;
-use crate::ui::{Icon, StatusDot};
+use crate::ui::{Blocks, Icon, StatusDot};
 
 /// A style other than Phantom, with a setting of every kind: it draws its own status dot and
 /// copy icon, a progress bar that follows its Motion setting, and its App icon follows its Shape.
@@ -26,6 +26,12 @@ static SAMPLE_COPY: rune::Icon = rune::Icon { name: "sample-copy", view: 24.0, b
 /// The key Sample's progress bar draws with, as its Motion setting says.
 pub fn sample_bar_key(motion: bool) -> &'static str {
     if motion { "sample-bar-moving" } else { "sample-bar-still" }
+}
+
+impl AppStyle for Sample {
+    fn app_icon(&self, settings: &Values) -> &'static str {
+        if settings.get("shape") == Some(Value::Choice("round")) { "full-moon" } else { "dark-hour" }
+    }
 }
 
 impl Style for Sample {
@@ -58,7 +64,6 @@ impl Style for Sample {
                 status_dot: StatusDot { draw: Rc::new(|_: &Ui, _| rune::el()), width: 0.0 },
                 ..parent.blocks
             },
-            app_icon: if settings.get("shape") == Some(Value::Choice("round")) { "full-moon" } else { "dark-hour" },
             resolved,
             ..parent
         }
@@ -69,7 +74,7 @@ impl Style for Sample {
 pub const SAMPLE_ACCENT: super::setting::Rgb = super::setting::Rgb::Srgb([0x33, 0x66, 0xff]);
 
 /// Whether `style`'s slot is its own, or its parent's as it was handed in.
-pub(crate) fn draws_its_own<T: ?Sized>(style: &'static dyn Style, slot: fn(&Blocks) -> &Rc<T>) -> bool {
+pub(crate) fn draws_its_own<T: ?Sized>(style: &'static dyn AppStyle, slot: fn(&Blocks) -> &Rc<T>) -> bool {
     thread_local!(static LENT: RefCell<Option<Blocks>> = const { RefCell::new(None) });
     fn parent(dark: bool) -> Built {
         let built = phantom::built(dark);
@@ -82,7 +87,9 @@ pub(crate) fn draws_its_own<T: ?Sized>(style: &'static dyn Style, slot: fn(&Bloc
 }
 
 /// A style that extends another, or, with none, what the app hands in, changing what it's told to.
-struct Extends(Option<&'static dyn Style>, fn(&mut Built));
+struct Extends(Option<&'static dyn AppStyle>, fn(&mut Built));
+
+impl AppStyle for Extends {}
 
 impl Style for Extends {
     fn id(&self) -> &'static str {
@@ -166,7 +173,7 @@ fn a_style_draws_any_commands_icon_and_the_rest_are_its_parents() {
     static PARENT: Extends = Extends(None, |b| draw(b, Icon::Rename, &RENAME_OF_THE_PARENT));
     static STYLE: Extends = Extends(Some(&PARENT), |b| draw(b, Icon::Pause, &PAUSE_OF_THE_STYLE));
     let look = Look::build(&ThemeHalf::defaults(&STYLE));
-    let phantoms = Ui::phantom(true);
+    let phantoms = crate::style::Look::phantom(true).ui;
     let mut drawn = 0;
     for command in crate::commands::Command::all() {
         let Some(icon) = command.spec().icon else { continue };

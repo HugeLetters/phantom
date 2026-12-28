@@ -553,9 +553,15 @@ fn each_screen_shown_registers_its_commands() {
 fn a_screen_that_registers_no_command_offers_none() {
     use crate::commands::{OnFiles, on_files};
     use crate::style::setting::{Setting, Values};
-    use crate::style::{Built, Parent, Screens, Style, ThemeHalf};
+    use crate::style::{AppStyle, Built, Parent, Screens, Style, ThemeHalf};
 
     struct NoFiles;
+    impl AppStyle for NoFiles {
+        fn screens(&self, _: &Values) -> Screens {
+            Screens { details: std::rc::Rc::new(|_, _, _, _| rune::el()), ..Screens::phantom() }
+        }
+    }
+
     impl Style for NoFiles {
         fn id(&self) -> &'static str {
             "no-files"
@@ -567,10 +573,7 @@ fn a_screen_that_registers_no_command_offers_none() {
             &[]
         }
         fn build(&self, _: &Values, parent: Parent) -> Built {
-            let details: crate::style::DetailsScreen =
-                std::rc::Rc::new(|_: &Phantom, _: &crate::ui::Ui, _: &proto::TorrentInfo, _| rune::el());
-            let parent = parent(true);
-            Built { screens: Screens { details, ..parent.screens }, ..parent }
+            parent(true)
         }
     }
     static NO_FILES: NoFiles = NoFiles;

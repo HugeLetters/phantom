@@ -17,7 +17,7 @@ use std::rc::Rc;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as Json};
 
-use super::{Look, ThemeHalf, find, phantom};
+use super::{Look, ThemeHalf, find};
 use crate::platform::app_icon::Icons;
 use crate::settings::file;
 use crate::style::setting::Values;
@@ -67,7 +67,7 @@ pub struct Theme {
 impl Theme {
     /// A fresh install's: Phantom, its Tone Light in Light and Dark in Dark.
     pub fn fresh() -> Theme {
-        Theme { light: phantom::theme_half(false), dark: phantom::theme_half(true) }
+        Theme { light: ThemeHalf::phantom(false), dark: ThemeHalf::phantom(true) }
     }
 
     pub fn get(&self, appearance: Appearance) -> &ThemeHalf {

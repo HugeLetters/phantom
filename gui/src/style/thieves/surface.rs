@@ -19,8 +19,8 @@ use super::palette::{black, cyan, paper, red, scrim_lines, surface, surface_mute
 use super::shapes::{cover, inflate, moved, noise, turned};
 use super::slabs::{Content, Quad, ROOM, Recipe, slabs};
 use super::{button, fonts};
-use crate::ui::wiring::Flags;
-use crate::ui::{Room, ScrimData, Spring, Surface, SurfaceData, SurfaceParts, SurfaceWiring, Tokens, Ui};
+use kit::wiring::Flags;
+use kit::{Room, ScrimData, Spring, Surface, SurfaceData, SurfaceParts, SurfaceWiring, Tokens, Ui};
 
 /// The block, whole.
 pub fn block() -> Surface {
@@ -423,7 +423,7 @@ fn head(key: &str, frame: &Frame, whole: &str, close: Option<El>) -> El {
     let (w, h) = (frame.bar_w, frame.bar_h());
     let (bar, y) = frame.bar();
     let title = &frame.title;
-    let lines = title.lines.iter().map(|line| lettering::line(line, black(), paper(), title.line, crate::ui::Cut::Never));
+    let lines = title.lines.iter().map(|line| lettering::line(line, black(), paper(), title.line, kit::Cut::Never));
     let text = col().key(format!("{key}-title")).w(w - 28.0).h(title.h).children(lines.collect::<Vec<_>>()).label(whole.to_owned());
     let text = if title.text == whole { text } else { text.help(whole.to_owned()) };
     let bar = el()
@@ -590,7 +590,7 @@ fn hatched(shape: Shape, (w, h): (f32, f32), t: f32, k: f32, between: [f32; 2]) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ui::Level;
+    use kit::Level;
 
     fn data(title: &str, window: (f32, f32), level: Level) -> SurfaceData<'_> {
         let sheet = level == Level::Sheet;
@@ -618,7 +618,7 @@ mod tests {
                 for title in ["Open 12 files?", LONG] {
                     let d = data(title, win, place);
                     let frame = Frame::of(&d);
-                    let room = room(&Ui::phantom(true), &d);
+                    let room = room(&crate::style::Look::phantom(true).ui, &d);
                     let body = win.1 - room.taken;
                     assert_eq!(room.width, frame.w);
                     let h = body + frame.around_body();
@@ -665,7 +665,7 @@ mod tests {
     #[test]
     fn a_dialog_has_room_for_a_list_in_the_smallest_window() {
         for title in ["Move poster.jpg to", LONG] {
-            let room = room(&Ui::phantom(true), &data(title, (640.0, 320.0), Level::Dialog));
+            let room = room(&crate::style::Look::phantom(true).ui, &data(title, (640.0, 320.0), Level::Dialog));
             assert!(320.0 - room.taken >= 90.0, "{} left for the body under {title}", 320.0 - room.taken);
         }
     }

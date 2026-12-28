@@ -535,7 +535,9 @@ mod tests {
                 pixels.extend(rgba(((BAR * 2.0) as u32, size.1), Gamut::Srgb, bar_at(Okhsl { h: hue, s: 0.5, l })));
             }
         }
-        assert_eq!(proto::fnv1a(&pixels), 2_744_965_027_777_189_292, "the picker's pixels");
+        // FNV-1a: the same in every build, unlike std's hasher.
+        let hash = pixels.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x100_0000_01b3));
+        assert_eq!(hash, 2_744_965_027_777_189_292, "the picker's pixels");
     }
 
     /// The saturations tried, the eased band round pure blue among the hues.

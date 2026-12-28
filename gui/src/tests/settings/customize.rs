@@ -889,8 +889,8 @@ fn the_palette_offers_restore_defaults_over_customize_where_there_is_something_t
 fn the_pickers_field_shows_a_whole_code() {
     use super::super::grounds::settings_window;
     use crate::style::thieves::THIEVES;
-    use crate::style::{Style, phantom::PHANTOM};
-    let cases: [(&'static dyn Style, &str, bool); 4] = [
+    use crate::style::{AppStyle, phantom::PHANTOM};
+    let cases: [(&'static dyn AppStyle, &str, bool); 4] = [
         (&PHANTOM, "settings-customize-p3-picker", true),
         (&PHANTOM, "settings-customize-p3-picker-srgb-screen", false),
         (&THIEVES, "settings-customize-p3-picker", true),

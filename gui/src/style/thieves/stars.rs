@@ -14,7 +14,7 @@ use rune::{El, ElementShader, ShaderSpec, ShaderUniforms, el};
 
 use super::backdrop::behind;
 use super::palette::{bare_shard, star_lines};
-use crate::ui::Ui;
+use kit::Ui;
 
 /// Seconds for a star's outlines to travel as far as from one to the next: twice the game's 178 frames (the
 /// user, 2026-12-25: half its speed).
@@ -72,7 +72,7 @@ impl Cover {
 }
 
 /// What covers the window's stars: what the view being built has so far, which the poster takes: a window's background
-/// is drawn after all that's in it ([`crate::ui::backdrop::DrawBackdrop`]).
+/// is drawn after all that's in it ([`kit::backdrop::DrawBackdrop`]).
 #[derive(Default)]
 struct Covers(Vec<Rc<RefCell<Cover>>>);
 

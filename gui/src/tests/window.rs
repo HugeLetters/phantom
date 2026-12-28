@@ -16,10 +16,10 @@ use crate::model::layout::{
 };
 use crate::service::{DiskChange, MemoryService};
 use crate::settings::{Stores, file};
-use crate::style::Style;
 use crate::style::phantom::PHANTOM;
 use crate::style::theme::Appearance;
 use crate::style::thieves::THIEVES;
+use crate::style::{AppStyle, Style};
 use crate::style::{Look, ThemeHalf};
 use crate::views::toolbar::{self, PLACEHOLDERS};
 use proto::{Content, File, Priority, Status, TorrentFailure, TorrentInfo, Unavailable};
@@ -466,7 +466,7 @@ fn the_pane_takes_the_room_a_short_list_leaves() {
 /// Rune build it again on a frame that changes which of its rows are.)
 #[test]
 fn a_resize_builds_the_view_once_a_frame() {
-    for style in [&PHANTOM as &'static dyn Style, &THIEVES] {
+    for style in [&PHANTOM as &'static dyn AppStyle, &THIEVES] {
         let mut rt = app(album(3));
         super::progress::in_style(&mut rt, style);
         for open in [false, true] {
@@ -489,7 +489,7 @@ fn a_resize_builds_the_view_once_a_frame() {
 /// short list just its least.
 #[test]
 fn the_pane_takes_the_room_there_is_in_every_style() {
-    for style in [&PHANTOM as &'static dyn Style, &THIEVES] {
+    for style in [&PHANTOM as &'static dyn AppStyle, &THIEVES] {
         let divider = ThemeHalf::defaults(style).build().spacing.divider;
         let mut rt = app(album(40));
         super::progress::in_style(&mut rt, style);
@@ -752,7 +752,7 @@ fn the_link_field_is_centred_in_the_band() {
         let field = rect(&rt, "magnet-field");
         let add = rect(&rt, "add-focus");
         let band = rect(&rt, "toolbar");
-        assert_eq!((band[1], band[3]), (0.0, crate::style::Spacing::phantom().toolbar), "the band");
+        assert_eq!((band[1], band[3]), (0.0, crate::style::phantom::spacing().toolbar), "the band");
         assert!(field[1] >= 0.0 && field[1] + field[3] <= band[3], "the field in the band");
         assert!(add[0] > field[0] + field[2] && rect(&rt, "add-file")[0] > add[0] + add[2], "Add, then Add file…, after the field");
         let add_file = rect(&rt, "add-file");
@@ -1771,7 +1771,7 @@ fn a_one_line_header_holds_the_tabs_at_its_right() {
 /// in a render, which shows it whole), so whether they're cut isn't asked here.
 #[test]
 fn the_widest_size_and_speed_are_finer_on_hover() {
-    for style in [&PHANTOM as &'static dyn Style, &THIEVES] {
+    for style in [&PHANTOM as &'static dyn AppStyle, &THIEVES] {
         for (unit, name) in [(1 << 10, "KiB"), (MIB, "MiB"), (1 << 30, "GiB"), (1_u64 << 40, "TiB")] {
             let n = unit * 9999 / 10;
             let listed = [0, 1].map(|id| crate::scenes::t(id, "x", Status::Seeding, n, n, n, n, 1));

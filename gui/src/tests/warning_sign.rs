@@ -11,7 +11,7 @@ use crate::model::Phantom;
 use crate::service::MemoryService;
 use crate::style::phantom::PHANTOM;
 use crate::style::thieves::{THIEVES, palette};
-use crate::style::{Look, Style, ThemeHalf};
+use crate::style::{AppStyle, Look, ThemeHalf};
 use crate::ui::warning::Warns;
 use crate::ui::{Ground, Role, Tone, Ui};
 
@@ -29,7 +29,7 @@ fn warn(rt: &mut Runtime<Phantom>, count: u64) {
 }
 
 /// Three torrents in `style`, paused in the service, so it reports nothing, and the first two shown short of space.
-fn short(style: &'static dyn Style) -> Runtime<Phantom> {
+fn short(style: &'static dyn AppStyle) -> Runtime<Phantom> {
     let content = proto::Content { size_bytes: 100 * MIB, full_size_bytes: 100 * MIB, progress_bytes: Some(50 * MIB) };
     let t = |id| proto::TorrentInfo { content: Some(content), status: Status::Paused, ..torrent(id, "Seven") };
     let mut rt = app(MemoryService::new().with_torrents((0..3).map(t).collect()));
@@ -83,7 +83,7 @@ fn the_stars_stand_still_under_reduce_motion() {
 /// It takes the room of Phantom's sign: the words beside it stand where they'd stand.
 #[test]
 fn every_styles_sign_takes_the_same_room() {
-    for style in [&PHANTOM as &'static dyn Style, &THIEVES] {
+    for style in [&PHANTOM as &'static dyn AppStyle, &THIEVES] {
         let rt = short(style);
         let e = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("short-on-space/1")).expect("a sign");
         assert_eq!(e.rect[2..], [14.0, 14.0], "{}", style.id());
@@ -102,7 +102,7 @@ fn a_warned_status_is_yellow_and_white_on_the_red_band() {
 /// Only a status has the star: what goes with a line or a notice is the look's icon, as Phantom draws it.
 #[test]
 fn a_line_and_a_notice_keep_the_icon() {
-    for (style, stars) in [(&PHANTOM as &'static dyn Style, 0), (&THIEVES, 1)] {
+    for (style, stars) in [(&PHANTOM as &'static dyn AppStyle, 0), (&THIEVES, 1)] {
         let ui = Look::build(&ThemeHalf::defaults(style)).ui;
         // A view is a plain function: what it draws is its state.
         let view = |(ui, warns): &(Ui, Warns), _: &mut rune::Cx<(Ui, Warns)>| ui.warning_sign("sign", *warns, 14.0);

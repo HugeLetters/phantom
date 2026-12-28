@@ -6,7 +6,7 @@
 //! [`Ui`] carries one resolved look (`crate::style`). Blocks return Rune elements, which screens
 //! lay out (grow, gaps, keys) and give behaviour (handlers, help).
 //!
-//! [ADR 0004]: ../../../docs/adr/0004-styles-override-building-blocks.md
+//! [ADR 0004]: ../../docs/adr/0004-styles-override-building-blocks.md
 
 pub mod backdrop;
 pub mod blocks;
@@ -37,6 +37,7 @@ mod sheet;
 pub mod signs;
 pub mod speed;
 mod status;
+pub mod style;
 pub mod surface;
 mod table;
 pub mod tabs;
@@ -57,7 +58,7 @@ pub use backdrop::{Backdrop, BackdropData, Backing, PanelPlace, WindowPlace};
 pub use blocks::Blocks;
 pub use button::{Button, ButtonData, Emphasis, Size};
 pub use chip::CHIP_REACH;
-#[cfg(test)]
+#[cfg(feature = "harness")]
 pub use chip::{CHIP, CHIPS_APART};
 pub use chip::{HalfChip, HalfPicture, PictureOf};
 pub use color_picker::{FIELD_HEIGHT, Pick, PopupParts};
@@ -65,7 +66,7 @@ pub use dialog::{Asks, DialogButtons};
 pub use divider::DividerData;
 pub use either::{EitherData, EitherSlot, Which};
 pub use float::Float;
-#[cfg(test)]
+#[cfg(feature = "harness")]
 pub use ground::inked;
 pub use ground::{Ground, Grounds, Tokens, marked};
 pub use highlight::HighlightAttach;
@@ -73,7 +74,7 @@ pub use highlight::{HighlightBuilder, HighlightData, HighlightFlags, HighlightWi
 pub use hover_tip::KeyLine;
 pub use icon::Icon;
 pub use local::{Glide, Locals, Moves, Moving, Pace, Spring};
-#[cfg(test)]
+#[cfg(feature = "harness")]
 pub use menu::off_key;
 pub use menu::{At, Entry, WhyOff};
 pub use notice::NOTICES_REST;
@@ -85,10 +86,10 @@ pub use popover::Said;
 pub use progress::{Bar, Doing, ProgressData, percent};
 pub use scroll_fade::fading;
 pub use sheet::{Fit, HEADER, Halves, HalvesOn, IMAGES, ListRowParts, titlebar};
-#[cfg(test)]
-pub(crate) use sheet::{NAME_LH, ROW_PAD, ROW_PIC};
-#[cfg(test)]
-pub(crate) use signs::has_sign;
+#[cfg(feature = "harness")]
+pub use sheet::{NAME_LH, ROW_PAD, ROW_PIC};
+#[cfg(feature = "harness")]
+pub use signs::has_sign;
 pub use signs::signed_size;
 pub use speed::{SpeedData, Way};
 pub use status::{StatusData, StatusDot, Tone};
@@ -99,8 +100,8 @@ pub use tabs::BandSide;
 pub use tabs::{Tab, TabsData, TabsWiring};
 pub use text::{Cut, Role, Text, TextSlot, shorten_middle, shorten_path, tip};
 pub use text::{Figures, Plain, TextData, TextSize};
-#[cfg(test)]
-pub(crate) use text_field::{BUILT as FIELDS_BUILT, FieldFlags, TYPING};
+#[cfg(feature = "harness")]
+pub use text_field::{BUILT as FIELDS_BUILT, FieldFlags, TYPING};
 pub use text_field::{Editor, FieldData, PLACEHOLDER_INSET};
 pub use toggle::{ToggleData, ToggleKind};
 pub use warning::Warns;
@@ -195,13 +196,13 @@ impl Ui {
         self.locals.set_apart::<S>();
     }
 
-    #[cfg(test)]
+    #[cfg(feature = "harness")]
     pub fn blocks(&self) -> &Blocks {
         &self.blocks
     }
 
     /// A quiet tile's fill in a sheet (what a row of the App icon's list is filled with).
-    #[cfg(test)]
+    #[cfg(feature = "harness")]
     pub fn tile_fill(&self) -> rune::Color {
         self.colors.tile_fill
     }
@@ -215,13 +216,6 @@ impl Ui {
     /// The look's colors that [`Self::tokens`] has no field for.
     pub fn colors(&self) -> &Colors {
         &self.colors
-    }
-
-    /// Phantom with the Tone that matches `dark`, as a fresh install shows it: for tests that
-    /// draw a block alone.
-    #[cfg(test)]
-    pub fn phantom(dark: bool) -> Self {
-        crate::style::phantom::look(dark).ui
     }
 
     /// The main window's page, keyed `key`, holding everything else, edge to edge: the content runs under

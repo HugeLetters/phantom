@@ -5,7 +5,7 @@
 //! button to swell and tilt in. Everything else is its parent's, drawn dark in Light and in Dark:
 //! its one setting is [`POWER_SAVING`]. In every build,
 //! listed in Settings under its own name while it's begun, so the work shows as it goes (tests meet it
-//! only through [`super::begun`]).
+//! only through `style::begun`).
 //!
 //! [ADR 0016]: ../../../../docs/adr/0016-styles-build-input-blocks.md
 
@@ -50,11 +50,9 @@ pub use shapes::{Leaned, inflate};
 
 use std::rc::Rc;
 
-use super::icon::GhostColors;
-use super::setting::{Choice, Kind, Resolved, Setting, Show, Value, Values};
-use super::theme::Appearance;
-use super::{Built, CardRows, PaneMotion, Parent, PowerSaving, RowMotion, Spacing, Style};
-use crate::ui::{Backdrop, Blocks, Ground, Grounds, Pace, Spring, Tokens};
+use kit::style::setting::{Choice, Kind, Resolved, Setting, Show, Value, Values};
+use kit::style::{Built, CardRows, PaneMotion, Parent, PowerSaving, RowMotion, Spacing, Style};
+use kit::{Backdrop, Blocks, Ground, Grounds, Pace, Spring, Tokens};
 
 /// The room either side of a cell's content, as in the approved picture: its letters are heavier than Phantom's
 /// and need the rest.
@@ -114,10 +112,6 @@ impl Style for Thieves {
 
     fn settings(&self) -> &'static [Setting] {
         &SETTINGS
-    }
-
-    fn icon_ghost(&self, _: &Resolved, half: Appearance) -> Option<GhostColors> {
-        Some(palette::icon_ghost(half))
     }
 
     fn fonts(&self) -> &'static [&'static [u8]] {

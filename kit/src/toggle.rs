@@ -7,7 +7,7 @@
 //! toggle's command through the [`ToggleWiring`], which asks Phantom to flip it. The slot never flips
 //! anything itself; the next build hands it the new value.
 //!
-//! [ADR 0016]: ../../../docs/adr/0016-styles-build-input-blocks.md
+//! [ADR 0016]: ../../docs/adr/0016-styles-build-input-blocks.md
 
 use rune::{El, Tx, TxHandler};
 
@@ -82,8 +82,7 @@ impl Toggle<'_> {
 
     /// Off: it takes no press and no hover, and the style draws it so ([ADR 0016]).
     ///
-    /// [ADR 0016]: ../../../docs/adr/0016-styles-build-input-blocks.md
-    #[cfg_attr(not(test), allow(dead_code, reason = "Phantom disables no toggle yet"))]
+    /// [ADR 0016]: ../../docs/adr/0016-styles-build-input-blocks.md
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
@@ -121,7 +120,7 @@ impl Toggle<'_> {
         let wiring =
             ToggleWiring::new(Flip::new(self.kind, self.checked, self.kit), parts, ui.local::<Tracked>(&self.key), ui.locals.clone());
         let data = ToggleData { key: &self.key, label: &self.label, kind: self.kind, checked: self.checked, flags: wiring.flags() };
-        #[cfg(test)]
+        #[cfg(feature = "harness")]
         super::wiring::BUILT.with(|b| b.borrow_mut().push((self.key.clone(), data.flags)));
         let drawn = (ui.blocks.toggle)(ui, &data, &wiring);
         assert!(

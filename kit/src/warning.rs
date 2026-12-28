@@ -1,4 +1,4 @@
-//! The warning sign, part of the kit's Mark ([design/ui-kit.md](../../../design/ui-kit.md) §2, part 9): what says
+//! The warning sign, part of the kit's Mark ([design/ui-kit.md](../../design/ui-kit.md) §2, part 9): what says
 //! that something needs a look. The look's slot ([`DrawWarningSign`]) draws every one from what it's the sign of,
 //! its size, and the ground it's on ([`Ui::ground`]).
 

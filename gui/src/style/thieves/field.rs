@@ -31,12 +31,12 @@
 
 use rune::{Color, El, Family, Shape, TextStyle, canvas_with, el, row, text};
 
-use crate::style::Sides;
+use kit::style::Sides;
 
 use super::fonts;
 use super::palette::{black, cyan, grey, off_strike, paper, placeholder, red};
 use super::shapes::{inflate, loose, moved};
-use crate::ui::{Editor, FieldData, FieldWiring, Ground, Spring, Ui};
+use kit::{Editor, FieldData, FieldWiring, Ground, Spring, Ui};
 
 /// The springs: focus comes as the button's hover does; the refusal snaps in, as the press does;
 /// off fades as the button's does.
@@ -96,7 +96,7 @@ pub fn face(size: f32) -> TextStyle {
     TextStyle::new(size, 600.0).family(Family::Named("Avenir Next, DejaVu Sans"))
 }
 
-/// The field's slot ([`crate::ui::blocks::Field`]).
+/// The field's slot ([`kit::blocks::Field`]).
 pub fn slab(ui: &Ui, d: &FieldData, editor: Editor, _: &FieldWiring) -> El {
     let f = d.flags;
     let of = if ui.ground() == Ground::Chosen { &IN_ROW } else { &OPEN };

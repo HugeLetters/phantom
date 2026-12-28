@@ -1,4 +1,4 @@
-//! The Text, a kit part ([design/ui-kit.md](../../../design/ui-kit.md) §2, part 13): a text says what it is
+//! The Text, a kit part ([design/ui-kit.md](../../design/ui-kit.md) §2, part 13): a text says what it is
 //! ([`Role`]), how large, how it's shortened and in what tone, never a font or a color:
 //! `ui.text(Role::Title, name).cut(Cut::Middle).room(room).build()`.
 //!

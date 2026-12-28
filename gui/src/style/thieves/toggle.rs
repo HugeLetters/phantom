@@ -31,8 +31,8 @@ use rune::{El, Family, Shape, TextStyle, canvas, el, row, text};
 use super::palette::{black, cyan, off_wipe, paper, red};
 use super::shapes::{activation_seed, clip_convex, inflate, key_seed, loose, moved, tilt};
 use super::{fonts, palette, two_words};
-use crate::ui::wiring::{Flags, Part, Wiring};
-use crate::ui::{Spring, ToggleData, ToggleKind, ToggleWiring, Ui};
+use kit::wiring::{Flags, Part, Wiring};
+use kit::{Spring, ToggleData, ToggleKind, ToggleWiring, Ui};
 
 /// The button's springs: hover in with a slight overshoot, hover out, press.
 const HOVER_IN: Spring = Spring { omega: 17.0, zeta: 0.62 };
@@ -119,7 +119,7 @@ impl Amounts {
     }
 }
 
-/// The toggle's slot ([`crate::ui::blocks::Toggle`]).
+/// The toggle's slot ([`kit::blocks::Toggle`]).
 pub fn toggle(ui: &Ui, t: &ToggleData, wiring: &ToggleWiring) -> El {
     match t.kind {
         ToggleKind::Switch => two_words::switch(ui, t, wiring),

@@ -1,4 +1,4 @@
-//! The Picture, a kit part ([design/ui-kit.md](../../../design/ui-kit.md) §2, part 16): an App icon's picture. One icon,
+//! The Picture, a kit part ([design/ui-kit.md](../../design/ui-kit.md) §2, part 16): an App icon's picture. One icon,
 //! a designed pair as one picture, or the two the Appearances show, side by side. The slot gets which, and whether its
 //! row is active, and returns an element of its own size. It takes no input, so no wiring.
 //!

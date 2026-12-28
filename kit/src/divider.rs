@@ -1,5 +1,5 @@
 //! The divider: the gap between two parts of a page that a drag moves (the list and the details pane), and
-//! what a style shows there ([design/ui-kit.md](../../../design/ui-kit.md) §2, part 10). The kit makes the
+//! what a style shows there ([design/ui-kit.md](../../design/ui-kit.md) §2, part 10). The kit makes the
 //! gap: its height, its cursor, its drag and the hover. The look's slot draws in it.
 
 use std::rc::Rc;
@@ -60,13 +60,13 @@ impl Ui {
             });
         let p = pointer.borrow();
         let data = DividerData { key, hovered: p.over, dragging: p.dragging, up, down };
-        #[cfg(test)]
+        #[cfg(feature = "harness")]
         DIVIDERS.with(|b| b.borrow_mut().push([data.hovered, data.dragging, up, down]));
         (self.blocks.divider)(self, &data, gap)
     }
 }
 
-#[cfg(test)]
+#[cfg(feature = "harness")]
 thread_local! {
     /// Each divider built: hovered, dragging, up, down.
     pub static DIVIDERS: std::cell::RefCell<Vec<[bool; 4]>> = const { std::cell::RefCell::new(Vec::new()) };

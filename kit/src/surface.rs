@@ -1,4 +1,4 @@
-//! The Surface, a kit part ([design/ui-kit.md](../../../design/ui-kit.md) §2, part 2): the frame
+//! The Surface, a kit part ([design/ui-kit.md](../../design/ui-kit.md) §2, part 2): the frame
 //! something is drawn in over the window. A dialog's or a Settings sheet's so far; menus,
 //! popovers and tooltips are still their own.
 //!
@@ -8,7 +8,7 @@
 //! much of the window its frame leaves ([`Room`]), worked out by the code that draws it. What's on it is
 //! built on a ground of its own ([`Ground::Secondary`]).
 //!
-//! [ADR 0016]: ../../../docs/adr/0016-styles-build-input-blocks.md
+//! [ADR 0016]: ../../docs/adr/0016-styles-build-input-blocks.md
 
 use std::cell::Cell;
 use std::ops::Range;
@@ -167,7 +167,7 @@ impl SurfaceWiring {
 type OnKey<S> = Rc<dyn Fn(&mut S, &KeyEvent, &mut Tx) -> bool>;
 
 /// What a dialog or a sheet does, for [`Ui::surface`].
-pub(super) struct Acts<S> {
+pub struct Acts<S> {
     /// Escape, and × where it has one.
     pub on_close: Rc<dyn Fn(&mut S)>,
     pub on_key: OnKey<S>,
@@ -182,13 +182,7 @@ impl Ui {
     /// A surface drawn as the look draws it, with its behaviour, on `layer`, the window's overlays, holding
     /// what `parts` builds with the surface's own `Ui`. What's pushed there after it is over it, and goes
     /// where it goes.
-    pub(super) fn surface<S: 'static>(
-        &self,
-        data: &SurfaceData,
-        parts: impl FnOnce(&Ui) -> SurfaceParts,
-        acts: Acts<S>,
-        layer: &mut Vec<El>,
-    ) {
+    pub fn surface<S: 'static>(&self, data: &SurfaceData, parts: impl FnOnce(&Ui) -> SurfaceParts, acts: Acts<S>, layer: &mut Vec<El>) {
         self.float(Ground::Secondary, layer, |ui, layer| ui.framed(data, parts(ui), acts, layer));
     }
 
@@ -269,82 +263,4 @@ impl Ui {
 /// The key of the element that holds all of a surface but its scrim.
 fn key_of(data: &SurfaceData) -> String {
     format!("{}-{}", data.key, if data.level == Level::Sheet { "sheet" } else { "dialog" })
-}
-
-#[cfg(test)]
-mod tests {
-    use rune::{Cx, Env, Runtime, col, el};
-
-    use super::*;
-    use crate::style::{Look, ThemeHalf, thieves::THIEVES};
-    use crate::ui::Locals;
-
-    struct Window {
-        ui: Ui,
-        locals: Locals,
-        level: Level,
-        width: Option<f32>,
-        closes: bool,
-        pad: f32,
-    }
-
-    /// The sides of the body's content and of the buttons, whether there's a ×, and the picture.
-    fn drawn(level: Level, width: Option<f32>, closes: bool, pad: f32) -> ([[f32; 2]; 2], bool, Vec<u8>) {
-        let view = |s: &Window, cx: &mut Cx<Window>| {
-            s.locals.begin();
-            let ui = s.ui.in_window(&s.locals);
-            // As Reduce Motion has it: open at once.
-            ui.motion(cx);
-            let data = SurfaceData {
-                key: "t",
-                level: s.level,
-                window: Some((900.0, 500.0)),
-                top: 0.0,
-                width: s.width,
-                closes: s.closes,
-                title: "Title",
-                name_in_title: None,
-                gone: 0.0,
-            };
-            let content = el().key("content").w_full().h(60.0).fill(rune::Color::WHITE);
-            let body = col().key("body").w_full().px(s.pad).child(content);
-            let parts = |_: &Ui| SurfaceParts { body, body_pad: s.pad, buttons: el().key("buttons").w_full().h(28.0) };
-            let acts = Acts { on_close: Rc::new(|_: &mut Window| {}), on_key: Rc::new(|_: &mut Window, _: &KeyEvent, _: &mut Tx| false) };
-            let mut layer = Vec::new();
-            ui.surface(&data, parts, acts, &mut layer);
-            ui.root(el().key("page").w_full().h_full(), layer)
-        };
-        let ui = Look::build(&ThemeHalf::defaults(&THIEVES)).ui;
-        let state = Window { ui, locals: Locals::default(), level, width, closes, pad };
-        let mut rt = Runtime::new(state, view, (900.0, 500.0), Env { system_dark: true, scale: 1.0 });
-        rt.poll = Some(|s, now, tx| s.locals.poll(now, tx));
-        rt.set_system_reduced_motion(true);
-        for _ in 0..3 {
-            rt.frame(1.0 / 60.0);
-            rt.settle_all();
-        }
-        let elements = rt.elements();
-        let sides = |key: &str| {
-            let [x, _, w, _] = elements.iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("no {key}")).rect;
-            [x, x + w]
-        };
-        let found = ([sides("content"), sides("buttons")], elements.iter().any(|e| e.key.as_deref() == Some("close")));
-        let root = rt.capture_subtree_pixels("kit-root").expect("the window draws on the CPU").rgba().to_vec();
-        (found.0, found.1, root)
-    }
-
-    /// Phantom Thieves' frame goes by what it's told of a surface, never by which of Phantom's it is (#1552): its
-    /// width, whether it closes, and its body's padding, each alone.
-    #[test]
-    fn a_style_draws_a_surface_by_what_its_told() {
-        for (width, closes, pad) in [(None, true, 0.0), (Some(700.0), false, 16.0), (Some(600.0), true, 24.0), (None, false, 9.0)] {
-            let what = format!("{width:?} wide, closes: {closes}, padded {pad}");
-            let [dialog, sheet] = [Level::Dialog, Level::Sheet].map(|level| drawn(level, width, closes, pad));
-            assert!(dialog.2 == sheet.2, "{what}: the same picture");
-            let ([content, buttons], has_close, _) = dialog;
-            assert_eq!(content, buttons, "{what}: the body's content is in line with the buttons");
-            assert_eq!(content[1] - content[0], width.unwrap_or(484.0), "{what}");
-            assert_eq!(has_close, closes, "{what}");
-        }
-    }
 }

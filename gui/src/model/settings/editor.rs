@@ -595,7 +595,7 @@ fn change_style_id(s: &mut SettingsWindow, target: Target, side: Side, id: &str)
 
 /// `style`'s settings as a fresh install has them for `appearance`: its default look's where that
 /// half shows `style`, else the style's defaults.
-fn default_settings(fresh: &Theme, appearance: Appearance, style: &'static dyn crate::style::Style) -> crate::style::setting::Values {
+fn default_settings(fresh: &Theme, appearance: Appearance, style: &'static dyn crate::style::AppStyle) -> crate::style::setting::Values {
     match fresh.get(appearance) {
         look if look.style.id() == style.id() => look.settings.clone(),
         _ => crate::style::setting::Values::defaults(style.settings()),

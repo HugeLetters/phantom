@@ -52,8 +52,8 @@
 //!
 //! Still to come with Persona 5's other blocks: the cells themselves.
 //!
-//! [ADR 0004]: ../../../docs/adr/0004-styles-override-building-blocks.md
-//! [ADR 0016]: ../../../docs/adr/0016-styles-build-input-blocks.md
+//! [ADR 0004]: ../../docs/adr/0004-styles-override-building-blocks.md
+//! [ADR 0016]: ../../docs/adr/0016-styles-build-input-blocks.md
 
 use std::rc::Rc;
 

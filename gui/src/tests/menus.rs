@@ -4,9 +4,9 @@
 
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, PointerButton, Runtime, col, el, row};
 
-use crate::style::phantom::{PHANTOM, theme_half};
+use crate::style::phantom::PHANTOM;
 use crate::style::thieves::THIEVES;
-use crate::style::{Look, Style, ThemeHalf};
+use crate::style::{AppStyle, Look, Style, ThemeHalf};
 use crate::ui::{At, Entry, Icon, Locals, Ui, WhyOff};
 
 pub const FRAME: f64 = 1.0 / 60.0;
@@ -90,12 +90,12 @@ fn view(s: &Window, cx: &mut Cx<Window>) -> El {
 pub struct Desk(pub Runtime<Window>);
 
 impl Desk {
-    pub fn new(style: &'static dyn Style, dark: bool, entries: Entries, steers: bool) -> Desk {
+    pub fn new(style: &'static dyn AppStyle, dark: bool, entries: Entries, steers: bool) -> Desk {
         Desk::sized(style, dark, entries, steers, SIZE)
     }
 
-    pub fn sized(style: &'static dyn Style, dark: bool, entries: Entries, steers: bool, size: (f32, f32)) -> Desk {
-        let half = if style.id() == PHANTOM.id() { theme_half(dark) } else { ThemeHalf::defaults(style) };
+    pub fn sized(style: &'static dyn AppStyle, dark: bool, entries: Entries, steers: bool, size: (f32, f32)) -> Desk {
+        let half = if style.id() == PHANTOM.id() { ThemeHalf::phantom(dark) } else { ThemeHalf::defaults(style) };
         let ui = Look::build(&half).ui;
         let locals = Locals::default();
         let state = Window { ui, locals, open: None, entries, subs: Vec::new(), off: None, steers, told: Vec::new(), size };
@@ -199,7 +199,7 @@ pub fn all(open: &dyn Fn(&str) -> bool) -> Vec<Entry> {
     ]
 }
 
-pub fn styles() -> [&'static dyn Style; 2] {
+pub fn styles() -> [&'static dyn AppStyle; 2] {
     [&PHANTOM, &THIEVES]
 }
 

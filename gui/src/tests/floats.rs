@@ -10,7 +10,7 @@ use crate::service::MemoryService;
 use crate::style::phantom::PHANTOM;
 use crate::style::thieves::THIEVES;
 use crate::style::thieves::palette::{red, white};
-use crate::style::{Look, Style, ThemeHalf};
+use crate::style::{AppStyle, Look, ThemeHalf};
 use crate::ui::{Asks, DialogButtons, Locals, NoticeParts, Ui};
 
 const FRAME: f64 = 1.0 / 60.0;
@@ -70,7 +70,7 @@ fn view(s: &Window, cx: &mut Cx<Window>) -> El {
 struct Desk(Runtime<Window>);
 
 impl Desk {
-    fn new(style: &'static dyn Style) -> Desk {
+    fn new(style: &'static dyn AppStyle) -> Desk {
         let ui = Look::build(&ThemeHalf::defaults(style)).ui;
         let state = Window {
             ui,
@@ -145,7 +145,7 @@ impl Desk {
     }
 }
 
-fn styles() -> [&'static dyn Style; 2] {
+fn styles() -> [&'static dyn AppStyle; 2] {
     [&PHANTOM, &THIEVES]
 }
 

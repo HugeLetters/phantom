@@ -5,7 +5,7 @@
 use rune::Icon as Drawing;
 
 use super::palette::{red_hex, white_hex};
-use crate::ui::Icon;
+use kit::Icon;
 
 /// One filled path, even-odd: a ring inside another is a hole.
 macro_rules! cut_out {
@@ -261,7 +261,6 @@ mod tests {
     use super::*;
     use crate::style::ThemeHalf;
     use crate::style::thieves::THIEVES;
-    use crate::ui::Ui;
 
     /// The paths' numbers, x and y in turn.
     fn numbers(drawing: &Drawing) -> Vec<f32> {
@@ -272,7 +271,7 @@ mod tests {
 
     #[test]
     fn every_icon_is_cut_out_inside_its_box() {
-        let (drawn, parents) = (ThemeHalf::defaults(&THIEVES).build().blocks, Ui::phantom(true));
+        let (drawn, parents) = (ThemeHalf::defaults(&THIEVES).build().blocks, crate::style::Look::phantom(true).ui);
         for &i in Icon::ALL {
             let drawing = drawn.icon(i);
             assert!(!std::ptr::eq(drawing, parents.icon(i)), "{i:?} is its parent's");

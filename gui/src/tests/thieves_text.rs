@@ -112,7 +112,7 @@ fn long_status() -> MemoryService {
 #[test]
 fn a_status_too_wide_for_the_window_hides_its_column() {
     let word = "Destination unavailable";
-    let shown = |style: &'static dyn crate::style::Style, width: f32| {
+    let shown = |style: &'static dyn crate::style::AppStyle, width: f32| {
         let mut rt = in_style_with(style, long_status());
         rt.set_viewport((width, 320.0), 2.0);
         settle(&mut rt);
@@ -471,7 +471,7 @@ fn looked_at<W>(scenes: &'static [Scene<W>]) -> &'static [Scene<W>] {
 
 /// The texts `rt` shows in Phantom's own face or one of its greys.
 fn phantoms<S: 'static>(rt: &mut Runtime<S>) -> Vec<String> {
-    let ui = Ui::phantom(true);
+    let ui = crate::style::Look::phantom(true).ui;
     let k = ui.tokens();
     let greys = [k.c.text_weak, k.c.text_muted, k.c.text_faint];
     let elements = rt.elements();
