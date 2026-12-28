@@ -708,10 +708,10 @@ impl Actor {
     /// let-go) is held until that's over, as behind a step running on its lane: it shows done already
     /// (`::undo::view`), and what comes after waits behind it.
     ///
-    /// One that reads or writes its files decides from which of them are the torrent's, so it waits too for
-    /// the reads of its files set Off (rule 6): its look at them starts any due, and what they found is let
-    /// go of before it starts, as if they had ended before it came (#773 `6923947b`). Not on a drive that
-    /// doesn't answer: [`Actor::start_now`] refuses it at once (#835).
+    /// One that reads or writes its files, or sets one Normal from Off, decides from which of them are the torrent's, so
+    /// it waits too for the reads of its files set Off (rule 6, #1604): its look at them starts any due, and what they
+    /// found is let go of before it starts, as if they had ended before it came (#773 `6923947b`). Not on a drive that
+    /// doesn't answer: [`Actor::start_now`] refuses it at once (#835), and a file is set Normal unread.
     ///
     /// But for a Pause, a Remove and files set Off, each waits first for a look at its torrent's files begun now
     /// (`looking.rs`), so it's decided on them as they are. One that can't be looked at now is decided on what's known.
@@ -769,7 +769,24 @@ impl Actor {
     /// Whether step `seq`'s part on torrent `id` waits for the reads of its files set Off ([`Actor::start`]).
     fn reads_off(&self, seq: u64, id: TorrentId) -> bool {
         let Some(step) = self.steps.machine().step(seq) else { return false };
-        touches(&step.what, id).0.is_some() && self.silent(id).is_none()
+        (touches(&step.what, id).0.is_some() || self.gets_from_off(&step.what, id)) && self.silent(id).is_none()
+    }
+
+    /// Whether `what`'s part on torrent `id` sets a file Normal from Off: by a priority change, or by the undo of one.
+    fn gets_from_off(&self, what: &What<Running, undo::Entry>, id: TorrentId) -> bool {
+        let Some(torrent) = self.torrents.get(&id) else { return false };
+        let from_off = |i: &usize, priority: &Priority| priority.gets() && !torrent.record.gets(*i);
+        match what {
+            What::Action(parts) => match parts.get(&id).and_then(Part::doing).map(|running| &running.doing) {
+                Some(Doing::SetPriority { asked, priority }) => asked.iter().any(|i| from_off(i, priority)),
+                Some(Doing::Remove | Doing::Delete | Doing::TrashFiles { .. } | Doing::Rename(_) | Doing::PlaceFiles(_)) | None => false,
+            },
+            What::Undo { parts, .. } => match parts.get(&id).and_then(Part::doing).map(|entry| &entry.back) {
+                Some(Back::Priorities { previous }) => previous.iter().any(|(i, priority)| from_off(i, priority)),
+                Some(_) | None => false,
+            },
+            What::Command(_) => false,
+        }
     }
 
     /// Whether a read of one of torrent `id`'s files set Off is under way.
