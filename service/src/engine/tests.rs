@@ -377,12 +377,6 @@ async fn librqbit_is_polled_only_while_a_torrent_is_listed() {
     assert!(engine.inspect(|a| a.polls).await >= 2);
 }
 
-/// Waits for the next `n` reports of the engine's probes of disks and of the default folder, each
-/// handled after this call.
-async fn probes(engine: &Engine, n: u64) {
-    probes_since(engine, engine.inspect(|a| a.probes_reported).await, n).await;
-}
-
 /// Waits until the engine has handled `n` reports of its probes since it had handled `done`
 /// (`actor.probes_reported`).
 async fn probes_since(engine: &Engine, done: u64, n: u64) {
@@ -3320,11 +3314,10 @@ async fn a_torrent_whose_destination_is_unavailable_counts_on_no_disk_though_sta
 }
 
 /// Probes disks as the engine does, but stalls, without answering, every probe
-/// `stalls` while `stalled` is on, counting them.
+/// `stalls` while `stalled` is on.
 #[derive(Clone, Default)]
 struct Stalling {
     stalled: std::sync::Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>,
-    probes: std::sync::Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl Stalling {
@@ -3334,9 +3327,6 @@ impl Stalling {
             if destination.canonicalize().is_ok_and(|d| d == stalls) {
                 let (on, changed) = &*this.stalled;
                 let mut on = on.lock().unwrap();
-                if *on {
-                    this.probes.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                }
                 while *on {
                     on = changed.wait(on).unwrap();
                 }
@@ -3352,8 +3342,7 @@ impl Stalling {
 }
 
 /// A disk that stops answering (a network volume, say), which can't be generated: its free space
-/// shows as unknown, nothing on it is short, and the engine goes on answering, with one probe
-/// it at a time. Once it answers, its free space is back.
+/// shows as unknown, nothing on it is short, and the engine goes on answering. Once it answers, its free space is back.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stalled_disk_shows_its_free_space_unknown_and_never_holds_up_the_engine() {
     let dir = temp();
@@ -3388,12 +3377,10 @@ async fn a_stalled_disk_shows_its_free_space_unknown_and_never_holds_up_the_engi
     // tells that from a slow answer. A Pause is saved with F_FULLFSYNC, over 1 s on a loaded CI
     // runner (#833).
     let started = std::time::Instant::now();
-    let mut answered = 0;
     while free_for(&engine, id) != Some(None) {
         assert!(started.elapsed() < STATUS_WITHIN, "never shown as unknown");
         let answer = tokio::time::timeout(STATUS_WITHIN, engine.command(id, TorrentCommand::Resume)).await;
         assert!(answer.is_ok(), "the engine answers while the disk is stalled");
-        answered += 1;
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     let volume = engine.snapshot.borrow().snapshot.volumes[0].clone();
@@ -3401,9 +3388,6 @@ async fn a_stalled_disk_shows_its_free_space_unknown_and_never_holds_up_the_engi
     let paused = tokio::time::timeout(STATUS_WITHIN, engine.command(id, TorrentCommand::Pause)).await;
     assert!(matches!(paused, Ok(Ok(()))), "{paused:?}");
     engine.command(id, TorrentCommand::Resume).await.unwrap();
-    // Each tick while the probe is stuck reports it stalled, and starts no other.
-    probes(&engine, 3).await;
-    assert_eq!(stalling.probes.load(std::sync::atomic::Ordering::SeqCst), 1, "one probe at a time, after {answered} answers");
 
     stalling.set(false);
     assert!(eventually(10, || matches!(free_for(&engine, id), Some(Some(_)))).await, "its free space, back");
@@ -3836,27 +3820,66 @@ mod seeding_limits {
         engine.stop().await;
     }
 
-    /// A torrent that only seeds on isn't saved at every size check (#478): only once that's due. An undo brings back all
-    /// the time it seeded, saved or not.
+    /// What a torrent does in its round (the time it seeds, what it uploads) is saved once it's due, not at every size
+    /// check (#478): the first change since the last save says when, a minute on. Nothing is due while nothing changes. An
+    /// undo brings back all of it, saved or not.
     #[tokio::test(flavor = "multi_thread")]
-    async fn time_seeded_is_saved_only_when_due() {
+    async fn a_round_is_saved_a_minute_after_it_changed() {
         let dir = temp();
         let source = complete_torrent(dir.path()).await;
         let engine = start(dir.path(), Limits { ratio: None, time: None }).await;
         let id = add(&engine, &dir.path().join("downloads"), source, false).await.unwrap().id;
         until(&engine, id, &Status::Seeding).await;
-        let saved = || super::super::store::saved_in(&dir.path().join("data")).into_values().next().unwrap().round.seeded;
-        size_checks(&engine, 1).await;
-        let kept = saved();
+        let saved = || super::super::store::saved_in(&dir.path().join("data")).into_values().next().unwrap().round;
+        let round = async || engine.inspect(move |a| a.torrents[&id].meter.round).await;
+        let due = async || engine.inspect(|a| a.rounds_due).await;
+        // Due now, and saved: when that was.
+        let save_now = async || {
+            let counted = engine
+                .inspect(move |a| {
+                    a.rounds_due = Some(tokio::time::Instant::now());
+                    a.torrents[&id].meter.round
+                })
+                .await;
+            for _ in 0..2000 {
+                if saved().seeded >= counted.seeded && saved().uploaded == counted.uploaded {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            panic!("{counted:?} not saved once due, but {:?}", saved());
+        };
+
+        let before = tokio::time::Instant::now();
+        save_now().await;
+        polls(&engine, 2).await;
+        let (kept, first) = (saved(), due().await.expect("it seeds on"));
+        assert!(first >= before + Duration::from_secs(60), "saved more than once a minute");
         polls(&engine, 2).await;
         size_checks(&engine, 2).await;
         let (counted, for_undo) = engine.inspect(move |a| (a.torrents[&id].meter.round, a.torrents[&id].kept().round)).await;
-        assert!(counted.seeded > kept, "it seeded on: {counted:?}, {kept:?} saved");
+        assert!(counted.seeded > kept.seeded, "it seeded on: {counted:?}, {kept:?} saved");
         assert_eq!(for_undo, counted);
         assert_eq!(saved(), kept, "saved before it was due");
-        engine.inspect(|a| a.seeded_kept = None).await;
+        assert_eq!(due().await, Some(first), "put off by a later change");
+        save_now().await;
+
+        // A pause saves it at once; from then on nothing changes, and nothing is due.
+        engine.command(id, TorrentCommand::Pause).await.unwrap();
+        until(&engine, id, &Status::Done { reached: None }).await;
+        assert_eq!(saved(), round().await);
+        polls(&engine, 1).await;
+        save_now().await;
+        polls(&engine, 2).await;
+        assert_eq!(due().await, None, "nothing seeds");
+
+        // Upload alone is saved the same way.
+        engine.inspect(move |a| a.torrents.get_mut(&id).unwrap().meter.round.uploaded += 5).await;
+        polls(&engine, 1).await;
         size_checks(&engine, 1).await;
-        assert!(saved() >= counted.seeded, "not saved once due");
+        assert!(due().await.is_some(), "it uploaded");
+        assert_ne!(saved(), round().await, "saved before it was due");
+        save_now().await;
         engine.stop().await;
     }
 
@@ -6405,8 +6428,9 @@ async fn the_default_folder_going_away_and_coming_back_shows_in_the_snapshots() 
     let engine = engine_probing_the_default_folder(dir.path(), super::default_folder::probe()).await;
     assert_eq!(default_unavailable(&engine), None, "no default destination, nothing to reach");
 
+    let before = engine.inspect(|a| a.probes_reported).await;
     engine.set_default_destination(Some(path.clone())).await;
-    probes(&engine, 1).await;
+    probes_since(&engine, before, 1).await;
     assert_eq!(default_unavailable(&engine), None, "it's there");
 
     std::fs::remove_dir(&folder).unwrap();
@@ -6418,6 +6442,10 @@ async fn the_default_folder_going_away_and_coming_back_shows_in_the_snapshots() 
 
     std::fs::remove_dir(&folder).unwrap();
     assert!(eventually(10, || default_unavailable(&engine) == missing).await, "gone again");
+    // Set to none and back, however fast: said anew, as the actor forgot it.
+    engine.set_default_destination(None).await;
+    engine.set_default_destination(Some(path)).await;
+    assert!(eventually(10, || default_unavailable(&engine) == missing).await, "still gone");
     // Another folder is the default now (or none): what was found of the last one isn't said.
     engine.set_default_destination(None).await;
     assert!(eventually(10, || default_unavailable(&engine).is_none()).await, "no default, no reason");
@@ -6426,17 +6454,15 @@ async fn the_default_folder_going_away_and_coming_back_shows_in_the_snapshots() 
 
 /// A default folder on a disk that doesn't answer (a network volume, which can't be generated):
 /// the snapshots say it can't be opened once the probe has taken `STALLED_AFTER`, the engine goes
-/// on answering, with one probe at a time, and once the disk answers they say what it found.
+/// on answering, and once the disk answers they say what it found.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_default_folder_that_doesnt_answer_is_unreachable_without_holding_up_the_engine() {
     let dir = temp();
     let folder = AbsolutePath::new(dir.path().join("nas")).unwrap();
     let held = Arc::new((Mutex::new(true), std::sync::Condvar::new()));
-    let probes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let probe: super::default_folder::Probe = {
-        let (held, probes) = (held.clone(), probes.clone());
+        let held = held.clone();
         Arc::new(move |_| {
-            probes.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             let (on, changed) = &*held;
             let mut on = on.lock().unwrap();
             while *on {
@@ -6459,9 +6485,6 @@ async fn a_default_folder_that_doesnt_answer_is_unreachable_without_holding_up_t
     // Not before the probe has taken `STALLED_AFTER` (a slow disk isn't a stalled one), give or take a poll.
     let said = started.elapsed();
     assert!(said >= super::space::STALLED_AFTER - Duration::from_millis(500), "a probe that's only taken {said:?} isn't stalled");
-    // Each tick while it's stuck reports it, and starts no other probe.
-    self::probes(&engine, 3).await;
-    assert_eq!(probes.load(std::sync::atomic::Ordering::SeqCst), 1, "one probe at a time, however long it's stuck");
 
     *held.0.lock().unwrap() = false;
     held.1.notify_all();

@@ -317,7 +317,7 @@ Each fix measured alone against the same master, in millions of instructions a s
 | 1 | Finder's figure for free space, asked every 2 s though no file needs space: about 9 ms of processor time a call | 45 of 54 | about 48 | 0: paused, it isn't asked | Fixed |
 | 2 | Which folders to watch: every folder compared with every other at each 5 s size check | 0.4 | 674 of 1,797 | 690 of 979 | Fixed |
 | 3 | The files whose space is probed, sorted by path twice at every publish | 0.6 | 569 of 1,797 | 5 | Fixed |
-| 4 | Every seeding torrent's record saved every 5 s, for the seconds it seeded | 8 KB/s of writes | 350 KB/s of writes | 0 | Fixed: once a minute |
+| 4 | Every seeding torrent's record saved every 5 s, for the seconds it seeded | 8 KB/s of writes | 350 KB/s of writes | 0 | Fixed: once a minute, what it uploaded too |
 
 Fix 1 was measured on top of the other three, so its figures are the difference it made to them.
 

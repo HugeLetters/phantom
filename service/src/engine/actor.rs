@@ -251,9 +251,9 @@ pub(super) enum Message {
     Kill(oneshot::Sender<()>),
 }
 
-/// How often the time torrents seeded is kept in the store while they do nothing else: what a crash takes off a seeding
-/// limit's time, at most. A stop, and any other change of a torrent, keeps it as it is then.
-const SEEDED_KEPT_EVERY: Duration = Duration::from_secs(60);
+/// How long what torrents did in their seeding rounds (time and upload) may go unsaved: what a crash takes off a
+/// seeding limit, at most. A stop, and any other change of a torrent, saves its round as it is then.
+const ROUNDS_KEPT_WITHIN: Duration = Duration::from_secs(60);
 
 /// A torrent that counts on its disk: its destination, and each file it's getting with its length.
 type Counted<'a> = (TorrentId, &'a AbsolutePath, Vec<(PathBuf, u64)>);
@@ -306,8 +306,8 @@ pub(super) struct Actor {
     watcher: Option<Watcher>,
     size_check_every: Duration,
     poll_every: Duration,
-    /// When the time each torrent seeded was last kept in the store; none: it's due.
-    pub(super) seeded_kept: Option<std::time::Instant>,
+    /// When the torrents' rounds are saved next; none: each is as saved.
+    pub(super) rounds_due: Option<tokio::time::Instant>,
     /// Where Delete moves files.
     trash: Trash,
     /// Counted up as a stop goes: each turn of its loop.
@@ -598,17 +598,13 @@ impl Actor {
         #[cfg(test)]
         let space_every = probes.space_every.unwrap_or(space_every);
         space::watch(probes.disks, wanted, space_every, move |report| {
-            let Some(inbox) = space_inbox.upgrade() else { return false };
-            // A full inbox drops the reading; the next probe is soon.
-            let _ = inbox.try_send(Message::Space(report));
-            true
+            // A full inbox takes no reading; the next probe is soon.
+            space_inbox.upgrade().is_some_and(|inbox| inbox.try_send(Message::Space(report)).is_ok())
         });
         let (default_folder, folder) = watch::channel(default_folder::Folder::new());
         let folder_inbox = inbox.clone();
         default_folder::watch(probes.default_folder, folder, poll_every, move |report| {
-            let Some(inbox) = folder_inbox.upgrade() else { return false };
-            let _ = inbox.try_send(Message::DefaultFolderProbe(report));
-            true
+            folder_inbox.upgrade().is_some_and(|inbox| inbox.try_send(Message::DefaultFolderProbe(report)).is_ok())
         });
         let work = Work::new();
         #[cfg(test)]
@@ -631,7 +627,7 @@ impl Actor {
             watcher,
             size_check_every,
             poll_every,
-            seeded_kept: Some(std::time::Instant::now()),
+            rounds_due: None,
             trash,
             progress,
             size_checks: 0,
@@ -778,6 +774,7 @@ impl Actor {
         let lands = self.hooks.landing.is_none();
         let mut came = Vec::new();
         loop {
+            let rounds_due = self.rounds_due;
             tokio::select! {
                 // What a Delete under way moved is recorded before anything else is handled.
                 message = inbox.recv() => match self.went_so_far(message) {
@@ -846,6 +843,9 @@ impl Actor {
                     self.run_steps().await;
                 }
                 _ = poll.tick(), if lands && self.polling() => self.poll_tick().await,
+                () = async { tokio::time::sleep_until(rounds_due.expect("polled only then")).await }, if lands && rounds_due.is_some() => {
+                    self.keep_rounds();
+                }
                 _ = size_checks.tick(), if lands => {
                     self.size_check_tick().await;
                     #[cfg(test)]
@@ -882,7 +882,7 @@ impl Actor {
     async fn size_check_tick(&mut self) {
         self.watch_folders();
         self.size_check_all().await;
-        self.keep_regularly();
+        self.keep_all_had();
     }
 
     /// Whether the poll has anything to follow: with no torrent listed it doesn't tick, and the
@@ -1941,6 +1941,19 @@ impl Actor {
         {
             warn!(id, error = ?e, "failed to stop at a seeding limit");
         }
+        // The first change since they were saved says when they are next.
+        if self.torrents.get(&id).is_some_and(|t| t.meter.round != t.record.round) {
+            self.rounds_due.get_or_insert_with(|| tokio::time::Instant::now() + ROUNDS_KEPT_WITHIN);
+        }
+    }
+
+    /// Saves every torrent's round, once that's due.
+    fn keep_rounds(&mut self) {
+        self.rounds_due = None;
+        for torrent in self.torrents.values_mut() {
+            torrent.record.round = torrent.meter.round;
+        }
+        self.save();
     }
 
     /// Where a test holds the file watcher starting to watch a folder.
@@ -1972,30 +1985,17 @@ impl Actor {
         self.seeding
     }
 
-    /// Keeps each torrent's seeding round in the store (one that only seeded on since, every [`SEEDED_KEPT_EVERY`]), with what it has
-    /// of one it holds Ready ([`Torrent::keep_had`]). The notes of its files are kept as each look lands
+    /// Keeps in the store what each torrent it holds Ready has ([`Torrent::keep_had`]), at every size check: a file's size
+    /// is compared with it after a crash (rule 2). The notes of its files are kept as each look lands
     /// (`Actor::keep_seen`). In any other phase what it has is kept as the phase changes only: away or
     /// missing a file, what librqbit last said isn't what's had (#366).
-    fn keep_regularly(&mut self) {
+    fn keep_all_had(&mut self) {
         #[cfg(test)]
         if self.hooks.keeping_held {
             return;
         }
-        // Time goes by for every torrent that seeds: kept at each tick, it had the database written every 5 s, all
-        // day, for nothing else (#478).
-        let seeded_due = self.seeded_kept.is_none_or(|at| at.elapsed() >= SEEDED_KEPT_EVERY);
-        if seeded_due {
-            self.seeded_kept = Some(std::time::Instant::now());
-        }
         let mut changed = false;
-        let ids: Vec<TorrentId> = self.torrents.keys().copied().collect();
-        for id in ids {
-            let torrent = self.torrents.get_mut(&id).expect("just listed");
-            let (kept, now) = (torrent.record.round, torrent.meter.round);
-            if kept.uploaded != now.uploaded || (seeded_due && kept.seeded != now.seeded) {
-                torrent.record.round = now;
-                changed = true;
-            }
+        for torrent in self.torrents.values_mut() {
             if torrent.lifecycle.phase == Phase::Ready && matches!(torrent.lib, lib::Lib::In(_)) {
                 let was = torrent.record.had.clone();
                 torrent.keep_had();
@@ -3061,7 +3061,7 @@ impl Torrent {
 
     pub(super) fn kept(&self) -> super::store::Saved {
         let mut saved = self.record.saved();
-        // The store's may be a while behind ([`SEEDED_KEPT_EVERY`]).
+        // The store's may be a while behind ([`ROUNDS_KEPT_WITHIN`]).
         saved.round = self.meter.round;
         saved.had = if self.lifecycle.phase.unchecked() { Vec::new() } else { progress(self) };
         saved
