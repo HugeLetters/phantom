@@ -67,7 +67,7 @@ ALLOWED = {
         "phantom_scrim": "step 8",
         "phantom_sheet": "step 8",
     },
-    "gui/src/ui/table.rs": {"client": "step 8", "phantom": "A7, step 4"},
+    "gui/src/ui/table.rs": {"client": "step 8"},
     "gui/src/ui/tabs.rs": {"phantom_band": "step 8", "phantom_tab_bar": "step 8"},
     "gui/src/ui/text.rs": {"phantom": "step 8", "phantom_measure": "step 8", "phantom_plain": "step 8"},
     "gui/src/ui/text_field.rs": {"phantom": "step 8", "phantom_on": "step 8"},
