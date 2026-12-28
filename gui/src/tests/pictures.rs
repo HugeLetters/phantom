@@ -185,6 +185,61 @@ fn a_picture_stays_put_with_room_at_its_left() {
     assert_eq!(room(&rt, "icon-add"), room(&rt, "icon-pair-0"), "+ Add image… in line");
 }
 
+/// The pixels of the place for one more, and nothing of what marks its row.
+fn add_picture(rt: &mut Runtime<SettingsWindow>) -> Vec<u8> {
+    let is = |path: &str| path.ends_with("icon-add/picture");
+    let path = rt.elements().into_iter().find(|e| !e.exiting && is(&e.path)).expect("its picture").path;
+    rt.capture_subtree_pixels(&path).expect("the window draws on the CPU").rgba().to_vec()
+}
+
+/// "+ Add image…" is an empty card, whose plus turns under the pointer and with the keyboard, frame by frame with no
+/// view built for it, and goes back after.
+#[test]
+fn the_place_for_one_more_turns_its_plus_while_its_row_is_active() {
+    let mut rt = at_rest_alone();
+    let rest = add_picture(&mut rt);
+    hover(&mut rt, "icon-add");
+    rt.frame(FRAME);
+    rt.frame(FRAME);
+    let views = rt.state.locals.views();
+    let mut seen = vec![add_picture(&mut rt)];
+    for _ in 0..3 {
+        rt.frame(FRAME);
+        seen.push(add_picture(&mut rt));
+    }
+    assert!(seen.windows(2).all(|p| p[0] != p[1]), "it moves each frame");
+    assert_eq!(rt.state.locals.views(), views, "with no view built for it");
+    wait(&mut rt, 1.0);
+    let open = add_picture(&mut rt);
+    assert!(open != rest && open != seen[3], "turned and grown");
+    rt.pointer_move(1.0, 1.0);
+    wait(&mut rt, 1.0);
+    assert!(add_picture(&mut rt) == rest, "as it was");
+
+    rt.update(crate::model::settings::focus_icon_in_use);
+    wait(&mut rt, 0.2);
+    for key in std::iter::repeat_n(Key::Down, 12).chain([Key::Right]) {
+        rt.key(KeyEvent { key, mods: Mods::default() });
+    }
+    wait(&mut rt, 1.0);
+    assert!(add_picture(&mut rt) == open, "with the keyboard as under the pointer");
+}
+
+#[test]
+fn under_reduce_motion_the_place_for_one_more_is_open_at_once() {
+    let mut rt = at_rest_alone();
+    rt.set_system_reduced_motion(true);
+    wait(&mut rt, 0.2);
+    let rest = add_picture(&mut rt);
+    hover(&mut rt, "icon-add");
+    rt.frame(FRAME);
+    rt.frame(FRAME);
+    let first = add_picture(&mut rt);
+    assert!(first != rest, "opened");
+    wait(&mut rt, 1.0);
+    assert!(add_picture(&mut rt) == first, "nothing turns");
+}
+
 #[test]
 fn a_picture_is_cut_out_once() {
     let mut rt = at_rest();

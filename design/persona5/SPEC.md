@@ -566,6 +566,10 @@ Photo cards (desk, rounds 4 and 5 of the texts; `gui/src/style/thieves/picture.r
   opens with a small bounce and closes with none. Reduce Motion: it's apart, or whole, at once.
 - **In Settings:** the light one and the dark one at 0.92, leaning toward each other (10 and 7.5 degrees), each with a small paper tag
   over its lower right corner, ☀ on paper and ☾ on black. The row grows to hold them. One icon in both has no tag.
+- **Add image…:** the list's last tile is a card with no photo (the user, 2026-12-28): the frame and its shadow, the
+  sheet's grey showing through, and an off-white plus with a shadow of its own. Under the pointer or with the keyboard
+  the plus turns a quarter with a small bounce and grows from 25 points to 29; it goes back with none. Reduce Motion:
+  at once. No press of its own, and no red. The words are plain letters at 14.5, as tall as the icons' names.
 
 ### The Phantom ghost on Follow theme
 
