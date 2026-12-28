@@ -14,6 +14,15 @@ pub fn picture(ui: &Ui, d: &PictureData) -> El {
             None => previews(ui, &[(art.image, None)]),
         },
         Pictured::Vacant => vacant(ui, d.side.unwrap_or(PREVIEW)),
+        // As large as it's drawn here, an icon has round corners of its own.
+        Pictured::Half { art, .. } => {
+            let side = d.side.unwrap_or(PREVIEW);
+            let tile = el().size(side, side);
+            match art.image {
+                Some(image) => tile.pixels(image.pixels()),
+                None => tile.radius(icon_radius(side)).fill(ui.tokens().c.layer_02),
+            }
+        }
         Pictured::Pair { light, dark } => pair(ui, light.image, dark.image, d.side.unwrap_or(PREVIEW)),
         Pictured::Sides { light, dark, faces: [on_light, on_dark] } => {
             previews(ui, &[(light.image, Some((false, on_light))), (dark.image, Some((true, on_dark)))])

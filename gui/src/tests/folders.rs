@@ -14,6 +14,7 @@ use super::placing::{file_pick, place, places_sent};
 use super::progress::in_style;
 use super::wired::every_style;
 use super::*;
+use crate::style::thieves::THIEVES;
 use crate::views::folders::{Part, path_parts};
 
 const MOVE_TO_FOLDER: &str = "Move to Folder…";
@@ -342,6 +343,37 @@ fn the_list_fades_only_where_there_is_more() {
     assert_eq!(fades(&few), [0.0, 0.0], "everything shows: no fade");
     go_to(&mut few, "Season 1/Extras");
     assert_eq!(fades(&few), [0.0, 0.0]);
+}
+
+/// Which of the edges `key`'s list is cut at have their line: the top one, the foot one.
+fn cuts(rt: &Runtime<Phantom>, key: &str) -> [bool; 2] {
+    ["cut-top", "cut-foot"].map(|edge| rt.elements().iter().any(|e| e.path.ends_with(&format!("{key}-ends/{edge}"))))
+}
+
+/// In a look that cuts what scrolls, no edge fades: one with more past it is cut hard along the look's line, at once.
+#[test]
+fn a_list_cut_hard_has_a_line_only_where_there_is_more() {
+    let mut rt = open(pack(14), SMALL);
+    in_style(&mut rt, &THIEVES);
+    rest(&mut rt);
+    let (x, y) = rt.find("folders-body").unwrap();
+    for (by, lines, what) in [
+        (0.0, [false, true], "at the top"),
+        (-5.0, [false, true], "with only the room over the rows hidden"),
+        (-30.0, [true; 2], "in the middle"),
+        (-10_000.0, [true, false], "at the end"),
+    ] {
+        rt.wheel(x, y, by);
+        rt.frame(FRAME);
+        rt.frame(FRAME);
+        assert_eq!(cuts(&rt, "folders"), lines, "{what}, at once");
+        settle(&mut rt);
+        assert_eq!((cuts(&rt, "folders"), fades(&rt)), (lines, [0.0; 2]), "{what}");
+    }
+    let mut few = open(pack(0), WIDE);
+    in_style(&mut few, &THIEVES);
+    rest(&mut few);
+    assert_eq!((cuts(&few, "folders"), fades(&few)), ([false; 2], [0.0; 2]), "everything shows");
 }
 
 /// Frames until what a style draws has come to rest: its own springs, which [`settle`] doesn't land.

@@ -6,7 +6,8 @@ use std::path::Path;
 use rune::{El, ScrollSpec, col, el, row};
 
 use super::paths::path_of;
-use crate::ui::{Asks, Role, Shape, Ui, fading, shorten_middle};
+use crate::style::Sides;
+use crate::ui::{Asks, Role, Shape, Ui, shorten_middle};
 
 /// A file of the list.
 pub struct FileLine<'a> {
@@ -49,7 +50,7 @@ pub fn file_lines<'a>(ui: &Ui, key: &str, lines: impl Iterator<Item = FileLine<'
         ui.highlight(format!("{key}-{i}"), Shape::Row).index(i).room(ui.list_reach()).selected(l.current).off(true).build(line)
     });
     let most = LINES * LINE;
-    let list = fading(col().key(key.to_owned()).max_h(ui.dialog_list(asks, BESIDE, LINE, most)).scroll(ScrollSpec { stick_bottom: false }));
+    let list = col().key(key.to_owned()).max_h(ui.dialog_list(asks, BESIDE, LINE, most)).scroll(ScrollSpec { stick_bottom: false });
     // As wide as the dialog's body, and past it by the room the look draws its highlight in.
-    ui.list_room(list, 0.0).children(lines.collect::<Vec<_>>())
+    ui.scroll_ends(key, ui.list_room(list, 0.0).children(lines.collect::<Vec<_>>()), Sides::default())
 }

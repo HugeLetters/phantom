@@ -9,7 +9,7 @@ use rune_kit::popover;
 use crate::ui::{Backdrop, BackdropData, Backing, Float, Ui, WindowPlace};
 
 pub fn block() -> Backdrop {
-    Backdrop { draw: Rc::new(backdrop), exit: None, draws_tips: false, header_lines: true }
+    Backdrop { draw: Rc::new(backdrop), exit: None, draws_tips: false, header_lines: true, cuts_scroll: false }
 }
 
 fn backdrop(ui: &Ui, d: &BackdropData, el: El) -> El {
@@ -22,7 +22,7 @@ fn backdrop(ui: &Ui, d: &BackdropData, el: El) -> El {
             let el = if d.bleeds { el } else { el.clip_rounded(ui.tokens().radius.md) };
             if d.backing == Backing::Card { el.border(1.0, ui.colors().border_on_page) } else { el }
         }
-        Backing::Row | Backing::UnderHead { .. } | Backing::StatusBar | Backing::Header => el,
+        Backing::Row | Backing::UnderHead { .. } | Backing::StatusBar | Backing::Header | Backing::Cut { .. } => el,
         Backing::Rule => el.fill(c.border_muted),
         Backing::Search => {
             // In the last point of the row's height, under the field.

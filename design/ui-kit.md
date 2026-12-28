@@ -108,7 +108,7 @@ the part's name in `style/phantom/` (a text field's is `field.rs`).
 | Icons (36) | `ui/icon.rs` `Icon`, slot `Blocks::icons` (each icon on its own) |
 | rune-kit glyphs used directly | `k.glyph.close` (dialog ×), `Select` chevron |
 | Focus rings | `ui/mod.rs` `ringed` (2 pt, 2.5 out), and per block: see [§3](#3-duplication) |
-| Scroll fade | `ui/scroll_fade.rs` `fading` |
+| How what scrolls ends: a fade, or a hard cut under the look's line (`Backdrop::cuts_scroll`) | `ui/scroll_fade.rs` `Ui::scroll_ends` |
 | Motion | `k.motion.overlay` (dialog, palette, sheet), `k.motion.control` (choice indicator), rune-kit's own (menu, popovers, `Select`, `Switch`), Rune's color tween, `group_opacity` reveal (an App icon's ×) |
 
 Outside the kit, as [ADR 0004](../docs/adr/0004-themes-override-building-blocks.md) already
@@ -132,13 +132,13 @@ reads the variant.
 | 7 | **Segments** | use: tabs, choice · fit: fit, fill | (per segment, through Highlight) focused | details tabs, settings tabs, segmented choices, Hex/OKLCH | tabs: #1320 `tab_bar`, headless ([mapping](#segments-tabs-mapped-1320)) |
 | 8 | **Progress bar** | doing: running, moving, checking, sharing, queued, waiting, paused, done, unknown, failed · value: a fraction, no telling, nothing to measure yet | changing status (by its word) | torrent list, files list, details | `progress_bar` |
 | 9 | **Mark** | shape: dot, glyph (✓ ⚠ ⛔ ⓘ), count · tone · size | hovered (says why) | status dot, notice marks, ⚠ in the list, a refusal's error icon, setting notes, the notices' count | `status_dot`; every ⚠ (after a status, before a line, beside a notice): `warning_sign`, from what it's the sign of and its size |
-| 10 | **Rule** | kind: hairline, grip · on: ground, card, float | grip: hovered, dragging | tab bar's rule, card hairlines, popover and palette rules, a menu's separators, the divider, column grips | the divider: `divider` ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-divider)); a menu's separators: `backdrop` (`Backing::Rule`) |
+| 10 | **Rule** | kind: hairline, grip · on: ground, card, float | grip: hovered, dragging | tab bar's rule, card hairlines, popover and palette rules, a menu's separators, the divider, column grips | the divider: `divider` ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-divider)); a menu's separators: `backdrop` (`Backing::Rule`); the line that cuts what scrolls: `backdrop` (`Backing::Cut`) |
 | 11 | **Bar** | place: band (top), status bar (bottom), sheet header · side (free room) | — | toolbar band, status bar, settings' tab band | `band` (free room) |
 | 12 | **Focus mark** | shape: the control's box, or a shape the slot hands it | focused | every control that takes Tab: buttons, fields, toggles, segments, chips, rows' cursor where a list selects several | — (focus is each slot's in ADR 0016) |
 | 13 | **Text** | kind: title, heading, column, name, text, detail, value, status · size: small, regular, large · figures: free, equal, column · cut · tone: error, warning, off · quiet | — | every text a screen sets: [kinds](#text-what-it-is-not-how-it-looks); what's left off: [§3 text](#text) | `text` |
 | 14 | **Icons** | the `Icon` list · size · tone | — | every glyph; rune-kit's glyphs move here | `icons` |
 | 15 | **Speed** | way: down, up · value: a figure, none | — | the torrent list's Down and Up columns | `speed` |
-| 16 | **Picture** | shows: one icon, a pair as one picture, two side by side with ☀ and ☾, none yet (the place for one more) · side: the list's place for it, or none (small, beside a value) | active (its row is hovered, has the keyboard or is chosen) | the App icon list, the App icon's row in Settings | `picture` ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-picture)) |
+| 16 | **Picture** | shows: one icon, a pair as one picture, two side by side with ☀ and ☾, one Appearance's by itself, none yet (the place for one more) · side: the list's place for it, or none (small, beside a value) | active (its row is hovered, has the keyboard or is chosen) | the App icon list, the App icon's row in Settings, Edit App icon | `picture` ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-picture)) |
 | 17 | **Keys** | the keys pressed together | — | tooltips that list keys (the palette's magnifier, Add file…), in a look that draws its own tooltips; in Phantom's, Rune draws them | `keys` |
 | — | **Motion primitives** | appear and leave (per Surface level), highlight move, press, value change, status change, list add and remove, reveal on hover | — | every part reads them; see [§5](#motion-primitives) | — (`k.motion`) |
 
