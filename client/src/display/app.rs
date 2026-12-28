@@ -26,6 +26,11 @@ pub fn dismiss_all() -> &'static str {
     "Dismiss all"
 }
 
+/// The same in the command palette, where nothing beside it says what goes.
+pub fn dismiss_all_notices() -> &'static str {
+    "Dismiss all notices"
+}
+
 /// The action that shows a file in the file manager, as this platform names it ([`reveal_on`]).
 pub const fn reveal() -> &'static str {
     reveal_on(cfg!(target_os = "macos"))

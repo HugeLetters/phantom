@@ -239,6 +239,8 @@ pub struct Context<'a> {
     pub undo: bool,
     /// The window's palette has an entry to offer.
     pub palette: bool,
+    /// The status bar has a notice.
+    pub notices: bool,
     /// The zoom of every window.
     pub zoom: Zoom,
     /// The Theme sheet's theme and rows, while it's open.
@@ -292,6 +294,7 @@ impl<'a> Context<'a> {
             mounted: None,
             undo: false,
             palette: false,
+            notices: false,
             zoom: Zoom::ACTUAL,
             look: None,
             customize: None,
@@ -311,6 +314,7 @@ impl<'a> Context<'a> {
             looked: s.looked.clone(),
             mounted: Some(&s.mounted),
             undo: crate::changes::can_undo(s),
+            notices: !s.bar.entries().is_empty(),
             zoom: s.zoom.borrow().get(),
             ..Context::empty(Which::Main, focus)
         }
@@ -1112,6 +1116,8 @@ listed_enum! {
         AddFile,
         /// The newest change, a torrent action's or a setting's (#255); the menu bar's Edit ▸ Undo too.
         Undo,
+        /// The notices' popover's Dismiss all, for the palette while there's a notice (#1513).
+        DismissAll,
         /// Opens the command palette.
         Palette,
         /// The next zoom step up, for every window (#1018).
@@ -1148,6 +1154,17 @@ impl InApp {
                 scope: Scope::MAIN,
                 when: Some(|ctx, _| ctx.undo),
                 run: |s, _, _| crate::changes::press(s),
+            },
+            InApp::DismissAll => Decl {
+                id: "dismiss-all",
+                hide_when_off: false,
+                name: client::display::app::dismiss_all_notices(),
+                icon: Some(Icon::Close),
+                keys: Keys::NONE,
+                keywords: &["clear", "close", "notifications", "errors", "messages"],
+                scope: Scope::MAIN,
+                when: Some(|ctx, _| ctx.live() && ctx.notices),
+                run: |s, _, _| s.bar.dismiss_all(),
             },
             // It opens wherever its window's palette has something to offer: never listed itself.
             InApp::Palette => Decl {
