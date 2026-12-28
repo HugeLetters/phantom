@@ -32,6 +32,19 @@ that keep the flags.
     part without one presses on Space itself;
   - `hover`, `pressed`: the flag stays false.
 
+**What isn't the style's to decide.** A table row's own button (`Size::InRow`) and a press in a line of text
+(`Size::Inline`) are no Tab stops: the wiring sees to it, however the slot attaches it. The room round a row's button is
+the kit's as well.
+
+**A place says how big it is.** Where the screen keeps a place of a fixed size, the slot is told it, and no style
+repeats the number: a row's button (`Size::InRow([w, h])`), a chip (`HalfPicture::side`), a list's picture
+(`PictureData::side`), how far in a popover's tail is (`Float::Popover { tail }`). The other way round, where the size is
+the style's and the screen lays out round it, the style says it beside what it draws (`StatusDot::width`).
+
+**What an element is found by is the kit's.** The kit keys what a slot returns (the scrim, the status dot, a picture)
+and hides it from screen readers where it says nothing. A slot that keeps state between frames is given a key for it
+(`ScrimData::key`, `StatusData::key`, `PictureData::key`).
+
 **One wiring per kit part.** Each kind of control, a part of the UI kit, has a wiring of its own,
 and a slot gets only its part's: a button's slot can't reach a field's change, because the compiler
 refuses it, and a test needn't. Every part's wiring has the same core:
@@ -510,7 +523,7 @@ The Picture ([design/ui-kit.md](../../design/ui-kit.md) §2, part 16) draws the 
 2026-12-26): `Fn(&Ui, &PictureData) -> El`. It takes no wiring, since its row takes the input.
 
 - **`shows` says what, never where:** one icon, a designed pair as one picture, or the light one and the dark one side by side.
-  `small` is the size beside a setting's value.
+  `side` is how big the list's place for it is; none beside a setting's value.
 - **`active` is its row's:** under the pointer, with the keyboard or chosen. A row's content is told by
   `HighlightBuilder::build_with`, which hands it the highlight's flags, so a part in a row can move with it.
 - **The size is the style's** beside a setting: the row grows with it. In the list a picture has a place as tall as

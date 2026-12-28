@@ -26,7 +26,7 @@ const MIN_WIDTH: f32 = 320.0;
 const MAX_WIDTH: f32 = 480.0;
 /// The share of the window the popover may take at most, so at the 640 pt minimum it leaves the list in view.
 const WINDOW_SHARE: f32 = 0.7;
-/// How far in from the popover's left end its tail is: under the mark in the bar's notice, which the popover starts
+/// How far in from the popover's left end its tail is: over the mark in the bar's notice, which the popover starts
 /// in line with ([`Ui::notice_button`]: the mark is 16 points wide, 6 in).
 const TAIL_AT: f32 = 18.0;
 /// Where the focus rests in the popover while on none of its controls.
