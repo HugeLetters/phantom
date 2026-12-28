@@ -185,6 +185,16 @@ fn a_picture_stays_put_with_room_at_its_left() {
     assert_eq!(room(&rt, "icon-add"), room(&rt, "icon-pair-0"), "+ Add image… in line");
 }
 
+/// [`at_rest_alone`] scrolled to the list's end, where the place for one more is.
+fn at_the_lists_end() -> Runtime<SettingsWindow> {
+    let mut rt = at_rest_alone();
+    let (x, y) = rt.find("icon-pair-2").expect("a pair");
+    rt.wheel(x, y, -2000.0);
+    rt.pointer_move(1.0, 1.0);
+    wait(&mut rt, 1.0);
+    rt
+}
+
 /// The pixels of the place for one more, and nothing of what marks its row.
 fn add_picture(rt: &mut Runtime<SettingsWindow>) -> Vec<u8> {
     let is = |path: &str| path.ends_with("icon-add/picture");
@@ -196,7 +206,7 @@ fn add_picture(rt: &mut Runtime<SettingsWindow>) -> Vec<u8> {
 /// view built for it, and goes back after.
 #[test]
 fn the_place_for_one_more_turns_its_plus_while_its_row_is_active() {
-    let mut rt = at_rest_alone();
+    let mut rt = at_the_lists_end();
     let rest = add_picture(&mut rt);
     hover(&mut rt, "icon-add");
     rt.frame(FRAME);
@@ -227,7 +237,7 @@ fn the_place_for_one_more_turns_its_plus_while_its_row_is_active() {
 
 #[test]
 fn under_reduce_motion_the_place_for_one_more_is_open_at_once() {
-    let mut rt = at_rest_alone();
+    let mut rt = at_the_lists_end();
     rt.set_system_reduced_motion(true);
     wait(&mut rt, 0.2);
     let rest = add_picture(&mut rt);
