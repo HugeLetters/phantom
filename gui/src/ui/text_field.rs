@@ -344,7 +344,7 @@ impl TextField<'_> {
         // Phantom attaches nothing to a field: its editor takes the focus and the keys. Off, it
         // takes nothing at all, whatever the slot drew.
         let drawn = if wiring.claimed() { drawn } else { drawn.key(self.key.clone()) };
-        let drawn = if self.disabled { drawn.inert() } else { drawn };
+        let drawn = if self.disabled { drawn.disabled(true) } else { drawn };
         // In a row the field is a chosen place of its own, whether the row round it is chosen or not.
         if ui.ground() == Ground::Chosen { marked(drawn, Ground::Chosen) } else { drawn }
     }

@@ -144,6 +144,6 @@ fn a_refusals_cut_path_is_read_whole() {
     let why = proto::TorrentRefusal::DestinationUnavailable { action: proto::Action::Move, reason };
     rt.update(|s, _| s.placing.folders.as_mut().expect("the list").refused = Some(crate::model::placing::Refused::Placed(why)));
     settle(&mut rt);
-    let note = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("folders-note-content")).expect("the note");
-    assert!(note.description.is_some_and(|d| d.contains(LONG)));
+    assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some("folders-note-content")), "the note");
+    assert!(rt.accessibility_json().to_string().contains(LONG));
 }

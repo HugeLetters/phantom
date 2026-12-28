@@ -38,14 +38,19 @@ const PAST: f32 = 3.0;
 
 /// A drawing over the window `w` × `h` in strips `tall` each, from its top down. Rune puts an element's edges between two
 /// pixels, so the strips meet there. `draw` adds what's between two heights to a strip's shape.
-pub fn strips([w, h]: [f32; 2], tall: f32, draw: impl Fn(Shape, [f32; 2]) -> Shape) -> Vec<El> {
+pub fn strips(size: [f32; 2], tall: f32, draw: impl Fn(Shape, [f32; 2]) -> Shape) -> Vec<El> {
+    strips_of(size, tall, |between| canvas(draw(Shape::new(), between)))
+}
+
+/// [`strips`] of canvases, each given what's between two heights to draw.
+pub fn strips_of([w, h]: [f32; 2], tall: f32, canvas: impl Fn([f32; 2]) -> El) -> Vec<El> {
     (0..(h / tall).ceil() as u32)
         .map(|i| {
             let top = i as f32 * tall;
             let foot = (top + tall).min(h);
-            let shape = draw(Shape::new(), [top - PAST, foot + PAST]);
+            let canvas = canvas([top - PAST, foot + PAST]);
             let strip = el().key(format!("strip-{i}")).absolute(0.0, top).size(w, foot - top).clip_y();
-            strip.child(canvas(shape).size(w, h).absolute(0.0, -top)).inert()
+            strip.child(canvas.size(w, h).absolute(0.0, -top)).inert()
         })
         .collect()
 }

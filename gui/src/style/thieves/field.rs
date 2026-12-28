@@ -130,7 +130,7 @@ pub fn slab(ui: &Ui, d: &FieldData, editor: Editor, _: &FieldWiring) -> El {
         let hint = text(d.placeholder.to_owned()).font(font).color(placeholder().mix(hint_off, off)).truncate();
         let inset = ui.spacing().field_text;
         let after = if on_slip { AFTER } else { 0.0 };
-        field = field.child(row().pin(Some(inset + after), Some(0.0), Some(inset), Some(0.0)).center_y().inert().child(hint));
+        field = field.child(row().pin(Some(inset + after), Some(0.0), Some(inset), Some(0.0)).center_y().child(hint));
     }
     // The off strike runs over the text and the placeholder.
     if off > 0.001 {

@@ -606,6 +606,12 @@ impl Ui {
         self.locals.now()
     }
 
+    /// The window's clock in this frame, and what a [`Ui::canvas_on_clock`] painted in it is told: they ask for no other
+    /// frame.
+    pub fn clocks(&self) -> [f64; 2] {
+        [self.locals.now(), self.locals.0.motion_now()]
+    }
+
     /// Whether the window reduces motion (the Mac's Reduce Motion, or the look's Motion): a
     /// block drawn from the clock, such as a shake, then doesn't move.
     pub fn reduced_motion(&self) -> bool {

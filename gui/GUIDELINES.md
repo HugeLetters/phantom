@@ -39,7 +39,9 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   its middle when it doesn't fit, its whole text in a tooltip while it's cut. A path is cut by
   segments (next rule) and drawn by `paths::path`; any other text keeps both ends (`Ui::text` with `Cut::Middle`).
   It wraps only where wrapping clearly reads better (a sentence, a note). A fixed word (a column title,
-  a button) is never cut: its place is made wide enough. A placeholder is a hint, not a name, so it's
+  a button) is never cut: its place is made wide enough. No column, as laid out or
+  dragged, is narrower than its title, its sort mark and its padding, all inside it (`Ui::titled`;
+  `no_column_is_dragged_narrower_than_its_header` in `gui/src/tests/thieves_lists.rs`). A placeholder is a hint, not a name, so it's
   cut with "…" and needs no tooltip: the band's link field stays in the window's middle at every width, and its placeholder gives way (`gui/src/tests/band.rs`, `the_band_fits_whole_wherever_the_window_buttons_are`). Enforced: `moving.rs` (a clash's path), `ui/text.rs` (the cut). A notice's list cuts a path or a link, and the status bar a long name in a title, with the same functions (`shorten_path`, `shorten_middle`).
 - **A tooltip that only repeats a text shows only while the text is cut** (the user, 2026-12-27): nothing on hover
   while all of it is on screen, all of it on hover while it's cut with "…" or clipped. One that says more shows always:

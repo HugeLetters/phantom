@@ -54,7 +54,7 @@ async fn removed_then(dir: &Path, engine: &Engine, delete: bool, other: Other) -
         Other::Stopped => until(engine, b, |s| matches!(s, Status::Done { .. })).await,
     }
     if matches!(other, Other::InsideItsFolder) {
-        until(engine, b, |s| matches!(s, Status::Downloading)).await;
+        wait_for(engine, b, Status::Downloading).await;
     }
     (b, name, a, hash)
 }

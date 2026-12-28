@@ -1157,6 +1157,7 @@ fn icon_sheet(
     let content = |ui: &Ui| {
         let pairs = manifest.pairs().iter().enumerate().map(|(i, pair)| {
             let help = display::settings::use_icon_pair(&name(&pair.light), &name(&pair.dark));
+            ui.tip_signs(&help);
             let in_use = pair_in_use(icon, i);
             let key = format!("icon-pair-{i}");
             let tile = ui.list_row(

@@ -65,7 +65,7 @@ async fn a_dangling_link_at_a_files_path_has_nothing_made_where_it_points() {
     // The link gone, a check makes the file at its path, as for any file missing.
     std::fs::remove_file(file(dir.path(), "b.bin")).unwrap();
     engine.command(id, TorrentCommand::Check).await.unwrap();
-    until(&engine, id, |s| matches!(s, Status::Downloading)).await;
+    wait_for(&engine, id, Status::Downloading).await;
     assert!(std::fs::symlink_metadata(file(dir.path(), "b.bin")).unwrap().file_type().is_file(), "made at its path");
     engine.stop().await;
 }
