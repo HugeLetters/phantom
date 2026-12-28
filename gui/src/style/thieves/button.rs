@@ -104,7 +104,7 @@ const FINE: f32 = 1000.0;
 /// room it takes.
 pub(super) fn measure<'a>(b: &ButtonData<'a>) -> (f32, f32, f32, Option<(&'a str, f32)>) {
     let k = match b.size {
-        Size::Regular | Size::InRow | Size::Inline => 1.0,
+        Size::Regular | Size::InRow(_) | Size::Inline => 1.0,
         Size::Small => 0.8,
     };
     let h = 26.0 * k;

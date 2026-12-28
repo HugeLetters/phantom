@@ -9,7 +9,7 @@ use rune::{Color, El, LineCap, Shape, el, icon};
 use super::button::{self, Amounts, HEIGHT, PAD, RIM};
 use super::palette::{black, cyan, grey, off_icon, off_on_red, off_strike, paper, red, white};
 use super::shapes::{Leaned, cover, inflate, key_seed, loose, moved};
-use crate::ui::{ButtonData, ButtonWiring, Emphasis, Ground, Icon, Size, TOGGLE_BUTTON, Ui};
+use crate::ui::{ButtonData, ButtonWiring, Emphasis, Ground, Icon, Size, Ui};
 
 /// What a button is drawn as: its box in the layout, its slab's box in the middle of it, the slab's
 /// scale and its icon's size.
@@ -33,7 +33,7 @@ impl Geometry {
                 let (w, h, ..) = button::measure(b);
                 [w, h]
             }
-            Size::InRow => [TOGGLE_BUTTON.0 - 2.0, TOGGLE_BUTTON.1 - 2.0],
+            Size::InRow(size) => size,
             // Wider than Phantom's 20, so the slab stands clear of words beside it (a notice's ‹ ›).
             Size::Small => [28.0, 20.0],
             Size::Regular | Size::Inline => [24.0, 24.0],
@@ -102,10 +102,7 @@ pub(super) fn draw(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, glyph: Icon) 
         off(ink.mix(button::press_colors(b.emphasis).2, prs))
     };
     let art = |color: Color| {
-        el().size(w, h).pin(Some(0.0), Some(0.0), None, None).center().child({
-            let drawn = icon(ui.icon(glyph), size).color(color).a11y_hidden();
-            if b.size == Size::InRow { drawn.key("toggle-glyph") } else { drawn }
-        })
+        el().size(w, h).pin(Some(0.0), Some(0.0), None, None).center().child(icon(ui.icon(glyph), size).color(color).a11y_hidden())
     };
     let mut strike = Shape::new();
     if dis > 0.001 {

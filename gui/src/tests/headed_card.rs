@@ -275,10 +275,7 @@ fn the_app_icon_rows_name_keeps_its_gap_from_the_value_at_200_percent() {
                     let keyed = |key: &str| find(key, &|e| e.key.as_deref() == Some(key));
                     let [x, _, w, _] = find("the name", &|e| e.text.as_deref() == Some("App icon"));
                     let [value_x, _, value_w, _] = keyed("app_icon-note");
-                    let pictures = elements
-                        .iter()
-                        .filter(|e| e.key.as_deref().is_some_and(|key| ["app-icon-preview-both", "app-icon-preview-light"].contains(&key)));
-                    let picture_x = pictures.map(|e| e.rect[0]).reduce(f32::min).expect("the picture");
+                    let [picture_x, ..] = keyed("app-icon-preview");
                     let [card_x, _, card_w, _] = keyed("app-icon-card");
                     let [choose_x, _, choose_w, _] = keyed("app-icon-choose");
                     let gap = picture_x - (value_x + value_w);

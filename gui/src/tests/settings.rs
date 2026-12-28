@@ -2650,8 +2650,8 @@ fn check_themes(rt: &Runtime<SettingsWindow>, m: &Model, els: &[ElementInfo]) {
     assert!(rt.find(&format!("preset-{}-edit", m.saved.len())).is_none(), "no more listed");
     // The App icon's row: both halves' icons while they differ, else one.
     let [dark, light] = m.icon_sides();
-    let preview = |h: &str| rt.find(&format!("app-icon-preview-{h}")).is_some();
-    assert_eq!([preview("both"), preview("light"), preview("dark")], [dark == light, dark != light, dark != light], "the App icon's row");
+    let preview = |h: &str| rt.find(&format!("app-icon-preview/{h}")).is_some();
+    assert_eq!([preview("one"), preview("light"), preview("dark")], [dark == light, dark != light, dark != light], "the App icon's row");
     let shown = |key: &str| rt.find(key).is_some();
     assert!(shown("save-as-open"), "Save as…");
     assert_eq!(shown("save-as-field"), matches!(m.save_as, Some((_, None))), "its field");
@@ -5737,18 +5737,18 @@ fn an_image_gone_makes_its_half_follow_the_style() {
 #[test]
 fn the_app_icon_row_shows_both_halves() {
     let mut d = appearance_tab();
-    let shows = |d: &Desk| ["both", "light", "dark"].map(|h| d.settings.find(&format!("app-icon-preview-{h}")).is_some());
+    let shows = |d: &Desk| ["one", "light", "dark"].map(|h| d.settings.find(&format!("app-icon-preview/{h}")).is_some());
     assert_eq!(shows(&d), [true, false, false], "a fresh install's: Phantom in both");
     press(&mut d, "app-icon-choose");
     press(&mut d, "icon-pair-0");
     press(&mut d, "icons-done");
     assert_eq!(shows(&d), [false, true, true], "a pair: both, each with its half's mark");
-    assert!(d.settings.find("app-icon-preview-light/mark").is_some() && d.settings.find("app-icon-preview-dark/mark").is_some());
+    assert!(d.settings.find("app-icon-preview/light/mark").is_some() && d.settings.find("app-icon-preview/dark/mark").is_some());
     // ☀ light and ☾ dark, as the chips are: the Light page with its ink, the Dark page with its.
     let fresh = Theme::fresh();
     let [light, dark] = Appearance::BOTH.map(|a| Look::build(fresh.get(a)).ui.tokens().c);
     let drawn = |half: &str, part: &str| {
-        let end = format!("app-icon-preview-{half}/mark{part}");
+        let end = format!("app-icon-preview/{half}/mark{part}");
         d.settings.elements().into_iter().find(|e| e.path.ends_with(&end) && !e.exiting).unwrap_or_else(|| panic!("{end}"))
     };
     assert_eq!(drawn("light", "").fill, light.page, "☀ on a light page");
@@ -5993,6 +5993,12 @@ fn a_rows_hairline_runs_unbroken_across_both_halves() {
     }
 }
 
+/// Where a part of the App icon's small picture is: `one` where both halves show the same, else `light` and `dark`.
+fn preview(d: &Desk, part: &str) -> Option<[f32; 4]> {
+    let end = format!("/app-icon-preview/{part}");
+    d.settings.elements().into_iter().find(|e| !e.exiting && e.path.ends_with(&end)).map(|e| e.rect)
+}
+
 /// The tab's App icon row: the previews (an icon, its ☀ or ☾ mark at its corner) are centred on
 /// Edit…'s line, and the row stays as tall as the others (#87).
 #[test]
@@ -6008,17 +6014,14 @@ fn the_app_icon_rows_previews_are_centred_with_edit() {
             press(&mut d, "icons-done");
         }
         let edit = rect(&d, "app-icon-choose");
-        let previews: Vec<[f32; 4]> = ["both", "light", "dark"]
-            .iter()
-            .filter_map(|h| super::generated::rect_of(&d.settings, &format!("app-icon-preview-{h}")))
-            .collect();
+        let previews: Vec<[f32; 4]> = ["one", "light", "dark"].iter().filter_map(|h| preview(&d, h)).collect();
         assert_eq!(previews.len(), if pair { 2 } else { 1 });
         for p in previews {
             assert!((middle(p) - middle(edit)).abs() <= 0.5, "pair {pair}: preview {p:?} centred on Edit… {edit:?}");
             assert!(p[3] <= other, "pair {pair}: no taller than another row ({other})");
         }
-        for h in ["both", "light", "dark"] {
-            if let Some(icon) = super::generated::rect_of(&d.settings, &format!("app-icon-preview-{h}/icon")) {
+        for h in ["one", "light", "dark"] {
+            if let Some(icon) = preview(&d, &format!("{h}/icon")) {
                 assert!((middle(icon) - middle(edit)).abs() <= 0.5, "pair {pair}: the {h} icon {icon:?} centred on Edit… {edit:?}");
             }
         }
@@ -6074,10 +6077,7 @@ fn the_app_icon_row_is_one_line() {
         assert!(row[3] <= single, "pair {pair}: the row {row:?} is one line: as tall as another setting's ({single})");
         let middle = |r: [f32; 4]| r[1] + r[3] / 2.0;
         assert!((middle(caption) - middle(edit)).abs() <= 0.5, "pair {pair}: caption {caption:?} on Edit…'s line {edit:?}");
-        let previews: Vec<[f32; 4]> = ["both", "light", "dark"]
-            .iter()
-            .filter_map(|h| super::generated::rect_of(&d.settings, &format!("app-icon-preview-{h}")))
-            .collect();
+        let previews: Vec<[f32; 4]> = ["one", "light", "dark"].iter().filter_map(|h| preview(&d, h)).collect();
         assert!(!previews.is_empty());
         let first = previews.iter().map(|p| p[0]).fold(f32::MAX, f32::min);
         let last = previews.iter().map(|p| p[0] + p[2]).fold(0.0, f32::max);

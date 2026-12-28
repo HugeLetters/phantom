@@ -29,8 +29,8 @@ use crate::style::oklab::Gamut;
 use crate::style::setting::{Kind, Resolved, Section, Setting, Show, Value};
 use crate::style::theme::{Appearance, Theme};
 use crate::ui::{
-    Art, At as MenuAt, Cut, Entry, FIELD_HEIGHT, Ground, HalfChip, Halves, HalvesOn, Icon, ListRowParts, PageRoom, PictureData, Pictured,
-    PopupParts, Role, Tone, Ui,
+    Art, At as MenuAt, Cut, Entry, FIELD_HEIGHT, Ground, HalfChip, Halves, HalvesOn, Icon, ListRowParts, PageRoom, Pictured, PopupParts,
+    Role, Tone, Ui,
 };
 
 /// Where the tests look for them; they're the model's ([`crate::model::settings::SERVICE`]).
@@ -1066,7 +1066,7 @@ fn app_icon(icon: &AppIcon, sheet: &SettingsSheet, ui: &Ui, faces: [(rune::Color
     let same = dark == light && icon.drawing(&light, Appearance::Light) == icon.drawing(&dark, Appearance::Dark);
     let (on_light, on_dark) = (art(icon, &light, Appearance::Light), art(icon, &dark, Appearance::Dark));
     let shows = if same { Pictured::One(on_light) } else { Pictured::Sides { light: on_light, dark: on_dark, faces } };
-    let preview = ui.picture(&PictureData { key: "app-icon-preview", shows, small: true, active: false });
+    let preview = ui.small_picture("app-icon-preview", shows);
     // Only an icon with settings of its own has them to edit.
     let customize = crate::model::settings::customize::customizable(icon).map(|_| {
         ui.button("app-icon-edit", "Edit…").accessible("Edit the App icon").on_press(crate::model::settings::customize::open).build()
@@ -1172,7 +1172,7 @@ fn icon_sheet(
                 |ui, active| {
                     let shows =
                         Pictured::Pair { light: art(icon, &pair.light, Appearance::Light), dark: art(icon, &pair.dark, Appearance::Dark) };
-                    let picture = ui.picture(&PictureData { key: &key, shows, small: false, active });
+                    let picture = ui.row_picture(&key, shows, active);
                     ListRowParts { picture, chips: Vec::new(), remove: None }
                 },
                 move |s: &mut SettingsWindow| choose_pair(s, i),
@@ -1214,7 +1214,7 @@ fn icon_sheet(
                         .on_press(move |s: &mut SettingsWindow| remove_image(s, &gone))
                         .build()
                 });
-                let picture = ui.picture(&PictureData { key: &key, shows: Pictured::One(shows), small: false, active });
+                let picture = ui.row_picture(&key, Pictured::One(shows), active);
                 ListRowParts { picture, chips: chips.to_vec(), remove }
             };
             let tile =

@@ -488,13 +488,15 @@ fn enabled(rt: &Runtime<Phantom>, key: &str) -> bool {
     elements.iter().any(|e| e.parent == Some(button) && e.focusable)
 }
 
+/// Row `id`'s toggle, the part that takes its press.
+fn toggle_of(rt: &Runtime<Phantom>, id: TorrentId) -> Option<rune::ElementInfo> {
+    let inside = format!("/toggle-button-{id}/");
+    rt.elements().into_iter().find(|e| !e.exiting && e.test_id.as_deref() == Some(crate::ui::wiring::WIRED) && e.path.contains(&inside))
+}
+
 /// What row `id`'s toggle says it does: "Pause" or "Resume"; `None` where it has none.
 fn toggle(rt: &Runtime<Phantom>, id: TorrentId) -> Option<String> {
-    let inside = format!("/rows/{id}/");
-    rt.elements()
-        .into_iter()
-        .find(|e| !e.exiting && e.key.as_deref() == Some("toggle-button") && e.path.contains(&inside))
-        .and_then(|e| e.label)
+    toggle_of(rt, id).and_then(|e| e.label)
 }
 
 /// The element keyed `key` is drawn where a click would reach it, not scrolled out of the list. What's
@@ -1666,8 +1668,7 @@ fn a_torrent_whose_destination_is_away_can_be_paused_but_its_toggle_is_then_disa
     assert_eq!(toggle(&rt, 1).as_deref(), Some("Pause"), "it's wanted running already");
     tap(&mut rt, "rows/1/toggle");
     assert_eq!(toggle(&rt, 1).as_deref(), Some("Resume"), "it can't start while away: the toggle shows ▶, disabled");
-    let off =
-        rt.elements().into_iter().find(|e| !e.exiting && e.key.as_deref() == Some("toggle-button") && e.path.contains("/rows/1/")).unwrap();
+    let off = toggle_of(&rt, 1).unwrap();
     assert_eq!(off.help.as_deref(), Some("Drive MyDisk isn't connected"), "and says why, as the service does");
     tap(&mut rt, "rows/1/toggle");
     assert_eq!(find_torrent(&rt, 1).status, Status::DestinationUnavailable { reason: drive_gone() });

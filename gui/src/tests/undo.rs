@@ -29,7 +29,7 @@ use proptest::test_runner::Config;
 use proto::{Named, Status, TorrentId, UndoAction, Undoable};
 use rune::{Key, KeyEvent, Mods, Runtime};
 
-use super::{Desk, Showing, app, desk, drawn_menu, right_click_row, settle, streamed, tap, torrent, wait};
+use super::{Desk, Showing, app, desk, drawn_menu, right_click_row, settle, streamed, tap, toggle_of, torrent, wait};
 use crate::bar::machine::{MAX_TOLD, Way};
 use crate::commands::{InApp, Offer, OnTorrents};
 use crate::model::{Phantom, selected_torrents};
@@ -653,7 +653,7 @@ fn a_torrents_commands_are_off_while_an_undo_puts_it_back() {
     let one_copy = items.iter().filter(|(c, _)| !c.is_copy()).count() + 1;
     assert_eq!(drawn.len(), one_copy, "the row menu draws them, greyed: {drawn:?}");
     let tip = |e: &rune::ElementInfo| e.description.as_deref() == Some("Coming back from an Undo");
-    let tips = rt.elements().into_iter().filter(|e| !e.exiting && e.key.as_deref() != Some("toggle-button") && tip(e)).count();
+    let tips = rt.elements().into_iter().filter(|e| !e.exiting && !e.path.contains("/toggle-button-") && tip(e)).count();
     assert_eq!(tips, off.len(), "each greyed one says why, as the row's toggle does");
     escape(&mut rt);
     let refused: std::sync::Arc<std::sync::Mutex<Option<String>>> = Default::default();
@@ -739,11 +739,7 @@ fn a_toggle_of_a_torrent_being_put_back_says_why_it_is_off() {
     settle(&mut rt);
     cmd_z(&mut rt);
     settle(&mut rt);
-    let toggle = |rt: &Runtime<Phantom>| {
-        let elements = rt.elements();
-        let button = elements.iter().find(|e| !e.exiting && e.key.as_deref() == Some("toggle-button") && e.path.contains("/rows/0/"));
-        button.map(|e| (e.opacity < 1.0, e.help.clone()))
-    };
+    let toggle = |rt: &Runtime<Phantom>| toggle_of(rt, 0).map(|e| (e.opacity < 1.0, e.help));
     assert_eq!(toggle(&rt), Some((true, Some("Coming back from an Undo".to_owned()))), "greyed, and says why");
     wait(&mut rt, 1.5);
     assert_eq!(toggle(&rt), Some((false, Some("Pause".to_owned()))), "back: on again");

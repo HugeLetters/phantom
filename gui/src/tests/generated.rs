@@ -30,7 +30,7 @@ use proptest_state_machine::{ReferenceStateMachine, StateMachineTest, prop_state
 use proto::{Action as Do, Status, TorrentId, TorrentInfo, Unavailable};
 use rune::{Key, KeyEvent, Mods, Runtime};
 
-use super::{Desk, FRAME, REVEAL, Showing, desk, drawn_menu, enabled, on_screen, pick_choice_then, settle, with_an_album};
+use super::{Desk, FRAME, REVEAL, Showing, desk, drawn_menu, enabled, on_screen, pick_choice_then, settle, toggle_of, with_an_album};
 use crate::bar::machine::NoticeId;
 use crate::model::{
     Phantom, add, details_torrent, link_problem, selected_files, selected_for, selected_torrents, shown_torrent, size_label,
@@ -1855,9 +1855,7 @@ impl StateMachineTest for Screen {
         // that isn't offered for its torrent it's the same button disabled, its tip why: the service's
         // answer, else the status word.
         for t in &s.torrents {
-            let button = els
-                .iter()
-                .find(|e| !e.exiting && e.key.as_deref() == Some("toggle-button") && e.path.contains(&format!("/rows/{}/", t.id)));
+            let button = toggle_of(rt, t.id);
             if rt.find(&format!("rows/{}", t.id)).is_some() {
                 let button = button.unwrap_or_else(|| panic!("torrent {} has a toggle", t.id));
                 let icon = crate::model::toggle_icon(t);
