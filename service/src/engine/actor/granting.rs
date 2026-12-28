@@ -28,6 +28,9 @@
 //! The files a slice opened stay open, until the torrent stops if it's let run. However else a grant ends, each is let
 //! go of ([`Actor::rest_granted`]).
 //!
+//! A stopped torrent has one too, only to write the bytes kept aside of its files into them ([`Actor::write_in`], #1640):
+//! where it says above that the torrent runs, that one's files are let go of, and it stays stopped.
+//!
 //! What stops a write into a file changed since a slice opened it: it's written only through what was opened there, while
 //! that's at its path (`in_use.rs`), and one cut meanwhile is found by the look at the end. Files that are gone are a
 //! size check's to decide: no grant begins before that has looked (`Torrent::look_owed`).
@@ -430,6 +433,7 @@ impl Actor {
         self.look_as_it_stops(id).await;
         tokio::task::spawn_blocking(drives::finish).await.expect("it only waits");
     }
+
     /// Has the files of torrent `id` let go of, unless it runs: its grant opened some, and it isn't to run.
     fn rest_granted(&self, id: TorrentId) {
         let Some(torrent) = self.torrents.get(&id) else { return };
