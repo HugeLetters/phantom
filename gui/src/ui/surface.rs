@@ -6,7 +6,7 @@
 //! panel, the title, the × and the scrim. Phantom's behaviour comes in the [`SurfaceWiring`]:
 //! Escape, the focus kept inside, what × does, what a screen reader hears. The block also says how
 //! much of the window its frame leaves ([`Room`]), worked out by the code that draws it. What's on it is
-//! built on a ground of its own ([`Ground::Secondary`]). [`phantom`] is Phantom's own.
+//! built on a ground of its own ([`Ground::Secondary`]).
 //!
 //! [ADR 0016]: ../../../docs/adr/0016-styles-build-input-blocks.md
 
@@ -14,14 +14,12 @@ use std::cell::Cell;
 use std::ops::Range;
 use std::rc::Rc;
 
-use rune::{BoolHandler, El, KeyEvent, Tx, TxHandler, col, el, row};
-use rune_kit::{ControlSize, IconButton, IconButtonVariant, popover};
+use rune::{BoolHandler, El, KeyEvent, Tx, TxHandler};
 
 use super::Ui;
 use super::ground::Ground;
 use super::layer::Hung;
 use super::wiring::{ButtonWiring, Flags, Parts, Press, Tracked, handler};
-use super::{Cut, Role};
 
 /// What a surface is to the window under it, which takes nothing while it's open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,13 +101,6 @@ pub struct Surface {
     /// How many seconds it's drawn for as it leaves ([`Ui::with_exit`]); `None` leaves by Rune's exit,
     /// if `draw` sets any.
     pub exit: Option<f32>,
-}
-
-impl Surface {
-    /// Phantom's.
-    pub fn phantom() -> Surface {
-        Surface { draw: Rc::new(phantom), scrim: Rc::new(phantom_scrim), room: Rc::new(phantom_room), exit: None }
-    }
 }
 
 /// Puts a behaviour on an element.
@@ -280,124 +271,9 @@ fn key_of(data: &SurfaceData) -> String {
     format!("{}-{}", data.key, if data.level == Level::Sheet { "sheet" } else { "dialog" })
 }
 
-/// Phantom's frame, each [`Level`] as before the kit.
-fn phantom(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiring) -> Vec<El> {
-    match data.level {
-        Level::Dialog => phantom_dialog(ui, data, parts, wiring),
-        Level::Sheet => phantom_sheet(ui, data, parts, wiring),
-    }
-}
-
-/// The widest a surface gets that asks for no width.
-const WIDTH: f32 = 520.0;
-/// Two lines of a dialog's title, and its row of buttons.
-const TITLE_LINE: f32 = 20.0;
-const BUTTONS: f32 = 28.0;
-
-fn phantom_room(ui: &Ui, data: &SurfaceData) -> Room {
-    let (s7, width) = (ui.spacing.s7, data.width.unwrap_or(WIDTH));
-    Room {
-        width: data.window.map_or(width, |(w, _)| width.min(w - 2.0 * s7)) - 2.0 * s7,
-        // The margin and the padding, over and under; the title; the gaps round the body.
-        taken: 4.0 * s7 + 2.0 * TITLE_LINE + 2.0 * ui.spacing.dialog_gap + BUTTONS,
-    }
-}
-
-/// In Dark it's lighter than the window, with a hairline border, so it stands out from what it covers.
-fn phantom_dialog(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiring) -> Vec<El> {
-    let k = &ui.k;
-    let key = data.key;
-    let dismiss = wiring.close(|_| {
-        IconButton::new(k.glyph.close)
-            .variant(IconButtonVariant::Ghost)
-            .control_size(ControlSize::Regular)
-            .label("Close")
-            .build(k)
-            .size(ui.spacing.dismiss, ui.spacing.dismiss)
-    });
-    // Beside the ×, which hangs out by 2 points.
-    let room = phantom_room(ui, data).width - ui.spacing.s6 - (ui.spacing.dismiss - 2.0);
-    let title = ui.text(Role::Title, data.title).cut(Cut::Wrap).room(room).line(TITLE_LINE).build().key(format!("{key}-title"));
-    let head = row()
-        .key("header")
-        .w_full()
-        .gap(ui.spacing.s6)
-        .items_start()
-        .child(col().grow(1.0).min_w(0.0).child(title))
-        .children(dismiss.map(|x| x.mt(-2.0).mr(-2.0)));
-    let panel = col()
-        .w_full()
-        .max_w(data.width.unwrap_or(WIDTH))
-        .padding(ui.spacing.s7)
-        .gap(ui.spacing.dialog_gap)
-        .child(head)
-        .child(parts.body)
-        .child(parts.buttons);
-    // Dark: a wash of the text's color over the raised surface, lifting it off the window.
-    let panel = match ui.colors.dialog_wash {
-        Some(wash) => panel.radius(k.radius.lg).fill(wash),
-        None => panel,
-    };
-    let panel = popover::raised(k, wiring.panel(panel), k.radius.lg);
-    let panel = match ui.colors.dialog_fill {
-        Some(fill) => panel.fill(fill),
-        None => panel,
-    };
-    let panel = panel.border(1.0, ui.colors.dialog_edge).token_motion(k.motion.overlay);
-    vec![el().key(format!("{key}-layer")).absolute(0.0, 0.0).w_full().h_full().padding(ui.spacing.s7).center().child(panel)]
-}
-
-fn phantom_scrim(ui: &Ui, data: &ScrimData) -> El {
-    let scrim = el().fill(ui.k.c.scrim);
-    match data.level {
-        Level::Dialog => scrim,
-        Level::Sheet => scrim.token_motion(ui.k.motion.overlay),
-    }
-}
-
-/// What a sheet keeps free under it.
-const SHEET_MARGIN: f32 = 20.0;
-
-fn phantom_sheet(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiring) -> Vec<El> {
-    let k = &ui.k;
-    let key = data.key;
-    let header = row()
-        .key("header")
-        .w_full()
-        .px(ui.spacing.s7)
-        .pt(ui.spacing.s7)
-        .pb(ui.spacing.s4)
-        .child(ui.text(Role::Title, data.title).line(16.0).build());
-    let panel = col()
-        .w_full()
-        .shrink()
-        .min_h(0.0)
-        .max_w(data.width.unwrap_or(WIDTH))
-        .radius(k.radius.md)
-        .fill(k.c.layer_01)
-        .box_shadow(rune::Shadow { spread: 0.5, color: k.c.border_base, ..Default::default() })
-        .child(header)
-        .child(parts.body)
-        .child(col().w_full().px(ui.spacing.s7).py(ui.spacing.s5).child(parts.buttons))
-        .token_motion(k.motion.overlay);
-    let layer = col()
-        .key(format!("{key}-layer"))
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
-        .px(ui.spacing.s7)
-        // Under the title band, so the traffic lights in it never sit on the sheet.
-        .pt(data.top)
-        .pb(SHEET_MARGIN)
-        .justify_center()
-        .items_center()
-        .child(wiring.panel(panel));
-    vec![layer]
-}
-
 #[cfg(test)]
 mod tests {
-    use rune::{Cx, Env, Runtime};
+    use rune::{Cx, Env, Runtime, col, el};
 
     use super::*;
     use crate::style::{Look, ThemeHalf, thieves::THIEVES};

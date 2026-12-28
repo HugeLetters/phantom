@@ -131,7 +131,7 @@ fn slot(place: Place) -> crate::ui::blocks::Button {
 fn kit_button<S: 'static>(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
     // rune-kit's text button draws no icon: an icon alone stays Phantom's.
     if b.icon.is_some() && b.label.is_empty() {
-        return crate::ui::button_phantom(ui, b, wiring);
+        return (crate::style::phantom::built(true).blocks.button)(ui, b, wiring);
     }
     let button = rune_kit::Button::new(b.label).disabled(b.flags.disabled).on_press(wiring.on_press::<S>());
     wiring.hand_over(button.build(ui.tokens()))

@@ -1003,9 +1003,6 @@ pub(crate) const ROW_PIC: f32 = NAME_LH + NAME_CHIPS + CHIP;
 pub(crate) const ROW_PAD: f32 = 4.0;
 const ROW_H: f32 = ROW_PIC + 2.0 * ROW_PAD;
 const ROW_MIN_W: f32 = 220.0;
-/// How opaque the accent is over a row with anything in use, and under the pointer.
-pub(super) const LIT: f32 = 0.16;
-pub(super) const LIT_OVER: f32 = 0.24;
 
 /// The kinds of image file the App icon's sheet takes as an icon.
 pub const IMAGES: [&str; 6] = ["png", "jpg", "jpeg", "icns", "tiff", "heic"];

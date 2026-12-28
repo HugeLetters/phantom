@@ -24,7 +24,8 @@ entries on the design desk.
 ## 1. Inventory
 
 Every visual element of today's app, by screen, with the code that draws it. Paths are under
-`gui/src/`.
+`gui/src/`. Where that's a slot's part in `ui/`, `ui/` holds its data and wiring, and Phantom's drawing is the file of
+the part's name in `style/phantom/` (a text field's is `field.rs`).
 
 ### Main window
 
@@ -533,7 +534,8 @@ use them. So the kit must not know Phantom: none of its crates, screens, paths o
 style's name. What it needs, Phantom hands in as plain data: a tooltip's words short and whole (`Said`), a notice's line as
 an element, and, as a window is set up, how to tell whether the app is in front and how the system is powered
 (`Locals::follow_front`, `follow_power`). A style draws with the kit and Rune alone.
-`scripts/check-style-seam.sh` holds both to it and lists what still reaches past.
+Phantom's own drawings are a style like any other, in `gui/src/style/phantom/`, a file per part.
+`scripts/check-style-seam.sh` holds both to it, with no exceptions.
 
 ### How a style implements the kit
 

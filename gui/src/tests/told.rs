@@ -103,7 +103,7 @@ fn a_style_is_told_the_sizes_a_place_keeps() {
 fn a_style_neednt_know_what_the_scrim_is_found_by() {
     static PLAIN: Altered = Altered(|b| {
         let scrim = |_: &Ui, _: &ScrimData| el().fill(Color::BLACK);
-        b.blocks.surface = Surface { scrim: Rc::new(scrim), ..Surface::phantom() };
+        b.blocks.surface = Surface { scrim: Rc::new(scrim), ..crate::style::phantom::built(true).blocks.surface };
     });
     for style in [&PHANTOM as &'static dyn Style, &PLAIN] {
         let rt = shown(main_window(scene(MAIN, "clash"), style));
@@ -165,7 +165,7 @@ fn a_popovers_tail_points_where_its_told() {
         };
         b.blocks.backdrop = Backdrop { draw: Rc::new(draw), ..own };
     }
-    static PLAIN: Altered = Altered(|b| moved(b, Backdrop::phantom()));
+    static PLAIN: Altered = Altered(|b| moved(b, crate::style::phantom::built(true).blocks.backdrop));
     static TORN: Altered = Altered(|b| moved(b, ThemeHalf::defaults(&THIEVES).build().blocks.backdrop));
     for (style, name) in [(&PLAIN as &'static dyn Style, "phantom"), (&TORN, "thieves")] {
         let picture = |by: f32| {
@@ -257,7 +257,7 @@ fn a_style_is_told_what_kind_of_a_list_a_highlight_is_in() {
 fn a_style_is_handed_the_palettes_parts() {
     thread_local!(static HEIGHTS: RefCell<Vec<Option<f32>>> = const { RefCell::new(Vec::new()) });
     static TURNED: Altered = Altered(|b| {
-        let own = Backdrop::phantom();
+        let own = crate::style::phantom::built(true).blocks.backdrop;
         let draw = own.draw.clone();
         let draw = move |ui: &Ui, d: &BackdropData, el: El| {
             if d.backing != Backing::Float(Float::Palette) {

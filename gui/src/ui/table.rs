@@ -11,9 +11,6 @@ use super::backdrop::Backing;
 use super::warning::Warns;
 use super::{Button, Cut, Icon, Role, Said, Text, Tone, Ui};
 
-/// How much of the toggle shows while it is disabled, as the kit's neutral button does.
-pub(super) const DISABLED: f32 = 0.5;
-
 /// The ids of the empty columns at a table's left and right ends ([`Ui::table`]): a screen's cell there is empty.
 pub const TABLE_ROOM: [&str; 2] = ["room-left", "room-right"];
 
@@ -110,7 +107,7 @@ impl Ui {
     }
 
     /// The kit's table style, with the look's row and header heights and cell padding.
-    pub(super) fn table_style(&self) -> TableStyle {
+    pub fn table_style(&self) -> TableStyle {
         let sp = &self.spacing;
         TableStyle { row_height: sp.row, header_height: sp.table_header, cell_pad: sp.cell_pad, ..TableStyle::from_kit(&self.k) }
     }

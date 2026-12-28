@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use rune::{Color, El, el};
+use rune::{Color, El};
 
 use super::Ui;
 
@@ -58,13 +58,4 @@ pub type DrawStatusDot = Rc<dyn Fn(&Ui, &StatusData) -> El>;
 pub struct StatusDot {
     pub draw: DrawStatusDot,
     pub width: f32,
-}
-
-impl StatusDot {
-    /// Phantom's: a small disc.
-    pub(super) fn phantom_dot() -> StatusDot {
-        const SIZE: f32 = 7.0;
-        let draw = |ui: &Ui, d: &StatusData| el().size(SIZE, SIZE).radius(SIZE / 2.0).fill(ui.tone_color(d.tone));
-        StatusDot { draw: Rc::new(draw), width: SIZE }
-    }
 }

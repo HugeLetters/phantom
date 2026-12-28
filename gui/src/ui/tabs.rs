@@ -4,8 +4,7 @@
 //! The tab bar is headless in Phantom: the screen gives its tabs, the one shown and what a pick
 //! does; the [`TabsWiring`] carries the behaviour (each tab's key, role, name and press, Tab
 //! reaching the shown tab, the arrows picking the one beside it); the look's `tab_bar` slot draws
-//! it all ([ADR 0016]). Phantom's own slot goes by what the bar is on: straight on the window it's
-//! rune-kit's `SegmentedControl`, on a panel its labels over an accent line.
+//! it all ([ADR 0016]).
 //!
 //! [ADR 0016]: ../../../docs/adr/0016-styles-build-input-blocks.md
 
@@ -13,10 +12,10 @@ use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use rune::{BoolHandler, El, Tx, TxHandler, el, row, text};
+use rune::{BoolHandler, El, Tx, TxHandler};
 use rune_kit::SegmentedControl;
 
-use super::{Ground, Shape, Ui, keyed};
+use super::{Ui, keyed};
 
 /// Which free room of the band, either side of the link field.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -181,38 +180,4 @@ impl Ui {
     pub fn band(&self, side: BandSide) -> El {
         (self.blocks.band)(self, side)
     }
-}
-
-/// Phantom's tab bar: straight on the window (Settings') rune-kit's segmented control; on a panel its labels, each a
-/// Highlight's tab shape, in the text color when shown, over an accent line, a hairline under them.
-pub(super) fn phantom_tab_bar(ui: &Ui, t: &TabsData, lead: Option<El>, wiring: &TabsWiring) -> El {
-    match ui.ground() {
-        Ground::Main => {
-            let labels: Vec<&str> = t.tabs.iter().map(|t| t.label.as_str()).collect();
-            let control = wiring.segmented(SegmentedControl::new(&labels, Some(t.selected)).label(t.label).fit());
-            row().center().child(wiring.hand_over(control.build(&ui.k)))
-        }
-        _ => {
-            let k = &ui.k;
-            let tabs = t.tabs.iter().enumerate().map(|(i, tab)| {
-                let on = i == t.selected;
-                let color = if on { k.c.text_base } else { k.c.text_muted };
-                let label = text(tab.label.clone()).font(k.ty.text_small_medium).color(color);
-                let lit = ui.highlight(tab.key.clone(), Shape::Tab).selected(on).on_select(wiring.pick(i)).build(|_| label).focus_ring(
-                    2.0,
-                    1.0,
-                    k.c.border_focus,
-                );
-                wiring.tab(i, lit)
-            });
-            let rule = el().key("rule").pin(Some(0.0), None, Some(0.0), Some(0.0)).h(1.0).fill(k.c.border_weak);
-            let bar = row().px(ui.spacing().s5).gap(ui.spacing.tabs_gap).child(rule).children(lead).children(tabs);
-            wiring.bar(bar)
-        }
-    }
-}
-
-/// Phantom puts nothing in the band's free room: it's only there to drag the window by.
-pub(super) fn phantom_band(_: &Ui, _: BandSide) -> El {
-    el()
 }

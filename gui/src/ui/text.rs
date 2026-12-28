@@ -5,14 +5,13 @@
 //! A style's block ([`TextSlot`]) sets it from that and the ground it's on ([`Ui::ground`]), and never
 //! learns which screen it's in. It draws a text and measures one, and a screen that lays something out
 //! by a text's size asks the same block ([`Text::width`]). What of a text there's room for is worked
-//! out here, by the block's own measure, so every style shortens alike. [`phantom`] is Phantom's own.
+//! out here, by the block's own measure, so every style shortens alike.
 
 use std::borrow::Cow;
 use std::rc::Rc;
 
-use rune::{Color, El, TextStyle, text};
+use rune::{Color, El, TextStyle};
 
-use super::ground::Ground;
 use super::{Tone, Ui};
 
 /// What a text is. A text a kit part draws as part of itself (a button's, a tab's, a menu's, a field's)
@@ -121,13 +120,6 @@ pub struct TextSlot {
     /// A column's title ([`Role::Column`]) is never cut for the sort mark beside it: its column is wide enough for both,
     /// and at a column's end it moves over the padding before it ([`Ui::column_width`]). Else it gives way to the mark.
     pub whole_titles: bool,
-}
-
-impl TextSlot {
-    /// Phantom's.
-    pub fn phantom() -> TextSlot {
-        TextSlot { draw: Rc::new(phantom), measure: Rc::new(phantom_measure), plain: Rc::new(phantom_plain), whole_titles: false }
-    }
 }
 
 /// A text to show or to measure: [`Ui::text`]'s builder.
@@ -306,60 +298,6 @@ pub fn tip(el: El, text: &str, words: &str) -> El {
         Some(at) => el.help_when_descendant_truncated(at, words, None),
         None => el.help_when_truncated(words),
     }
-}
-
-/// Phantom's text: one face, one ink.
-fn phantom(ui: &Ui, d: &TextData, shown: &str) -> El {
-    let Plain { font, ink } = phantom_plain(ui, d);
-    let set = |t: &str| match d.role {
-        // A figure's words are Phantom's own, its signs drawn; a name's are the person's.
-        Role::Value => ui.signed(t, font, ink),
-        _ => text(t.to_owned()).font(font).color(ink),
-    };
-    match d.cut {
-        Cut::Never => set(shown),
-        Cut::Wrap => set(shown).wrap(),
-        // Cut as it's laid out, so a column being dragged has no gap at its end.
-        Cut::End => set(d.text).truncate(),
-        // Cut again only where its box is narrower than the room it was given.
-        Cut::Middle | Cut::Path => set(shown).truncate_middle(),
-    }
-}
-
-fn phantom_measure(ui: &Ui, d: &TextData, shown: &str, wrap: Option<f32>) -> (f32, f32) {
-    let font = phantom_plain(ui, d).font;
-    match d.role {
-        Role::Value => super::signed_size(shown, font, wrap),
-        _ => rune::text::measure(shown, &[], font, wrap),
-    }
-}
-
-fn phantom_plain(ui: &Ui, d: &TextData) -> Plain {
-    let ty = &ui.k.ty;
-    // The palette's: a heading over a group, and a row's place and key.
-    if (d.role, d.size) == (Role::Detail, TextSize::Small) || (d.role == Role::Heading && ui.ground() == Ground::Raised) {
-        let font = ty.small_medium;
-        return Plain { font: d.line.map_or(font, |line| font.lh(line)), ink: ui.k.c.text_faint };
-    }
-    let font = match (d.role, d.size) {
-        (Role::Heading, TextSize::Large) => ty.body_medium,
-        (Role::Title | Role::Heading, _) => ty.ui_medium,
-        (Role::Text, TextSize::Large) => ty.ui,
-        (Role::Column, _) => ui.table_style().header_font,
-        (Role::Value, _) => match d.figures {
-            Figures::Free => ty.text_small,
-            Figures::Equal => ty.text_small.features("'tnum' 1"),
-            Figures::Column => ui.table_style().mono,
-        },
-        (Role::Name | Role::Text | Role::Detail | Role::Status, _) => ty.text_small,
-    };
-    let ink = match d.tone {
-        // Phantom's grey for quiet too. A `Detail` is quiet beside what it's the place of; the one a list is
-        // asking about isn't.
-        Tone::Normal if d.quiet || (d.role == Role::Detail && ui.ground() != Ground::Chosen) => ui.k.c.text_muted,
-        tone => ui.tone_color(tone),
-    };
-    Plain { font: d.line.map_or(font, |line| font.lh(line)), ink }
 }
 
 /// `text` with its end cut until `fits` says it does.
