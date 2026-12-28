@@ -2887,6 +2887,19 @@ async fn a_persons_cut_file_isnt_grown_after_a_delete_undone_and_a_restart() {
         .await;
 }
 
+/// #1649, found by this test: the torrent's own a.mkv cut short by hand, then a Delete and its undo. Rule 2: nothing
+/// Phantom does by itself fills it again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cut_then_an_undone_delete_leaves_the_file() {
+    let steps = vec![
+        Step::By(By::Put { file: 0, kind: CutEdit }),
+        Step::Do(Do::Delete),
+        Step::During(Do::Undo, By::Put { file: B, kind: Longer }),
+        Step::Settle,
+    ];
+    strictly(std::iter::repeat_n(Case { alone: false, start: Start::Half, peer: true, paused: false, before: None, steps }, WIDTH)).await;
+}
+
 /// #813, found by this test: a person's a.mkv put over the torrent's while it runs (replaced by hand),
 /// set Off, the rest downloaded; then a person's b.mkv put at its path during a Move, which goes
 /// back. b.mkv's note had followed it to whatever was at its path once the move was back, the
