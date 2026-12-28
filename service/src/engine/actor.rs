@@ -250,6 +250,10 @@ pub(super) enum Message {
     Kill(oneshot::Sender<()>),
 }
 
+/// How often the time torrents seeded is kept in the store while they do nothing else: what a crash takes off a seeding
+/// limit's time, at most. A stop, and any other change of a torrent, keeps it as it is then.
+const SEEDED_KEPT_EVERY: Duration = Duration::from_secs(60);
+
 /// A torrent that counts on its disk: its destination, and each file it's getting with its length.
 type Counted<'a> = (TorrentId, &'a AbsolutePath, Vec<(PathBuf, u64)>);
 
@@ -301,6 +305,8 @@ pub(super) struct Actor {
     watcher: Option<Watcher>,
     size_check_every: Duration,
     poll_every: Duration,
+    /// When the time each torrent seeded was last kept in the store; none: it's due.
+    pub(super) seeded_kept: Option<std::time::Instant>,
     /// Where Delete moves files.
     trash: Trash,
     /// Counted up as a stop goes: each turn of its loop.
@@ -624,6 +630,7 @@ impl Actor {
             watcher,
             size_check_every,
             poll_every,
+            seeded_kept: Some(std::time::Instant::now()),
             trash,
             progress,
             size_checks: 0,
@@ -1943,7 +1950,7 @@ impl Actor {
         self.seeding
     }
 
-    /// Keeps each torrent's seeding round in the store, with what it has
+    /// Keeps each torrent's seeding round in the store (one that only seeded on since, every [`SEEDED_KEPT_EVERY`]), with what it has
     /// of one it holds Ready ([`Torrent::keep_had`]). The notes of its files are kept as each look lands
     /// (`Actor::keep_seen`). In any other phase what it has is kept as the phase changes only: away or
     /// missing a file, what librqbit last said isn't what's had (#366).
@@ -1952,12 +1959,19 @@ impl Actor {
         if self.hooks.keeping_held {
             return;
         }
+        // Time goes by for every torrent that seeds: kept at each tick, it had the database written every 5 s, all
+        // day, for nothing else (#478).
+        let seeded_due = self.seeded_kept.is_none_or(|at| at.elapsed() >= SEEDED_KEPT_EVERY);
+        if seeded_due {
+            self.seeded_kept = Some(std::time::Instant::now());
+        }
         let mut changed = false;
         let ids: Vec<TorrentId> = self.torrents.keys().copied().collect();
         for id in ids {
             let torrent = self.torrents.get_mut(&id).expect("just listed");
-            if torrent.record.round != torrent.meter.round {
-                torrent.record.round = torrent.meter.round;
+            let (kept, now) = (torrent.record.round, torrent.meter.round);
+            if kept.uploaded != now.uploaded || (seeded_due && kept.seeded != now.seeded) {
+                torrent.record.round = now;
                 changed = true;
             }
             if torrent.lifecycle.phase == Phase::Ready && matches!(torrent.lib, lib::Lib::In(_)) {
@@ -3018,6 +3032,8 @@ impl Torrent {
 
     pub(super) fn kept(&self) -> super::store::Saved {
         let mut saved = self.record.saved();
+        // The store's may be a while behind ([`SEEDED_KEPT_EVERY`]).
+        saved.round = self.meter.round;
         saved.had = if self.lifecycle.phase.unchecked() { Vec::new() } else { progress(self) };
         saved
     }
