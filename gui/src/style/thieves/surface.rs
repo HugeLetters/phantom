@@ -562,14 +562,13 @@ fn scrim(ui: &Ui, data: &ScrimData) -> El {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ui::{Level, SurfacePlace};
+    use crate::ui::Level;
 
-    fn data(title: &str, window: (f32, f32), place: SurfacePlace) -> SurfaceData<'_> {
-        let sheet = place == SurfacePlace::Sheet;
+    fn data(title: &str, window: (f32, f32), level: Level) -> SurfaceData<'_> {
+        let sheet = level == Level::Sheet;
         SurfaceData {
             key: "t",
-            level: Level::Modal,
-            place,
+            level,
             window: Some(window),
             top: if sheet { 52.0 } else { 0.0 },
             width: sheet.then_some(760.0),
@@ -586,7 +585,7 @@ mod tests {
     /// their rim and what the opening overshoots inside the window.
     #[test]
     fn the_room_is_what_the_frame_leaves() {
-        for place in [SurfacePlace::Dialog, SurfacePlace::Sheet] {
+        for place in [Level::Dialog, Level::Sheet] {
             for win in [(640.0, 320.0), (640.0, 420.0), (960.0, 600.0), (1600.0, 1000.0)] {
                 for title in ["Open 12 files?", LONG] {
                     let d = data(title, win, place);
@@ -611,7 +610,7 @@ mod tests {
                             );
                         }
                         // A sheet has no ×, and its bar takes the width.
-                        if place == SurfacePlace::Dialog {
+                        if place == Level::Dialog {
                             let (bar, y) = frame.bar();
                             let bar = turned(&bar, -TILT, frame.bar_w / 2.0, frame.bar_h() / 2.0);
                             let end = bar.iter().map(|p| p[0]).fold(f32::MIN, f32::max);
@@ -638,14 +637,14 @@ mod tests {
     #[test]
     fn a_dialog_has_room_for_a_list_in_the_smallest_window() {
         for title in ["Move poster.jpg to", LONG] {
-            let room = room(&Ui::phantom(true), &data(title, (640.0, 320.0), SurfacePlace::Dialog));
+            let room = room(&Ui::phantom(true), &data(title, (640.0, 320.0), Level::Dialog));
             assert!(320.0 - room.taken >= 90.0, "{} left for the body under {title}", 320.0 - room.taken);
         }
     }
 
     #[test]
     fn a_long_title_keeps_to_two_lines_and_its_question() {
-        let mut d = data(LONG, (960.0, 600.0), SurfacePlace::Dialog);
+        let mut d = data(LONG, (960.0, 600.0), Level::Dialog);
         d.name_in_title = Some(0..LONG.find(" is already").unwrap());
         let t = Title::fit(&d, 418.0);
         assert!(t.h <= 2.0 * t.line + 1.0 && t.text.contains('…') && t.text.ends_with(" is already in Downloads"), "{}", t.text);
@@ -656,7 +655,7 @@ mod tests {
     #[test]
     fn a_name_is_cut_only_when_the_whole_title_takes_more_than_two_lines() {
         let title = "debian-13.7.0-amd64-netinst.iso is already in Clash";
-        let mut d = data(title, (960.0, 600.0), SurfacePlace::Dialog);
+        let mut d = data(title, (960.0, 600.0), Level::Dialog);
         d.name_in_title = Some(0..title.find(" is already").unwrap());
         let line = (SIZES[0] * 1.1).round();
         let mut whole = 0;
@@ -694,7 +693,7 @@ mod tests {
         for name in names {
             for (before, after) in kinds {
                 let title = format!("{before}{name}{after}");
-                let mut d = data(&title, (960.0, 600.0), SurfacePlace::Dialog);
+                let mut d = data(&title, (960.0, 600.0), Level::Dialog);
                 d.name_in_title = Some(before.len()..before.len() + name.len());
                 for w in (400..720).step_by(20) {
                     let w = w as f32;

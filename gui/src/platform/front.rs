@@ -46,6 +46,12 @@ impl Front {
         self.change(|s| s.windows[window as usize] = focused);
     }
 
+    /// [`Front::is`], once `window` has said whether it has the keys: what a window's local state asks.
+    pub fn is_with(&self, window: Which, focused: bool) -> bool {
+        self.window(window, focused);
+        self.is()
+    }
+
     /// The system says the app is active, or isn't.
     #[cfg(any(target_os = "macos", test))]
     fn app(&self, active: bool) {

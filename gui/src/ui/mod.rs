@@ -18,7 +18,6 @@ pub mod divider;
 pub mod either;
 mod empty;
 mod exit;
-mod file_lines;
 mod float;
 mod ground;
 pub mod highlight;
@@ -30,14 +29,12 @@ mod menu;
 mod notice;
 mod page_cut;
 mod palette;
-mod path;
 pub mod picture;
 mod popover;
 mod progress;
 mod scroll_fade;
-mod sentence;
 mod sheet;
-mod signs;
+pub mod signs;
 pub mod speed;
 mod status;
 pub mod surface;
@@ -68,7 +65,6 @@ pub use color_picker::{FIELD_HEIGHT, Pick, PopupParts};
 pub use dialog::{Asks, DialogButtons};
 pub use divider::DividerData;
 pub use either::{EitherData, EitherSlot, Which};
-pub use file_lines::FileLine;
 pub use float::Float;
 #[cfg(test)]
 pub use ground::inked;
@@ -86,32 +82,31 @@ pub use notice::NOTICES_REST;
 pub use notice::NoticeParts;
 pub use page_cut::{PageCut, PageCutData, PageRoom};
 pub use palette::{PaletteParts, PaletteRow};
-#[cfg(test)]
-pub(crate) use path::shown;
 pub use picture::{Art, PictureData, Pictured};
+pub use popover::Said;
 pub use progress::{Bar, Doing, ProgressData, percent};
 pub use scroll_fade::fading;
-pub use sentence::note_words;
 pub use sheet::{Fit, HEADER, Halves, HalvesOn, IMAGES, ListRowParts, titlebar};
 #[cfg(test)]
 pub(crate) use sheet::{NAME_LH, ROW_PAD, ROW_PIC};
 #[cfg(test)]
 pub(crate) use signs::has_sign;
-pub(crate) use signs::signed_size;
+pub use signs::signed_size;
 pub use speed::{SpeedData, Way};
 pub use status::{StatusData, StatusDot, Tone};
 #[cfg(test)]
-pub use surface::{Level, SurfacePlace};
+pub use surface::Level;
 pub use surface::{Room, ScrimData, Surface, SurfaceData, SurfaceParts, SurfaceWiring};
 pub use table::{Cell, TABLE_ROOM, Table, TableColumn};
 pub use tabs::BandSide;
 pub use tabs::{Tab, TabsData, TabsWiring};
-pub use text::{Cut, Role, Text, TextSlot, shorten_middle};
+pub use text::{Cut, Role, Text, TextSlot, shorten_middle, shorten_path, tip};
 pub use text::{Figures, Plain, TextData, TextSize};
 #[cfg(test)]
 pub(crate) use text_field::{BUILT as FIELDS_BUILT, FieldFlags, TYPING};
 pub use text_field::{Editor, FieldData};
 pub use toggle::{ToggleData, ToggleKind};
+pub use warning::Warns;
 pub use wiring::{ButtonWiring, EitherWiring, FieldWiring, ToggleWiring};
 
 #[derive(Clone)]

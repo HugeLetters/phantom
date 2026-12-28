@@ -257,7 +257,6 @@ pub fn icon(icon: Icon) -> &'static Drawing {
 
 #[cfg(test)]
 mod tests {
-    use machine::Every;
 
     use super::*;
     use crate::style::ThemeHalf;
@@ -274,7 +273,7 @@ mod tests {
     #[test]
     fn every_icon_is_cut_out_inside_its_box() {
         let (drawn, parents) = (ThemeHalf::defaults(&THIEVES).build().blocks, Ui::phantom(true));
-        for i in Icon::every() {
+        for &i in Icon::ALL {
             let drawing = drawn.icon(i);
             assert!(!std::ptr::eq(drawing, parents.icon(i)), "{i:?} is its parent's");
             let at = numbers(drawing);

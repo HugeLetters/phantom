@@ -33,7 +33,7 @@ use super::chip::{CHIP, CHIPS_APART};
 use super::either::{EitherOf, EitherOption};
 use super::ground::{Ground, marked};
 use super::page_cut::{BODY, PageRoom};
-use super::surface::{Acts, Level, SurfaceData, SurfaceParts, SurfacePlace};
+use super::surface::{Acts, Level, SurfaceData, SurfaceParts};
 use super::{Backing, Cut, Icon, Role, ToggleKind, Tone, Ui, WindowPlace};
 use crate::style::CardRows;
 
@@ -429,8 +429,7 @@ impl Ui {
     ) {
         let data = SurfaceData {
             key,
-            level: Level::Modal,
-            place: SurfacePlace::Sheet,
+            level: Level::Sheet,
             window,
             top: HEADER,
             width: Some(max_w),
@@ -780,7 +779,7 @@ impl Ui {
     }
 
     /// [`Ui::setting_row_in`] with its lines under the label already built: a note
-    /// ([`Ui::setting_note`]) or a path ([`Ui::path`]).
+    /// ([`Ui::setting_note`]) or a path.
     pub fn setting_row_under(&self, key: &str, label: &str, control: El, notes: Vec<El>, fit: Fit) -> El {
         let name = |cut: Cut| self.text(Role::Text, label).large().cut(cut).build();
         // Beside its control, a row's notes sit tight under its label and the control is centred

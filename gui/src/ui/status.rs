@@ -22,7 +22,7 @@ pub enum Tone {
 
 impl Ui {
     /// The color of text in `tone`.
-    pub(crate) fn tone_color(&self, tone: Tone) -> Color {
+    pub fn tone_color(&self, tone: Tone) -> Color {
         match tone {
             Tone::Normal => self.k.c.text_base,
             Tone::Muted => self.k.c.text_muted,

@@ -14,7 +14,7 @@ use proto::{Status, TorrentInfo};
 use rune::{Align, BoolHandler, Cursor, Drag, El, Live, Phase, PointerHandler, Tx, el, row};
 
 use super::row_motion::{self, Left};
-use super::{columns_menu, row_menu, saying_finer, space, speed, speed_finer, status_reason};
+use super::{columns_menu, row_menu, saying_finer, sentences, space, speed, speed_finer, status_reason};
 use crate::model::layout::{self, Column, Fitted};
 use crate::model::{Phantom, follow_selection, sort};
 use crate::ui::{Cell, Cut, Ground, HighlightBuilder, Role, Shape, TABLE_ROOM, Table, TableColumn, Text, Tone, Ui, Way};
@@ -73,7 +73,7 @@ fn declared(c: Column) -> TableColumn {
 
 /// A status's word that explains itself on hover: `why`.
 fn explained(ui: &Ui, word: &str, status: &Status, why: impl Into<display::Sentence>) -> El {
-    ui.helped(status_text(ui, word, status).cut(Cut::End).build().shrink().min_w(0.0), &why.into())
+    sentences::helped(ui, status_text(ui, word, status).cut(Cut::End).build().shrink().min_w(0.0), &why.into())
 }
 
 /// The toggle first, whatever the order: no column the person can move or hide.
@@ -274,7 +274,9 @@ fn layout_toggle(s: &Phantom, ui: &Ui, t: &TorrentInfo) -> El {
             }
         }
         // A press on it is taken, so it doesn't reach the row and select it.
-        _ => ui.row_toggle(key, pausing, strong, Some(&toggle_off_tip(t, &offer))).on_press_disabled(|_: &mut Phantom| {}),
+        _ => {
+            ui.row_toggle(key, pausing, strong, Some(&sentences::note(&toggle_off_tip(t, &offer)))).on_press_disabled(|_: &mut Phantom| {})
+        }
     };
     row().w_full().h_full().center().child(button.build())
 }

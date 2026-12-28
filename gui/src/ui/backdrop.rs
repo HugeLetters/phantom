@@ -14,7 +14,7 @@ use super::float::Float;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Backing {
     Window(WindowPlace),
-    /// The list or the details pane ([`Ui::panel`]).
+    /// One of the window's panels ([`Ui::panel`]).
     Panel(PanelPlace),
     /// A card of rows ([`Ui::card`]).
     Card,
@@ -46,11 +46,11 @@ pub enum WindowPlace {
     Settings,
 }
 
-/// Which of the main window's two panes a panel is. The details lie under the list, the divider between them.
+/// Where a panel lies by the divider: over it, or on its own; or under it, where it comes and goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PanelPlace {
-    List,
-    Details,
+    Above,
+    Below,
 }
 
 /// What a style draws a background from.

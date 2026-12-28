@@ -142,9 +142,9 @@ fn pane(place: PanelPlace, w: f32, h: f32) -> Paper {
     const DETAILS: u32 = 91;
     let tear = Edge::of(LIST, Side::Foot);
     let (seed, foot, top_edge, top, up_from) = match place {
-        PanelPlace::List => (LIST, tear, Edge::of(LIST, Side::Top), [-0.5, 3.5], None),
+        PanelPlace::Above => (LIST, tear, Edge::of(LIST, Side::Top), [-0.5, 3.5], None),
         // Its foot stays where it is while the gap is dragged.
-        PanelPlace::Details => (DETAILS, Edge::of(DETAILS, Side::Foot), Edge { against: true, ..tear }, [1.0; 2], Some(h)),
+        PanelPlace::Below => (DETAILS, Edge::of(DETAILS, Side::Foot), Edge { against: true, ..tear }, [1.0; 2], Some(h)),
     };
     Paper {
         ragged: RAGGED,
@@ -288,7 +288,7 @@ mod tests {
     use crate::style::{Look, ThemeHalf};
     use crate::ui::Locals;
 
-    const PLACES: [PanelPlace; 2] = [PanelPlace::List, PanelPlace::Details];
+    const PLACES: [PanelPlace; 2] = [PanelPlace::Above, PanelPlace::Below];
 
     /// The status bar's black starts as far in from its box's top however tall it is, and what it hides of the stars is
     /// all black.
@@ -404,7 +404,7 @@ mod tests {
         // The outline as seen from the point that stays put, without what's next to the other end.
         let kept = |place: PanelPlace, w: f32, h: f32, least: [f32; 2]| -> Vec<[f32; 2]> {
             let face = pane(place, w, h).outline().face;
-            let y = |y: f32| if place == PanelPlace::Details { h - y } else { y };
+            let y = |y: f32| if place == PanelPlace::Below { h - y } else { y };
             let seen = face.iter().map(|p| [p[0], y(p[1])]);
             // The side at the left, and the edge along it.
             seen.filter(|p| (p[0] < 0.0 && p[1] < least[1] - 9.0) || (p[1] < 9.0 && p[0] < least[0] - 9.0)).collect()
@@ -419,7 +419,7 @@ mod tests {
                 assert_eq!(now.len(), first.len(), "{place:?}, {w} by {h}");
                 for (a, b) in first.iter().zip(&now) {
                     // The list's top slants by 4 points over its width, so a wider one's bends rise a little.
-                    let rise = if place == PanelPlace::List && a[1] < 9.0 {
+                    let rise = if place == PanelPlace::Above && a[1] < 9.0 {
                         4.0 * a[0] * (1.0 / (least[0] + BLACK) - 1.0 / (w + BLACK))
                     } else {
                         0.0
@@ -445,7 +445,7 @@ mod tests {
             let cuts = s.cuts.clone();
             let draw = move |w: f32, h: f32| {
                 cuts.set(cuts.get() + 1);
-                sheet(&pane(PanelPlace::List, w, h).outline())
+                sheet(&pane(PanelPlace::Above, w, h).outline())
             };
             el().key("root").w_full().h_full().child(kept(&ui, "panel", draw))
         };

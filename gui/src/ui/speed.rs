@@ -21,7 +21,7 @@ pub struct SpeedData<'a> {
     pub way: Way,
     /// The figure with its unit; `None` while nothing goes that way.
     pub value: Option<&'a str>,
-    /// What it says on hover, more than the figure does ([`client::display::bytes_finer`]): always,
+    /// What it says on hover, more than the figure does: always,
     /// cut or whole. `None` where the figure is exact.
     pub finer: Option<&'a str>,
 }

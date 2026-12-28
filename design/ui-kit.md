@@ -50,13 +50,13 @@ Every visual element of today's app, by screen, with the code that draws it. Pat
 | Name, renamed in place | `ui/text.rs` `Ui::text` (Title); slot `Blocks::field` (`ui/text_field.rs`) | a file's folder is the field's `prefix`; Phantom's in a row: accent line under the text |
 | Files · Info tabs | slots `Blocks::tab`, `Blocks::tab_bar` (`ui/tabs.rs`) | underline in the accent |
 | Files list | `ui/table.rs` `table` | as the torrent list |
-| Info lines, paths | `ui/text.rs` (Detail, Value); `ui/path.rs` `path` | |
+| Info lines, paths | `ui/text.rs` (Detail, Value); `views/paths.rs` `path` | |
 | Empty list, unavailable | `ui/empty.rs` `empty_state`, `unavailable_state` | |
 | Status bar | `views/status_bar.rs`: `status_dot` slot, Text (Name, Value) | |
 | Newest notice's line | `ui/notice.rs` `notice_button`: drawn by hand, `k.interactive` | holds the count pill and › |
 | Count pill | `ui/notice.rs` `notice_pill` | `count_fill` per tone |
 | Notices popover | `ui/notice.rs` `notice_panel`: raised, tail, scrolls | |
-| Notice mark, line, list | `ui/notice.rs` `notice_mark`, `notice_title`, `notice_listing` | |
+| Notice mark, line, list | `ui/notice.rs` `notice_mark`; `views/notices.rs` `title`, `listing` | |
 | ×, ‹, › | `ui.button` with an icon, muted, small (`views/status_bar.rs`) | Phantom: rune-kit `IconButton` |
 | Undo, Show log, Try again | `ui/button.rs`, `.small()` | |
 | Help tooltips (`.help`) | `ui/popover.rs` `help_look`: Rune draws them, or `ui/hover_tip.rs` in a look that draws its own (`Backdrop::draws_tips`) | |
@@ -91,7 +91,7 @@ Every visual element of today's app, by screen, with the code that draws it. Pat
 | Dropdown | `ui/sheet.rs` `dropdown`: the Button with `opens` (Phantom: rune-kit `Select`'s trigger) | its list is a menu |
 | Color swatch, color popup | `ui/color_picker.rs` | sliders, hex field |
 | Hex / OKLCH switch | `ui/color_picker.rs` `space_switch`: drawn by hand | a third segmented control |
-| Path (default folder) | `ui/path.rs` | folder or drive glyph |
+| Path (default folder) | `views/paths.rs` | folder or drive glyph |
 | Look Preset rows, half chips | `ui/sheet.rs` `theme_row`, `ui/chip.rs` `half_chip`: the Button with a `picture` | in use (`selected`): Phantom outlines it in the accent |
 | Editor sheet, App icon sheet | `ui/sheet.rs` `over_sheet` | the Surface's panel, the window's scrim |
 | Halves (Light / Dark columns) | `ui/sheet.rs` `halves_*`, `half_heading` | |
@@ -181,7 +181,7 @@ ui.text(Role::Title, name).cut(Cut::Middle).room(room).build()
 | `Column` | a list's column's title; quiet but for the one the list is sorted by | the torrent list, the Files list (`Ui::table`) |
 | `Name` | a torrent's, an App icon's, the folder shown, the app's state | the torrent list, the App icon list, torrents to open, the folder browser's path bar, the status bar's "Connected" |
 | `Text` | the plain text of a list or a form; large: a setting's name | the Files list, the folder browser's rows, files to open, settings' rows, tooltips, a color picker's warnings |
-| `Detail` | what goes with something else; small: with an item of a dense list (the palette's places and keys) | paths (`Ui::path`), notes under settings, explanations in dialogs, captions, the Info tab, errors |
+| `Detail` | what goes with something else; small: with an item of a dense list (the palette's places and keys) | paths (`paths::path`), notes under settings, explanations in dialogs, captions, the Info tab, errors |
 | `Value` | a figure | sizes, peers, ETA, priority, zoom, item counts, the totals, a notice's place |
 | `Status` | what a torrent or a file is doing | the Status column; a file's "Too big", "Missing", "Doesn't match" |
 
@@ -358,7 +358,7 @@ The [Text part](#text-what-it-is-not-how-it-looks)'s eight kinds cover what scre
 |---|---|
 | The theme editor's group headers ("Text", "Surfaces") | medium and muted: no kind looks so |
 | A refusal under a theme editor's row | the danger foreground ink; the part's error tone is the danger icon's |
-| A [`Sentence`](../gui/src/ui/sentence.rs): notices' lines, the unavailable list's hint, an unreachable path's line | the names and paths in it are cut apart |
+| A [`Sentence`](../gui/src/views/sentences.rs): notices' lines, the unavailable list's hint, an unreachable path's line | the names and paths in it are cut apart |
 | The notices' count | a Mark |
 | The title Phantom Thieves' own Surface draws | the style's own |
 
@@ -530,7 +530,9 @@ dialog and popover renders draw Cancel and Show in Files as full slabs.
 Decided (the user, 2026-12-27, [#1552](https://github.com/HugeLetters/phantom/issues/1552)): the kit
 becomes a package of its own, and Phantom Thieves another on top, so that an app other than Phantom can
 use them. So the kit must not know Phantom: none of its crates, screens, paths or sentences, and no
-style's name. What it needs, Phantom hands in as plain data. A style draws with the kit and Rune alone.
+style's name. What it needs, Phantom hands in as plain data: a tooltip's words short and whole (`Said`), a notice's line as
+an element, and, as a window is set up, how to tell whether the app is in front and how the system is powered
+(`Locals::follow_front`, `follow_power`). A style draws with the kit and Rune alone.
 `scripts/check-style-seam.sh` holds both to it and lists what still reaches past.
 
 ### How a style implements the kit

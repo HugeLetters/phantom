@@ -418,12 +418,11 @@ finished dialog couldn't move its title.
 
 **What the slot gets.** Three things, each a function of the look:
 - **draw**, `Fn(&Ui, &SurfaceData, SurfaceParts, &SurfaceWiring) -> Vec<El>`: the surface's key, its
-  level (a dialog's so far), the window, the title's words and which of them are a file's name (what a
+  level (a dialog's or a sheet's), the window, the title's words and which of them are a file's name (what a
   style cuts when the title is too long), the width its content asks for if it does (a sheet's), whether it
   `closes` by a × of its own, the body and the buttons as the screen built them, and the padding at the
   body's sides (`body_pad`: a sheet's body clips what it scrolls, so it's wider than its content). It
-  returns the frame's elements, never the scrim. Which of Phantom's surfaces it is (`SurfacePlace`) is
-  for Phantom's own block alone;
+  returns the frame's elements, never the scrim;
 - **scrim**, `Fn(&Ui, &ScrimData) -> El`: what covers the window under every modal
   ([below](#the-layer-of-modals)), and how far along its leaving is;
 - **room**, `Fn(&Ui, &SurfaceData) -> Room`: how wide the body is, and how much of the window's height
@@ -463,7 +462,7 @@ and draws behind and around it. It takes no wiring.
   whose room is the style's `Spacing::menu_rule`. What it draws past the edges (a rim, a
   shadow) takes no layout room and no pointer.
 - A panel whose list draws past its edges says so (`bleeds`), and the slot doesn't clip it.
-- A panel says which of the two it is, the list or the details (`PanelPlace`), since a style may cut their facing
+- A panel says where it lies by the divider, above or below it (`PanelPlace`), since a style may cut their facing
   edges to match (Phantom Thieves' are one tear) or keep still the end that stays put in a resize.
 - The slot may draw over the content at an edge that cuts it: Phantom Thieves' panes have a bent foot, whose rim lies over the
   rows. The kit cuts the rows straight at the box, so such an edge wanders into the box and never out of it.

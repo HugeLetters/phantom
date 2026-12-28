@@ -5,7 +5,7 @@
 #
 #   a style (gui/src/style/<name>/, and standin.rs) may use std, rune, rune_kit, its own modules,
 #   crate::ui and crate::style. Refused: any other crate or module of gui, another style's name
-#   (Phantom's too), and SCRIM, CHIP, ROW_PIC, SurfacePlace, window_layout.
+#   (Phantom's too), and SCRIM, CHIP, ROW_PIC, window_layout.
 #   gui/src/ui/ may use std, rune, rune_kit, crate::ui and crate::style. Refused: any other crate or
 #   module of gui, and any style's name, inside an identifier too (phantom_dialog).
 #
@@ -34,17 +34,9 @@ ALLOWED = {
     "gui/src/ui/button.rs": {"phantom": "step 8"},
     "gui/src/ui/chip.rs": {"phantom": "step 8"},
     "gui/src/ui/divider.rs": {"phantom": "step 8"},
-    "gui/src/ui/empty.rs": {"client": "step 8"},
     "gui/src/ui/highlight.rs": {"phantom": "step 8"},
-    "gui/src/ui/icon.rs": {"machine": "step 8"},
-    "gui/src/ui/local.rs": {"crate::platform": "step 8", "crate::windows": "step 8"},
-    "gui/src/ui/menu.rs": {"client": "step 8"},
-    "gui/src/ui/notice.rs": {"client": "step 8", "crate::notice": "step 8"},
-    "gui/src/ui/path.rs": {"client": "step 8", "crate::platform": "step 8"},
     "gui/src/ui/picture.rs": {"phantom": "step 8"},
-    "gui/src/ui/popover.rs": {"client": "step 8"},
     "gui/src/ui/progress.rs": {"phantom": "step 8"},
-    "gui/src/ui/sentence.rs": {"client": "step 8", "crate::platform": "step 8"},
     "gui/src/ui/speed.rs": {"phantom": "step 8"},
     "gui/src/ui/status.rs": {"phantom_dot": "step 8"},
     "gui/src/ui/surface.rs": {
@@ -54,7 +46,6 @@ ALLOWED = {
         "phantom_scrim": "step 8",
         "phantom_sheet": "step 8",
     },
-    "gui/src/ui/table.rs": {"client": "step 8"},
     "gui/src/ui/tabs.rs": {"phantom_band": "step 8", "phantom_tab_bar": "step 8"},
     "gui/src/ui/text.rs": {"phantom": "step 8", "phantom_measure": "step 8", "phantom_plain": "step 8"},
     "gui/src/ui/text_field.rs": {"phantom": "step 8", "phantom_on": "step 8"},
@@ -62,7 +53,7 @@ ALLOWED = {
     "gui/src/ui/warning.rs": {"phantom": "step 8"},
 }
 
-STYLE_ITEMS = {"SCRIM", "CHIP", "ROW_PIC", "SurfacePlace", "window_layout"}
+STYLE_ITEMS = {"SCRIM", "CHIP", "ROW_PIC", "window_layout"}
 STYLE_NAME = re.compile(r"(?:^|_)(phantom|thieves|stand_?in)(?=_|$)")
 
 LEX = re.compile(

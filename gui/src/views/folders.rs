@@ -13,6 +13,7 @@ use client::display;
 use rune::{El, Key, KeyEvent, Mods, ScrollSpec, Tx, TxHandler, col, el, row};
 
 use super::clash::return_does;
+use super::sentences::note;
 use crate::model::Phantom;
 use crate::model::placing::{self, Folders};
 use crate::overlay::Overlay;
@@ -93,7 +94,7 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
         ui.tooltip_under("folders-new-note", "folders-new-field", display::name_problem(why), layer);
     }
     if let Some(why) = &f.refused {
-        ui.tooltip_below("folders-note", "folders-move", why.words(), layer);
+        ui.tooltip_below("folders-note", "folders-move", note(&why.words()), layer);
     }
 }
 

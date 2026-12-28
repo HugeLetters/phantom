@@ -584,7 +584,8 @@ fn a_dialogs_row_is_marked_from_left_of_its_first_letter() {
 /// The real lists: in the conflict dialog the file asked about has its first letter on the band, whichever it is.
 #[test]
 fn the_file_asked_about_lies_whole_on_its_band() {
-    use crate::ui::{Asks, FileLine};
+    use crate::ui::Asks;
+    use crate::views::file_lines::{FileLine, file_lines};
     struct List {
         ui: Ui,
         locals: Locals,
@@ -596,7 +597,7 @@ fn the_file_asked_about_lies_whole_on_its_band() {
         let path = std::path::Path::new("Planet Earth/S01E01.mkv");
         let lines = (0..8).map(|i| FileLine { path, below: path, current: i == s.current, answer: None });
         let asks = Asks { key: "asks", title: "?", name: None, window: Some((960.0, 600.0)) };
-        el().key("root").w_full().h_full().child(rune::col().w(484.0).child(ui.file_lines("all", lines, asks)).absolute(40.0, 10.0))
+        el().key("root").w_full().h_full().child(rune::col().w(484.0).child(file_lines(&ui, "all", lines, asks)).absolute(40.0, 10.0))
     };
     for current in 0..8 {
         let state = List { ui: ui(&THIEVES), locals: Locals::default(), current };
