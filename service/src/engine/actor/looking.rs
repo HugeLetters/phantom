@@ -298,10 +298,10 @@ impl Actor {
         let Some(torrent) = self.torrents.get_mut(&id).filter(|t| t.record.info.is_some()) else { return Asking::None };
         let destination = torrent.record.destination.clone();
         // Nothing here waits for its drive: whether the folder is there, the look says.
-        match drives::answers(&destination) {
-            Ok(()) => {}
-            Err(silent) if silent.unavailable() => return Asking::Away(Unavailable::CantOpen { path: destination }),
-            Err(_) => {
+        match drives::silent(&destination) {
+            None => {}
+            Some(silent) if silent.unavailable() => return Asking::Away(Unavailable::CantOpen { path: destination }),
+            Some(_) => {
                 #[cfg(test)]
                 self.skipped(id, landing::Skipped::Silent);
                 return Asking::None;
