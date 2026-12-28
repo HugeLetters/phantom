@@ -798,7 +798,7 @@ fn phantom_thieves_swatch_is_the_exact_color_and_its_picker_shows_the_keyboard()
     // 332 to 348, and both end at 180.
     let cyan = |d: &mut Desk, field: &str, [from, to]: [u32; 2]| {
         d.front(Which::Settings);
-        d.settings.update(|_, tx| tx.focus(&format!("customize-tile-dark-{field}"), true));
+        d.settings.update(|_, tx| tx.focus(format!("customize-tile-dark-{field}"), true));
         d.wait(1.0);
         let shot = d.settings.capture_subtree_pixels("customize-tile-dark-popup").expect("drawn on the CPU");
         let count = shot.with_rgba(|w, _, rgba| {
