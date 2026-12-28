@@ -158,6 +158,17 @@ pub fn unsettled(notes: &BTreeMap<usize, Note>) -> impl Iterator<Item = usize> +
     notes.iter().filter(|(_, n)| n.kept.is_none_or(|k| k.modified.is_none())).map(|(i, _)| *i)
 }
 
+/// The drive didn't say how `files` are as they were set Off: each whose note keeps no time keeps one no file has, so
+/// it's told as changed whatever is found there, and read (rule 6). A person may have changed it before it's seen again.
+pub fn unseen(notes: &mut BTreeMap<usize, Note>, files: &BTreeSet<usize>) {
+    // Not 1970 itself, which some drives say of every file.
+    let never = UNIX_EPOCH + Duration::from_nanos(1);
+    let untimed: BTreeSet<usize> = unsettled(notes).filter(|i| files.contains(i)).collect();
+    for (_, note) in notes.iter_mut().filter(|(i, _)| untimed.contains(i)) {
+        note.kept = Some(Kept { len: note.kept.map_or(0, |k| k.len), modified: Some(never) });
+    }
+}
+
 /// Rule 10 at a start: whether a file of the torrent is at its path that makes it a Check
 /// ([`differs_at_start`]): one noted (whether it gets it or not), or one it gets (`gets`), each with
 /// its path (`paths`, by index). Reads no bytes. One it gets that isn't there doesn't count: it's made
