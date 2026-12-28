@@ -117,9 +117,6 @@ pub struct TextSlot {
     pub draw: DrawText,
     pub measure: MeasureText,
     pub plain: PlainText,
-    /// A column's title ([`Role::Column`]) is never cut for the sort mark beside it: its column is wide enough for both,
-    /// and at a column's end it moves over the padding before it ([`Ui::column_width`]). Else it gives way to the mark.
-    pub whole_titles: bool,
 }
 
 /// A text to show or to measure: [`Ui::text`]'s builder.

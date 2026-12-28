@@ -17,10 +17,10 @@ use crate::model::layout::{
 use crate::service::{DiskChange, MemoryService};
 use crate::settings::{Stores, file};
 use crate::style::Style;
-use crate::style::ThemeHalf;
 use crate::style::phantom::PHANTOM;
 use crate::style::theme::Appearance;
 use crate::style::thieves::THIEVES;
+use crate::style::{Look, ThemeHalf};
 use crate::views::toolbar::{self, PLACEHOLDERS};
 use proto::{Content, File, Priority, Status, TorrentFailure, TorrentInfo, Unavailable};
 
@@ -186,11 +186,14 @@ proptest! {
 
     /// At any width the window can have and in any order, the columns shown are the start of the
     /// order (they hide from the right end), at least one; each is whole inside the list, Name has
-    /// at least its least, and a wider window shows every column a narrower one does.
+    /// at least its least (less what Peers' header adds to Peers' own width), and a wider window shows every column a
+    /// narrower one does.
     #[test]
     fn columns_hide_from_the_right_end_and_are_never_cut(a in 640.0f32..1600.0, b in 640.0f32..1600.0, order in order()) {
         let mut rt = app(listed());
         rt.state.prefs = WindowPrefs::unkept(Kept { order: order.clone(), ..Kept::default() });
+        let ui = Look::build(&ThemeHalf::defaults(&PHANTOM)).ui;
+        let least = NAME_MIN - (ui.header_width(Column::Peers.title()).ceil() - Column::Peers.width());
         let mut seen = Vec::new();
         for width in [a.min(b), a.max(b)] {
             resize(&mut rt, width, 540.0);
@@ -203,7 +206,7 @@ proptest! {
                 prop_assert!(r[0] >= list[0] - 0.5 && r[0] + r[2] <= list[0] + list[2] + 0.5, "{:?} whole at {}: {:?} in {:?}", c, width, r, list);
             }
             if let Some((_, name)) = cells.iter().find(|(c, _)| *c == Column::Name) {
-                prop_assert!(name[2] >= NAME_MIN - 0.5, "Name {} at {}", name[2], width);
+                prop_assert!(name[2] >= least - 0.5, "Name {} at {}", name[2], width);
             }
             seen.push(shown);
         }
