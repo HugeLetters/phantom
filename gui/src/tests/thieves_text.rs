@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use rune::{Color, Runtime};
+use rune::{Color, Family, Runtime, TextStyle};
 
 use super::asleep::Asleep;
 use super::grounds::{main_window, settings_window};
@@ -15,7 +15,7 @@ use crate::style::oklab::{contrast, encode};
 use crate::style::phantom::PHANTOM;
 use crate::style::setting::Rgb;
 use crate::style::theme::Appearance;
-use crate::style::thieves::{THIEVES, palette};
+use crate::style::thieves::{THIEVES, fonts, palette};
 use crate::style::{Look, ThemeHalf};
 use crate::ui::{Cut, Ground, Role, Tone, Ui};
 
@@ -480,7 +480,13 @@ fn phantoms<S: 'static>(rt: &mut Runtime<S>) -> Vec<String> {
     let shown = shown.filter(|e| e.key.as_deref() != Some("notice-count-text"));
     let own = |e: &&rune::ElementInfo| {
         let style = e.text_style.as_ref().expect("a text's style");
-        style.family.as_deref().is_none_or(|family| family == "Inter") || e.text_color.is_some_and(|ink| greys.contains(&ink))
+        // Rune names the face of a text's first letter. A Mac key's sign is Inter's whatever it's set in, as the style's
+        // faces have none: such a text's width tells what the rest of it is in.
+        let text = e.text.as_deref().unwrap_or_default();
+        let rounded = TextStyle::new(style.size, style.weight).family(Family::Named(fonts::ROUNDED));
+        let as_rounded = || (rune::text::measure(text, &[], rounded, None).0 - e.text_size.expect("measured")[0]).abs() < 0.1;
+        let key = text.starts_with(['⌘', '⇧', '⌥', '⌃', '⌫']) && as_rounded();
+        (!key && style.family.as_deref().is_none_or(|family| family == "Inter")) || e.text_color.is_some_and(|ink| greys.contains(&ink))
     };
     shown.filter(own).map(|e| format!("{:?}: {}", e.text.as_deref().unwrap_or_default(), tail(&e.path))).collect()
 }
