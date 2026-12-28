@@ -33,6 +33,8 @@ pub struct Spacing {
     /// much further out. 0: the lists lay out and clip as before it. Only a style that draws its
     /// own Highlight sets it: Phantom's would fill the room.
     pub list_bleed: f32,
+    /// The same room past a list on a dialog or a sheet, whose body has padding round it to draw in.
+    pub dialog_bleed: f32,
     /// The band's height, which the toolbar fills.
     pub toolbar: f32,
     /// The room between the toolbar and the list, for a style whose controls and panels draw past their boxes
@@ -168,6 +170,7 @@ impl Spacing {
             s7: 16.0,
             margin: 12.0,
             list_bleed: 0.0,
+            dialog_bleed: 0.0,
             toolbar: 40.0,
             under_toolbar: 0.0,
             row: 28.0,
@@ -237,7 +240,7 @@ mod tests {
     fn tokens_equal_todays_lengths() {
         let t = Spacing::phantom();
         assert_eq!([t.s1, t.s2, t.s3, t.s4, t.s5, t.s6, t.s7], [2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 16.0]);
-        assert_eq!((t.margin, t.toolbar, t.cell_pad, t.list_bleed, t.row_step), (12.0, 40.0, 10.0, 0.0, 0.0));
+        assert_eq!((t.margin, t.toolbar, t.cell_pad, t.list_bleed, t.dialog_bleed, t.row_step), (12.0, 40.0, 10.0, 0.0, 0.0, 0.0));
         assert_eq!((t.row, t.table_header), (layout::ROW, layout::TABLE_HEADER));
         assert_eq!((t.row, t.table_header), (28.0, 30.0));
         assert_eq!((t.status_line, t.divider), (20.0, layout::DIVIDER));

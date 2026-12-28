@@ -110,7 +110,7 @@ needs a taller band sets its `toolbar` height there, as Phantom Thieves does (50
 the list is one more (`under_toolbar`: Phantom 0, Phantom Thieves 4), so a style moves its controls away from the
 list's panel and the list stays. So is the room past a
 list's edges, where a highlight may draw (`list_bleed`: Phantom 0, Phantom Thieves 5, for the right end of a
-selected row's band): where it's 0, every list lays out and clips as before it existed.
+selected row's band; on a dialog `dialog_bleed`: 0, and 12): where it's 0, every list lays out and clips as before it existed.
 
 **A text field: the style frames Rune's editing, and never takes it over.** A boxed single-line
 field's slot gets the field's data (its key, placeholder, prefix, the height the screen gave it) and flags

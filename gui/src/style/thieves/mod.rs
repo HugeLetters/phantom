@@ -174,6 +174,7 @@ impl Style for Thieves {
                 under_toolbar: 4.0,
                 margin: 18.0,
                 list_bleed: backdrop::BLACK,
+                dialog_bleed: 12.0,
                 divider: 20.0,
                 foot: 10.0,
                 page_top: 12.0,

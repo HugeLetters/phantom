@@ -254,11 +254,10 @@ impl Ui {
     }
 
     /// How far past a list's left and right edges a highlight may draw here: the look's
-    /// [`crate::style::Spacing::list_bleed`], and on a dialog, which has more room round its body than a panel
-    /// round its list, 12 points. 0 where the look leaves none.
+    /// [`crate::style::Spacing::list_bleed`], and on a dialog its [`crate::style::Spacing::dialog_bleed`]. 0 where
+    /// the look leaves none.
     pub fn list_reach(&self) -> f32 {
-        let bleed = self.spacing.list_bleed;
-        if bleed > 0.0 && self.ground == Ground::Secondary { bleed.max(self.spacing.s6) } else { bleed }
+        if self.ground == Ground::Secondary { self.spacing.dialog_bleed } else { self.spacing.list_bleed }
     }
 
     /// `list`, a column of rows that clips them (a scroll viewport) and is as wide as its parent,

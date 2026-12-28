@@ -8,7 +8,8 @@ use super::settle;
 use crate::scenes::{MAIN, SETTINGS, Scene};
 use crate::style::phantom::PHANTOM;
 use crate::style::setting::{Setting, Values};
-use crate::style::{Built, Style};
+use crate::style::{Built, Look, Style, ThemeHalf};
+use crate::ui::Ground;
 
 /// Phantom, but for what it changes.
 pub(super) struct Altered(pub fn(&mut Built));
@@ -68,4 +69,15 @@ fn a_list_with_room_past_its_edges_keeps_its_headers_lines() {
     let room = header_lines(&ROOM);
     assert!(room.iter().zip(phantoms).all(|(n, of)| *n >= of), "{room:?} of {phantoms:?}");
     assert_eq!(header_lines(&UNLINED), [0; 2]);
+}
+
+/// How far a highlight may draw past a list's edges in a panel, and on a dialog.
+#[test]
+fn a_dialogs_list_has_the_room_a_style_leaves_there() {
+    static PANEL: Altered = Altered(|b| b.spacing.list_bleed = 4.0);
+    static DIALOG: Altered = Altered(|b| b.spacing.dialog_bleed = 9.0);
+    for (style, reach) in [(&PHANTOM as &'static dyn Style, [0.0; 2]), (&PANEL, [4.0, 0.0]), (&DIALOG, [0.0, 9.0])] {
+        let ui = Look::build(&ThemeHalf::defaults(style)).ui;
+        assert_eq!([Ground::Panel, Ground::Secondary].map(|ground| ui.on(ground).list_reach()), reach);
+    }
 }
