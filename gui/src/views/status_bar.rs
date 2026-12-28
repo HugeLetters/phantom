@@ -37,7 +37,9 @@ pub fn status_bar(s: &Phantom, ui: &Ui, width: f32, room: f32, layer: &mut Vec<E
             let port = s.service_settings.as_ref().map(|settings| settings.listening_on);
             let words = ui.text(Role::Name, line);
             let width = words.width();
-            (words.build().key("reach").help(display::hover(cause, port)), width)
+            let why = display::hover(cause, port);
+            ui.tip_signs(&why);
+            (words.build().key("reach").help(why), width)
         }
         None => {
             let words = ui.text(Role::Name, said).tone(if tone == Tone::Error { Tone::Error } else { Tone::Normal });

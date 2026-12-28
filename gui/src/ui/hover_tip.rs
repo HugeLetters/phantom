@@ -6,9 +6,10 @@
 //!
 //! Rune says a tooltip's words as one text, its keys among them. One that lists keys is given here
 //! ([`Ui::help_lines`], [`Ui::help_keyed`]), which keeps what it lists by those words, for the look to draw the keys.
+//! So is one whose signs are icons ([`Ui::tip_signs`]): the signs of any other stay letters, a person's names among them.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use rune::{El, col, row};
@@ -50,6 +51,8 @@ pub(super) struct Hovered {
     changed: Cell<bool>,
     /// What each tooltip built so far that lists keys lists, by all it says: as few as the app has such controls.
     keyed: RefCell<HashMap<String, Vec<KeyLine>>>,
+    /// The words of each tooltip built so far whose signs are icons.
+    signed: RefCell<HashSet<String>>,
 }
 
 #[derive(Clone, PartialEq)]
@@ -102,9 +105,20 @@ impl Ui {
         el.help(help)
     }
 
-    /// What the tooltip that reads `words` shows: its keys drawn, where it lists some and the look draws them.
+    /// Says that the signs in the tooltip that reads `words`, a sentence of Phantom's own, are icons
+    /// ([`Ui::signed`]) in a look that draws its own tooltips. Rune, in any other, has them as letters.
+    pub fn tip_signs(&self, words: &str) {
+        self.locals.hover().signed.borrow_mut().insert(words.to_owned());
+    }
+
+    /// What the tooltip that reads `words` shows: its keys drawn, where it lists some and the look draws them,
+    /// and its signs as icons, where it was said to have them ([`tip_signs`](Self::tip_signs)).
     fn tip_lines(&self, words: &str, lines: Option<&[KeyLine]>) -> El {
         let text = |words: &str| self.text(Role::Text, words).cut(Cut::Wrap).build();
+        if self.locals.hover().signed.borrow().contains(words) {
+            let face = self.text(Role::Text, words);
+            return self.signed(words, face.font(), face.ink()).wrap();
+        }
         let Some((lines, draw)) = lines.zip(self.blocks.keys.as_ref()) else { return text(words) };
         let line = |line: &KeyLine| {
             let keys = draw(self, &line.keys).key("keys");
@@ -112,11 +126,24 @@ impl Ui {
         };
         col().items_start().children(lines.iter().map(line).collect::<Vec<_>>())
     }
+    /// How much wider than Rune's box the tooltip that reads `words` is: an icon takes more room than the letter
+    /// Rune sized the box for.
+    fn signs_room(&self, words: &str) -> f32 {
+        if !self.locals.hover().signed.borrow().contains(words) {
+            return 0.0;
+        }
+        let font = self.text(Role::Text, words).font();
+        (super::signed_size(words, font, None).0 - rune::text::measure(words, &[], font, None).0).max(0.0).ceil()
+    }
+
     /// The tooltip that's open, over all that's on `layer`, in a look that draws its own.
     pub(super) fn hover_tip(&self, layer: &mut Vec<El>) {
         let hovered = self.locals.hover();
         hovered.ours.set(self.draws_tooltips());
         let Some(Open { words, at: [x, y, w, _] }) = hovered.open.borrow().clone().filter(|_| self.draws_tooltips()) else { return };
+        // Wider about the same middle: the window's edge has [`ROOM`] to spare.
+        let more = self.signs_room(&words);
+        let (x, w) = (x - more / 2.0, w + more);
         let key = format!("hover-tip-{}", hovered.count.get());
         let lines = hovered.keyed.borrow().get(&words).cloned();
         let body = |ui: &Ui| ui.tip_body("hover-tip", ui.tip_lines(&words, lines.as_deref()), w);
