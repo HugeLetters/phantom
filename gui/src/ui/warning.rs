@@ -39,6 +39,6 @@ impl Ui {
 }
 
 /// Phantom's: the look's icon in its warning color.
-pub fn phantom(ui: &Ui, d: &WarningData) -> El {
+pub(super) fn phantom(ui: &Ui, d: &WarningData) -> El {
     icon(ui.icon(Icon::Warning), d.size).color(ui.tone_color(Tone::Warning)).key(d.key.to_owned())
 }

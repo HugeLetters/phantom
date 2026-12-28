@@ -26,9 +26,7 @@ import os, re, subprocess, sys
 ALLOWED = {
     "gui/src/style/thieves/float.rs": {"window_layout": "B5"},
     "gui/src/style/thieves/progress.rs": {"proto": "A5"},
-    "gui/src/style/thieves/speed.rs": {"phantom": "A6"},
     "gui/src/style/thieves/tabs.rs": {"Place": "B4"},
-    "gui/src/style/thieves/warning.rs": {"phantom": "A6"},
     "gui/src/ui/backdrop.rs": {"phantom": "step 8"},
     "gui/src/ui/blocks.rs": {
         "phantom": "step 8",

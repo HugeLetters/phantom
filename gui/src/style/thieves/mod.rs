@@ -136,7 +136,7 @@ impl Style for Thieves {
                 either: Some(two_words::either()),
                 highlight: Rc::new(highlight::highlight),
                 progress_bar: Rc::new(progress::bar),
-                speed: Rc::new(speed::speed),
+                speed: speed::block(parent.blocks.speed.clone()),
                 tab_bar: Rc::new(tabs::tab_bar),
                 surface: surface::block(),
                 text: text::block(),
@@ -146,7 +146,7 @@ impl Style for Thieves {
                 picture: Rc::new(picture::picture),
                 keys: Some(Rc::new(button::key_chips)),
                 status_dot: ghost::block(),
-                warning_sign: Rc::new(warning::sign),
+                warning_sign: warning::block(parent.blocks.warning_sign.clone()),
                 ..parent.blocks
             },
             grounds: Grounds {

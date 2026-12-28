@@ -44,7 +44,7 @@ impl Ui {
 }
 
 /// Phantom's: a figure like any other in its column.
-pub fn phantom(ui: &Ui, d: &SpeedData) -> El {
+pub(super) fn phantom(ui: &Ui, d: &SpeedData) -> El {
     let figure = ui.text(Role::Value, d.words()).column().in_cell();
     match d.finer {
         Some(finer) => figure.help(finer),

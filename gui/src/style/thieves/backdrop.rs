@@ -33,7 +33,7 @@ const TORN: [f32; 2] = [8.0, 4.0];
 /// How tall the status bar's black is at least.
 const FOOT: f32 = 31.0;
 
-/// The Backdrop's slot ([`crate::ui::blocks::BlockOverrides::backdrop`]).
+/// The Backdrop's slot ([`crate::ui::blocks::Blocks::backdrop`]).
 pub fn backdrop(ui: &Ui, d: &BackdropData, el: El) -> El {
     match d.backing {
         // The black under all of it is the black shard; the rest of the poster covers the stars that reach past it.

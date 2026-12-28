@@ -131,7 +131,7 @@ fn a_slot_draws_as_its_parent_does_down_to_the_apps() {
     assert_eq!(ui.spacing().s1, 3.0);
     let called = |value| {
         CALLED.take();
-        ui.speed("1", crate::ui::Way::Down, value);
+        ui.speed("1", crate::ui::Way::Down, value, None);
         CALLED.take()
     };
     assert_eq!(called(Some("1 MiB/s")), ["style"]);
