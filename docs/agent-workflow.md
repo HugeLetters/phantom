@@ -106,13 +106,15 @@
       master next to another one, as #825 and #827 did), and squash-merges with the head pinned.
       A conflict means rebase. A known flake gets one rerun
       (`gh run rerun --failed`); a second failure is real, or goes to its flake issue with the log.
-      Don't merge on a red macOS job: a failure there is a failure. If it gets no runner (cancelled
-      with no steps run), `scripts/land.sh` merges a PR that touches only the interface or docs, and
-      nothing made for the Mac (`scripts/without-mac.sh`), without it: the Linux job ran the same
-      tests, and master's CI runs them on a Mac after the merge. Any other PR waits: rerun the job
-      until it gets a runner. A run on our own Mac doesn't count for the merge.
-   3. *Master CI:* after every merge the same workflow runs the long runs again. A failure
-      reaches the desk through the existing automation. Run a long run locally only to reproduce
+      A PR that touches only the interface or docs, and nothing made for the Mac
+      (`scripts/without-mac.sh`), skips the macOS job (the user, 2026-12-27): the Linux job runs the
+      same tests, and master's CI runs them on a Mac after the merge. Any other PR waits for it: don't
+      merge on a red macOS job, and if it gets no runner (cancelled with no steps run), rerun it until
+      it does. A run on our own Mac doesn't count for the merge.
+   3. *Master CI:* after every merge the same workflow runs everything again. Of the macOS jobs still
+      waiting for a runner only the newest is kept, so an older run reads "cancelled", and a Mac-only
+      failure may come from any merge since the last run that finished. Install a build only from a
+      commit whose macOS tests passed on master. A failure reaches the desk through the existing automation. Run a long run locally only to reproduce
       a CI failure, with its seed (`PROPTEST_CASES` as in CI).
 
    `lifecycle`, `undo`, `settings_changes` and `machine` deny `clippy::wildcard_enum_match_arm`, so a `decide` stays one
