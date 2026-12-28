@@ -25,7 +25,8 @@
 //!   inside the folder: it takes notify's raw events, with no cache of file ids (which walks the
 //!   whole tree to pair the two halves of a rename), as only the paths matter here. A thread of
 //!   its own sleeps until an event comes, then [`DEBOUNCE`] after the first of a batch reports
-//!   them all: nothing wakes while no event is pending (#930).
+//!   them all: nothing wakes while no event is pending (#930). If macOS or Linux says it lost events,
+//!   it reports every folder it watches too, so every torrent's files there are looked at (#478).
 //!   The actor also size-checks every torrent every few seconds, for what the watcher misses (a file
 //!   cut short, or a destination that couldn't be watched).
 //! - At start each torrent's files are looked at from its record before it's added to librqbit,
@@ -108,14 +109,6 @@ impl Destination {
 #[track_caller]
 pub fn unavailable(destination: &AbsolutePath) -> Option<Unavailable> {
     sight(destination).unwrap_or_else(|_| Some(Unavailable::CantOpen { path: destination.to_owned() }))
-}
-
-/// The cheapest question to a destination's drive: one `stat` of the folder, its answer thrown
-/// away. Asked on the drive's own thread ([`drives::ask`](super::drives::ask)), it finds a drive that
-/// has stopped answering without opening anything.
-pub fn feel(destination: &AbsolutePath) {
-    super::drives::wait_if_silenced(destination);
-    let _ = std::fs::metadata(destination);
 }
 
 /// [`unavailable`], or that its drive is [`Silent`](super::drives::Silent): asked on the drive's own
@@ -736,7 +729,7 @@ pub struct Watcher {
     #[cfg(test)]
     pub gate: Arc<Gate>,
     /// What the thread has started watching, as [`Watching::folders`].
-    #[cfg(all(test, not(target_os = "macos")))]
+    #[cfg(test)]
     folders: Arc<Mutex<BTreeMap<PathBuf, PathBuf>>>,
     /// Every path an event came for, of any kind [`matters`] gathers, after the watcher reported what went (so a test
     /// that sees a path here knows what the watcher reported before it has been sent on).
@@ -864,13 +857,14 @@ struct Watching {
 
 impl Watcher {
     /// `changed` gets the paths removed or renamed under the watched folders, on its reporter
-    /// thread.
+    /// thread; and every watched folder, once for the batch, if the system lost events. It may block: what
+    /// comes meanwhile is the next batch.
     pub fn start(changed: impl Fn(Vec<PathBuf>) + Send + 'static) -> Result<Self> {
         let watching = Arc::new(Mutex::new(BTreeMap::<PathBuf, PathBuf>::new()));
         let own = Arc::new(Mutex::new(BTreeSet::<PathBuf>::new()));
         let wanted = Arc::<Wanted>::default();
         let (roots, own_folders, pokes) = (watching.clone(), own.clone(), wanted.clone());
-        #[cfg(all(test, not(target_os = "macos")))]
+        #[cfg(test)]
         let started = watching.clone();
         #[cfg(test)]
         let heard = Arc::<Mutex<Vec<PathBuf>>>::default();
@@ -884,7 +878,10 @@ impl Watcher {
                     Err(e) => warn!(error = %e, "file watcher"),
                 }
             }
+            let lost = events.iter().any(Event::need_rescan);
             let roots = roots.lock().unwrap();
+            // The system lost events, and may not say where: any file in a watched folder may have changed.
+            let everywhere = if lost { roots.values().cloned().collect() } else { Vec::new() };
             // Back to the paths as the engine knows them, by the deepest watched folder.
             let as_watched = |path: PathBuf| {
                 let deepest = roots.iter().filter(|(real, _)| path.starts_with(real)).max_by_key(|(real, _)| real.as_os_str().len());
@@ -906,13 +903,14 @@ impl Watcher {
                 .collect();
             drop(roots);
             let own = own_folders.lock().unwrap();
-            if events.iter().any(|(_, p)| own.contains(p)) {
+            if lost || events.iter().any(|(_, p)| own.contains(p)) {
                 pokes.again();
             }
             drop(own);
             #[cfg(test)]
             let all: Vec<PathBuf> = events.iter().map(|(_, p)| p.clone()).collect();
-            let paths: Vec<PathBuf> = events.into_iter().filter(|(goes, _)| *goes).map(|(_, p)| p).collect();
+            let mut paths: Vec<PathBuf> = events.into_iter().filter(|(goes, _)| *goes).map(|(_, p)| p).collect();
+            paths.extend(everywhere);
             if !paths.is_empty() {
                 changed(paths);
             }
@@ -960,7 +958,7 @@ impl Watcher {
             wanted,
             #[cfg(test)]
             gate,
-            #[cfg(all(test, not(target_os = "macos")))]
+            #[cfg(test)]
             folders: started,
             #[cfg(test)]
             heard,
@@ -981,6 +979,12 @@ impl Watcher {
     #[cfg(all(test, not(target_os = "macos")))]
     pub fn watched(&self) -> BTreeSet<PathBuf> {
         self.folders.lock().unwrap().values().cloned().collect()
+    }
+
+    /// As if the system said it lost events.
+    #[cfg(test)]
+    pub fn lose_events(&self) {
+        self.gathered.push(Ok(Event::new(EventKind::Other).set_flag(notify::event::Flag::Rescan)));
     }
 
     /// Whether an event has come for `path`, of any kind.
@@ -1153,6 +1157,35 @@ mod tests {
         reporter.join().unwrap();
         assert!(batches.try_recv().is_err(), "none after the watcher closes");
         assert_eq!([together, alone], [2, 1]);
+    }
+
+    /// Events lost (macOS names a folder, Linux none) are reported as every watched folder, once for a burst.
+    #[test]
+    fn lost_events_are_reported_as_every_watched_folder_once() {
+        let dirs = [tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap()];
+        let folders: BTreeSet<PathBuf> = dirs.iter().map(|dir| dir.path().to_owned()).collect();
+        let (reported, reports) = std::sync::mpsc::channel();
+        let watcher = Watcher::start(move |paths| reported.send(paths).unwrap()).unwrap();
+        watcher.watch(folders.iter().map(|folder| (folder.clone(), Depth::OneLevel)).collect());
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        while watcher.folders.lock().unwrap().len() < folders.len() {
+            assert!(std::time::Instant::now() < deadline, "never watched");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let lost = || Event::new(EventKind::Other).set_flag(notify::event::Flag::Rescan);
+        {
+            // One batch, whatever the machine does between.
+            let mut batch = watcher.gathered.batch.lock().unwrap();
+            batch.since = Some(std::time::Instant::now());
+            batch.events.extend([Ok(lost()), Ok(lost()), Ok(lost().add_path(dirs[0].path().to_owned()))]);
+            watcher.gathered.arrived.notify_all();
+        }
+        let first = reports.recv_timeout(Duration::from_secs(20)).expect("nothing was reported");
+        assert_eq!(first.into_iter().collect::<BTreeSet<_>>(), folders);
+        // A later batch's report is the next there is.
+        let gone = dirs[1].path().join("gone");
+        watcher.gathered.push(Ok(Event::new(EventKind::Remove(notify::event::RemoveKind::File)).add_path(gone.clone())));
+        assert_eq!(reports.recv_timeout(Duration::from_secs(20)).unwrap(), [gone]);
     }
 
     /// Reads, closes and (off macOS) writes arm nothing; what can mean a path went does.

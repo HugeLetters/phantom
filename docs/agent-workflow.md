@@ -70,6 +70,7 @@
       | --- | --- |
       | a style (`gui/src/style/`) | `cargo nextest run --workspace --bin phantom-gui -E 'test(/thieves\|wired\|highlight\|style/)'` |
       | a view | `cargo nextest run --workspace --bin phantom-gui -E 'test(/<screen>/)'`, e.g. `space`, `moving`; for `settings` and `files`, which `gui/tests/` tests too, `--workspace -E 'package(gui) and test(/<screen>/)'` |
+      | the shared UI parts (`kit/`) | `cargo nextest run --workspace -E 'package(kit) or package(gui)'` |
       | the GUI's model (`gui/src/model*`) | `cargo nextest run -p gui` |
       | the service | `cargo nextest run -p service` |
       | a shared crate (`lifecycle`, `proto`, …) | `cargo nextest run --workspace -E 'rdeps(<crate>)'` |
@@ -99,7 +100,7 @@
       covers: `lifecycle/`, `undo/`, `settings_changes/` or `cases/` for both, `service/src/engine/`
       for the engine's, `gui/src/model` or `gui/src/tests/generated.rs` for the GUI's, and the part's
       `proptest-regressions/`; otherwise it passes at once. A PR that touches only `gui/`, `design/`,
-      `docs/` or `*.md` runs gui's tests alone, or none (`scripts/ci-scope.sh`); master runs everything.
+      `docs/` or `*.md` runs gui's and kit's tests alone, or none (`scripts/ci-scope.sh`); master runs everything.
       `master` is protected: merge only on green, and only through `scripts/land.sh <pr>`,
       never `gh pr merge` or the merge API directly. It merges the PR onto the newest master in a
       scratch worktree, checks and clippies that merge (a PR green on its own base can still break
@@ -108,7 +109,10 @@
       (`gh run rerun --failed`); a second failure is real, or goes to its flake issue with the log.
       A PR that touches only the interface or docs, and nothing made for the Mac
       (`scripts/without-mac.sh`), skips the macOS job (the user, 2026-12-27): the Linux job runs the
-      same tests, and master's CI runs them on a Mac after the merge. Any other PR waits for it: don't
+      same tests, and master's CI runs them on a Mac after the merge. Before such a PR
+      merges, run the tests it adds or edits once on our own Mac, by name (`PHANTOM_HEAVY_WHERE=mac
+      scripts/heavy.sh 1800 cargo nextest run -p gui -E 'test(name)'`), and say so in the PR (the user, 2026-12-28:
+      #1623's test failed only on a Mac, and nobody saw it for hours). Any other PR waits for it: don't
       merge on a red macOS job, and if it gets no runner (cancelled with no steps run), rerun it until
       it does. A run on our own Mac doesn't count for the merge.
    3. *Master CI:* after every merge the same workflow runs everything again. Of the macOS jobs still

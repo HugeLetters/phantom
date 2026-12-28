@@ -882,3 +882,31 @@ fn the_palette_offers_restore_defaults_over_customize_where_there_is_something_t
     color_both(&mut d);
     assert_eq!(restore(&d), [Command::Sheet(OnSheet::Restore(Side::Both))], "one icon in both halves: one entry");
 }
+
+/// The picker's hex field shows a whole code on a wide-color screen and on an sRGB one, whose picker has no switch
+/// beside it: buttons that leave it no room go on a row of their own, and Phantom's stay beside it.
+#[test]
+fn the_pickers_field_shows_a_whole_code() {
+    use super::super::grounds::settings_window;
+    use crate::style::thieves::THIEVES;
+    use crate::style::{AppStyle, phantom::PHANTOM};
+    let cases: [(&'static dyn AppStyle, &str, bool); 4] = [
+        (&PHANTOM, "settings-customize-p3-picker", true),
+        (&PHANTOM, "settings-customize-p3-picker-srgb-screen", false),
+        (&THIEVES, "settings-customize-p3-picker", true),
+        (&THIEVES, "settings-customize-p3-picker-srgb-screen", true),
+    ];
+    for (style, name, below) in cases {
+        let at = format!("{} in {name}", style.name());
+        let (_, set) = crate::scenes::SETTINGS.iter().find(|(scene, _)| *scene == name).expect("the scene");
+        let mut rt = settings_window(*set, style);
+        wait(&mut rt, 1.0);
+        let elements = rt.elements();
+        let code = elements.iter().find(|e| !e.exiting && e.text.as_deref().is_some_and(|t| t.starts_with('#') && t.len() == 7));
+        let code = code.unwrap_or_else(|| panic!("{at}: no code"));
+        let needs = code.text_size.expect("measured")[0];
+        assert!(code.visible[2] >= needs - 0.5, "{at}: {} of {needs} shown", code.visible[2]);
+        let button = super::super::generated::rect_of(&rt, "customize-tile-light-original").expect("Original");
+        assert_eq!(button[1] >= code.rect[1] + code.rect[3], below, "{at}: Original at {button:?}, the code at {:?}", code.rect);
+    }
+}

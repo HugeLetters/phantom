@@ -827,7 +827,7 @@ fn style_control(
                         .map(|(i, w)| (w.to_owned(), Tone::Warning, format!("{control_key}-warning-{i}")));
                     let lines = warnings.collect();
                     let most = half.resolved.room(key).into_iter().map(str::to_owned).collect();
-                    PopupParts { field, switch, button, button_below: false, lines, most }
+                    PopupParts { field, switch, button, lines, most }
                 };
                 ui.color_popup(
                     &control_key,
@@ -1157,6 +1157,7 @@ fn icon_sheet(
     let content = |ui: &Ui| {
         let pairs = manifest.pairs().iter().enumerate().map(|(i, pair)| {
             let help = display::settings::use_icon_pair(&name(&pair.light), &name(&pair.dark));
+            ui.tip_signs(&help);
             let in_use = pair_in_use(icon, i);
             let key = format!("icon-pair-{i}");
             let tile = ui.list_row(

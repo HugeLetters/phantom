@@ -61,8 +61,10 @@ async fn a_made_file_deleted_as_its_torrent_is_added_back_is_missing() {
         wait_for(&engine, id, Status::MissingFiles).await;
         engine.command(id, TorrentCommand::Check).await.unwrap();
         wait_for(&engine, id, Status::Downloading).await;
-        let made = engine.inspect(move |a| a.torrents[&id].record.notes.get(&c).map(|n| n.why)).await;
-        assert_eq!(made, Some(super::super::notes::Why::Made), "made by the grant");
+        let made = move |a: &super::super::actor::Actor| {
+            a.torrents[&id].record.notes.get(&c).map(|n| n.why) == Some(super::super::notes::Why::Made)
+        };
+        until_actor(&engine, "made by the grant", made).await;
         match back {
             AddedBy::Move => {
                 armed.store(true, Ordering::SeqCst);

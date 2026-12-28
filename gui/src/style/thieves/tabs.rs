@@ -15,7 +15,7 @@ use super::backdrop::under;
 use super::palette::{black, paper};
 use super::shapes::{inflate, moved, noise};
 
-use crate::ui::{Ground, Role, Shape, TabsData, TabsWiring, Ui};
+use kit::{Ground, Role, Shape, TabsData, TabsWiring, Ui};
 
 /// How tall a plate is.
 const PLATE: f32 = 28.0;
@@ -24,7 +24,7 @@ const PLATE_PAD: f32 = 13.5;
 /// The edge round the plates: how far its off-white, and the black round that, reach.
 const RIM: [f32; 2] = [2.2, 4.6];
 
-/// The tab bar's slot ([`crate::ui::blocks::TabBar`]).
+/// The tab bar's slot ([`kit::blocks::TabBar`]).
 pub fn tab_bar(ui: &Ui, t: &TabsData, lead: Option<El>, wiring: &TabsWiring) -> El {
     if ui.ground() == Ground::Main {
         return plates(ui, t, lead, wiring);

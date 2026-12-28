@@ -24,7 +24,7 @@ use rune::{Color as Paint, El, Family, LineCap, Shape, Spring, TextStyle, canvas
 use super::fonts;
 use super::palette::{black, cyan, deep_red, frozen, off_frozen, off_text, paper, red, unknown_number};
 use super::shapes::{circle, clip_convex, clip_segment, inside, moved, noise};
-use crate::ui::{Bar, Doing, Ground, ProgressData, Ui, percent};
+use kit::{Bar, Doing, Ground, ProgressData, Ui, percent};
 
 /// How long a change of status takes, in seconds: half to close, half to open.
 pub const SHUTTER: f64 = 0.32;
@@ -165,7 +165,7 @@ impl Shutter {
     }
 }
 
-/// The progress bar's slot ([`crate::ui::blocks::ProgressBar`]).
+/// The progress bar's slot ([`kit::blocks::ProgressBar`]).
 pub fn bar(ui: &Ui, d: &ProgressData) -> El {
     let new = drawing(d.doing, d.bar, ui.is_off());
     let shutter = ui.local::<Shutter>(d.key);
@@ -454,10 +454,13 @@ fn patterned(d: Drawing, p: f32, t: f64, mut sh: Shape, quad: &[[f32; 2]], w: f3
             }
             // The stripes, short of its tip.
             let clip = arrow(6.0);
+            let inner = between(&clip, h);
             let pitch = 9.0;
             let mut x = -20.0 - h + gone(t, 26.0, pitch);
             while x < w + 10.0 && clip.len() >= 3 {
-                if let Some((a, b)) = clip_segment([x, h], [x + h, 0.0], &clip) {
+                let (a, b) = ([x, h], [x + h, 0.0]);
+                let whole = inner[0] <= x && x + h <= inner[1];
+                if let Some((a, b)) = if whole { Some((a, b)) } else { clip_segment(a, b, &clip) } {
                     sh = sh.line(a, b, 3.0, LineCap::Butt, paper().alpha(0.85));
                 }
                 x += pitch;
@@ -466,11 +469,13 @@ fn patterned(d: Drawing, p: f32, t: f64, mut sh: Shape, quad: &[[f32; 2]], w: f3
         Design::Seeding => {
             let area = region(vec![[0.0, 0.0], [fw, 0.0], [fw, h], [0.0, h]]);
             sh = sh.fill(area.clone(), paper());
+            let inner = between(&area, h);
             let pitch = 12.0;
             let mut x = -24.0 + gone(t, 10.0, pitch);
             while x < fw + 8.0 {
+                let whole = inner[0] <= x - CHEVRON[0] && x + CHEVRON[1] <= inner[1];
                 for piece in chevron(x, h) {
-                    let r = clip_convex(&piece, &area);
+                    let r = if whole { piece } else { clip_convex(&piece, &area) };
                     if r.len() >= 3 {
                         sh = sh.fill(r, red());
                     }
@@ -552,6 +557,18 @@ fn patterned(d: Drawing, p: f32, t: f64, mut sh: Shape, quad: &[[f32; 2]], w: f3
     sh
 }
 
+/// From where to where, across, the convex `area`, whose top is at 0 and whose foot is at `h`, is whole all the way
+/// down: what's drawn there needs no cutting.
+fn between(area: &[[f32; 2]], h: f32) -> [f32; 2] {
+    [0.0, h].into_iter().fold([f32::MIN, f32::MAX], |[from, to], y| {
+        let xs = || area.iter().filter(|p| p[1] == y).map(|p| p[0]);
+        [from.max(xs().fold(f32::MAX, f32::min)), to.min(xs().fold(f32::MIN, f32::max))]
+    })
+}
+
+/// How far a chevron reaches left and right of its back, at most.
+const CHEVRON: [f32; 2] = [2.0, 7.0];
+
 /// A chevron with its back at `x`, 2.4 points thick with a mitred tip and round ends, in convex
 /// pieces (cut whole, the concave outline would fill its notch).
 fn chevron(x: f32, h: f32) -> [Vec<[f32; 2]>; 4] {
@@ -581,6 +598,35 @@ fn chevron(x: f32, h: f32) -> [Vec<[f32; 2]>; 4] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What isn't cut is what the cut would have left, to the bit.
+    #[test]
+    fn a_stripe_between_a_bars_ends_is_whole() {
+        let h = BAR;
+        let (mut stripes, mut chevrons) = (0, 0);
+        for i in 0..400 {
+            let (w, x) = (30.0 + 1.7 * i as f32, 0.37 * i as f32);
+            let quad = [[0.5, 0.0], [w + 5.0, 0.0], [w + 0.5, h], [-9.0, h]];
+            let arrow = [[0.5, 0.0], [w * 0.6, 0.0], [w * 0.6 + 6.0, h / 2.0], [w * 0.6 - 4.0, h], [-9.0, h]];
+            for area in [quad.to_vec(), clip_convex(&arrow, &quad)] {
+                let [from, to] = between(&area, h);
+                assert!(to - from > 8.0 && (0..=6).all(|y| inside(&area, [from, 2.0 * y as f32]) && inside(&area, [to, 2.0 * y as f32])));
+                if from <= x && x + h <= to {
+                    let ([a, b], (c, d)) = ([[x, h], [x + h, 0.0]], clip_segment([x, h], [x + h, 0.0], &area).expect("inside"));
+                    assert!(a == c && b[1] == d[1] && (b[0] - d[0]).abs() < 1e-4, "{a:?} {b:?}, cut {c:?} {d:?}");
+                    stripes += 1;
+                }
+                let pieces = chevron(x, h);
+                let reach = |p: &[f32; 2]| (x - CHEVRON[0]..=x + CHEVRON[1]).contains(&p[0]) && (0.0..=h).contains(&p[1]);
+                assert!(pieces.iter().flatten().all(reach), "{pieces:?}");
+                if from <= x - CHEVRON[0] && x + CHEVRON[1] <= to {
+                    assert!(pieces.iter().all(|p| clip_convex(p, &area) == *p));
+                    chevrons += 1;
+                }
+            }
+        }
+        assert!(stripes > 100 && chevrons > 100, "{stripes}, {chevrons}");
+    }
 
     /// A row that changes from Downloading to Paused at 1 s, then to Error at `again`: the bar it comes
     /// from and how far along, at `at`.

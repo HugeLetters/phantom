@@ -5,7 +5,7 @@ use std::rc::Rc;
 use rune::{El, col, el, row};
 use rune_kit::{ControlSize, IconButton, IconButtonVariant, popover};
 
-use crate::ui::{Cut, Level, Role, Room, ScrimData, Surface, SurfaceData, SurfaceParts, SurfaceWiring, Ui};
+use kit::{Cut, Level, Role, Room, ScrimData, Surface, SurfaceData, SurfaceParts, SurfaceWiring, Ui};
 
 pub fn block() -> Surface {
     Surface { draw: Rc::new(surface), scrim: Rc::new(scrim), room: Rc::new(room), exit: None }

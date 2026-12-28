@@ -14,17 +14,17 @@ use crate::service::MemoryService;
 use crate::style::setting::Values;
 use crate::style::theme::Appearance;
 use crate::style::thieves::{FINISH, SHUTTER, THIEVES};
-use crate::style::{Style, ThemeHalf, begun, styles};
+use crate::style::{AppStyle, ThemeHalf, begun, styles};
 
-fn every_style() -> impl Iterator<Item = &'static dyn Style> {
+fn every_style() -> impl Iterator<Item = &'static dyn AppStyle> {
     styles().iter().chain(begun()).copied()
 }
 
-fn is_thieves(style: &'static dyn Style) -> bool {
+fn is_thieves(style: &'static dyn AppStyle) -> bool {
     style.id() == "phantom-thieves"
 }
 
-pub(super) fn in_style(rt: &mut Runtime<Phantom>, style: &'static dyn Style) {
+pub(super) fn in_style(rt: &mut Runtime<Phantom>, style: &'static dyn AppStyle) {
     rt.update(|s, _| {
         for half in [Appearance::Light, Appearance::Dark] {
             s.looks.borrow_mut().set(half, ThemeHalf { style, settings: Values::defaults(style.settings()) });
@@ -38,7 +38,7 @@ fn half() -> Option<proto::Content> {
 
 /// The list in `style`, one torrent half downloaded, standing at `status`. The service has it Paused,
 /// so it reports nothing: what draws a frame is the window's own.
-fn list(style: &'static dyn Style, status: Status) -> Runtime<Phantom> {
+fn list(style: &'static dyn AppStyle, status: Status) -> Runtime<Phantom> {
     let t = proto::TorrentInfo { content: half(), status: Status::Paused, download_bytes_per_sec: 0, ..torrent(7, "Seven") };
     let mut rt = app(MemoryService::new().with_torrents(vec![t]));
     in_style(&mut rt, style);

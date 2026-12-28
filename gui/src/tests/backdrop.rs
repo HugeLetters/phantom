@@ -14,7 +14,7 @@ use crate::scenes::{MAIN, SETTINGS, Scene};
 use crate::style::setting::{Setting, Values};
 use crate::style::theme::Appearance;
 use crate::style::thieves::THIEVES;
-use crate::style::{Built, CardRows, Look, Sides, Style, ThemeHalf, phantom::PHANTOM};
+use crate::style::{AppStyle, Built, CardRows, Look, Sides, Style, ThemeHalf, phantom::PHANTOM};
 use crate::ui::{Backdrop, BackdropData, Backing, Ground, PanelPlace, Ui, WindowPlace};
 
 thread_local! {
@@ -35,6 +35,8 @@ fn rim(ui: &Ui, d: &BackdropData, el_: El) -> El {
     let rim = el().pin(Some(-RIM), Some(-RIM), Some(-RIM), Some(-RIM)).paint_order(-1).fill(rune::Color::BLACK).inert();
     el_.fill(ui.tokens().c.bg_base).child(rim)
 }
+
+impl AppStyle for Rimmed {}
 
 impl Style for Rimmed {
     fn id(&self) -> &'static str {
@@ -111,12 +113,13 @@ fn a_background_is_drawn_after_those_in_it() {
 #[test]
 fn a_style_drawing_around_its_backgrounds_moves_nothing() {
     for name in ["thieves-details", "thieves-lost"] {
-        let [phantom, rimmed] = [&PHANTOM as &'static dyn Style, &RIMMED].map(|style| places(&mut main_window(scene(MAIN, name), style)));
+        let [phantom, rimmed] =
+            [&PHANTOM as &'static dyn AppStyle, &RIMMED].map(|style| places(&mut main_window(scene(MAIN, name), style)));
         assert_eq!(phantom, rimmed, "{name}");
     }
     for name in ["thieves-settings-appearance", "settings-network"] {
         let [phantom, rimmed] =
-            [&PHANTOM as &'static dyn Style, &RIMMED].map(|style| places(&mut settings_window(scene(SETTINGS, name), style)));
+            [&PHANTOM as &'static dyn AppStyle, &RIMMED].map(|style| places(&mut settings_window(scene(SETTINGS, name), style)));
         assert_eq!(phantom, rimmed, "{name}");
     }
 }
@@ -140,7 +143,7 @@ fn view(s: &Window, _: &mut rune::Cx<Window>) -> El {
 
 #[test]
 fn in_every_style_a_panel_covers_its_box_and_takes_no_pointer() {
-    for style in every_style().chain([&RIMMED as &'static dyn Style]) {
+    for style in every_style().chain([&RIMMED as &'static dyn AppStyle]) {
         for (place, bleeds) in [PanelPlace::Above, PanelPlace::Below].into_iter().flat_map(|place| [(place, false), (place, true)]) {
             let at = format!("{}, {place:?}, bleeds {bleeds}", style.id());
             let ui = Look::build(&ThemeHalf::defaults(style)).ui;
@@ -186,6 +189,8 @@ const CARD_GAP: f32 = 9.0;
 const DIVIDER: f32 = 20.0;
 const UNDER_TOOLBAR: f32 = 4.0;
 
+impl AppStyle for Roomy {}
+
 impl Style for Roomy {
     fn id(&self) -> &'static str {
         "roomy"
@@ -208,7 +213,7 @@ impl Style for Roomy {
 /// A style's room between a card's rows is between each two of them, and nothing else moves in a row.
 #[test]
 fn a_styles_card_gap_sets_its_rows_apart() {
-    let rows = |style: &'static dyn Style| -> Vec<[f32; 4]> {
+    let rows = |style: &'static dyn AppStyle| -> Vec<[f32; 4]> {
         let mut rt = settings_window(scene(SETTINGS, "settings-network"), style);
         rt.frame(0.0);
         settle(&mut rt);
@@ -272,6 +277,8 @@ static HANGING: Hanging = Hanging;
 
 const UNDER: Sides = Sides { left: 30.0, top: 6.0, right: 10.0, bottom: 4.0 };
 
+impl AppStyle for Hanging {}
+
 impl Style for Hanging {
     fn id(&self) -> &'static str {
         "hanging"
@@ -319,7 +326,7 @@ fn only_the_rows_under_a_head_step_in() {
         assert_eq!((pair[1].1[3], line[1] - pair[1].1[1]), (line[3] + over + under, over));
     }
     let [equals, without] =
-        [&HANGING as &'static dyn Style, &ROOMY].map(|style| places(&mut settings_window(scene(SETTINGS, "settings-network"), style)));
+        [&HANGING as &'static dyn AppStyle, &ROOMY].map(|style| places(&mut settings_window(scene(SETTINGS, "settings-network"), style)));
     assert_eq!(equals, without, "rows that are equals");
 }
 

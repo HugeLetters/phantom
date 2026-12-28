@@ -1,0 +1,24 @@
+[package]
+name = "kit"
+version.workspace = true
+edition.workspace = true
+
+# The shared UI parts, and what a style is (#1552). It draws with Rune and knows nothing of Phantom: none
+# of its crates belongs here.
+[lints]
+workspace = true
+
+[dependencies]
+rune.workspace = true
+rune-kit.workspace = true
+# A style's settings are kept as JSON.
+serde.workspace = true
+serde_json.workspace = true
+proptest = { version = "1.12", optional = true }
+
+[features]
+# What tests look at: what each control was built with, marks on what it's drawn on, and settings to try.
+harness = ["dep:proptest"]
+
+[dev-dependencies]
+kit = { path = ".", features = ["harness"] }

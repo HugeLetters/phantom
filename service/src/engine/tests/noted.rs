@@ -569,20 +569,28 @@ async fn an_edit_of_a_file_set_off_while_its_drive_is_silent_is_told() {
     engine.stop().await;
 }
 
-/// A whole file set Off, edited, and Normal again before it's read: the edit is told by the next start, if not before.
+/// A whole file set Off, edited, and Normal again before it's read: the edit is told by the next start, if not before. Its
+/// time settled and its drive answering, or neither (#1534).
 #[tokio::test(flavor = "multi_thread")]
 async fn an_edit_between_off_and_normal_again_is_told() {
-    let dir = temp();
-    let half = half(dir.path()).await;
-    let (engine, id) = (&half.engine, half.id);
-    let files = vec![index_of(engine, id, "a.bin").await];
-    engine.command(id, TorrentCommand::SetPriority { files: files.clone(), priority: Priority::Off }).await.unwrap();
-    write_into(&half.folder, "a.bin", &[0xee; PIECE], 0);
-    engine.command(id, TorrentCommand::SetPriority { files, priority: Priority::Normal }).await.unwrap();
-    judged(engine, id).await;
-    let whole = files_on(engine, id).await.iter().any(|(name, had, _)| name == "a.bin" && *had == Some(2 * PIECE as u64));
-    assert!(differs(engine, id).await || !whole, "the edit was taken for the torrent's");
-    engine.stop().await;
+    side_by_side(2, [false, true], |silent| async move {
+        let dir = temp();
+        let half = half_with(dir.path(), silent.then_some(Duration::from_secs(3600))).await;
+        let (engine, id) = (&half.engine, half.id);
+        let files = vec![index_of(engine, id, "a.bin").await];
+        let drive = silent.then(|| half.hangs(Patience { wait: Duration::from_millis(200), ..LONG }, false));
+        engine.command(id, TorrentCommand::SetPriority { files: files.clone(), priority: Priority::Off }).await.unwrap();
+        write_into(&half.folder, "a.bin", &[0xee; PIECE], 0);
+        engine.inspect(|a| a.coarse = None).await;
+        engine.command(id, TorrentCommand::SetPriority { files, priority: Priority::Normal }).await.unwrap();
+        drop(drive);
+        judged(engine, id).await;
+        settled(engine).await;
+        let whole = files_on(engine, id).await.iter().any(|(name, had, _)| name == "a.bin" && *had == Some(2 * PIECE as u64));
+        assert!(differs(engine, id).await || !whole, "silent {silent}: the edit was taken for the torrent's");
+        engine.stop().await;
+    })
+    .await;
 }
 
 /// Quit with a look under way, a file written since it began: that look says nothing, and what the person changes
@@ -811,4 +819,175 @@ async fn a_resume_reads_only_the_files_a_pause_couldnt_note() {
         engine.stop().await;
     })
     .await;
+}
+
+/// What becomes of a torrent with a file set Off before its drive answers again.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Then {
+    Answers,
+    Pauses,
+    Quits,
+    Crashes,
+    /// Silent once more as the file is read.
+    SilentAgain,
+    /// Its times tick by two seconds once it answers.
+    Coarse,
+}
+
+/// #1534: a file whose time was never settled, half had or whole, set Off while its drive doesn't answer, then edited: it's
+/// read and let go of once the drive answers, or its torrent checked by the next start. Nothing writes into it.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_edit_of_a_file_never_settled_set_off_while_its_drive_is_silent_is_told() {
+    use Then::*;
+    let cases = [Answers, Pauses, Quits, Crashes, SilentAgain, Coarse].into_iter().flat_map(|then| [("c.bin", then), ("a.bin", then)]);
+    side_by_side(4, cases, |(name, then)| async move {
+        let dir = temp();
+        let half = half_with(dir.path(), Some(Duration::from_secs(3600))).await;
+        let (engine, id) = (&half.engine, half.id);
+        let file = index_of(engine, id, name).await;
+        assert!(unsettled(engine, id, file).await, "{name}: a time not settled");
+        let short = Patience { wait: Duration::from_millis(200), ..LONG };
+        let mut drive = half.hangs(short, false);
+        engine.command(id, TorrentCommand::SetPriority { files: vec![file], priority: Priority::Off }).await.unwrap();
+        assert!(drive.waited_out() > 0, "the drive answered");
+        write_into(&half.folder, name, &[0xee; PIECE], 0);
+        let edited = std::fs::read(half.folder.join("pack").join(name)).unwrap();
+        let coarse = (then == Coarse).then_some(Duration::from_secs(2));
+        engine.inspect(move |a| a.coarse = coarse).await;
+        match then {
+            Answers | Coarse => {}
+            Pauses => {
+                engine.command(id, TorrentCommand::Pause).await.unwrap();
+            }
+            Quits => engine.stop().await,
+            Crashes => engine.kill().await,
+            SilentAgain => {
+                half.gate.hold(true);
+                drop(drive);
+                size_checks(engine, 1).await;
+                drive = half.hangs(short, false);
+                half.gate.hold(false);
+            }
+        }
+        drop(drive);
+        if matches!(then, Quits | Crashes) {
+            half.gate.hold(true);
+            let engine = engine_at(dir.path(), &half.gate, Ticks::Usual).await;
+            wait_for(&engine, id, Status::Checking).await;
+            half.gate.hold(false);
+            engine.stop().await;
+        } else {
+            until_actor(engine, "the person's file is let go of", move |a| a.torrents[&id].record.stubs.contains(&file)).await;
+            engine.stop().await;
+        }
+        assert!(std::fs::read(half.folder.join("pack").join(name)).unwrap() == edited, "{name}, {then:?}: written into");
+    })
+    .await;
+}
+
+/// The same, nobody touching it: that file alone is read, once, and stays the torrent's, which runs on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_set_off_while_its_drive_is_silent_is_read_once_and_stays() {
+    let dir = temp();
+    let half = half_with(dir.path(), Some(Duration::from_secs(3600))).await;
+    let (engine, id) = (&half.engine, half.id);
+    let c = index_of(engine, id, "c.bin").await;
+    let had = files_on(engine, id).await;
+    let before = engine.inspect(move |a| (a.hooks.off_read_came, a.torrents[&id].added)).await;
+    let drive = half.hangs(Patience { wait: Duration::from_millis(200), ..LONG }, false);
+    engine.command(id, TorrentCommand::SetPriority { files: vec![c], priority: Priority::Off }).await.unwrap();
+    engine.inspect(|a| a.coarse = None).await;
+    drop(drive);
+    until_actor(engine, "it's read", move |a| a.hooks.off_read_came > before.0).await;
+    settled(engine).await;
+    settled(engine).await;
+    let after = engine.inspect(move |a| (a.hooks.off_read_came, a.torrents[&id].added, a.torrents[&id].record.stubs.len())).await;
+    assert_eq!(after, (before.0 + 1, before.1, 0));
+    assert!(!differs(engine, id).await, "a start would check it");
+    assert_eq!(files_on(engine, id).await.iter().map(|f| f.1).collect::<Vec<_>>(), had.iter().map(|f| f.1).collect::<Vec<_>>());
+    engine.stop().await;
+}
+
+/// How a half-had file set Off and edited is set Normal again.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Again {
+    /// By the person, or by ⌘Z of its Off.
+    Set,
+    Undone,
+    /// The same as the person's, and Phantom quits before the file is read.
+    Quits,
+}
+
+/// #1604: a half-had file set Off, edited, and set Normal again before Phantom has read it: that waits for the read (rule
+/// 6), which finds the edit, so nothing is downloaded over it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_half_had_file_edited_while_off_is_read_before_its_normal_again() {
+    side_by_side(3, [Again::Set, Again::Undone, Again::Quits], |again| async move {
+        let dir = temp();
+        let half = half(dir.path()).await;
+        let (engine, id) = (&half.engine, half.id);
+        let c = index_of(engine, id, "c.bin").await;
+        let reads = engine.inspect(|a| a.hooks.off_reads.clone()).await;
+        let _opens = Opens(reads.clone());
+        reads.hold(true);
+        engine.command(id, TorrentCommand::SetPriority { files: vec![c], priority: Priority::Off }).await.unwrap();
+        write(&half.folder, &[0xee; PIECE], 0);
+        let edited = std::fs::read(half.folder.join("pack/c.bin")).unwrap();
+        let mut set = std::pin::pin!(async {
+            match again {
+                Again::Undone => engine.undo().await.map(|_| ()),
+                Again::Set | Again::Quits => {
+                    engine.command(id, TorrentCommand::SetPriority { files: vec![c], priority: Priority::Normal }).await
+                }
+            }
+        });
+        assert!(unanswered(&mut set).await);
+        assert!(eventually(20, || reads.waiting()).await, "never read");
+        assert!(unanswered(&mut set).await, "{again:?}: Normal before the read");
+        if again == Again::Quits {
+            let stops = async {
+                stop_begun(engine).await;
+                reads.hold(false);
+            };
+            tokio::join!(engine.stop(), stops, async { drop(set.await) });
+            half.gate.hold(true);
+            let engine = engine_at(dir.path(), &half.gate, Ticks::Usual).await;
+            wait_for(&engine, id, Status::Checking).await;
+            half.gate.hold(false);
+            engine.stop().await;
+        } else {
+            reads.hold(false);
+            let set = set.await;
+            judged(engine, id).await;
+            settled(engine).await;
+            let shows = (find(engine, id).await.status, engine.details(id).await.unwrap().files[c].priority);
+            match again {
+                // Nothing is set over the person's file (rule 9).
+                Again::Undone => assert!(set.is_err() && shows == (Status::Seeding, Priority::Off), "{set:?}, {shows:?}"),
+                Again::Set | Again::Quits => {
+                    assert!(set.is_ok() && shows == (Status::FilesDontMatch, Priority::Normal), "{set:?}, {shows:?}")
+                }
+            }
+            engine.stop().await;
+        }
+        assert!(std::fs::read(half.folder.join("pack/c.bin")).unwrap() == edited, "{again:?}: written into");
+    })
+    .await;
+}
+
+/// The same with nobody touching it: Normal waits for nothing, and it's checked for nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_half_had_file_untouched_while_off_isnt_read_as_its_set_normal_again() {
+    let dir = temp();
+    let half = half(dir.path()).await;
+    let (engine, id) = (&half.engine, half.id);
+    let c = index_of(engine, id, "c.bin").await;
+    let before = engine.inspect(move |a| (a.hooks.off_read_came, a.torrents[&id].added)).await;
+    for priority in [Priority::Off, Priority::Normal] {
+        engine.command(id, TorrentCommand::SetPriority { files: vec![c], priority }).await.unwrap();
+    }
+    settled(engine).await;
+    assert_eq!(engine.inspect(move |a| (a.hooks.off_read_came, a.torrents[&id].added)).await, before);
+    assert_eq!(find(engine, id).await.status, Status::Downloading);
+    engine.stop().await;
 }

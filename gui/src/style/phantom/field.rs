@@ -4,7 +4,7 @@
 
 use rune::{El, el, row, text};
 
-use crate::ui::{Editor, FieldData, FieldWiring, Ground, PLACEHOLDER_INSET, Ui};
+use kit::{Editor, FieldData, FieldWiring, Ground, PLACEHOLDER_INSET, Ui};
 
 pub fn field(ui: &Ui, d: &FieldData, editor: Editor, _: &FieldWiring) -> El {
     // A prefix comes only with a name in a row, and the box has no place for one.
@@ -28,7 +28,7 @@ fn boxed(ui: &Ui, d: &FieldData, editor: Editor) -> El {
     // spills out of the field when it's narrower than the text. Lines up with the text the field
     // would draw (its 2-point spacer and 6-point gap), and lets presses through.
     let hint = text(d.placeholder.to_owned()).font(k.ty.ui_compact).color(k.c.text_faint).truncate();
-    field.child(row().pin(Some(PLACEHOLDER_INSET), Some(0.0), Some(PLACEHOLDER_INSET), Some(0.0)).center_y().inert().child(hint))
+    field.child(row().pin(Some(PLACEHOLDER_INSET), Some(0.0), Some(PLACEHOLDER_INSET), Some(0.0)).center_y().child(hint))
 }
 
 /// The field in a list's chosen row: the row's own fill, so the name's letters stay where they were on it,

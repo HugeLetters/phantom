@@ -102,7 +102,7 @@ fn helped() -> Vec<Retained<NSMenu>> {
 }
 
 unsafe extern "C" {
-    fn class_addMethod(class: *const AnyClass, selector: Sel, implementation: *const c_void, types: *const c_char) -> Bool;
+    fn class_replaceMethod(class: *const AnyClass, selector: Sel, implementation: *const c_void, types: *const c_char) -> *const c_void;
 }
 
 fn helper() -> Retained<Helper> {
@@ -241,8 +241,8 @@ fn hook() {
         return;
     };
     // SAFETY: main thread; the function has the ABI of `-(BOOL)validateMenuItem:(NSMenuItem *)item`.
-    // Adding never replaces a method the class has.
-    unsafe { class_addMethod(class, sel!(validateMenuItem:), validate as *const c_void, c"B@:@".as_ptr()) };
+    // It takes the place of Rune's own, which offers Cut, Copy and Paste always and names Undo by itself.
+    unsafe { class_replaceMethod(class, sel!(validateMenuItem:), validate as *const c_void, c"B@:@".as_ptr()) };
     HOOKED.set(true);
 }
 

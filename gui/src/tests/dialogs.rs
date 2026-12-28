@@ -7,7 +7,7 @@
 use super::moving::{answer, press};
 use super::wired::{every_style, in_style_with};
 use super::*;
-use crate::style::Style;
+use crate::style::AppStyle;
 use crate::style::thieves::THIEVES;
 
 const DIALOG: &str = "clash-dialog";
@@ -18,7 +18,7 @@ fn one() -> MemoryService {
 }
 
 /// A file of torrent 0 already in /Films, asked about, in `style`, `frames` after it opened.
-fn asked_after(style: &'static dyn Style, frames: usize) -> Runtime<Phantom> {
+fn asked_after(style: &'static dyn AppStyle, frames: usize) -> Runtime<Phantom> {
     let mut rt = in_style_with(style, one());
     rt.update(|s, _| crate::model::moving::start(s, vec![0], proto::AbsolutePath::new("/Films").expect("a path")));
     for _ in 0..60 {
@@ -34,7 +34,7 @@ fn asked_after(style: &'static dyn Style, frames: usize) -> Runtime<Phantom> {
     rt
 }
 
-fn asked(style: &'static dyn Style) -> Runtime<Phantom> {
+fn asked(style: &'static dyn AppStyle) -> Runtime<Phantom> {
     asked_after(style, 60)
 }
 
@@ -174,7 +174,9 @@ fn its_first_frame_is_right_as_it_opens_and_as_its_list_unfolds() {
                 let (x, y) = ((i % wide) as f32 / 2.0, (i / wide) as f32 / 2.0);
                 x > list[0] - 20.0 && x < list[0] + list[2] + 20.0 && y > list[1] - 4.0 && y < list[1] + list[3]
             };
-            let off = first.iter().zip(&last).enumerate().filter(|(i, (a, b))| a != b && !in_list(i / 4)).count();
+            // On Linux, letters' edges in the lowest window round by one step of 255 as the list unfolds.
+            let rounds = u8::from(cfg!(target_os = "linux") && size.1 < 600.0 && what == "unfolding");
+            let off = first.iter().zip(&last).enumerate().filter(|(i, (a, b))| a.abs_diff(**b) > rounds && !in_list(i / 4)).count();
             assert_eq!(off, 0, "{size:?}, {what}: the first frame isn't the one that stays");
         }
     }
@@ -290,7 +292,9 @@ fn the_window_draws_on_only_while_the_dialog_is_open_and_seen() {
     // The frame that hears it, and the one it asks for.
     rt.frame(FRAME);
     rt.frame(FRAME);
+    let built = rt.state.screen.locals.views();
     assert!(frames_drawn(&mut rt, 1.0) >= 55, "it drifts");
+    assert_eq!(rt.state.screen.locals.views(), built, "and the view isn't built for it");
     // Hidden, Rune draws no frame and builds no view; it only polls, as long as a poll asks for another.
     rt.set_live_visible(false);
     let mut polls = [true; 2];
@@ -298,7 +302,7 @@ fn the_window_draws_on_only_while_the_dialog_is_open_and_seen() {
         let now = tx.clock();
         polls = [(); 2].map(|()| s.screen.locals.poll(now, tx));
     });
-    assert_eq!(polls, [true, false], "hidden: the drift's last frame, then nothing");
+    assert_eq!(polls, [false; 2], "hidden: nothing");
     rt.set_live_visible(true);
     assert!(frames_drawn(&mut rt, 1.0) >= 55, "it drifts on once it's seen");
     escape(&mut rt);
@@ -386,7 +390,7 @@ const SWAP: usize = 14;
 /// One dialog takes another's place and the scrim stays exactly as it is, its hatch moving on as it would
 /// have: outside the two, every frame is the one drawn had the first stayed open. `by_answer`: the
 /// service's answer closes the first, else Escape does, and the one that waited behind it is back.
-fn the_scrim_stays(style: &'static dyn Style, by_answer: bool) {
+fn the_scrim_stays(style: &'static dyn AppStyle, by_answer: bool) {
     use crate::model::opening::{OpenMany, What};
     let frames = |swap: bool| {
         let service = MemoryService::new()
@@ -438,7 +442,7 @@ fn phantoms_scrim_stays_as_it_is_while_one_dialog_replaces_another() {
 }
 
 /// Settings' window, wide, on the Appearance tab, in `style`.
-fn settings_in(style: &'static dyn Style) -> Desk {
+fn settings_in(style: &'static dyn AppStyle) -> Desk {
     let mut d = super::settings::appearance_tab();
     d.settings.update(move |s, _| {
         for half in crate::style::theme::Appearance::BOTH {

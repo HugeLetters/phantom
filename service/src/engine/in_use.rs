@@ -365,12 +365,18 @@ impl File {
     /// and inode, which no other file has meanwhile (its size and modified time may change between two looks
     /// as it's written); else by its key.
     pub fn is_at_its_path(&self) -> bool {
-        let Some(there) = fs::symlink_metadata(&self.path).ok().filter(|m| m.is_file()) else { return false };
+        self.at_its_path().is_some()
+    }
+
+    /// The same: how it's there.
+    pub fn at_its_path(&self) -> Option<fs::Metadata> {
+        let there = fs::symlink_metadata(&self.path).ok().filter(|m| m.is_file())?;
         let handle = self.state().handle.clone();
-        match handle {
+        let its = match handle {
             Some(handle) => fs::opened(&handle).is_ok_and(|held| Identity::of(&held) == Identity::of(&there)),
             None => self.state().key == Some(self.drive.keys.key(&there)),
-        }
+        };
+        its.then_some(there)
     }
 
     /// Closes the handle it has, its key taken first: a use under way keeps its own.

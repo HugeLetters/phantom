@@ -1,7 +1,7 @@
 //! The foundation parts every later surface uses (#1012, step 1 of the gap inventory): the dialog
 //! frame, the menu panel, the popover panel with its tail, the tooltip, and tabs. Each part has a
 //! few numbered options per theme, drawn over the sketch's window with today's Phantom content
-//! and layout (`gui/src/ui/{dialog,menu,popover,notice,tabs}.rs`); only the look and the motion
+//! and layout (`kit/src/{dialog,menu,popover,notice,tabs}.rs`); only the look and the motion
 //! differ. A scene is `<theme>-<part>-<n>`; its pointer script is `scripts/<part>.json`.
 //!
 //! Every element is drawn from eased amounts (ADR 0010) or from the time since its panel opened

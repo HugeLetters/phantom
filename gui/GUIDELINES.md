@@ -39,8 +39,10 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   its middle when it doesn't fit, its whole text in a tooltip while it's cut. A path is cut by
   segments (next rule) and drawn by `paths::path`; any other text keeps both ends (`Ui::text` with `Cut::Middle`).
   It wraps only where wrapping clearly reads better (a sentence, a note). A fixed word (a column title,
-  a button) is never cut: its place is made wide enough. A placeholder is a hint, not a name, so it's
-  cut with "…" and needs no tooltip: the band's link field stays in the window's middle at every width, and its placeholder gives way (`gui/src/tests/band.rs`, `the_band_fits_whole_wherever_the_window_buttons_are`). Enforced: `moving.rs` (a clash's path), `ui/text.rs` (the cut). A notice's list cuts a path or a link, and the status bar a long name in a title, with the same functions (`shorten_path`, `shorten_middle`).
+  a button) is never cut: its place is made wide enough. No column, as laid out or
+  dragged, is narrower than its title, its sort mark and its padding, all inside it (`Ui::titled`;
+  `no_column_is_dragged_narrower_than_its_header` in `gui/src/tests/thieves_lists.rs`). A placeholder is a hint, not a name, so it's
+  cut with "…" and needs no tooltip: the band's link field stays in the window's middle at every width, and its placeholder gives way (`gui/src/tests/band.rs`, `the_band_fits_whole_wherever_the_window_buttons_are`). Enforced: `moving.rs` (a clash's path), `kit/src/text.rs` (the cut). A notice's list cuts a path or a link, and the status bar a long name in a title, with the same functions (`shorten_path`, `shorten_middle`).
 - **A tooltip that only repeats a text shows only while the text is cut** (the user, 2026-12-27): nothing on hover
   while all of it is on screen, all of it on hover while it's cut with "…" or clipped. One that says more shows always:
   the path behind a name, a folder's whole path where the line has `~` or a drive glyph, a reason, what a button does,
@@ -57,7 +59,7 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   `the_widest_size_and_speed_are_finer_on_hover`).
 - **A dropdown's list or a menu is as wide as its longest name** (with the tick and padding), whatever
   its button's width (the user). A name is cut only where the window itself hasn't the room: in the
-  middle, the whole name on hover (`ui/menu.rs`; rune-kit's `Select` list is 160 pt whatever it
+  middle, the whole name on hover (`kit/src/menu.rs`; rune-kit's `Select` list is 160 pt whatever it
   holds, so Phantom's dropdowns are its menus). Enforced:
   `a_dropdowns_list_cuts_no_name_while_the_window_has_room` and
   `a_name_too_long_for_the_window_is_cut_in_the_middle_and_whole_on_hover` in
@@ -70,7 +72,7 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   (`Archive of…Extras and Bonus Features`). A middle segment alone is cut in its own middle, equally. A cut name
   shows at least 3 letters, or its pair is left out (`~/Movies/…/Behind the Scenes`); with no room for that of the
   first, it's "…" and the end of the name. `~`, a leading `/` and `C:\` belong to the first segment: never `~…`. A
-  volume's name is a segment. One function, `shorten_path`, everywhere (`ui/text.rs`, its tests). The folder
+  volume's name is a segment. One function, `shorten_path`, everywhere (`kit/src/text.rs`, its tests). The folder
   browser's path bar has its own rule (`views/folders.rs`), because its parts are buttons.- **A dialog's buttons are placed by role, the same everywhere.** The dialog's own action (its verb:
   Replace, Open, Move…) is rightmost, where the eye ends; Cancel is just left of it, and the two are
   never split apart. Which of them is the default (the focus ring, the bright button, Return) is the
@@ -78,7 +80,7 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   sends the person's files to the Trash. Actions that don't answer the dialog (New Folder…, Show in
   list, Use existing: they act inside it or are side choices) sit apart at the far left, even a single
   one, and are never the default. A dialog doesn't place its own buttons: it hands its
-  `DialogButtons` (`ui/dialog.rs`) to `ui.dialog`, and a sheet's footer is the same block. In a clash
+  `DialogButtons` (`kit/src/dialog.rs`) to `ui.dialog`, and a sheet's footer is the same block. In a clash
   dialog the default is Rename…, which only opens a name field: nothing goes to the Trash unless the
   person picks Replace or Use existing. Resume's is Cancel. Enforced: `one_dialog_never_splits_its_buttons` in `gui/src/tests/resuming.rs`,
   `the_choices_are_one_row_at_the_bottom_with_rename_rightmost`, `return_presses_the_focused_button_not_use_existing` in `gui/src/tests/moving.rs`.
@@ -101,7 +103,7 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   on every platform (`~\Downloads` on Windows), and a volume of the person's (macOS `/Volumes/<Name>`,
   Linux `/media/<me>/<Name>` and `/run/media/<me>/<Name>`; another user's mount is shown as it is) as
   its name after a drive glyph, the whole path on hover; drive letters stay as they are. A Windows
-  path is cut at its `\` as at a `/` (`views/paths.rs` and `ui/text.rs` tests,
+  path is cut at its `\` as at a `/` (`views/paths.rs` and `kit/src/text.rs` tests,
   `a_default_folder_on_a_volume_shows_its_name_after_a_drive_glyph`). A
   folder icon marks it only where the path is a value a person can change (Settings' default
   folder), not in lists or notices. Where its place sets its own size it keeps it, and only the cut
@@ -124,7 +126,7 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   never stacks (`tests/settings/fit.rs`).
 - **A scrolling list hints with an edge fade; a sheet's body with a hairline** (the user, 2026-12-17): a
   list's top edge fades while there's more above, its bottom while there's more below, nothing when all
-  of it shows: one block, `ui::fading` (`ui/scroll_fade.rs`), used by the folder browser, a clash dialog's unfolded list and the notices' list. A sheet's body (too strong a fade there) shows a hairline
+  of it shows: one block, `ui::fading` (`kit/src/scroll_fade.rs`), used by the folder browser, a clash dialog's unfolded list and the notices' list. A sheet's body (too strong a fade there) shows a hairline
   right under it, exactly the card's width, only while it can scroll. Enforced: `a_sheet_has_its_hairline_only_while_its_body_scrolls`,
   `a_sheets_hairline_spans_the_card_with_no_gap`.
 - **A clash is asked about one file at a time** (the user, 2026-12-22, #1332): the clash dialog (Move,
@@ -147,7 +149,7 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   Settings…, Quit) and Edit ▸, Window ▸ and the row menu's Move to ▸ have none; View ▸ Columns and
   Sort By keep their ✓ column with nothing ticked. This holds in every menu Phantom draws (the main
   menu, the row, file and columns menus, pull-downs); the macOS menu bar shows no icons
-  (`gutter` in `ui/menu.rs`). Enforced:
+  (`gutter` in `kit/src/menu.rs`). Enforced:
   `a_main_menu_has_a_gutter_only_where_an_item_shows_an_icon_or_a_check` and
   `the_main_menus_columns_keep_their_check_column` in `gui/src/tests/band.rs`,
   `move_to_has_no_gutter` in `gui/src/tests/moving.rs`.
@@ -159,7 +161,7 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   Palette… show theirs. Items that are macOS's (Edit's, Window's) and those with no command
   (Settings…, Close Window) have none. Enforced: `the_main_menus_torrent_menu_shows_the_row_menus_icons` in
   `gui/src/tests/band.rs`.
-- **A tooltip is neutral**, the same in Light and Dark, never the error color (`ui/popover.rs`). The one
+- **A tooltip is neutral**, the same in Light and Dark, never the error color (`kit/src/popover.rs`). The one
   exception is the small error icon before the text of a note about text that isn't allowed (Add's link,
   a name in Rename, Move/Place, New Folder, a file's Rename…, Save as…'s theme name, a Settings value under its label): one
   block, `Ui::refusal` (`refusal_line` without its surface), for all of them;
@@ -220,7 +222,7 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
 - **A file's Priority has four words, and a click on its cell only turns it on or off** (#10):
   the file menu has one item, Priority ▸, whose submenu offers High, Normal, Low and Off, and the
   palette offers the four ("Priority: High" and so on; no keys). The submenu is
-  `ui/menu.rs`'s, as the main menu's (☰) are: it opens when the pointer rests on the item, on a click, or with → or Return,
+  `kit/src/menu.rs`'s, as the main menu's (☰) are: it opens when the pointer rests on the item, on a click, or with → or Return,
   closes back to the item with ← or Escape, takes a slanting move into it, and opens to the left or
   moves up where there's no room. It checks the one every selected file has (none for a mix), and the
   column shows the word, muted only for Off, sorting High, Normal, Low, Off. A click sends Off
@@ -417,5 +419,5 @@ Off macOS the app says what that platform says (`shortcuts.rs`, `client::display
   "Copy file path"), only where it applies: a person who types "copy" wants the thing at once, and
   there's no value to pick after it. Enforced: `the_palette_lists_each_copy_only_where_it_applies` in
   `gui/src/tests/copying.rs`.
-- **Ten rows show at a time** (`VISIBLE_ROWS` in `ui/palette.rs`); the rest scroll.
+- **Ten rows show at a time** (`VISIBLE_ROWS` in `kit/src/palette.rs`); the rest scroll.
   *The code differs:* ten is the panel's height, not a cap on the entries.

@@ -6,7 +6,7 @@ use std::rc::Rc;
 use rune::El;
 use rune_kit::popover;
 
-use crate::ui::{Backdrop, BackdropData, Backing, Float, Ui, WindowPlace};
+use kit::{Backdrop, BackdropData, Backing, Float, Ui, WindowPlace};
 
 pub fn block() -> Backdrop {
     Backdrop { draw: Rc::new(backdrop), exit: None, draws_tips: false, header_lines: true }

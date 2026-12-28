@@ -15,9 +15,9 @@ use rune::{Color, El, Shape, el, icon};
 use super::button::{self, Amounts, layer};
 use super::palette::{black, cyan, paper, red, white};
 use super::shapes::{Leaned, inflate, key_seed, moved, noise, turned};
-use crate::style::oklab::contrast;
-use crate::ui::wiring::Flags;
-use crate::ui::{ButtonData, ButtonWiring, Ground, HalfPicture, Icon, PictureOf, Spring, Ui};
+use kit::style::oklab::contrast;
+use kit::wiring::Flags;
+use kit::{ButtonData, ButtonWiring, Ground, HalfPicture, Icon, PictureOf, Spring, Ui};
 
 /// The sketch's card against the app's chips, which stand closer: three in use side by side keep clear of each other.
 const K: f32 = 0.92;
@@ -108,7 +108,10 @@ pub(super) fn draw(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, picture: &Hal
 
     // The hover's copies; the near one is the focus's while it has it.
     let near = if red_ground { black() } else { red() };
-    let mut back = button::copies(ui, &edge, between(COPIES), amounts, (cyan(), near.mix(cyan(), foc)));
+    let (outline, far) = (edge.clone(), between(COPIES));
+    let copies =
+        button::drifting_layer(ui, amounts, s, s, move |t| button::copies(&outline, far, amounts, t, (cyan(), near.mix(cyan(), foc))));
+    let mut back = Shape::new();
     let focus = foc * (1.0 - e);
     if focus > 0.001 {
         back = back.fill(moved(&edge, between(FOCUS), 3.0), cyan().alpha(focus));
@@ -144,6 +147,7 @@ pub(super) fn draw(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, picture: &Hal
     };
     let drawn = el()
         .size(s, s)
+        .child(copies)
         .child(layer(back, s, s))
         .child(layer(faced, s, s))
         .child(signs.pin(Some(0.0), Some(0.0), None, None).instant_changes().inert());
@@ -166,7 +170,7 @@ mod tests {
     use crate::style::ThemeHalf;
     use crate::style::theme::{Appearance, Theme};
     use crate::style::thieves::THIEVES;
-    use crate::ui::{CHIP, CHIPS_APART};
+    use kit::{CHIP, CHIPS_APART};
 
     fn picture(theme: &Theme, half: Option<Appearance>) -> HalfPicture {
         let glyph = match half {

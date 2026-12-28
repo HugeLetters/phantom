@@ -29,7 +29,7 @@ fn on_linux(service: MemoryService, layout: &str, dark: bool) -> Runtime<Phantom
         Side::Left => insets.leading = buttons.width,
         Side::Right => insets.trailing = buttons.width,
     }
-    insets.height = crate::style::Spacing::phantom().toolbar;
+    insets.height = crate::style::phantom::spacing().toolbar;
     rt.set_chrome_insets(insets);
     settle(&mut rt);
     rt
@@ -86,7 +86,7 @@ fn rows(rt: &Runtime<Phantom>, menu: &str) -> Vec<Row> {
     };
     let within = |e: &&rune::ElementInfo| !e.exiting && e.path.starts_with(&format!("{}/", surface.path));
     // Each label shown whole: its text's box as wide as the label set whole.
-    let ui = crate::ui::Ui::phantom(true);
+    let ui = crate::style::Look::phantom(true).ui;
     for text in elements.iter().filter(within).filter(|e| e.role.starts_with("menuitem")) {
         let label = text.label.clone().unwrap_or_default();
         let shown = elements.iter().find(|e| !e.exiting && e.path.starts_with(&text.path) && e.text.as_deref() == Some(label.as_str()));
@@ -696,7 +696,7 @@ fn the_menu_keeps_its_side_in_full_screen() {
         let before = rect(&rt, crate::views::main_menu::BUTTON);
         // Full screen: no insets, the titlebar's height kept.
         let mut full = rune::ChromeInsets::default();
-        full.height = crate::style::Spacing::phantom().toolbar;
+        full.height = crate::style::phantom::spacing().toolbar;
         rt.set_chrome_insets(full);
         settle(&mut rt);
         let band = rect(&rt, "toolbar");

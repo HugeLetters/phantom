@@ -5,7 +5,7 @@
 //! button to swell and tilt in. Everything else is its parent's, drawn dark in Light and in Dark:
 //! its one setting is [`POWER_SAVING`]. In every build,
 //! listed in Settings under its own name while it's begun, so the work shows as it goes (tests meet it
-//! only through [`super::begun`]).
+//! only through `style::begun`).
 //!
 //! [ADR 0016]: ../../../../docs/adr/0016-styles-build-input-blocks.md
 
@@ -50,11 +50,9 @@ pub use shapes::{Leaned, inflate};
 
 use std::rc::Rc;
 
-use super::icon::GhostColors;
-use super::setting::{Choice, Kind, Resolved, Setting, Show, Value, Values};
-use super::theme::Appearance;
-use super::{Built, CardRows, PaneMotion, Parent, PowerSaving, RowMotion, Spacing, Style};
-use crate::ui::{Backdrop, Blocks, Ground, Grounds, Pace, Spring, Tokens};
+use kit::style::setting::{Choice, Kind, Resolved, Setting, Show, Value, Values};
+use kit::style::{Built, CardRows, PaneMotion, Parent, PowerSaving, RowMotion, Spacing, Style};
+use kit::{Backdrop, Blocks, Ground, Grounds, Pace, Spring, Tokens};
 
 /// The room either side of a cell's content, as in the approved picture: its letters are heavier than Phantom's
 /// and need the rest.
@@ -116,10 +114,6 @@ impl Style for Thieves {
         &SETTINGS
     }
 
-    fn icon_ghost(&self, _: &Resolved, half: Appearance) -> Option<GhostColors> {
-        Some(palette::icon_ghost(half))
-    }
-
     fn fonts(&self) -> &'static [&'static [u8]] {
         &fonts::FILES
     }
@@ -150,13 +144,13 @@ impl Style for Thieves {
                 ..parent.blocks
             },
             grounds: Grounds {
+                panel: Some(surface::plated(on())),
                 secondary: Some(surface::tokens(on())),
                 raised: Some(float::raised(on())),
                 slip: Some(float::slip(on())),
                 // What sits on the red band reads in paper, as the design's selected rows and tabs do; in a
                 // dialog's list or the palette's, whose own text is paper, in white.
                 chosen: |list| Some(if matches!(list, Ground::Secondary | Ground::Raised) { palette::white() } else { palette::paper() }),
-                ..Default::default()
             },
             // Room for a hovered button, swollen and tilted, below the window's top and over the list's
             // panel, and at the end of a theme's lines for Split; its field's text 12 points into its slab; and the poster

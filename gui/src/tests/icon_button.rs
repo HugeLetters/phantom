@@ -12,7 +12,7 @@ use crate::style::thieves::THIEVES;
 use crate::style::{begun, styles};
 
 /// The list in `style`, one torrent standing at `status`, and its row toggle's key.
-fn list(style: &'static dyn crate::style::Style, status: Status) -> (Runtime<Phantom>, &'static str) {
+fn list(style: &'static dyn crate::style::AppStyle, status: Status) -> (Runtime<Phantom>, &'static str) {
     let t = TorrentInfo { status, download_bytes_per_sec: 0, ..torrent(7, "Seven") };
     let mut rt = app(MemoryService::new().with_torrents(vec![t]));
     in_style(&mut rt, style);

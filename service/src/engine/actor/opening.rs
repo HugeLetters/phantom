@@ -1,12 +1,13 @@
 //! Opening a torrent's files as it's added to librqbit, before librqbit is given it (#1407, `found.rs`): on
-//! its drive's own thread, a slice at a time, others' messages handled between. What a drive doesn't answer
-//! puts the add off, as anything asked of one does (#835).
+//! its drive's own thread, a slice at a time, behind whatever else is asked of it ([`drives::tell_behind`]): the actor
+//! waits for none. What a drive known to be silent is asked for puts the add off, as anything asked of one does (#835).
 //!
 //! ```text
-//! add_with --every file opened in a slice--> added: Lib::Resuming, Lib::In
-//!          --files left--> Lib::Opening, a message to go on
+//! add_with --> Lib::Opening, a slice asked of the drive
 //!          --its drive doesn't answer--> Lib::Out, added once it does, by a size check
-//! Message::GoOn --the torrent's still to be added so--> the next slice, as above
+//! Message::GoOn --the torrent's still to be added so, every file opened--> added: Lib::Resuming, Lib::In
+//!               --files left--> the next slice, as above
+//!               --its destination gone--> Lib::Out, as above
 //!               --not any more--> dropped
 //! ```
 //!
@@ -14,6 +15,7 @@
 //! nothing on disk changed.
 
 use proto::TorrentId;
+use tokio::sync::oneshot;
 use tracing::warn;
 
 use super::super::Failure;
@@ -30,48 +32,14 @@ pub(in super::super) struct Opening {
 }
 
 impl Actor {
-    /// Opens files of torrent `id` for a slice, then adds it to librqbit if that's all of them.
-    pub(super) async fn open_files(&mut self, id: TorrentId, mut opening: Opening) -> Result<(), Failure> {
-        let Some(torrent) = self.torrents.get(&id) else { return Ok(()) };
-        let destination = torrent.record.destination.clone();
-        let asked = opening.unnoted.asked;
-        let slice = self.slice();
-        let looked = drives::ask(&destination, move || {
-            let went = opening.found.go_on(slice);
-            (opening, went)
-        });
-        let Ok((opening, went)) = looked else {
-            self.put_off(id, asked);
-            return Ok(());
-        };
-        match went {
-            Ok(Slice::Done) => self.add_opened(id, opening).await,
-            Ok(Slice::More) => {
-                self.go_on_later(id, opening);
-                Ok(())
-            }
-            Ok(Slice::Again) => {
-                self.put_off(id, asked);
-                if let Some(inbox) = self.inbox.upgrade() {
-                    let _ = inbox.try_send(Message::FilesChanged(vec![destination.to_path_buf()]));
-                }
-                Ok(())
-            }
-            Err(e) => self.add_failed(id, &e),
+    /// Asks for a slice of torrent `id`'s files to be opened: it's added to librqbit once that's all of them.
+    pub(super) fn open_files(&mut self, id: TorrentId, mut opening: Opening) {
+        if self.away(id) {
+            return self.put_off(id, opening.unnoted.asked);
         }
-    }
-
-    /// Torrent `id` isn't added now: a size check adds it, by the check the person `asked` for if it was one.
-    fn put_off(&mut self, id: TorrentId, asked: bool) {
-        let Some(torrent) = self.torrents.get_mut(&id) else { return };
-        torrent.lib = lib::Lib::Out;
-        torrent.asked |= asked;
-    }
-
-    fn go_on_later(&mut self, id: TorrentId, opening: Opening) {
         let (job, ticket) = Job::new();
         let session = self.session_folder();
-        let torrent = self.torrents.get_mut(&id).expect("being added");
+        let Some(torrent) = self.torrents.get_mut(&id) else { return };
         torrent.lib = lib::Lib::Opening(job);
         // To be checked in full, it's Checking from now, not only once librqbit has it: a check Phantom decides on
         // itself would leave it shown as it was till then, and let through what a check refuses.
@@ -79,7 +47,67 @@ impl Actor {
             torrent.polled.checked_bytes = 0;
             torrent.observed(Observation::Checking);
         }
-        self.go_on_at(async move { Some(Message::GoOn { id, ticket, opening: Box::new(opening) }) });
+        let destination = torrent.record.destination.clone();
+        let slice = self.slice();
+        let (answer, answered) = oneshot::channel();
+        let later = opening.found.begun();
+        ticket.went(later.into());
+        let slice = move || {
+            // A panic still answers: the torrent waits for it.
+            let went = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| opening.found.go_on(slice)))
+                .unwrap_or_else(|_| Err(anyhow::anyhow!("opening its files failed unexpectedly")));
+            let _ = answer.send((opening, went));
+        };
+        self.slice_asked(
+            &destination,
+            slice,
+            #[cfg(test)]
+            Some(if later { self.hooks.between_slices.clone() } else { self.hooks.before_slices.clone() }),
+        );
+        self.go_on_at(async move {
+            let (opening, went) = answered.await.ok()?;
+            Some(Message::GoOn { id, ticket, opening: Box::new(opening), went })
+        });
+    }
+
+    /// Torrent `id`'s `opening` goes on from a slice that `went` so.
+    async fn opened(&mut self, id: TorrentId, opening: Opening, went: anyhow::Result<Slice>) -> Result<(), Failure> {
+        let asked = opening.unnoted.asked;
+        match went {
+            Ok(Slice::Done) => {
+                if let Some(reason) = opening.found.away() {
+                    self.put_off(id, asked);
+                    self.out_of_reach(id, reason).await;
+                    return Ok(());
+                }
+                self.add_opened(id, opening).await
+            }
+            Ok(Slice::More) => {
+                self.open_files(id, opening);
+                Ok(())
+            }
+            Ok(Slice::Again) => {
+                self.put_off(id, asked);
+                if let Some(inbox) = self.inbox.upgrade() {
+                    let _ = inbox.try_send(Message::FilesChanged(vec![self.torrents[&id].record.destination.to_path_buf()]));
+                }
+                Ok(())
+            }
+            Err(e) => self.add_failed(id, &e),
+        }
+    }
+
+    /// Whether the first slice of torrent `id`'s files is still to answer, on a drive not known to be silent: whoever had it
+    /// added hears if they can't be opened. Many files, or a slow drive, they wait for no more than that.
+    pub(super) fn opens_first(&self, id: TorrentId) -> bool {
+        self.torrents.get(&id).is_some_and(|t| matches!(&t.lib, lib::Lib::Opening(job) if job.done() == 0)) && !self.away(id)
+    }
+
+    /// Torrent `id` isn't added now: a size check adds it, by the check the person `asked` for if it was one.
+    fn put_off(&mut self, id: TorrentId, asked: bool) {
+        let Some(torrent) = self.torrents.get_mut(&id) else { return };
+        torrent.lib = lib::Lib::Out;
+        torrent.asked |= asked;
     }
 
     /// How long files are opened or granted in one go.
@@ -91,20 +119,34 @@ impl Actor {
         SLICE
     }
 
+    /// Asks the drive `destination` is on for `slice`, behind whatever else is asked of it. `gate`: a test's between two
+    /// slices, none for the first; this one isn't asked for while it's held.
+    pub(super) fn slice_asked(
+        &self,
+        destination: &std::path::Path,
+        slice: impl FnOnce() + Send + 'static,
+        #[cfg(test)] gate: Option<std::sync::Arc<super::super::files::Gate>>,
+    ) {
+        #[cfg(test)]
+        if let Some(gate) = gate.filter(|gate| gate.is_held()) {
+            let destination = destination.to_owned();
+            tokio::task::spawn_blocking(move || {
+                gate.wait();
+                drives::tell_behind(&destination, slice);
+            });
+            return;
+        }
+        drives::tell_behind(destination, slice);
+    }
+
     /// Sends the actor `message`, once it's there, to go on with what it has begun, after those that came before.
     pub(super) fn go_on_at(&self, message: impl Future<Output = Option<Message>> + Send + 'static) {
         let inbox = self.inbox.clone();
         #[cfg(test)]
-        let (adds, grants, under_way) = (self.hooks.between_slices.clone(), self.hooks.between_grants.clone(), self.hooks.jobs.clone());
+        let under_way = self.hooks.jobs.clone();
         // Waits for room in the inbox: lost, the torrent would never be added, or started.
         tokio::spawn(async move {
             let Some(message) = message.await else { return };
-            #[cfg(test)]
-            let gate = if matches!(message, Message::GrantOn { .. }) { grants } else { adds };
-            #[cfg(test)]
-            if gate.is_held() {
-                let _ = tokio::task::spawn_blocking(move || gate.wait()).await;
-            }
             if let Some(inbox) = inbox.upgrade() {
                 let _ = inbox.send(message).await;
             }
@@ -113,9 +155,9 @@ impl Actor {
         });
     }
 
-    /// The next slice of torrent `id`'s files ([`Actor::open_files`]). Dropped if the torrent waits for it no
+    /// A slice of torrent `id`'s files was opened, and `went` so ([`Actor::open_files`]). Dropped if the torrent waits for it no
     /// more: gone, or out of reach since.
-    pub(super) async fn go_on(&mut self, id: TorrentId, ticket: &Ticket, opening: Opening) {
+    pub(super) async fn go_on(&mut self, id: TorrentId, ticket: &Ticket, opening: Opening, went: anyhow::Result<Slice>) {
         let Some(torrent) = self.torrents.get(&id) else { return };
         if !matches!(&torrent.lib, lib::Lib::Opening(job) if job.is(ticket)) {
             return;
@@ -123,13 +165,19 @@ impl Actor {
         let same_paths = opening.found.is_at(&torrent.record.paths());
         let asked = opening.unnoted.asked;
         self.put_off(id, false);
-        let still = |a: &Self| matches!(a.reconcile(id, &a.torrents[&id]), Some(lib::Do::Resume | lib::Do::Check));
+        // One whose edited file isn't its own is added all the same, stopped by it (`AddAs::theirs`).
+        let stopped = !opening.adding.theirs.is_empty();
+        let still = |a: &Self| {
+            let torrent = &a.torrents[&id];
+            matches!(a.reconcile(id, torrent), Some(lib::Do::Resume | lib::Do::Check))
+                || (stopped && matches!(torrent.lifecycle.phase, super::Phase::FilesDontMatch { .. }))
+        };
         let added = if self.away(id) {
             self.put_off(id, asked);
             self.size_check(id).await;
             Ok(())
         } else if same_paths && still(self) {
-            self.open_files(id, opening).await
+            self.opened(id, opening, went).await
         } else {
             self.put_off(id, asked);
             self.carry_out(id).await
@@ -149,6 +197,8 @@ impl Actor {
         }
         if let Err(e) = ended {
             warn!(id, error = ?e, "couldn't add a torrent back once its files were read");
+            self.not_put_back(id, &e);
+            self.answer_done(id, Err(e));
         }
     }
 }

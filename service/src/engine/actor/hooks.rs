@@ -62,6 +62,8 @@ pub(in crate::engine) struct Hooks {
     pub(in crate::engine) rechecks: Arc<super::files::Gate>,
     /// How long files are opened in one go as a torrent is added back, or granted, for a test ([`Actor::slice`]): none, one file.
     pub(in crate::engine) slice: Option<std::time::Duration>,
+    /// A test's gate before the first such go of files opened: while it's held, none is opened.
+    pub(in crate::engine) before_slices: Arc<super::files::Gate>,
     /// A test's gate between two such goes: while it's held, what's to go on waits there.
     pub(in crate::engine) between_slices: Arc<super::files::Gate>,
     /// The same between two slices of a grant.
@@ -69,12 +71,16 @@ pub(in crate::engine) struct Hooks {
     /// Every slice of a grant answers late, for a test: its answer comes as a message, as from a drive slower
     /// than the actor waits ([`Actor::grant`]).
     pub(in crate::engine) late_grants: bool,
+    /// Run between the drive's answer a step on a torrent's files starts on and the end of the torrent's grant.
+    pub(in crate::engine) before_grant_over: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// Run once a Remove or a Delete has polled its torrent.
+    pub(in crate::engine) after_leaving_poll: Option<Arc<dyn Fn() + Send + Sync>>,
     /// A test's fault: the next let-go fails to put back the pieces it kept aside.
     pub(in crate::engine) fail_letting_go: bool,
     /// A test's gate on noting what a check read: while it's held, a check librqbit ended isn't noted,
     /// and its torrent isn't started, until the test opens it ([`Actor::release_noting`]).
     pub(in crate::engine) noting_held: bool,
-    /// A test's hold on the regular keep ([`Actor::keep_regularly`]): while it's held, nothing is kept
+    /// A test's hold on the regular keep ([`Actor::keep_all_had`]): while it's held, nothing is kept
     /// there, as if the next tick were late.
     pub(in crate::engine) keeping_held: bool,
     /// Run once as the actor next notes what a check read, before anything else.

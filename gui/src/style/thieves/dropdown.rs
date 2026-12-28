@@ -10,14 +10,14 @@
 use rune::{Color, El, LineCap, Shape, canvas_with, el, row, text};
 
 use super::button::{
-    Amounts, RIM, amounts, copies_at, copy_colors, drift, idle, kicked, living_at, pose, press_colors, rest_colors, wiped,
+    Amounts, RIM, amounts, copies, copy_colors, drifting, idle, kicked, living_face, pose, press_colors, rest_colors, wiped,
 };
 use super::icons::chevron_parts;
 use super::palette::{black, cyan, grey, off_strike, red, white};
 use super::shapes::{inflate, moved, tilt};
 use super::text::figures;
-use crate::ui::wiring::Attach;
-use crate::ui::{ButtonData, ButtonWiring, Emphasis, Ui};
+use kit::wiring::Attach;
+use kit::{ButtonData, ButtonWiring, Emphasis, Ui};
 
 /// The slab's height, a button's.
 const H: f32 = 26.0;
@@ -36,33 +36,32 @@ pub(super) fn draw(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, open: bool) -
     let (a, seed) = amounts(ui, b, false);
     let Amounts { hov, prs, dis, foc, at_once } = a;
     let e = hov.clamp(0.0, 1.0);
-    let t = drift(ui, a);
     let key = b.key.to_owned();
     let off = move |c: Color| c.mix(grey(c), dis);
 
     // The face, the living one as the hover comes in.
-    let faced = move |w: f32, h: f32| {
+    let faced = move |[w, h]: [f32; 2], t: f32| {
         let slab = idle(&key, w, h).0;
-        let face = living_at(&slab, [w, h], 1.0, a, t, seed);
+        let face = living_face(&slab, [w, h], 1.0, a, t, seed);
         (slab, face)
     };
     let outline = faced.clone();
     // Behind it, the copies, the focus's cyan one and the shadow.
-    let behind = canvas_with(move |[w, h], _| {
-        let (slab, face) = outline(w, h);
+    let behind = drifting(ui, a, move |size, t| {
+        let (slab, face) = outline(size, t);
         let focus_copy = foc.clamp(0.0, 1.0) * (1.0 - e);
-        let mut shape = copies_at(&face, 1.0, a, t, copy_colors(Emphasis::Secondary, prs, red()));
+        let mut shape = copies(&face, 1.0, a, t, copy_colors(Emphasis::Secondary, prs, red()));
         if focus_copy > 0.001 {
             shape = shape.fill(moved(&slab, 4.0, 4.0), cyan().alpha(focus_copy));
         }
         shape.fill(moved(&slab, 4.0, 4.0), black().mix(grey(black()), dis).alpha((1.0 - e) * (1.0 - focus_copy)))
     });
-    let top = canvas_with(move |[w, h], _| {
-        let face = faced(w, h).1;
+    let top = drifting(ui, a, move |size, t| {
+        let face = faced(size, t).1;
         let (fill, edge, _) = rest_colors(Emphasis::Secondary);
         let (press_fill, press_edge, _) = press_colors(Emphasis::Secondary);
         let (rest, pressed) = ([off(fill), off(edge.mix(black(), prs))], [off(press_fill), off(press_edge)]);
-        wiped(&inflate(&face, RIM), &face, [w, h], prs, rest, pressed)
+        wiped(&inflate(&face, RIM), &face, size, prs, rest, pressed)
     });
 
     // Both inks are light, so the value takes the press's as a whole, white on its red.
@@ -122,7 +121,7 @@ mod tests {
     use rune::{El, Env, Runtime, el};
 
     use crate::style::{Look, ThemeHalf, thieves::THIEVES};
-    use crate::ui::{Locals, Ui};
+    use kit::{Locals, Ui};
 
     struct Window {
         ui: Ui,

@@ -452,7 +452,8 @@ struct Model {
     /// Save as…, while it's open: its field's text, and the name it asks whether to replace.
     save_as: Option<(String, Option<String>)>,
     /// The text a refusal of Save as…'s name is about and why, and whether its field has the focus
-    /// (its focus applies nothing, so it's apart from `focused`).
+    /// (its focus applies nothing, so it's apart from `focused`), or gets it back as the App icon's
+    /// sheet over it closes.
     name_refused: Option<(String, String)>,
     name_focused: bool,
 }
@@ -890,7 +891,7 @@ impl Model {
     /// The style `style` chosen for `side`: each half showing another starts at its settings as a
     /// fresh install has them for that half, or its defaults; for one half alone, the Style row
     /// stays split.
-    fn choose_style(&mut self, side: Side, style: &'static dyn crate::style::Style) {
+    fn choose_style(&mut self, side: Side, style: &'static dyn crate::style::AppStyle) {
         let halves: &[Appearance] = match side {
             Side::Both => &[Appearance::Light, Appearance::Dark],
             Side::Only(Appearance::Light) => &[Appearance::Light],
@@ -1616,6 +1617,14 @@ impl Model {
         self.close_icons();
     }
 
+    /// Why Save as…'s name was refused, while its note shows: until the name's text changes, while its
+    /// field has the focus.
+    fn name_note(&self) -> Option<&str> {
+        let (refused, why) = self.name_refused.as_ref()?;
+        let typed = matches!(&self.save_as, Some((typed, None)) if typed == refused);
+        (typed && self.name_focused && !self.icons_open).then_some(why.as_str())
+    }
+
     /// The App icon's sheet opens.
     fn open_icons(&mut self) {
         if !self.icons_open {
@@ -1724,7 +1733,8 @@ impl Model {
 /// What `step` does to the model, besides the changes it makes.
 fn act(mut m: Model, step: &Step) -> Model {
     m.focus = None;
-    let name_focused = m.name_focused;
+    let name_focused = m.name_focused && !m.icons_open;
+    let noted = m.name_note().is_some();
     // A click in Settings brings it to the front.
     let in_settings = !matches!(
         step,
@@ -1749,8 +1759,9 @@ fn act(mut m: Model, step: &Step) -> Model {
     );
     if in_settings {
         m.front = Some(Which::Settings);
-        // A press in Settings takes the focus from the name field; into it, below.
-        m.name_focused = false;
+        // A press in Settings takes the focus from the name field; into it, below. One in the App
+        // icon's sheet doesn't reach what's under it.
+        m.name_focused &= m.icons_open;
     }
     let main = if m.main { Some(Which::Main) } else { None };
     match step {
@@ -1776,7 +1787,11 @@ fn act(mut m: Model, step: &Step) -> Model {
             })
             .filter(|key| !key.is_empty());
         }
-        Step::Open => m.front = Some(Which::Settings),
+        Step::Open => {
+            // Pressed in Settings, the test lets the focus go first ([`blur_front`]).
+            m.name_focused &= m.front != Some(Which::Settings) || m.icons_open;
+            m.front = Some(Which::Settings);
+        }
         Step::Front(which) => m.front = Some(*which),
         Step::Reopen => (m.main, m.front) = (true, Some(Which::Main)),
         // Escape in a field being edited puts the stored value back, and the sheet stays.
@@ -1827,10 +1842,10 @@ fn act(mut m: Model, step: &Step) -> Model {
             m.name_focused &= *tab == m.tab;
             (m.tab, m.front) = (*tab, Some(Which::Settings));
         }
-        // The App icon's sheet takes the focus, from Save as…'s name too, as its Edit… does.
+        // The App icon's sheet takes the focus, and gives it back to Save as…'s name as it closes.
         Step::PaletteAppIcon => {
             m.close_editor(false);
-            (m.tab, m.front, m.name_focused) = (Tab::Appearance, Some(Which::Settings), false);
+            (m.tab, m.front) = (Tab::Appearance, Some(Which::Settings));
             m.open_icons();
         }
         Step::TypePort(text) => m.field = text.clone(),
@@ -1941,6 +1956,10 @@ fn act(mut m: Model, step: &Step) -> Model {
         Step::Style(side, i) => m.choose_style(*side, crate::style::styles()[*i]),
         Step::ActiveChip(_) => m.open_editor(Target::Active),
         Step::Apply(i, half) => {
+            // The note covers the first theme's chips: the pointer comes to them, so it has been read (#1550).
+            if *i == 0 && noted {
+                m.name_refused = None;
+            }
             let saved = m.saved[*i].theme.clone();
             let halves = half.map_or(vec![Appearance::Light, Appearance::Dark], |h| vec![h]);
             let mut applied = m.theme.clone();
@@ -2659,11 +2678,10 @@ fn check_themes(rt: &Runtime<SettingsWindow>, m: &Model, els: &[ElementInfo]) {
     if let Some((_, Some(name))) = &m.save_as {
         assert_eq!(text_of(els, "save-as-replace-ask"), format!("Replace {name}?"));
     }
-    let refused = m.name_refused.as_ref().filter(|(text, _)| m.name_focused && matches!(&m.save_as, Some((typed, None)) if typed == text));
     let until = "the name's refusal shows until its text changes, while its field has the focus";
-    assert_eq!(rt.find("save-as-note-content").is_some(), refused.is_some(), "{until}");
-    if let Some((_, why)) = refused {
-        assert_eq!(texts_of(els, "save-as-note-content"), std::slice::from_ref(why));
+    assert_eq!(rt.find("save-as-note-content").is_some(), m.name_note().is_some(), "{until}");
+    if let Some(why) = m.name_note() {
+        assert_eq!(texts_of(els, "save-as-note-content"), [why]);
     }
 }
 
@@ -3149,7 +3167,7 @@ fn assert_error_line(rt: &Runtime<SettingsWindow>, note: &str) {
     assert!(icon[0] + icon[2] <= words[0], "{note}: the icon is before the text: {icon:?} {words:?}");
     let ink = element(rt, note).text_color.expect("the note's color");
     for dark in [false, true] {
-        let danger = crate::ui::Ui::phantom(dark).tokens().c.danger.fg;
+        let danger = crate::style::Look::phantom(dark).ui.tokens().c.danger.fg;
         assert_ne!(ink, danger, "{note}: the text keeps its own color");
     }
 }
@@ -3817,6 +3835,32 @@ fn a_tab_from_the_palette_takes_the_focus_from_save_as_name() {
     );
 }
 
+/// #1598: a blank name refused in Save as…'s field, then App icon from the main window's palette: its
+/// sheet takes the focus and the note goes. However it closes, the field has the focus again, and its note shows.
+#[test]
+fn the_names_refusal_is_back_with_the_focus_as_the_app_icons_sheet_closes() {
+    for close in [Step::IconsDone, Step::Close { escape: true }, Step::CmdW, Step::PaletteTab(Tab::Appearance)] {
+        replay(on_appearance(Theme::fresh()), &[Step::SaveAs, Step::SaveName { by_return: false }, Step::PaletteAppIcon, close]);
+    }
+}
+
+/// A blank name refused, then a press on a chip its note covers: the note has been read, so the field,
+/// focused again with the same text, shows none (#1550). A theme further down leaves it to come back.
+#[test]
+fn the_names_refusal_read_at_the_chips_it_covers_stays_gone() {
+    let saved = ["Night", "Dusk"].map(|name| SavedTheme { name: Name::parse(name).unwrap(), theme: Theme::fresh() });
+    for i in 0..saved.len() {
+        let m = start_model(false, Theme::fresh(), saved.to_vec(), false, 0);
+        replay(m, &[Step::SaveAs, Step::SaveName { by_return: false }, Step::Apply(i, None), Step::TypeName(String::new())]);
+    }
+}
+
+/// A blank name refused, then ⌘, in Settings, the focus let go before it: the note goes with the focus.
+#[test]
+fn the_names_refusal_goes_as_the_shortcut_for_settings_is_pressed_in_it() {
+    replay(on_appearance(Theme::fresh()), &[Step::SaveAs, Step::SaveName { by_return: false }, Step::Open]);
+}
+
 /// A blank name refused in Save as…'s field, its note over the first saved theme's chips: a press on
 /// a chip under it applies the theme, as the note takes no presses. The steps failed a CI run (#1504's).
 #[test]
@@ -3831,7 +3875,7 @@ fn a_saved_themes_chips_under_the_names_refusal_take_presses() {
     };
     let accent = Value::Color(Some(Rgb::Srgb([153, 209, 207])));
     let theme = Theme {
-        light: crate::style::phantom::theme_half(false),
+        light: crate::style::ThemeHalf::phantom(false),
         dark: sample(&[("pulse", Value::Toggle(true)), ("shape", Value::Choice("cut")), ("accent", accent)]),
     };
     let half = |shape| sample(&[("pulse", Value::Toggle(false)), ("shape", Value::Choice(shape))]);
@@ -3872,7 +3916,7 @@ fn cmd_z_in_the_sheet_reopens_a_colors_picker_in_sight() {
     let dark =
         crate::style::ThemeHalf { style: sample, settings: crate::style::setting::Values::defaults(crate::style::Style::settings(sample)) };
     replay(
-        on_appearance(Theme { light: crate::style::phantom::theme_half(false), dark }),
+        on_appearance(Theme { light: crate::style::ThemeHalf::phantom(false), dark }),
         &[
             Step::EditActive,
             Step::TypeColor(light, "danger_fill", "#3366ff".into()),
@@ -3901,7 +3945,7 @@ fn a_note_under_an_open_pickers_row_keeps_its_swatch_in_sight() {
     let sample = &crate::style::tests::SAMPLE;
     let dark =
         crate::style::ThemeHalf { style: sample, settings: crate::style::setting::Values::defaults(crate::style::Style::settings(sample)) };
-    let mut m = start_model(true, Theme { light: crate::style::phantom::theme_half(false), dark }, Vec::new(), false, 0);
+    let mut m = start_model(true, Theme { light: crate::style::ThemeHalf::phantom(false), dark }, Vec::new(), false, 0);
     m.open_editor(Target::Active);
     let light = Side::Only(Appearance::Light);
     replay(m, &[Step::Done, Step::EditActive, Step::TypeColor(light, "warning_edge", "#123".into()), Step::Undo(Which::Main)]);
@@ -3942,7 +3986,7 @@ fn a_note_that_goes_under_an_open_pickers_row_keeps_its_swatch_in_sight() {
         let mut d = appearance_tab();
         d.settings.set_viewport((960.0, 900.0), 2.0);
         let dark = crate::style::ThemeHalf::defaults(sample);
-        *d.main.state.looks.borrow_mut() = Looks::new(Theme { light: crate::style::phantom::theme_half(false), dark }, |_: &Theme| {});
+        *d.main.state.looks.borrow_mut() = Looks::new(Theme { light: crate::style::ThemeHalf::phantom(false), dark }, |_: &Theme| {});
         d.settle();
         press(&mut d, "active-edit");
         type_into(&mut d, "edit-faint_text-light", "#123");

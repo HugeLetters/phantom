@@ -1,8 +1,10 @@
 //! The App icons a style draws from settings of their own (#417): Phantom's ghost on a tile of any
-//! color. A style owns its icons and their settings ([`Style::icons`]); the App icon's
+//! color. A style owns its icons and their settings ([`AppStyle::icons`](super::AppStyle::icons)); the App icon's
 //! Edit… sheet shows them, a Light and a Dark value each, and they're kept in `gui.json`
 //! under [`SETTING`], outside any theme, as the App icon is. An icon whose settings are all
 //! their defaults is the shipped picture, untouched.
+
+pub mod ghost;
 
 use std::collections::BTreeMap;
 
@@ -135,7 +137,7 @@ pub struct StyleIcon {
     pub color: fn(key: &str, values: &IconValues, look: &Look, half: Appearance) -> Rgb,
 }
 
-/// What a style can color of Phantom's ghost, all of it or nothing ([`super::Style::icon_ghost`]).
+/// What a style can color of Phantom's ghost, all of it or nothing ([`super::AppStyle::icon_ghost`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GhostColors {
     pub tile: Rgb,

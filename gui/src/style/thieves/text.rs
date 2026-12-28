@@ -14,11 +14,11 @@ use super::palette::{
 };
 use super::shapes::{key_seed, loose};
 use super::{backdrop, fonts};
-use crate::ui::{Cut, Figures, Ground, Plain, Role, TextData, TextSize, TextSlot, Tone, Ui};
+use kit::{Cut, Figures, Ground, Plain, Role, TextData, TextSize, TextSlot, Tone, Ui};
 
 /// The block, whole.
 pub fn block() -> TextSlot {
-    TextSlot { draw: Rc::new(draw), measure: Rc::new(measure), plain: Rc::new(plain), whole_titles: true }
+    TextSlot { draw: Rc::new(draw), measure: Rc::new(measure), plain: Rc::new(plain) }
 }
 
 /// A text's look: its size, its line's height, and how it's set.
@@ -48,6 +48,7 @@ fn set(ui: &Ui, d: &TextData) -> Set {
         Role::Text if large => (14.5, 19.0, Kind::Plain),
         Role::Text => (13.5, 18.0, Kind::Plain),
         Role::Detail if d.size == TextSize::Small => (12.0, 16.0, Kind::Plain),
+        Role::Detail if large => (14.5, 19.0, Kind::Plain),
         Role::Detail => (13.0, 18.0, Kind::Plain),
         Role::Value => (14.0, 18.0, Kind::Figures),
         Role::Status => (14.0, 18.0, Kind::Capitals),
@@ -162,7 +163,7 @@ fn value(s: &Set, shown: &str) -> Vec<(String, TextStyle)> {
 
 /// How wide a part of a value is, its signs drawn.
 fn figure_width(part: &str, font: TextStyle) -> f32 {
-    crate::ui::signed_size(part, font, None).0
+    kit::signed_size(part, font, None).0
 }
 
 fn measure(ui: &Ui, d: &TextData, shown: &str, wrap: Option<f32>) -> (f32, f32) {

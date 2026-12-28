@@ -7,7 +7,7 @@ use rune::{El, Live, Shape, canvas, el};
 
 use super::palette::{black, cyan, paper, red};
 use super::shapes::{inflate, moved};
-use crate::ui::{DividerData, Glide, Moves, Spring, Ui};
+use kit::{DividerData, Glide, Moves, Spring, Ui};
 
 const W: f32 = 52.0;
 const H: f32 = 12.0;
@@ -91,7 +91,7 @@ fn plate(a: Amounts, sh: Shape) -> Shape {
         .fill(grown(&[[right - 5.0, mid - 2.6], [right + 5.5, mid - 3.0], [right - 0.5, mid + 3.4]]), ink(a.down_ends))
 }
 
-/// The divider's slot ([`crate::ui::divider::Divider`]).
+/// The divider's slot ([`kit::divider::Divider`]).
 pub fn divider(ui: &Ui, d: &DividerData, gap: El) -> El {
     let doing = Doing { shown: d.hovered || d.dragging, held: d.dragging, up: d.up, down: d.down, still: ui.reduced_motion() };
     let moving = ui.moves::<Plate>(d.key, |p| p.doing = doing);

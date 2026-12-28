@@ -2,7 +2,6 @@
 //! every zoom (#1031): y = (band × zoom − 14) / 2, the band scaling with the zoom and the lights not.
 
 use crate::model::zoom::{MAIN_MIN, SETTINGS_MIN, Zoom};
-use crate::style::Spacing;
 use crate::ui::{HEADER, titlebar};
 
 /// The room from the window's left edge to its lights, which no zoom scales.
@@ -12,7 +11,7 @@ const LIGHT: f32 = rune::Chrome::TRAFFIC_LIGHT;
 
 /// The window's band in view points: the main window's toolbar, Settings' header.
 fn bands() -> [(&'static str, f32, (f32, f32)); 2] {
-    [("main", Spacing::phantom().toolbar, MAIN_MIN), ("settings", HEADER, SETTINGS_MIN)]
+    [("main", crate::style::phantom::spacing().toolbar, MAIN_MIN), ("settings", HEADER, SETTINGS_MIN)]
 }
 
 fn lights(band: f32, zoom: f32) -> (f32, f32) {

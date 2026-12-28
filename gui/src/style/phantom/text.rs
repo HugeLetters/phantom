@@ -4,10 +4,10 @@ use std::rc::Rc;
 
 use rune::{El, text};
 
-use crate::ui::{Cut, Figures, Ground, Plain, Role, TextData, TextSize, TextSlot, Tone, Ui, signed_size};
+use kit::{Cut, Figures, Ground, Plain, Role, TextData, TextSize, TextSlot, Tone, Ui, signed_size};
 
 pub fn block() -> TextSlot {
-    TextSlot { draw: Rc::new(draw), measure: Rc::new(measure), plain: Rc::new(plain), whole_titles: false }
+    TextSlot { draw: Rc::new(draw), measure: Rc::new(measure), plain: Rc::new(plain) }
 }
 
 fn draw(ui: &Ui, d: &TextData, shown: &str) -> El {

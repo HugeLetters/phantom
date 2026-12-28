@@ -15,7 +15,7 @@ use crate::platform::app_icon::{Manifest, manifest_dir};
 use crate::scenes::{MAIN, SETTINGS, Scene};
 use crate::style::setting::{Setting, Values};
 use crate::style::theme::{Appearance, Looks};
-use crate::style::{Built, Style, ThemeHalf, phantom::PHANTOM};
+use crate::style::{AppStyle, Built, Style, ThemeHalf, phantom::PHANTOM};
 use crate::ui::{Ground, Grounds, Tokens, inked};
 
 const GROUNDS: [Ground; 6] = [Ground::Main, Ground::Panel, Ground::Secondary, Ground::Raised, Ground::Slip, Ground::Chosen];
@@ -37,6 +37,8 @@ fn ink(ground: Ground) -> Color {
 struct Inked;
 
 static INKED: Inked = Inked;
+
+impl AppStyle for Inked {}
 
 impl Style for Inked {
     fn id(&self) -> &'static str {
@@ -106,7 +108,7 @@ fn check<S: 'static>(scene: &str, rt: &Runtime<S>, right: &[AtomicUsize; 6], wro
 }
 
 /// Sets both halves of `looks` in `style`, which has Phantom's settings.
-fn dress(looks: &Rc<RefCell<Looks>>, style: &'static dyn Style) {
+fn dress(looks: &Rc<RefCell<Looks>>, style: &'static dyn AppStyle) {
     for half in Appearance::BOTH {
         let settings = looks.borrow().theme().get(half).settings.clone();
         let settings =
@@ -116,13 +118,13 @@ fn dress(looks: &Rc<RefCell<Looks>>, style: &'static dyn Style) {
 }
 
 /// Makes a scene's window, as its setter has it, in a style.
-pub(super) type Open<W> = fn(fn(&mut W), &'static dyn Style) -> Runtime<W>;
+pub(super) type Open<W> = fn(fn(&mut W), &'static dyn AppStyle) -> Runtime<W>;
 
 /// What `check` finds wrong with each of `scenes`, settled in the window `open` makes of it in `style`.
 pub(super) fn wrong_in<W: 'static>(
     scenes: &'static [Scene<W>],
     open: Open<W>,
-    style: &'static dyn Style,
+    style: &'static dyn AppStyle,
     check: impl Fn(&str, &mut Runtime<W>, &mut BTreeSet<String>) + Sync,
 ) -> BTreeSet<String> {
     let next = AtomicUsize::new(0);
@@ -155,7 +157,7 @@ fn hold<W: 'static>(scenes: &'static [Scene<W>], open: Open<W>, shown: &[Ground]
 const ENV: Env = Env { system_dark: true, scale: 1.0 };
 
 /// The main window as `set` has it, in `style`.
-pub(super) fn main_window(set: fn(&mut Phantom), style: &'static dyn Style) -> Runtime<Phantom> {
+pub(super) fn main_window(set: fn(&mut Phantom), style: &'static dyn AppStyle) -> Runtime<Phantom> {
     let mut s = Phantom::new(Box::new(MemoryService::new()));
     set(&mut s);
     dress(&s.looks, style);
@@ -165,7 +167,7 @@ pub(super) fn main_window(set: fn(&mut Phantom), style: &'static dyn Style) -> R
 }
 
 /// Settings as `set` has it, in `style`.
-pub(super) fn settings_window(set: fn(&mut SettingsWindow), style: &'static dyn Style) -> Runtime<SettingsWindow> {
+pub(super) fn settings_window(set: fn(&mut SettingsWindow), style: &'static dyn AppStyle) -> Runtime<SettingsWindow> {
     let mut s = SettingsWindow::detached();
     // The icons there are: without them the App icon's sheet and Edit App icon show nothing.
     let manifest = Manifest::load(&manifest_dir()).expect("the shipped icons");

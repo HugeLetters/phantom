@@ -7,6 +7,7 @@ mod chips;
 mod copying;
 mod dialogs;
 mod divider;
+mod exits;
 mod fields;
 mod files;
 mod floats;
@@ -18,6 +19,7 @@ mod headed_card;
 mod highlight;
 mod hover_tips;
 mod icon_button;
+mod layers;
 mod lights;
 // The menu bar is macOS's alone, its keys and names too.
 mod in_front;
@@ -55,6 +57,7 @@ mod skipping;
 mod space;
 mod stars;
 mod streaming;
+mod surface_told;
 mod surfaces;
 mod tab;
 mod text;
@@ -1507,7 +1510,7 @@ fn pressing_the_disabled_add_says_why_until_the_text_changes() {
 #[test]
 fn add_clicked_with_text_that_isnt_a_link_says_why_in_a_neutral_tooltip() {
     let mut rt = app(MemoryService::new().with_torrents(vec![torrent(0, "a")]));
-    let k = crate::ui::Ui::phantom(true).tokens().clone();
+    let k = crate::style::Look::phantom(true).ui.tokens().clone();
     tap(&mut rt, "magnet-field");
     rt.paste("hello");
     settle(&mut rt);

@@ -9,7 +9,7 @@ use std::rc::Rc;
 use rune::{El, Env, Runtime, Tx, TxHandler, el};
 
 use super::FRAME;
-use crate::style::{Look, Style, ThemeHalf, begun, styles};
+use crate::style::{AppStyle, Look, ThemeHalf, begun, styles};
 use crate::ui::highlight::HIGHLIGHTS;
 use crate::ui::wiring::BUILT;
 use crate::ui::{Ground, HighlightFlags, Locals, Shape, Tab, Ui};
@@ -73,7 +73,7 @@ fn poll(s: &mut Window, now: f64, tx: &mut Tx) -> bool {
     s.locals.poll(now, tx)
 }
 
-fn window(style: &'static dyn Style, case: Case) -> Runtime<Window> {
+fn window(style: &'static dyn AppStyle, case: Case) -> Runtime<Window> {
     let look = Look::build(&ThemeHalf::defaults(style));
     let state = Window {
         ui: look.ui,
@@ -92,11 +92,11 @@ fn window(style: &'static dyn Style, case: Case) -> Runtime<Window> {
 }
 
 /// Whether `style` draws the Highlight itself, or leaves it to Phantom's.
-fn draws_its_own(style: &'static dyn Style) -> bool {
+fn draws_its_own(style: &'static dyn AppStyle) -> bool {
     crate::style::tests::draws_its_own(style, |blocks| &blocks.highlight)
 }
 
-fn every_style() -> impl Iterator<Item = &'static dyn Style> {
+fn every_style() -> impl Iterator<Item = &'static dyn AppStyle> {
     styles().iter().chain(begun()).copied()
 }
 
@@ -245,7 +245,7 @@ fn in_every_style_a_tab_bar_picks_on_a_click_and_on_the_arrows() {
 }
 
 /// Whether `style` draws the tab bar itself, or leaves it to Phantom's.
-fn draws_its_own_tabs(style: &'static dyn Style) -> bool {
+fn draws_its_own_tabs(style: &'static dyn AppStyle) -> bool {
     crate::style::tests::draws_its_own(style, |blocks| &blocks.tab_bar)
 }
 

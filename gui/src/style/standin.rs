@@ -5,8 +5,8 @@
 
 use rune_kit::Kit;
 
-use super::setting::{Choice, Kind, Resolved, Rgb, Setting, Show, Value, Values};
-use super::{Built, Colors, Parent, Style};
+use kit::style::setting::{Choice, Kind, Resolved, Rgb, Setting, Show, Value, Values};
+use kit::style::{Built, Colors, Parent, Style};
 
 pub struct StandIn;
 
@@ -53,6 +53,6 @@ impl Style for StandIn {
         tokens.c.border_focus = accent.color();
         let mut resolved = Resolved::default();
         resolved.set_color("accent", accent);
-        Built { colors: Colors::of(&tokens), tokens, app_icon: "dark-hour", resolved, ..parent(night) }
+        Built { colors: Colors::of(&tokens), tokens, resolved, ..parent(night) }
     }
 }

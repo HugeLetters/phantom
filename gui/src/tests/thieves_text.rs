@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use rune::{Color, Runtime};
+use rune::{Color, Family, Runtime, TextStyle};
 
 use super::asleep::Asleep;
 use super::grounds::{main_window, settings_window};
@@ -15,7 +15,7 @@ use crate::style::oklab::{contrast, encode};
 use crate::style::phantom::PHANTOM;
 use crate::style::setting::Rgb;
 use crate::style::theme::Appearance;
-use crate::style::thieves::{THIEVES, palette};
+use crate::style::thieves::{THIEVES, fonts, palette};
 use crate::style::{Look, ThemeHalf};
 use crate::ui::{Cut, Ground, Role, Tone, Ui};
 
@@ -112,7 +112,7 @@ fn long_status() -> MemoryService {
 #[test]
 fn a_status_too_wide_for_the_window_hides_its_column() {
     let word = "Destination unavailable";
-    let shown = |style: &'static dyn crate::style::Style, width: f32| {
+    let shown = |style: &'static dyn crate::style::AppStyle, width: f32| {
         let mut rt = in_style_with(style, long_status());
         rt.set_viewport((width, 320.0), 2.0);
         settle(&mut rt);
@@ -464,13 +464,48 @@ const LOOKED_AT: &[&str] = &[
     "settings-customize-picker",
 ];
 
+fn looked_at<W>(scenes: &'static [Scene<W>]) -> &'static [Scene<W>] {
+    let some = scenes.iter().filter(|(name, _)| name.contains("thieves") || LOOKED_AT.contains(name));
+    some.map(|(name, set)| (*name, *set)).collect::<Vec<_>>().leak()
+}
+
+/// The texts `rt` shows in Phantom's own face or one of its greys.
+fn phantoms<S: 'static>(rt: &mut Runtime<S>) -> Vec<String> {
+    let ui = crate::style::Look::phantom(true).ui;
+    let k = ui.tokens();
+    let greys = [k.c.text_weak, k.c.text_muted, k.c.text_faint];
+    let elements = rt.elements();
+    let shown = elements.iter().filter(|e| !e.exiting && e.text.as_deref().is_some_and(|t| !t.trim().is_empty()));
+    // The status bar's count, which has no look of the style yet.
+    let shown = shown.filter(|e| e.key.as_deref() != Some("notice-count-text"));
+    let own = |e: &&rune::ElementInfo| {
+        let style = e.text_style.as_ref().expect("a text's style");
+        // Rune names the face of a text's first letter. A Mac key's sign is Inter's whatever it's set in, as the style's
+        // faces have none: such a text's width tells what the rest of it is in.
+        let text = e.text.as_deref().unwrap_or_default();
+        let rounded = TextStyle::new(style.size, style.weight).family(Family::Named(fonts::ROUNDED));
+        let as_rounded = || (rune::text::measure(text, &[], rounded, None).0 - e.text_size.expect("measured")[0]).abs() < 0.1;
+        let key = text.starts_with(['⌘', '⇧', '⌥', '⌃', '⌫']) && as_rounded();
+        (!key && style.family.as_deref().is_none_or(|family| family == "Inter")) || e.text_color.is_some_and(|ink| greys.contains(&ink))
+    };
+    shown.filter(own).map(|e| format!("{:?}: {}", e.text.as_deref().unwrap_or_default(), tail(&e.path))).collect()
+}
+
+/// Every text is in the style's own faces and inks: a sentence straight on the window or on a plate too.
+#[test]
+fn no_text_is_in_phantoms_face_or_greys() {
+    let mut wrong = super::grounds::wrong_in(looked_at(crate::scenes::MAIN), main_window, &THIEVES, |scene, rt, wrong| {
+        wrong.extend(phantoms(rt).into_iter().map(|what| format!("{scene}: {what}")));
+    });
+    wrong.extend(super::grounds::wrong_in(looked_at(crate::scenes::SETTINGS), settings_window, &THIEVES, |scene, rt, wrong| {
+        wrong.extend(phantoms(rt).into_iter().map(|what| format!("{scene}: {what}")));
+    }));
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), Vec::from_iter(wrong).join("\n"));
+}
+
 /// Every text reads on what's drawn behind it, and none lies on the poster's red, its off-white or its stars.
 #[test]
 fn every_text_reads_on_what_is_behind_it() {
-    fn looked_at<W>(scenes: &'static [Scene<W>]) -> &'static [Scene<W>] {
-        let some = scenes.iter().filter(|(name, _)| name.contains("thieves") || LOOKED_AT.contains(name));
-        some.map(|(name, set)| (*name, *set)).collect::<Vec<_>>().leak()
-    }
     let (main, settings) = (looked_at(crate::scenes::MAIN), looked_at(crate::scenes::SETTINGS));
     let names: BTreeSet<_> = main.iter().map(|s| s.0).chain(settings.iter().map(|s| s.0)).collect();
     assert!(LOOKED_AT.iter().all(|name| names.contains(name)), "every scene named is there");

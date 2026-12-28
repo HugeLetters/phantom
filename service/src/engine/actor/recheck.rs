@@ -81,6 +81,17 @@ impl Actor {
         if edited.is_empty() && off.is_empty() {
             return Ok(false);
         }
+        // Rule 2 (#1599): shorter than what was had of it, one it gets isn't read: read, it would be the torrent's, less of it
+        // had, and filled again. It stops the torrent, out of librqbit, with what was had as it was.
+        let short =
+            |f: &lifecycle::disk::Expected| edited.contains(&f.index) && before.get(&f.index).is_some_and(|b| b.len < f.progress_bytes);
+        let cut: BTreeSet<usize> = super::expected(torrent).iter().filter(|f| short(f)).map(|f| f.index).collect();
+        if !cut.is_empty() {
+            torrent.observed(lifecycle::Observation::DontMatch { files: cut });
+            torrent.keep_had();
+            self.save();
+            return Ok(true);
+        }
         let info = record.info.as_ref().context("added back without its info")?;
         let layout = Layout::of(info).context("its pieces can't be read from its .torrent")?;
         let files: BTreeSet<usize> = edited.union(&off).copied().collect();
@@ -152,7 +163,7 @@ impl Actor {
         torrent.lib = lib::Lib::Out;
         // Its drive silent or gone, what it read says nothing of its files: the size check finds it out of
         // reach, or adds it back once the drive answers.
-        if self.away(id) {
+        if files::unavailable(&self.torrents[&id].record.destination).is_some() {
             return self.size_check(id).await;
         }
         let saved = bitv::path(&self.session_folder(), &self.torrents[&id].record.info_hash);

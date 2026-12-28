@@ -133,7 +133,8 @@ impl ColumnOrder {
     }
 }
 
-/// The least Name gets before a column gives way to it, until its edge is dragged.
+/// The least Name gets before a column gives way to it, until its edge is dragged, less what the others' headers add
+/// to their own widths.
 pub const NAME_MIN: f32 = 200.0;
 
 /// What the list shows, in order: each column with its width, Name's `None` while it takes the rest.

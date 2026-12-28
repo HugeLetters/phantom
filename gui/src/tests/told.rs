@@ -12,7 +12,7 @@ use crate::scenes::{MAIN, SETTINGS};
 use crate::style::phantom::PHANTOM;
 use crate::style::setting::Values;
 use crate::style::thieves::THIEVES;
-use crate::style::{Built, Look, Style, ThemeHalf};
+use crate::style::{AppStyle, Built, Look, Style, ThemeHalf};
 use crate::ui::warning::{WarningData, Warns};
 use crate::ui::wiring::WIRED;
 use crate::ui::{
@@ -34,7 +34,7 @@ fn a_style_neednt_know_which_buttons_take_no_focus() {
         };
         b.blocks.button = Rc::new(draw);
     });
-    let looks: [(&str, &'static dyn Style); 4] = [("phantom", &PHANTOM), ("left", &LEFT), ("attached", &ATTACHED), ("a kit's", &KITS)];
+    let looks: [(&str, &'static dyn AppStyle); 4] = [("phantom", &PHANTOM), ("left", &LEFT), ("attached", &ATTACHED), ("a kit's", &KITS)];
     for (how, style) in looks {
         for (name, key) in [("demo", "toggle-button-"), ("folders-b", "folders-crumb-")] {
             let rt = shown(main_window(scene(MAIN, name), style));
@@ -105,7 +105,7 @@ fn a_style_neednt_know_what_the_scrim_is_found_by() {
         let scrim = |_: &Ui, _: &ScrimData| el().fill(Color::BLACK);
         b.blocks.surface = Surface { scrim: Rc::new(scrim), ..crate::style::phantom::built(true).blocks.surface };
     });
-    for style in [&PHANTOM as &'static dyn Style, &PLAIN] {
+    for style in [&PHANTOM as &'static dyn AppStyle, &PLAIN] {
         let rt = shown(main_window(scene(MAIN, "clash"), style));
         let elements = rt.elements();
         let at =
@@ -143,7 +143,7 @@ fn the_bar_makes_room_for_the_mark_a_style_draws() {
         let least = (200..1200).find(|width| shows(&mut rt, *width)).expect("room for them");
         (least, dot[2])
     };
-    let [phantom, narrow, wide] = [&PHANTOM as &'static dyn Style, &NARROW, &WIDE].map(least);
+    let [phantom, narrow, wide] = [&PHANTOM as &'static dyn AppStyle, &NARROW, &WIDE].map(least);
     assert_eq!((phantom, narrow.1), (narrow, 7.0));
     assert_eq!(wide, (narrow.0 + 60, 67.0));
     assert!(DOTS.with(|dots| dots.borrow().iter().all(|key| key == "status-dot")));
@@ -167,7 +167,7 @@ fn a_popovers_tail_points_where_its_told() {
     }
     static PLAIN: Altered = Altered(|b| moved(b, crate::style::phantom::built(true).blocks.backdrop));
     static TORN: Altered = Altered(|b| moved(b, ThemeHalf::defaults(&THIEVES).build().blocks.backdrop));
-    for (style, name) in [(&PLAIN as &'static dyn Style, "phantom"), (&TORN, "thieves")] {
+    for (style, name) in [(&PLAIN as &'static dyn AppStyle, "phantom"), (&TORN, "thieves")] {
         let picture = |by: f32| {
             TAIL.set(by);
             let mut rt = main_window(scene(MAIN, "notice-named-lone-open"), style);
@@ -198,7 +198,6 @@ fn a_style_builds_on_the_look_its_handed() {
     fn parent(dark: bool) -> Built {
         ASKED.with_borrow_mut(|asked| asked.push(format!("dark: {dark}")));
         let mut built = crate::style::phantom::built(dark);
-        built.app_icon = "the parent's";
         built.spacing.s1 = 3.0;
         built.blocks.speed = Rc::new(|_, d| {
             ASKED.with_borrow_mut(|asked| asked.push(format!("speed {}", d.words())));
@@ -212,7 +211,7 @@ fn a_style_builds_on_the_look_its_handed() {
     }
     let built = THIEVES.build(&Values::defaults(THIEVES.settings()), parent);
     assert_eq!(ASKED.take(), ["dark: true"]);
-    assert_eq!((built.app_icon, built.spacing.s1), ("the parent's", 3.0));
+    assert_eq!(built.spacing.s1, 3.0);
     let ui = Look::build(&ThemeHalf::defaults(&THIEVES)).ui;
     let (speed, sign) = (built.blocks.speed, built.blocks.warning_sign);
     for (ground, value) in [(Ground::Panel, Some("1 MiB/s")), (Ground::Panel, None), (Ground::Chosen, Some("2 MiB/s"))] {

@@ -9,7 +9,7 @@ use rune::{Color, El, LineCap, Shape, el, icon};
 use super::button::{self, Amounts, HEIGHT, PAD, RIM};
 use super::palette::{black, cyan, grey, off_icon, off_on_red, off_strike, paper, red, white};
 use super::shapes::{Leaned, cover, inflate, key_seed, loose, moved};
-use crate::ui::{ButtonData, ButtonWiring, Emphasis, Ground, Icon, Size, Ui};
+use kit::{ButtonData, ButtonWiring, Emphasis, Ground, Icon, Size, Ui};
 
 /// What a button is drawn as: its box in the layout, its slab's box in the middle of it, the slab's
 /// scale and its icon's size.
@@ -65,18 +65,22 @@ pub(super) fn draw(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, glyph: Icon) 
     let origin = [(bw - w) / 2.0, (bh - h) / 2.0];
     let (idle, cover) = area(b.key, [w, h], quiet.then_some([bw, bh]));
 
-    let mut slab = button::living_face(ui, &idle, [w, h], k, amounts, seed);
-    let mut back = Shape::new();
-    let mut behind = Shape::new();
-    let mut face = Shape::new();
+    // The slab at the hover's time.
+    let slab = move |t: f32| {
+        let slab = button::living_face(&idle, [w, h], k, amounts, t, seed);
+        if there < 1.0 - f32::EPSILON { grown(&slab, [w / 2.0, h / 2.0], there) } else { slab }
+    };
     let (rest_fill, rest_edge, ink) = button::rest_colors(b.emphasis);
-    if there < 1.0 - f32::EPSILON {
-        slab = grown(&slab, [w / 2.0, h / 2.0], there);
-    }
-    let off = |c: Color| c.mix(grey(c), dis);
-    if there > 0.03 {
-        let near = if on_red { black() } else { red() };
-        back = button::copies(ui, &slab, k, amounts, button::copy_colors(b.emphasis, prs, near));
+    let off = move |c: Color| c.mix(grey(c), dis);
+    let near = if on_red { black() } else { red() };
+    let colors = button::copy_colors(b.emphasis, prs, near);
+    let outline = slab.clone();
+    let behind = button::drifting_layer(ui, amounts, w, h, move |t| {
+        if there <= 0.03 {
+            return Shape::new();
+        }
+        let slab = outline(t);
+        let mut behind = button::copies(&slab, k, amounts, t, colors);
         let focus_copy = foc.clamp(0.0, 1.0) * (1.0 - m);
         let d = 4.0 * k;
         if focus_copy > 0.001 {
@@ -85,14 +89,21 @@ pub(super) fn draw(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, glyph: Icon) 
         if !quiet {
             behind = behind.fill(moved(&slab, d, d), black().mix(grey(black()), dis).alpha((1.0 - m) * (1.0 - focus_copy)));
         }
-        // Black while it's smaller than the icon: paper would run into the icon's own.
-        let small = ((0.85 - there) / 0.25).clamp(0.0, 1.0);
-        let edge = if quiet { paper().mix(black(), prs.max(small)) } else { rest_edge.mix(black(), prs) };
-        let fill = if quiet { black() } else { rest_fill };
+        behind
+    });
+    // Black while it's smaller than the icon: paper would run into the icon's own.
+    let small = ((0.85 - there) / 0.25).clamp(0.0, 1.0);
+    let edge = if quiet { paper().mix(black(), prs.max(small)) } else { rest_edge.mix(black(), prs) };
+    let fill = if quiet { black() } else { rest_fill };
+    let (press_fill, press_edge, _) = button::press_colors(b.emphasis);
+    let face = button::drifting_layer(ui, amounts, w, h, move |t| {
+        if there <= 0.03 {
+            return Shape::new();
+        }
+        let slab = slab(t);
         let rim = inflate(&slab, if k < 1.0 { RIM_SMALL } else { RIM });
-        let (press_fill, press_edge, _) = button::press_colors(b.emphasis);
-        face = button::wiped(&rim, &slab, [w, h], prs, [off(fill), off(edge)], [off(press_fill), off(press_edge)]);
-    }
+        button::wiped(&rim, &slab, [w, h], prs, [off(fill), off(edge)], [off(press_fill), off(press_edge)])
+    });
 
     // The icon: a loud one's in the slab's ink; a quiet one's in paper, white on the red.
     let ink = if quiet {
@@ -111,13 +122,7 @@ pub(super) fn draw(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, glyph: Icon) 
         strike = strike.line([-1.0, h * 0.94], [w + 1.0, h * 0.06], width, LineCap::Butt, color.alpha(dis));
     }
 
-    let picture = el()
-        .size(w, h)
-        .child(button::layer(back, w, h))
-        .child(button::layer(behind, w, h))
-        .child(button::layer(face, w, h))
-        .child(art(ink))
-        .child(button::layer(strike, w, h));
+    let picture = el().size(w, h).child(behind).child(face).child(art(ink)).child(button::layer(strike, w, h));
     // A quiet one at rest takes the pointer over its box in the layout, as Phantom's does: the
     // slab's leaned box would reach under a neighbour, and nothing of the slab shows yet.
     let rest = Leaned { x: -origin[0], y: -origin[1], w: bw, h: bh, angle: 0.0 };

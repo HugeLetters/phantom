@@ -36,7 +36,7 @@ use std::time::{Duration, Instant, SystemTime};
 use lifecycle::disk::Noted;
 use lifecycle::gate::{self, Act, May, Status, There};
 use lifecycle::moving::ladder::{File, Kind};
-use proto::{AbsolutePath, Answered, Choice, Found, NotMoved, Unavailable};
+use proto::{AbsolutePath, Answered, Found, NotMoved, Unavailable};
 use serde::{Deserialize, Serialize};
 
 use super::Progress;
@@ -335,7 +335,7 @@ pub fn plan(
             index: *index,
             path: path.clone(),
             renamed,
-            kept: at_new.is_some() && answer.is_some_and(|a| a.choice(*index) == Some(Choice::UseExisting)),
+            kept: file.uses_existing(*index, answer),
             source: source(path).filter(|_| carried),
             replaces: at_new,
             staged: None,

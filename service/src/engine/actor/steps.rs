@@ -16,7 +16,7 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
-use ::undo::{Arrival, Command, Do, Holds, Observed, Part, StepPhase, Tally, What, view};
+use ::undo::{Arrival, Command, Do, Holds, Observed, Part, Step, StepPhase, Tally, What, view};
 use proto::{Named, Priority, TorrentCommand, TorrentId, TorrentInfo, Unavailable, UndoAction, Undoable, Undone};
 use tokio::sync::oneshot;
 use tracing::warn;
@@ -638,6 +638,9 @@ impl Actor {
             .work
             .held()
             .filter(|(seq, id, held)| {
+                if *held == Held::Done {
+                    return !self.unanswered(*id);
+                }
                 !self.holds(*id) && !(*held == Held::Looking && looking(id)) && !(self.reading_off(*id) && self.reads_off(*seq, *id))
             })
             .collect();
@@ -705,10 +708,10 @@ impl Actor {
     /// let-go) is held until that's over, as behind a step running on its lane: it shows done already
     /// (`::undo::view`), and what comes after waits behind it.
     ///
-    /// One that reads or writes its files decides from which of them are the torrent's, so it waits too for
-    /// the reads of its files set Off (rule 6): its look at them starts any due, and what they found is let
-    /// go of before it starts, as if they had ended before it came (#773 `6923947b`). Not on a drive that
-    /// doesn't answer: [`Actor::start_now`] refuses it at once (#835).
+    /// One that reads or writes its files, or sets one Normal from Off, decides from which of them are the torrent's, so
+    /// it waits too for the reads of its files set Off (rule 6, #1604): its look at them starts any due, and what they
+    /// found is let go of before it starts, as if they had ended before it came (#773 `6923947b`). Not on a drive that
+    /// doesn't answer: [`Actor::start_now`] refuses it at once (#835), and a file is set Normal unread.
     ///
     /// But for a Pause, a Remove and files set Off, each waits first for a look at its torrent's files begun now
     /// (`looking.rs`), so it's decided on them as they are. One that can't be looked at now is decided on what's known.
@@ -766,7 +769,24 @@ impl Actor {
     /// Whether step `seq`'s part on torrent `id` waits for the reads of its files set Off ([`Actor::start`]).
     fn reads_off(&self, seq: u64, id: TorrentId) -> bool {
         let Some(step) = self.steps.machine().step(seq) else { return false };
-        touches(&step.what, id).0.is_some() && self.silent(id).is_none()
+        (touches(&step.what, id).0.is_some() || self.gets_from_off(&step.what, id)) && self.silent(id).is_none()
+    }
+
+    /// Whether `what`'s part on torrent `id` sets a file Normal from Off: by a priority change, or by the undo of one.
+    fn gets_from_off(&self, what: &What<Running, undo::Entry>, id: TorrentId) -> bool {
+        let Some(torrent) = self.torrents.get(&id) else { return false };
+        let from_off = |i: &usize, priority: &Priority| priority.gets() && !torrent.record.gets(*i);
+        match what {
+            What::Action(parts) => match parts.get(&id).and_then(Part::doing).map(|running| &running.doing) {
+                Some(Doing::SetPriority { asked, priority }) => asked.iter().any(|i| from_off(i, priority)),
+                Some(Doing::Remove | Doing::Delete | Doing::TrashFiles { .. } | Doing::Rename(_) | Doing::PlaceFiles(_)) | None => false,
+            },
+            What::Undo { parts, .. } => match parts.get(&id).and_then(Part::doing).map(|entry| &entry.back) {
+                Some(Back::Priorities { previous }) => previous.iter().any(|(i, priority)| from_off(i, priority)),
+                Some(_) | None => false,
+            },
+            What::Command(_) => false,
+        }
     }
 
     /// Whether a read of one of torrent `id`'s files set Off is under way.
@@ -779,10 +799,27 @@ impl Actor {
     /// start finishes moves it (one asked for is a step of the lane itself).
     fn holds(&self, id: TorrentId) -> bool {
         self.torrents.get(&id).is_some_and(|t| {
-            matches!(t.lib, lib::Lib::Resuming(_) | lib::Lib::Rechecking(_) | lib::Lib::Opening(_))
+            matches!(t.lib, lib::Lib::Resuming(_) | lib::Lib::Rechecking(_))
+                // A drive that doesn't answer may never: what needs its files is refused, and the rest goes on.
+                || (matches!(t.lib, lib::Lib::Opening(_)) && !self.away(id))
                 || matches!(t.lifecycle.phase, lifecycle::Phase::Moving { .. })
                 || t.noting.is_some()
         })
+    }
+
+    /// Whether a command that's done on torrent `id` isn't answered yet ([`Held::Done`]).
+    fn unanswered(&self, id: TorrentId) -> bool {
+        self.torrents.get(&id).is_some_and(|t| t.noting.is_some()) || self.opens_first(id)
+    }
+
+    /// The command done on torrent `id` and not answered yet, if there's one, is answered: a failure is that its files
+    /// couldn't be opened.
+    pub(super) fn answer_done(&mut self, id: TorrentId, answer: Result<(), Failure>) {
+        let done = self.work.held().find(|(_, of, held)| *of == id && *held == Held::Done);
+        if let Some((seq, ..)) = done {
+            self.work.release(seq, id);
+            self.step_ended(seq, id, Over::Command, answer);
+        }
     }
 
     /// How many steps are on torrent `id`'s lane.
@@ -836,6 +873,26 @@ impl Actor {
             self.refused(seq, id, reason);
             return;
         }
+        let touched = touches(&step.what, id).0;
+        if touched.is_some_and(|action| action != proto::Action::Resume) || matches!(step.what, What::Undo { .. }) {
+            #[cfg(test)]
+            if let Some(before) = &self.hooks.before_grant_over {
+                before();
+                self.hooks.slice = None;
+            }
+            // An undo asks its drive itself.
+            if let Err(reason) = self.hold_grants(id)
+                && touched.is_some()
+            {
+                self.refused(seq, id, reason);
+                return;
+            }
+        }
+        self.start_step(seq, id, step).await;
+        self.grants_again(id).await;
+    }
+
+    async fn start_step(&mut self, seq: u64, id: TorrentId, step: Step<Running, undo::Entry>) {
         match step.what {
             What::Action(parts) => match parts.get(&id) {
                 Some(Part::Doing(running)) => match running.doing.clone() {
@@ -860,7 +917,7 @@ impl Actor {
             What::Command(TorrentCommand::Replace { keep, asked }) => self.replace(id, seq, keep, asked).await,
             What::Command(command) => {
                 let answer = self.command(id, command).await;
-                if answer.is_ok() && self.torrents.get(&id).is_some_and(|t| t.noting.is_some()) {
+                if answer.is_ok() && self.unanswered(id) {
                     return self.work.hold(seq, id, Held::Done);
                 }
                 let ended = self.end(seq, id, Over::Command);
@@ -892,6 +949,10 @@ impl Actor {
     /// the command came can be of a check that's over, with none of what it found.
     async fn start_leaving(&mut self, id: TorrentId, seq: u64) {
         self.poll_torrent(id).await;
+        #[cfg(test)]
+        if let Some(after) = &self.hooks.after_leaving_poll {
+            after();
+        }
         let now = self.listing_of(id, &BTreeMap::new(), None).map(|l| self.at_rest(id, l));
         self.log(seq, id, |running| running.listed = now.or(running.listed.take()));
     }

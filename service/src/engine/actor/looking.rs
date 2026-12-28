@@ -281,7 +281,7 @@ impl Actor {
             || torrent.lib.torrent().is_some_and(|h| matches!(h.stats().state, TorrentStatsState::Initializing { .. }));
         match () {
             () if initializing => Some(Busy::Initializing),
-            () if torrent.granting.is_some() => Some(Busy::Granting),
+            () if torrent.granting.as_ref().is_some_and(super::granting::Grant::at_files) => Some(Busy::Granting),
             () if self.downloading_over(id) => Some(Busy::Replacing),
             () => None,
         }
@@ -412,10 +412,21 @@ impl Actor {
         torrent.names = look.names;
         torrent.seen = Seen::Last(look);
         torrent.look_owed = false;
+        if let Some(grant) = &mut torrent.granting {
+            grant.looked();
+        }
         // First: a stop it's decided to notes the files itself, as they are after the last write. Kept after that, what the
         // look saw before it would stand instead, and the next start check files nobody touched.
         self.keep_seen(id, wrote);
         self.judge(id).await;
+        // A grant that waited for it ends: the torrent runs, unless it's to be something else by now.
+        let looked = |a: &Self| a.torrents.get(&id).and_then(|t| t.granting.as_ref()).is_some_and(|grant| grant.has_looked());
+        if looked(self) {
+            self.poll_torrent(id).await;
+        }
+        if looked(self) {
+            self.drop_grant(id);
+        }
         // One read now is let go of with the others, the torrent taken out once.
         if !self.read_off_files(id) {
             self.let_go_of(id, None).await;
@@ -465,7 +476,7 @@ impl Actor {
     }
 
     /// Torrent `id`'s files as they are this moment, waited for as anything asked of a drive is (#835): what a
-    /// start decides from, and a grant's and a Move's end. None if its drive doesn't answer in time.
+    /// Cancel check and a Move's end decide from. None if its drive doesn't answer in time.
     pub(super) fn looked_now(&self, id: TorrentId) -> Option<Observation> {
         match self.look_now(id)? {
             Looked::Away(reason) => Some(Observation::DestinationGone { reason }),

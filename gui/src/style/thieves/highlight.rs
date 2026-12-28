@@ -13,7 +13,7 @@
 //! - **focused** (the list's cursor, or the keyboard focus): on a row or an item, a cyan shard
 //!   points at it (the user, `61155e8c`); on a tab or a segment, a cyan sliver runs along its foot
 //!   (the user, `4db16bef` for tabs, `2f6e5a27` for both);
-//! - **in use**: the cyan sliver alone, still, under its right part;
+//! - **in use** and not chosen: nothing, as what's in the row says it (an App icon's chips; the user, 2026-12-28);
 //! - **off**: no hover.
 //!
 //! The rows of a list also step right at random (0–7 points), as the game's lists do. A table's step whole, their
@@ -39,13 +39,13 @@ use rune::{El, Live, Shape as Drawing, canvas_with, el};
 use super::palette::{cyan, red, row_line};
 use super::shapes::{Zigzag, activation_seed, blade, clip_convex, key_seed, living, moved, noise, tilt};
 use super::tabs::plate;
-use crate::ui::{Glide, Ground, HighlightData, HighlightWiring, Moves, Shape, Spring, Ui};
+use kit::{Glide, Ground, HighlightData, HighlightWiring, Moves, Shape, Spring, Ui};
 
 /// The spec's springs: hover, selecting with an overshoot (the slam), deselecting quickly.
 const HOVER: Spring = Spring { omega: 22.0, zeta: 1.0 };
 const SELECT: Spring = Spring { omega: 20.0, zeta: 0.55 };
 const DESELECT: Spring = Spring { omega: 30.0, zeta: 1.0 };
-/// Focus and use come and go as the hover does.
+/// Focus comes and goes as the hover does.
 const FOCUS: Spring = HOVER;
 /// What the sketch moves the step, the nudge and the tilt on, after the amounts: a short spring
 /// with a bounce (`Spring::new(0.28, 0.45)` in Rune's terms).
@@ -71,7 +71,7 @@ const LEAD: f32 = 14.0;
 const WEDGE: f32 = 4.0;
 const EDGE: f32 = 2.0;
 /// How far past its row's box a menu's band reaches at rest, left and right, out over the menu's edge; and the room it
-/// has there ([`crate::style::Spacing::menu_bleed`]), which its slam goes on into.
+/// has there ([`kit::style::Spacing::menu_bleed`]), which its slam goes on into.
 const PAST: [f32; 2] = [18.0, 14.0];
 pub(super) const MENU_BLEED: f32 = 34.0;
 /// How far a tab's slab reaches past its label, each side.
@@ -146,7 +146,6 @@ struct Doing {
     chosen: bool,
     hovered: bool,
     focused: bool,
-    in_use: bool,
     /// The window reduces motion: it's there at once.
     still: bool,
     /// How far the drawing turns while it's chosen.
@@ -165,7 +164,6 @@ struct Springs {
     hovered: Glide,
     chosen: Glide,
     focused: Glide,
-    in_use: Glide,
     turn: Glide,
     inset: Glide,
     at: Shown,
@@ -183,7 +181,6 @@ struct Shown {
     strength: f32,
     hover: f32,
     focus: f32,
-    in_use: f32,
 }
 
 impl Default for Springs {
@@ -194,7 +191,6 @@ impl Default for Springs {
             hovered: g(),
             chosen: g(),
             focused: g(),
-            in_use: g(),
             turn: g(),
             inset: g(),
             at: Shown::default(),
@@ -214,7 +210,6 @@ impl Moves for Springs {
             hover: go(&mut self.hovered, amount(d.hovered), HOVER).clamp(0.0, 1.0),
             band: go(&mut self.chosen, amount(d.chosen), if d.chosen { SELECT } else { DESELECT }),
             focus: go(&mut self.focused, amount(d.focused), FOCUS).clamp(0.0, 1.0),
-            in_use: go(&mut self.in_use, amount(d.in_use), FOCUS).clamp(0.0, 1.0),
             strength: 1.0,
         };
         self.at.strength = if d.chosen { 1.0 } else { fades(self.at.band) };
@@ -226,7 +221,7 @@ impl Moves for Springs {
             self.left.set(inset);
             self.right.set((d.end_room - inset).max(0.0));
         }
-        let springs = [&self.hovered, &self.chosen, &self.focused, &self.in_use, &self.turn];
+        let springs = [&self.hovered, &self.chosen, &self.focused, &self.turn];
         !(springs.iter().all(|g| g.rests()) && (d.step.is_none() || self.inset.rests()))
     }
 }
@@ -263,11 +258,6 @@ fn draw(c: Cut, a: Shown, t: f32, w: f32, h: f32) -> Drawing {
                 d = d
                     .fill(clip_convex(&sliver, &room), cyan().alpha(a.strength.powi(4)))
                     .fill(clip_convex(&band, &room), red().alpha(a.strength));
-            } else if a.in_use > 0.001 {
-                // In use: the sliver alone, still, a thin strip along its right part's foot, as a
-                // tab's: a tall row (the App icon list's) would make the band's sliver a block.
-                let sliver = living(w * 0.35, 5.0, 1.5, 0.0, c.band_seed);
-                d = d.fill(moved(&sliver, w * 0.62, h - 7.0), cyan().alpha(a.in_use));
             }
             // The cursor: a cyan shard pointing at it, under the hover's red one.
             if a.focus > 0.001 {
@@ -288,9 +278,6 @@ fn draw(c: Cut, a: Shown, t: f32, w: f32, h: f32) -> Drawing {
             if a.band > 0.001 {
                 // A red slanted slab, cut fresh each time, wiped in from its left end and out to it.
                 d = d.fill(slab(w, h, lean, a.band), red().alpha(a.strength));
-            } else if a.in_use > 0.001 {
-                let sliver = living((x1 - x0) * 0.35, 5.0, 1.5, 0.0, c.band_seed);
-                d = d.fill(moved(&sliver, x0 + (x1 - x0) * 0.65, h - 6.0), cyan().alpha(a.in_use));
             }
             if a.hover > 0.001 {
                 // A short red zigzag under the label.
@@ -399,7 +386,7 @@ fn line(side: f32) -> El {
     super::backdrop::behind(el().h(1.0).fill(row_line()).pin(Some(side + IN), Some(0.0), Some(side + IN), None))
 }
 
-/// The Highlight's slot ([`crate::ui::blocks::Highlight`]).
+/// The Highlight's slot ([`kit::blocks::Highlight`]).
 pub fn highlight(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiring) -> El {
     let f = h.flags;
     let key = h.key;
@@ -427,7 +414,6 @@ pub fn highlight(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiri
         chosen,
         hovered,
         focused: f.focused && !h.indicator,
-        in_use: f.in_use && !chosen,
         still: ui.reduced_motion(),
         tilt: if in_list { tilt(band_seed, 0.0032, 0.0096) } else { 0.0 },
         step: steps.then(|| step(index)),

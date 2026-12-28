@@ -4,7 +4,7 @@
 use rune::{El, el, row, text};
 use rune_kit::SegmentedControl;
 
-use crate::ui::{BandSide, Ground, Shape, TabsData, TabsWiring, Ui};
+use kit::{BandSide, Ground, Shape, TabsData, TabsWiring, Ui};
 
 pub fn tab_bar(ui: &Ui, t: &TabsData, lead: Option<El>, wiring: &TabsWiring) -> El {
     match ui.ground() {

@@ -8,6 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
+use librqbit::TorrentStatsState;
 use proto::{AbsolutePath, TorrentId};
 use tokio::sync::oneshot;
 
@@ -62,6 +63,28 @@ impl Actor {
             let now = note(&at, was.clone(), paths, coarse).await;
             Noted { id, ticket, wrote, was, now }
         });
+    }
+
+    /// Torrent `id`'s files `indices` are about to be set Off: what librqbit wrote of them is theirs as it left them, as is
+    /// one whose time wasn't settled, which the next look would note as it finds it. Rule 6 reads a file set Off that changed
+    /// since it was noted, and these didn't change by hand; one its drive says nothing of now is read too ([`notes::unseen`]).
+    pub(super) fn note_set_off(&mut self, id: TorrentId, indices: &[usize]) {
+        let Some(torrent) = self.torrents.get(&id) else { return };
+        let Some(handle) = torrent.lib.torrent().cloned() else { return };
+        let wrote = torrent.written();
+        let mut set: BTreeSet<usize> = wrote.files.iter().copied().filter(|i| indices.contains(i)).collect();
+        // Not one a stop couldn't note, nor one being checked: a person may have changed those already.
+        if handle.vouches() && !matches!(handle.stats().state, TorrentStatsState::Initializing { .. }) {
+            let (record, unnoted) = (&torrent.record, handle.unnoted());
+            set.extend(notes::unsettled(&record.notes).filter(|i| indices.contains(i) && record.gets(*i) && !unnoted.contains(i)));
+        }
+        if set.is_empty() {
+            return;
+        }
+        if self.try_refresh_notes(id, Notes::Of(set.clone()), &notes::Before::new()).is_none() {
+            notes::unseen(&mut self.torrents.get_mut(&id).expect("just found").record.notes, &set);
+        }
+        handle.kept(&wrote, &set);
     }
 
     /// Such a job is over.

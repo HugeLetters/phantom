@@ -1,6 +1,6 @@
 # Phantom's footprint: memory, idle CPU, wakeups, startup
 
-The measuring half of [#478](https://github.com/HugeLetters/phantom/issues/478): what the service and the GUI cost while they run, and where that goes. The fixes are separate issues; nothing here changes code.
+The measuring half of [#478](https://github.com/HugeLetters/phantom/issues/478): what the service and the GUI cost while they run, and where that goes. The fixes are separate issues; nothing here changes code, but for the last part, [the service with nothing to do](#the-service-with-nothing-to-do-2026-12-28), which has its fixes with it.
 
 Measured 2026-12-05 on master at `efe9fda4` (librqbit fork rev `2692848`, Rune rev `0e48b55`), release build (`cargo build --release --workspace`, so the GUI's default feature `headless` was on; what users install is built without it).
 
@@ -270,6 +270,73 @@ Gains are estimates from the sizes above, except 1 and 2, which are built (below
 
 - **App icon pictures:** each is decoded with `load_scaled` at 128 pt × 2 = 256 px (`shown` in `gui/src/model/settings/app_icon.rs`), the size the Customize sheet's drawings already use. The largest place one is drawn is that sheet's 64 pt preview; Settings' zoom goes to 200% (`zoom::STEPS`) and macOS's largest display scale is 2, so 256 px is 1:1 there, and the 40 pt tiles need 160 px at most. A 1024 px picture was never shown at more than a quarter of its size. Rune's scaled decode keeps the gamut (an added Display P3 image stays P3, tested) and averages in linear light, as its mips do. The shipped `.icns` pictures are all sRGB. Measured on the Mac with `footprint` on a test process that does nothing else (isolated, no window): decoding the 14 icons adds 88 MB at 1024 px and 11 MB at 256 px. Stills of the icon sheet before and after differ by 80 dB PSNR (rounding). Off macOS the same 256 px is used: Linux and Windows scales above 2 would show it slightly softer there (not measured).
 - **Dock icon:** a drawing's PNG is given 512 pt (its 1024 px at 2x) before it's set (`dock_picture` in `appkit.rs`), so AppKit draws it at 1024 px, not 2048. The Dock's largest tile with magnification is 128 pt, 256 px on a Retina display, a quarter of what's kept; the app switcher's is smaller; the pixels and their Display P3 tag are untouched (tested). The 24 MB isn't measured here: a process that sets the Dock icon would have to be a GUI app on the user's Dock, so it stays the estimate from the earlier reproduction (8 MB at 512 pt against 32 MB).
+
+## The service with nothing to do (2026-12-28)
+
+What the service costs with torrents that do nothing, on master at `d0409766`, and what four fixes take off it. Laptop and Mac; release builds; `scripts/measure-service.py` makes the torrents (a folder of three files, 35 KB, private, no tracker), adds them and counts. Nothing leaves the machine: the service runs with only a loopback, UPnP off, and its DHT reaches nobody.
+
+**How to repeat it:**
+
+```
+cargo build --release --workspace --bin phantom-service     # through scripts/heavy.sh; PHANTOM_HEAVY_WHERE=mac for a Mac binary
+scripts/measure-service.py target/release                   # every state, 30 s each; --help for fewer
+scripts/measure-service.py target/release --torrents 15 --watchers cli --json out.json
+```
+
+On the Mac, compare the instructions (`instructions_per_s` in the JSON). Two runs agree within about 2% whatever else the machine does; processor time swings by half. The wakeups there are the kernel's count of interrupts and timers. Wakeups of an idle processor read 0 or 1 a second.
+
+### Before and after, on the Mac
+
+M3, 20 s each, one `phantom watch` connected, load 5–9 from other work. "After" has all four fixes.
+
+| Torrents | | Millions of instructions/s | CPU % | Wakeups/s | Memory | Written |
+|---|---|---|---|---|---|---|
+| 0 | before | 0.2 | 0.01 | 3 | 4.4 MB | 0 |
+| | after | 0.2 | 0.02 | 3 | 4.7 MB | 0 |
+| 15 seeding | before | 54.4 | 1.46 | 12 | 7.9 MB | 8 KB/s |
+| | after | **7.3** | 0.34 | 14 | 7.0 MB | 0 |
+| 15 paused | before | 5.1 | 0.20 | 8 | 7.8 MB | 0 |
+| | after | 4.8 | 0.25 | 10 | 7.1 MB | 0 |
+| 200 seeding | before | 221 | 3.8 | 88 | 22.6 MB | 74 KB/s |
+| | after | **82** | 2.2 | 89 | 21.4 MB | about 0 |
+| 200 paused | before | 83 | 1.4 | 54 | 19.4 MB | 0 |
+| | after | **53** | 1.7 | 53 | 21.5 MB | 0 |
+| 1,000 seeding | before | 1,812 | 14.0 | 282 | 78.8 MB | 350 KB/s |
+| | after | **471** | 6.2 | 263 | 81.5 MB | 0 or 142 KB/s: once a minute, in a 20 s window or not |
+| 1,000 paused | before | 982 | 8.8 | 168 | 62.9 MB | 0 |
+| | after | **281** | 4.1 | 171 | 61.9 MB | 0 |
+
+What a client watches makes no difference: a watcher of one torrent's details (as the app is) costs what `phantom watch` does, and nothing is sent to either while nothing changes.
+
+### What was wasted, ranked
+
+Each fix measured alone against the same master, in millions of instructions a second on the Mac.
+
+| | Waste | Saves, 15 seeding | Saves, 1,000 seeding | Saves, 1,000 paused | |
+|---|---|---|---|---|---|
+| 1 | Finder's figure for free space, asked every 2 s though no file needs space: about 9 ms of processor time a call | 45 of 54 | about 48 | 0: paused, it isn't asked | Fixed |
+| 2 | Which folders to watch: every folder compared with every other at each 5 s size check | 0.4 | 674 of 1,797 | 690 of 979 | Fixed |
+| 3 | The files whose space is probed, sorted by path twice at every publish | 0.6 | 569 of 1,797 | 5 | Fixed |
+| 4 | Every seeding torrent's record saved every 5 s, for the seconds it seeded | 8 KB/s of writes | 350 KB/s of writes | 0 | Fixed: once a minute, what it uploaded too |
+
+Fix 1 was measured on top of the other three, so its figures are the difference it made to them.
+
+### What's left, not done
+
+Shares are of the busy samples with 1,000 torrents once the four are in (`sample`, 15 s): seeding / paused. They overlap in places, and no change was made to measure any of them.
+
+| What | Share | What it would take |
+|---|---|---|
+| Looks at each torrent's files every 5 s | 21% / 30% | About two thirds of it is opening the destination, once per torrent though they all share it. One answer per destination for each round of looks would save most of that; it changes how a drive that goes away in the middle of a round is noticed. |
+| The whole snapshot rebuilt and compared at every publish | 19% / 13% | Keep each torrent's row until something of it changes. A row that isn't refreshed is a wrong list, so it needs the engine model behind it. |
+| Every torrent polled every 500 ms | 7% / 8% | Poll seeding torrents with no peers less often: a peer's first bytes would show later. |
+| librqbit wakes every task of a torrent every 5 s only to write a trace line (`spawn` in `librqbit_core`) | up to 14% / 4% (all those tasks' polls) | **Done since, not measured again yet:** the fork has no such timer. It's probably also part of the 90 wakeups/s that 1,000 seeding torrents have over paused ones. |
+
+### What isn't proven
+
+- **The laptop shows no gain in processor time.** Before and after swing as much between two runs as between builds (1,000 seeding: 50% and 72% before, 49% and 63% after), with other agents' runs at the same time. What it does show is the writes: 78 KB/s to 0.1 with 200 seeding. The free-space fix is the Mac's: Linux asks `statvfs`, which is cheap. Why 1,000 torrents cost 50% of a core there and 14% on the Mac wasn't looked into.
+- **Wakeups didn't fall** on either machine. They are the timers above.
+- **The torrents are tiny and have no peers, no tracker and no DHT that answers.** A real seeding torrent announces and has peers, which cost more than any of this.
 
 ## Not covered yet
 

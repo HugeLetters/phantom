@@ -25,8 +25,8 @@ use super::fonts;
 use super::palette::{black, grey, off_strike, off_switch_rim, off_words, paper, switch_bar};
 use super::shapes::{clip_convex, cut, inflate, key_seed, noise, tilt};
 use super::toggle::{amounts, layer, posed};
-use crate::ui::wiring::{Flags, Part, Wiring};
-use crate::ui::{EitherData, EitherSlot, EitherWiring, ToggleData, ToggleWiring, Ui, Which};
+use kit::wiring::{Flags, Part, Wiring};
+use kit::{EitherData, EitherSlot, EitherWiring, ToggleData, ToggleWiring, Ui, Which};
 
 /// One of the two words.
 struct Word<'a, T> {
@@ -47,7 +47,7 @@ pub(super) fn switch(ui: &Ui, t: &ToggleData, wiring: &ToggleWiring) -> El {
     two_words(ui, t.key, t.flags, [on, off], t.checked, wiring)
 }
 
-/// A choice of two ([`crate::ui::blocks::Blocks::either`]). Neither value is off, so both are in ON's
+/// A choice of two ([`kit::blocks::Blocks::either`]). Neither value is off, so both are in ON's
 /// colors.
 pub(super) fn either() -> EitherSlot {
     fn draw(ui: &Ui, e: &EitherData, wiring: &EitherWiring) -> El {

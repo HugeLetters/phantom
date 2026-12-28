@@ -17,7 +17,7 @@ use lifecycle::moving::ladder::{AtName, Go};
 use lifecycle::moving::{self as stages, Stage, ladder};
 use lifecycle::{Event, Observation, Phase};
 use proto::layout::Spelling;
-use proto::{AbsolutePath, Action, Choice, FilePath, NotMoved, Refusal, TorrentId, TorrentRefusal};
+use proto::{AbsolutePath, Action, FilePath, NotMoved, Refusal, TorrentId, TorrentRefusal};
 
 use client::Failure;
 
@@ -149,9 +149,8 @@ impl MemoryService {
             }
         }
         // What it takes as its own: each file there that its answer says to use.
-        let uses = |i: usize| clash.is_some_and(|a| a.choice(i) == Some(Choice::UseExisting));
         let indices = self.files.get(&id).into_iter().flatten().map(|f| f.index);
-        let adopted = indices.zip(&at).filter(|(i, f)| f.clashing().is_some() && uses(*i)).map(|(i, _)| i).collect();
+        let adopted = indices.zip(&at).filter(|(i, f)| f.uses_existing(*i, clash)).map(|(i, _)| i).collect();
         self.moving.insert(id, Moving { seq, to: to.clone(), name: new_name, adopted, leaves: BTreeSet::new(), since: None });
         self.event(id, Event::Observed(Observation::MoveStarted { to: to.clone(), stage: Stage::TakingOut }));
         if let Some(m) = self.machines.get_mut(&id) {

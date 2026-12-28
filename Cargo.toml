@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["proto", "machine", "lifecycle", "undo", "settings_changes", "client", "service", "cli", "gui", "cases", "docktile"]
+members = ["proto", "machine", "lifecycle", "undo", "settings_changes", "client", "service", "cli", "gui", "kit", "cases", "docktile"]
 
 [workspace.package]
 version = "0.1.0"
@@ -15,6 +15,10 @@ settings_changes = { path = "settings_changes" }
 client = { path = "client" }
 cases = { path = "cases" }
 docktile = { path = "docktile" }
+kit = { path = "kit" }
+# Rune is pre-release: pin a `dev` rev and bump it deliberately.
+rune = { git = "https://github.com/anomalyco/rune", rev = "6135736d946ba7f815eb3e7bdcd560a4a8e021c0" }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "6135736d946ba7f815eb3e7bdcd560a4a8e021c0" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 anyhow = "1"
@@ -25,7 +29,7 @@ result_large_err = "allow"
 large_enum_variant = "allow"
 
 [patch.crates-io]
-# librqbit 9.1.0 plus twenty-three commits (branch `bitv-on-pause`): `Session::stop` waits for the
+# librqbit 9.1.0 plus twenty-four commits (branch `bitv-on-pause`): `Session::stop` waits for the
 # tasks it cancelled instead of sleeping a fixed second (rqbit#780), a piece sampled as a torrent
 # resumes whose hash doesn't match makes it check every piece (#765), `<hash>.torrent` is written
 # through a synced temp file renamed into place, so an add cut short never leaves it empty (#847),
@@ -39,9 +43,10 @@ large_enum_variant = "allow"
 # choosing a piece doesn't walk every piece of the file (#935), what's stuck on one drive uses up no
 # other's reads, writes and checks (#1135), a pause saves the pieces had, which a stop waits for (#90), an
 # add waits for none of a drive's places (#1407), a peer that resets before it's accepted doesn't
-# stop accepting for 10 s (#1475), and a torrent taken out waits for its check's save (#1510).
+# stop accepting for 10 s (#1475), a torrent taken out waits for its check's save (#1510), and a task
+# isn't woken every 5 s just to trace that it runs (#478).
 # Drop each once upstream has it; see docs/research/librqbit.md.
-librqbit = { git = "https://github.com/HugeLetters/rqbit", rev = "91f8796263f0881fe2e0b30d567a48e6d329d85e" }
+librqbit = { git = "https://github.com/HugeLetters/rqbit", rev = "cd7ee86557f7261b4aebb83b8465721ce588d370" }
 
 # What ships (#936): the whole program optimized as one, with no symbol names left in the binaries.
 # A Mac package keeps them aside, as dSYMs (scripts/package-mac.sh). To profile an optimized build,
@@ -67,9 +72,12 @@ opt-level = 2
 lto = "off"
 
 # The GUI tests spend their time in Rune, 5× faster optimized (#194). Rune's crates alone aren't
-# enough: its generic runtime, `Runtime<Phantom>`, is compiled in `gui`. Tests only; debug
-# assertions and overflow checks stay on.
+# enough: its generic runtime, `Runtime<Phantom>`, is compiled in `gui`, whose parts are `kit`'s. Tests only;
+# debug assertions and overflow checks stay on.
 [profile.test.package.gui]
+opt-level = 1
+
+[profile.test.package.kit]
 opt-level = 1
 
 [profile.test.package.rune]

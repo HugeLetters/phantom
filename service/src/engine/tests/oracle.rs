@@ -92,6 +92,8 @@ enum Kind {
     EqualHardLink,
     /// The torrent's own file, written into by hand.
     Edit,
+    /// The torrent's own file cut short by hand, with bytes of the person's at its new end (#1599).
+    CutEdit,
     /// Another listed torrent's, complete.
     Another,
 }
@@ -195,11 +197,18 @@ const fn known(kinds: &'static [Kind], routes: &'static [Route], why: &'static s
 /// What fails today. Everything else must pass. Gate PR 6's default deny (#374) closed every other
 /// class: a file at a torrent's path is written only if its note names it, nothing was there and
 /// it's made now, it's empty with no note, or the check that opened it found enough of it.
-const KNOWN_OPEN: &[Open] = &[known(
-    &[Edit],
-    ROUTES,
-    "file-trust A: edited in place: the note names the file as it is (inode and birth), so the gate takes it for the torrent's",
-)];
+const KNOWN_OPEN: &[Open] = &[
+    known(
+        &[Edit],
+        ROUTES,
+        "file-trust A: edited in place: the note names the file as it is (inode and birth), so the gate takes it for the torrent's",
+    ),
+    known(
+        &[CutEdit],
+        &[Route::Check, Route::Priority, Route::Add],
+        "rule 2: the person's Check, a file set Normal again and an add read a piece past the file's end as not downloaded yet",
+    ),
+];
 
 impl Open {
     fn holds(&self, class: &Class) -> bool {
@@ -1156,14 +1165,18 @@ impl World {
                 bytes
             }
             Kind::Equal | Kind::EqualHardLink => own(file),
-            Kind::Edit | Kind::Another => {
+            Kind::Edit | Kind::CutEdit | Kind::Another => {
                 // Only a whole file's bytes are all settled: later ones would still be downloaded.
                 if !had_all || self.theirs.iter().any(|t| Some(t.ino) == inode(&path)) {
                     return;
                 }
                 let f = std::fs::File::options().write(true).open(&path).unwrap();
-                f.write_all_at(&theirs(500), 100).unwrap();
-                self.register(file, kind, &path, Some(100..600), Missing::No);
+                let from = if kind == Kind::CutEdit { [PIECE, 8192 + PIECE, 4096 + PIECE][file] + 100 } else { 100 };
+                f.write_all_at(&theirs(500), from as u64).unwrap();
+                if kind == Kind::CutEdit {
+                    f.set_len(from as u64 + 500).unwrap();
+                }
+                self.register(file, kind, &path, Some(from..from + 500), Missing::No);
                 return self.disturb(kind);
             }
         };
@@ -1249,14 +1262,14 @@ impl World {
                 }
             }
             By::PutAtTarget { file, kind } => {
-                if kind == Kind::Edit {
+                if matches!(kind, Kind::Edit | Kind::CutEdit) {
                     return;
                 }
                 let path = self.now(&self.target().join(self.folder.file_name().unwrap()).join(&self.names[file]));
                 self.put(file, kind, path).await;
             }
             By::PutAtNewName { file, kind } => {
-                if kind == Kind::Edit {
+                if matches!(kind, Kind::Edit | Kind::CutEdit) {
                     return;
                 }
                 let folder = self.now(&self.folder);
@@ -1471,7 +1484,9 @@ impl World {
             let folder = self.now(&self.folder);
             // Added again, it's back under its own names.
             let here: Vec<PathBuf> = NAMES.iter().flat_map(|n| [folder.join(n), folder.with_file_name("pack").join(n)]).collect();
-            let enough = |t: &&mut Theirs| matches!(t.kind, OnePiece | Cut | Filled | Edit) && here.iter().any(|p| inode(p) == Some(t.ino));
+            let enough = |t: &&mut Theirs| {
+                matches!(t.kind, OnePiece | Cut | Filled | Edit | CutEdit) && here.iter().any(|p| inode(p) == Some(t.ino))
+            };
             self.theirs.iter_mut().filter(enough).for_each(|t| t.allow = Allow::Yes);
         }
         let engine = self.engine();
@@ -1954,6 +1969,7 @@ fn kind() -> impl Strategy<Value = Kind> {
         HardLink,
         EqualHardLink,
         Edit,
+        CutEdit,
     ])
 }
 
@@ -2348,6 +2364,13 @@ closed! {
         [put(Edit), Step::Settle, Step::Do(Do::Move(USE)), Step::Settle, Step::PeerOpens, Step::Settle];
     an_edit_then_an_undone_remove_leaves_the_edit: "#910", Whole, true,
         [put(Edit), Step::Settle, Step::Do(Do::Remove), Step::Do(Do::Undo), Step::Settle, Step::PeerOpens, Step::Settle];
+    // Cut short by hand: nothing Phantom does by itself fills it again (rule 2, #1599).
+    a_cut_then_a_rename_leaves_the_file: "#1599", Whole, true,
+        [put(CutEdit), Step::Settle, Step::Do(Do::Rename), Step::Settle, Step::Do(Do::Rename), Step::Settle, Step::PeerOpens, Step::Settle];
+    a_cut_then_an_undone_remove_leaves_the_file: "#1599", Whole, true,
+        [put(CutEdit), Step::Settle, Step::Do(Do::Remove), Step::Do(Do::Undo), Step::Settle, Step::PeerOpens, Step::Settle];
+    a_cut_then_a_move_a_crash_and_a_move_leaves_the_file: "#1599", Whole, true,
+        [put(CutEdit), Step::Do(Do::Move(USE)), Step::Crash, Step::Settle, Step::Do(Do::Move(USE)), Step::Settle, Step::PeerOpens, Step::Settle];
     an_edit_while_a_move_copies_it_is_kept: "rule 8: the Move erased the original", Whole, true,
         [Step::During(Do::Move(USE), By::Put { file: 0, kind: Edit }), Step::Settle, Step::PeerOpens, Step::Settle];
     // Edited before its own copy began (a.mkv's is held): the copy has the edit, and its original goes.

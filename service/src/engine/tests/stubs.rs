@@ -265,7 +265,7 @@ async fn a_stub_moves_comes_back_and_goes_with_its_torrent() {
     until_stubbed(&engine, id, readme).await;
     until_sliver(&stub_of(&engine, id, readme).await, &torrents[..SLIVER]).await;
     engine.command(id, TorrentCommand::Remove).await.unwrap();
-    assert!(!elsewhere.join(".phantom").exists(), "Phantom's folder goes with it");
+    assert!(eventually(10, || !elsewhere.join(".phantom").exists()).await, "Phantom's folder goes with it");
     assert!(elsewhere.join("pack/chapter1.txt").exists(), "a Remove keeps the torrent's files");
     // ⌘Z: back stubbed, and what its stub held is got again into it.
     engine.undo().await.unwrap();
@@ -604,7 +604,8 @@ async fn a_piece_that_comes_as_a_move_to_trash_runs_makes_nothing_at_the_files_p
     let _opens = OpensTrash(trash.clone());
     let engine = super::letgo::engine_factory(dir.path(), super::super::files::Factory::default(), trash.clone()).await;
     let id = add(&engine, &dir.path().join("downloads"), AddSource::TorrentFile(torrent), false).await.unwrap().id;
-    until(&engine, id, |s| matches!(s, Status::Downloading)).await;
+    // Its files are granted: a Move to Trash before that holds up its start.
+    until_actor(&engine, "it runs", move |a| a.torrents[&id].started == 1).await;
     let index = index_of(&engine, id, "README.txt").await;
     super::super::trash::hold(&trash, true);
     let trashing = engine.sent(id, TorrentCommand::TrashFiles { files: vec![index] }).await;
@@ -723,4 +724,82 @@ async fn two_off_files_whose_names_the_drive_treats_as_one_get_a_stub_each() {
     let own = engine.inspect(move |a| a.torrents[&id].record.own_paths()).await;
     assert!(!own[iu].exists() && !own[il].exists(), "nothing at their paths: {own:?}");
     engine.stop().await;
+}
+
+/// Phantom quits just after a stub got its part of a shared piece, before the next size check. Nobody
+/// touched a file, so the next start has nothing to check.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_quit_just_after_a_stub_is_made_leaves_no_check() {
+    let dir = temp();
+    let trash = || super::super::trash::into(dir.path().join("trash"), Default::default(), Default::default());
+    let every = Duration::from_secs(4);
+    let engine = engine_with_trash(dir.path(), every, trash()).await;
+    let Pack { _seeder: _kept, engine, id, readme, bytes: (torrents, _), .. } = pack_on(engine, dir.path()).await;
+    // No look notes the stub before the quit.
+    engine.inspect(|a| a.hooks.keeping_held = true).await;
+    engine.command(id, TorrentCommand::TrashFiles { files: vec![readme] }).await.unwrap();
+    let checks = engine.inspect(|a| a.size_checks).await;
+    until_actor(&engine, "stubbed", move |a| a.torrents[&id].record.stubs.contains(&readme)).await;
+    until_sliver(&stub_of(&engine, id, readme).await, &torrents[..SLIVER]).await;
+    until(&engine, id, |s| *s == Status::Seeding).await;
+    let before = engine.inspect(move |a| (a.size_checks, a.torrents[&id].record.notes.get(&readme).copied())).await;
+    engine.stop().await;
+    drop(engine);
+    let data = dir.path().join("data");
+    let records = super::super::store::Store::load(&data, &data.join("session")).unwrap().records;
+    let note = records.iter().find(|r| r.id == id).unwrap().notes.get(&readme).copied();
+    let status = started_as(dir.path(), id).await;
+    assert_eq!(status, Status::Seeding, "size checks {checks}, then {before:?}; its stub's note at the quit: {note:?}");
+}
+
+/// A stub gets its bytes only after a look noted it, empty but for its first byte: they're noted too, so the next start
+/// has nothing to check (rule 10). Its note stayed as that look left it, for good (#1643).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stub_written_into_after_it_was_noted_leaves_no_check() {
+    use super::super::files::{At, Factory, Gate};
+    let dir = temp();
+    let gate = Arc::new(Gate::default());
+    let _opens = Opens(gate.clone());
+    // The write into the stub waits, once it's made.
+    let stub: Arc<std::sync::OnceLock<PathBuf>> = Arc::default();
+    let (made, held) = (stub.clone(), gate.clone());
+    let factory = Factory::default().with_hook(Arc::new(move |at| {
+        if at == At::Writing && made.get().is_some_and(|stub| stub.exists()) {
+            held.wait();
+        }
+    }));
+    let engine = engine_factory(dir.path(), factory).await;
+    let Pack { _seeder: _kept, engine, id, readme, bytes: (torrents, _), hash, .. } = pack_on(engine, dir.path()).await;
+    let at = dir.path().join("downloads/.phantom").join(&hash).join("stubs").join(readme.to_string());
+    stub.set(at.clone()).unwrap();
+    gate.hold(true);
+    engine.command(id, TorrentCommand::TrashFiles { files: vec![readme] }).await.unwrap();
+    assert!(eventually(10, || gate.waiting()).await, "its write waits");
+    assert_eq!(at, stub_of(&engine, id, readme).await);
+    let noted = move |a: &super::super::actor::Actor| {
+        a.torrents[&id].record.notes.get(&readme).and_then(|n| n.kept).is_some_and(|k| k.modified.is_some())
+    };
+    until_actor(&engine, "noted before its bytes", noted).await;
+    gate.hold(false);
+    until_sliver(&at, &torrents[..SLIVER]).await;
+    wait_for(&engine, id, Status::Seeding).await;
+    settled(&engine).await;
+    engine.stop().await;
+    drop(engine);
+    assert_eq!(started_as(dir.path(), id).await, Status::Seeding);
+}
+
+/// What torrent `id` shows at the next start, a full check of it held.
+async fn started_as(dir: &Path, id: u64) -> Status {
+    let gate = Arc::new(super::super::files::Gate::default());
+    let _full = Opens(gate.clone());
+    gate.hold(true);
+    let factory = super::super::files::Factory::default().holding_full_checks(gate.clone(), dir.join("data/session"));
+    let engine = engine_factory(dir, factory).await;
+    until(&engine, id, |s| matches!(s, Status::Seeding | Status::Checking)).await;
+    polls(&engine, 3).await;
+    let status = find(&engine, id).await.status;
+    gate.hold(false);
+    engine.stop().await;
+    status
 }

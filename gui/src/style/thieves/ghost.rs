@@ -15,7 +15,7 @@ use rune::{El, Path, Shape, canvas, el};
 use super::icons;
 use super::palette::{black, red, sign_yellow, white};
 use super::shapes::{circle, clip_convex, inflate, moved, turned};
-use crate::ui::{Glide, Moves, Spring, StatusData, StatusDot, Tone, Ui};
+use kit::{Glide, Moves, Spring, StatusData, StatusDot, Tone, Ui};
 
 /// The box it's drawn in, square. The star in its hand reaches a little past it.
 const SIZE: f32 = 30.0;

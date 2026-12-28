@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use crate::model::Phantom;
 use crate::scenes::{MAIN, SETTINGS, Scene};
 use crate::service::MemoryService;
-use crate::style::{Style, phantom::PHANTOM, thieves::THIEVES};
+use crate::style::{AppStyle, phantom::PHANTOM, thieves::THIEVES};
 use rune::Runtime;
 use rune::render::{Instance, KIND_GLYPH, KIND_RECT};
 
@@ -18,7 +18,7 @@ use super::{app_in, wait};
 const PATH: &str = "Tears of Steel (2012) Open Movie Project by the Blender Foundation, the 4K Remastered Edition, \
     in a folder with a name long enough that no single line of a small tooltip could ever hold it whole.mkv";
 
-const LOOKS: [&dyn Style; 2] = [&PHANTOM, &THIEVES];
+const LOOKS: [&dyn AppStyle; 2] = [&PHANTOM, &THIEVES];
 
 /// The tooltip's card, as drawn, once the pointer has rested on `key`: its text, its box (points)
 /// and its rectangle.

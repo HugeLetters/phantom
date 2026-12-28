@@ -14,7 +14,7 @@ use crate::ui::{FIELDS_BUILT, FieldFlags};
 const FIELD: &str = "magnet-field";
 
 /// The main window in `style` with the link field holding `text`.
-fn window(style: &'static dyn crate::style::Style, text: &str) -> Runtime<Phantom> {
+fn window(style: &'static dyn crate::style::AppStyle, text: &str) -> Runtime<Phantom> {
     let mut rt = in_style_with(style, MemoryService::new());
     let text = text.to_owned();
     rt.update(move |s, _| s.magnet = TextEdit::new(&text));
@@ -143,6 +143,15 @@ fn a_kit_field_changes_and_submits_through_its_wiring() {
     assert!(flags().refused, "submitting it is Phantom's Return: refused: {:?}", flags());
 }
 
+/// What an empty field says it takes is heard too, not only seen.
+#[test]
+fn in_every_style_an_empty_field_s_placeholder_is_heard() {
+    for style in every_style() {
+        let rt = window(style, "");
+        assert!(rt.accessibility_json().to_string().contains("Paste a magnet link"), "{}", style.id());
+    }
+}
+
 /// With no service to add to, the link field is off (#1012): its slot is told so and draws it
 /// otherwise, and a tap neither focuses it nor lets typing in, whatever the style drew.
 #[test]
@@ -158,6 +167,7 @@ fn in_every_style_the_link_field_with_no_service_is_off() {
         rt.update(|s, _| s.connection = Connection::Lost { why: Lost::DidNotStart, retry_at: std::time::Instant::now() });
         wait(&mut rt, 0.8);
         assert!(flags().disabled, "{}: the slot is told it's off: {:?}", style.id(), flags());
+        assert!(rt.accessibility_json().to_string().contains("Magnet link"), "{}: off, a screen reader still finds it", style.id());
         assert!(on != frame_pixels(&mut rt, field, 8.0, 3.0), "{}: off draws otherwise", style.id());
         tap(&mut rt, FIELD);
         rt.key(key(Key::Text("x".into())));
@@ -172,7 +182,7 @@ fn in_every_style_the_link_field_with_no_service_is_off() {
 #[test]
 fn a_refused_thieves_field_shakes_unless_motion_is_reduced() {
     use crate::style::thieves::field::SHAKEN;
-    let style: &'static dyn crate::style::Style = &crate::style::thieves::THIEVES;
+    let style: &'static dyn crate::style::AppStyle = &crate::style::thieves::THIEVES;
     for reduced in [false, true] {
         let mut rt = window(style, "not a link");
         rt.set_system_reduced_motion(reduced);
