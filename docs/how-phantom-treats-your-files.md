@@ -105,7 +105,7 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
    - **a file that changed** is read first, piece by piece (only read, never written): Phantom keeps
      offering the pieces that still match, copied into the stub if it gets one, and stops offering
      only those that don't. One that still reads as the torrent's stays where it is, noted anew. A file
-     Phantom couldn't tell the time of, its drive not answering as it was set Off either, is read the same way.
+     whose time Phantom never learnt is read the same way if its drive doesn't answer as it's set Off.
      Files that changed together are let go of together, once each is read.
    - **a file that's gone:** Phantom stops offering its pieces.
 
