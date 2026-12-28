@@ -33,7 +33,7 @@ ALLOWED = {
     "gui/src/style/thieves/picture.rs": {"ROW_PIC": "B8", "preview_key": "B8"},
     "gui/src/style/thieves/progress.rs": {"proto": "A5"},
     "gui/src/style/thieves/speed.rs": {"phantom": "A6"},
-    "gui/src/style/thieves/surface.rs": {"SCRIM": "B11", "SurfacePlace": "B3"},
+    "gui/src/style/thieves/surface.rs": {"SCRIM": "B11"},
     "gui/src/style/thieves/tabs.rs": {"Place": "B4"},
     "gui/src/style/thieves/warning.rs": {"phantom": "A6"},
     "gui/src/ui/backdrop.rs": {"phantom": "step 8"},

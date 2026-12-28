@@ -9,9 +9,6 @@ use rune::{El, KeyEvent, Tx, col, el, row};
 use super::surface::{Acts, Level, SurfaceData, SurfaceParts, SurfacePlace};
 use super::{Cut, Role, Ui};
 
-/// The widest a dialog gets.
-const WIDTH: f32 = 520.0;
-
 /// A dialog's buttons by role; [`Ui::dialog`] and [`Ui::over_sheet`] place them, so no dialog
 /// orders its own. They stay together at the right: the dialog's own action (its verb: Replace, Open,
 /// Move…) rightmost, where the eye ends, Cancel just left of it. Which of the two is the default (the
@@ -78,7 +75,8 @@ impl Asks<'_> {
             place: SurfacePlace::Dialog,
             window: self.window,
             top: 0.0,
-            width: WIDTH,
+            width: None,
+            closes: true,
             title: self.title,
             name_in_title: self.name.and_then(|name| self.title.find(name).map(|at| at..at + name.len())),
             gone: 0.0,
@@ -101,7 +99,7 @@ impl Ui {
     ) {
         let parts = |ui: &Ui| {
             let (body, foot) = content(ui);
-            SurfaceParts { body, buttons: ui.dialog_buttons(foot) }
+            SurfaceParts { body, body_pad: 0.0, buttons: ui.dialog_buttons(foot) }
         };
         self.surface(&asks.surface(), parts, Acts { on_close: Rc::new(on_close), on_key: Rc::new(on_key) }, layer);
     }

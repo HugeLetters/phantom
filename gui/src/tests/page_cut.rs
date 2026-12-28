@@ -12,6 +12,7 @@ use crate::model::zoom::Step;
 use crate::scenes::SETTINGS;
 use crate::style::saved::{Name, SavedTheme};
 use crate::style::thieves::{THIEVES, page_cut::Edge};
+use crate::style::{Look, ThemeHalf};
 
 const SIZES: [(f32, f32); 4] = [(640.0, 320.0), (720.0, 600.0), (960.0, 600.0), (1600.0, 1000.0)];
 /// Rows of one line; a card of several lines over them; a heading, buttons and chips.
@@ -50,8 +51,8 @@ fn scrolled(rt: &Runtime<SettingsWindow>) -> f32 {
 }
 
 fn edge(rt: &Runtime<SettingsWindow>) -> Edge {
-    let ([_, _, w, _], [x, _, wide, _]) = (rect(rt, "kit-root"), rect(rt, "settings-tabs"));
-    Edge::new(w, [x, x + wide])
+    let look = Look::build(&ThemeHalf::defaults(&THIEVES)).ui;
+    Edge::new(rect(rt, "kit-root")[2], rect(rt, "settings-tabs"), crate::ui::HEADER + look.spacing().page_top)
 }
 
 /// The page scrolled to `at`, or its end, in one frame, with the line where that leaves it.

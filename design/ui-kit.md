@@ -454,7 +454,8 @@ far past its edges, and Phantom's lists are laid out and clipped as before:
   (`HighlightData::bleed`). A table's column is at least its cells' padding wide (20 points), so
   the room column is that wide (`Ui::table_room`), past the window's edge where the room is
   narrower, and the drawing reaches no further than the room (`HighlightData::room`). A look whose rows
-  step (`Spacing::row_step`) has that much more in the right one, for them to step into. `Ui::table` adds
+  step (`Spacing::row_step`) has that much more in the right one, for them to step into, and each row tells its slot
+  (`HighlightData::end_room`). `Ui::table` adds
   both columns, to the header and the rows alike, so a title lies over its column;
 - the palette, the folder browser and a conflict's files (`Ui::list_room`) widen their scrolling list past its
   parent, their rows padded in as far so they stay put; the room is outside the rows, which tell their slot

@@ -95,6 +95,7 @@ fn lit<'u>(s: &Phantom, ui: &'u Ui, id: proto::TorrentId, i: usize) -> Highlight
     ui.highlight(key, Shape::Row, Place::List)
         .index(i)
         .bleed(ui.table_room())
+        .end_room(ui.spacing().row_step)
         .room(ui.spacing().list_bleed)
         // The list always selects several (`TableState::multi_select`, in `Phantom::new`).
         .several(true)

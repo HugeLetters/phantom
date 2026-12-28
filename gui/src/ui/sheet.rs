@@ -101,7 +101,7 @@ impl Ui {
                 // The first row rests at the margin, so scrolled into view it's where it was.
                 let top = HEADER + self.spacing.page_top;
                 let body = body.pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).pt(top).scroll_margin(top + self.spacing.s2);
-                page.child(header.wheel_scrolls(BODY).paint_order(2)).child(self.cut_page(cut, &key, room, body))
+                page.child(header.wheel_scrolls(BODY).paint_order(2)).child(self.cut_page(cut, &key, room, top, body))
             }
         };
         window(page.modal(false, on_close))
@@ -432,7 +432,8 @@ impl Ui {
             place: SurfacePlace::Sheet,
             window,
             top: HEADER,
-            width: max_w,
+            width: Some(max_w),
+            closes: false,
             title,
             name_in_title: None,
             gone: 0.0,
@@ -469,7 +470,7 @@ impl Ui {
                     buttons.cancel(ui.button(format!("{key}-cancel"), "Cancel").tab_stop().on_press(move |s: &mut S| cancel(s)).build());
             }
             let body = col().key("body-and-rule").w_full().shrink().min_h(0.0).child(body).child(rule);
-            SurfaceParts { body, buttons: ui.dialog_buttons(buttons) }
+            SurfaceParts { body, body_pad: ui.spacing.s7, buttons: ui.dialog_buttons(buttons) }
         };
         let acts = Acts { on_close: Rc::new(on_escape), on_key: Rc::new(|_: &mut S, _: &rune::KeyEvent, _: &mut rune::Tx| false) };
         self.surface(&data, parts, acts, layer);

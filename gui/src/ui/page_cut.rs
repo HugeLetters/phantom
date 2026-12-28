@@ -17,8 +17,10 @@ pub(super) const BODY: &str = "sheet-body";
 /// What a page cut is drawn from, in the view's points.
 pub struct PageCutData {
     pub window: [f32; 2],
-    /// Where the tab bar's box starts and ends, across.
-    pub tabs: [f32; 2],
+    /// The tab bar's box, as Rune gives one: its left end, its top, its width and its height.
+    pub tabs: [f32; 4],
+    /// How far down the page's first row starts while the page isn't scrolled.
+    pub rests: f32,
     /// The page is scrolled past the style's threshold ([`PageCut::past`]).
     pub past: bool,
 }
@@ -54,7 +56,7 @@ pub struct PageCut {
 pub struct PageRoom {
     pub window: [f32; 2],
     /// `None` before the first layout.
-    pub tabs: Option<[f32; 2]>,
+    pub tabs: Option<[f32; 4]>,
 }
 
 impl Ui {
@@ -63,9 +65,9 @@ impl Ui {
         self.blocks.page_cut.is_some()
     }
 
-    /// The scroll box `body` with the look's cut over it, to go under the tabs. The view is built once each
+    /// The scroll box `body`, whose first row rests `rests` down it, with the look's cut over it, to go under the tabs. The view is built once each
     /// time the page passes the threshold, and not otherwise as it scrolls.
-    pub(super) fn cut_page(&self, cut: &PageCut, key: &str, room: PageRoom, body: El) -> El {
+    pub(super) fn cut_page(&self, cut: &PageCut, key: &str, room: PageRoom, rests: f32, body: El) -> El {
         let past = self.local::<Cell<bool>>(&format!("{key}\u{0}cut"));
         let (seen, locals, [out, back]) = (past.clone(), self.locals.clone(), cut.past);
         let body = body.on_scroll_offset(move |at: ScrollPos| {
@@ -76,7 +78,7 @@ impl Ui {
             }
         });
         let drawn = room.tabs.map(|tabs| {
-            let data = PageCutData { window: room.window, tabs, past: past.borrow().get() };
+            let data = PageCutData { window: room.window, tabs, rests, past: past.borrow().get() };
             (cut.draw)(self, &data)
         });
         // No height of its own, so only what's drawn in it lies over the rows; and Rune fades in or out

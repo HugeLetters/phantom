@@ -107,12 +107,19 @@ pub struct HighlightData<'a> {
     /// content's first and last `bleed` points are empty, and a style draws about the box inside.
     /// 0 elsewhere.
     pub bleed: f32,
+    /// How much of its content is empty at the right end, inside `bleed`, in the row and in the header over it
+    /// ([`Ui::table_ends`]): a style may move the row's content right by as much, and none of it leaves the list. 0
+    /// where the content reaches the end.
+    pub end_room: f32,
     /// How far past the box's left and right edges (inside `bleed`) a style may draw, as nothing
     /// clips there ([`Ui::list_reach`]): the room a table's row spans, or the
     /// room the palette and a dialog's list leave outside theirs, whose box, and so the
     /// pointer's reach, stays as the screen laid it out. 0 where the list's edges cut what's drawn
     /// past them.
     pub room: f32,
+    /// The list's rows end at the edge of the float they're on, and `room` is what's past that edge (a menu's): a
+    /// style may draw out over it. Elsewhere the room is inside what the list is on, but for a few points at most.
+    pub over_edge: bool,
     /// A segment's selection is drawn by an indicator sliding between the segments, a sibling of
     /// theirs: the segments draw no selection of their own.
     pub slides: bool,
@@ -278,7 +285,9 @@ pub struct HighlightBuilder<'u> {
     several: bool,
     index: Option<usize>,
     bleed: f32,
+    end_room: f32,
     room: f32,
+    over_edge: bool,
     slides: bool,
     indicator: bool,
     selected: bool,
@@ -309,9 +318,20 @@ impl<'u> HighlightBuilder<'u> {
         self.bleed = bleed;
         self
     }
+    /// Its content's last `end_room` points, inside `bleed`, are empty ([`HighlightData::end_room`]).
+    pub fn end_room(mut self, end_room: f32) -> Self {
+        self.end_room = end_room;
+        self
+    }
     /// How far past its box's edges a style may draw ([`HighlightData::room`]).
     pub fn room(mut self, room: f32) -> Self {
         self.room = room;
+        self
+    }
+    /// The row ends at its float's edge, and a style may draw `room` points out over it ([`HighlightData::over_edge`]);
+    /// 0 where the look leaves none.
+    pub fn over_edge(mut self, room: f32) -> Self {
+        (self.room, self.over_edge) = (room, room > 0.0);
         self
     }
     /// Its group's selection is an indicator sliding between the segments.
@@ -440,7 +460,9 @@ impl<'u> HighlightBuilder<'u> {
             several: self.several,
             index: self.index,
             bleed: self.bleed,
+            end_room: self.end_room,
             room: self.room,
+            over_edge: self.over_edge,
             slides: self.slides,
             indicator: self.indicator,
             flags,
@@ -464,7 +486,9 @@ impl Ui {
             several: false,
             index: None,
             bleed: 0.0,
+            end_room: 0.0,
             room: 0.0,
+            over_edge: false,
             slides: false,
             indicator: false,
             selected: false,

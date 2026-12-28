@@ -31,7 +31,7 @@ pub enum Level {
 }
 
 /// Which of Phantom's surfaces it is, for Phantom's own block alone: each still draws as it did
-/// before the kit. Every other style ignores it.
+/// before the kit. Every other style ignores it: what differs for it is in [`SurfaceData`] and [`SurfaceParts`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SurfacePlace {
     Dialog,
@@ -52,8 +52,10 @@ pub struct SurfaceData<'a> {
     pub window: Option<(f32, f32)>,
     /// What the window keeps free at its top: Settings' title band, which holds the traffic lights.
     pub top: f32,
-    /// The widest it gets, by Phantom's frame.
-    pub width: f32,
+    /// The widest it gets, where what it holds asks for a width (a sheet's); `None` leaves it to the frame.
+    pub width: Option<f32>,
+    /// It has a × ([`SurfaceWiring::close`]), which the title leaves room for.
+    pub closes: bool,
     pub title: &'a str,
     /// Where in the title a file's or torrent's name is: what a style cuts when it's too long.
     pub name_in_title: Option<Range<usize>>,
@@ -64,8 +66,10 @@ pub struct SurfaceData<'a> {
 /// What a surface holds, as the screen built it with the surface's own `Ui`.
 #[derive(Clone)]
 pub struct SurfaceParts {
-    /// A sheet's scrolls, and has the padding `s7` at its sides, inside what it clips.
     pub body: El,
+    /// The padding at the body's sides, inside what it clips as it scrolls (a sheet's): its content is that much
+    /// narrower than it. 0 where the content is as wide.
+    pub body_pad: f32,
     pub buttons: El,
 }
 
@@ -220,7 +224,7 @@ impl Ui {
             };
             el.modal(true, move |s: &mut S| dismiss(s)).modal_click_outside(false)
         });
-        let close = (!sheet).then(|| {
+        let close = data.closes.then(|| {
             let (press, kit) = (on_close.clone(), on_close.clone());
             let parts = Parts {
                 key: "close".to_owned(),
@@ -261,12 +265,13 @@ impl Ui {
     /// has let go of it by then, and its behaviour on it only while it's open.
     fn leaves_by_itself(&self, data: &SurfaceData, parts: SurfaceParts, wiring: SurfaceWiring, takes: f32) -> Vec<El> {
         let (ui, key, title) = (self.clone(), data.key.to_owned(), data.title.to_owned());
-        let &SurfaceData { level, place, window, top, width, .. } = data;
+        let &SurfaceData { level, place, window, top, width, closes, .. } = data;
         let name = data.name_in_title.clone();
         let leaving = wiring.leaving(key_of(data));
         let open = Cell::new(Some(wiring));
         self.with_exit(&format!("{key}\u{0}surface"), takes, move |gone| {
-            let data = SurfaceData { key: &key, level, place, window, top, width, title: &title, name_in_title: name.clone(), gone };
+            let data =
+                SurfaceData { key: &key, level, place, window, top, width, closes, title: &title, name_in_title: name.clone(), gone };
             let draw = |wiring: &SurfaceWiring| (ui.blocks.surface.draw)(&ui, &data, parts.clone(), wiring);
             match open.take() {
                 Some(open) => draw(&open),
@@ -289,14 +294,16 @@ fn phantom(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWir
     }
 }
 
+/// The widest a surface gets that asks for no width.
+const WIDTH: f32 = 520.0;
 /// Two lines of a dialog's title, and its row of buttons.
 const TITLE_LINE: f32 = 20.0;
 const BUTTONS: f32 = 28.0;
 
 fn phantom_room(ui: &Ui, data: &SurfaceData) -> Room {
-    let s7 = ui.spacing.s7;
+    let (s7, width) = (ui.spacing.s7, data.width.unwrap_or(WIDTH));
     Room {
-        width: data.window.map_or(data.width, |(w, _)| data.width.min(w - 2.0 * s7)) - 2.0 * s7,
+        width: data.window.map_or(width, |(w, _)| width.min(w - 2.0 * s7)) - 2.0 * s7,
         // The margin and the padding, over and under; the title; the gaps round the body.
         taken: 4.0 * s7 + 2.0 * TITLE_LINE + 2.0 * ui.spacing.dialog_gap + BUTTONS,
     }
@@ -326,7 +333,7 @@ fn phantom_dialog(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &Sur
         .children(dismiss.map(|x| x.mt(-2.0).mr(-2.0)));
     let panel = col()
         .w_full()
-        .max_w(data.width)
+        .max_w(data.width.unwrap_or(WIDTH))
         .padding(ui.spacing.s7)
         .gap(ui.spacing.dialog_gap)
         .child(head)
@@ -371,7 +378,7 @@ fn phantom_sheet(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &Surf
         .w_full()
         .shrink()
         .min_h(0.0)
-        .max_w(data.width)
+        .max_w(data.width.unwrap_or(WIDTH))
         .radius(k.radius.md)
         .fill(k.c.layer_01)
         .box_shadow(rune::Shadow { spread: 0.5, color: k.c.border_base, ..Default::default() })
@@ -392,4 +399,83 @@ fn phantom_sheet(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &Surf
         .items_center()
         .child(wiring.panel(panel));
     vec![layer]
+}
+
+#[cfg(test)]
+mod tests {
+    use rune::{Cx, Env, Runtime};
+
+    use super::*;
+    use crate::style::{Look, ThemeHalf, thieves::THIEVES};
+    use crate::ui::Locals;
+
+    struct Window {
+        ui: Ui,
+        locals: Locals,
+        place: SurfacePlace,
+        width: Option<f32>,
+        closes: bool,
+        pad: f32,
+    }
+
+    /// The sides of the body's content and of the buttons, whether there's a ×, and the picture.
+    fn drawn(place: SurfacePlace, width: Option<f32>, closes: bool, pad: f32) -> ([[f32; 2]; 2], bool, Vec<u8>) {
+        let view = |s: &Window, cx: &mut Cx<Window>| {
+            s.locals.begin();
+            let ui = s.ui.in_window(&s.locals);
+            // As Reduce Motion has it: open at once.
+            ui.motion(cx);
+            let data = SurfaceData {
+                key: "t",
+                level: Level::Modal,
+                place: s.place,
+                window: Some((900.0, 500.0)),
+                top: 0.0,
+                width: s.width,
+                closes: s.closes,
+                title: "Title",
+                name_in_title: None,
+                gone: 0.0,
+            };
+            let content = el().key("content").w_full().h(60.0).fill(rune::Color::WHITE);
+            let body = col().key("body").w_full().px(s.pad).child(content);
+            let parts = |_: &Ui| SurfaceParts { body, body_pad: s.pad, buttons: el().key("buttons").w_full().h(28.0) };
+            let acts = Acts { on_close: Rc::new(|_: &mut Window| {}), on_key: Rc::new(|_: &mut Window, _: &KeyEvent, _: &mut Tx| false) };
+            let mut layer = Vec::new();
+            ui.surface(&data, parts, acts, &mut layer);
+            ui.root(el().key("page").w_full().h_full(), layer)
+        };
+        let ui = Look::build(&ThemeHalf::defaults(&THIEVES)).ui;
+        let state = Window { ui, locals: Locals::default(), place, width, closes, pad };
+        let mut rt = Runtime::new(state, view, (900.0, 500.0), Env { system_dark: true, scale: 1.0 });
+        rt.poll = Some(|s, now, tx| s.locals.poll(now, tx));
+        rt.set_system_reduced_motion(true);
+        for _ in 0..3 {
+            rt.frame(1.0 / 60.0);
+            rt.settle_all();
+        }
+        let elements = rt.elements();
+        let sides = |key: &str| {
+            let [x, _, w, _] = elements.iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("no {key}")).rect;
+            [x, x + w]
+        };
+        let found = ([sides("content"), sides("buttons")], elements.iter().any(|e| e.key.as_deref() == Some("close")));
+        let root = rt.capture_subtree_pixels("kit-root").expect("the window draws on the CPU").rgba().to_vec();
+        (found.0, found.1, root)
+    }
+
+    /// Phantom Thieves' frame goes by what it's told of a surface, never by which of Phantom's it is (#1552): its
+    /// width, whether it closes, and its body's padding, each alone.
+    #[test]
+    fn a_style_draws_a_surface_by_what_its_told() {
+        for (width, closes, pad) in [(None, true, 0.0), (Some(700.0), false, 16.0), (Some(600.0), true, 24.0), (None, false, 9.0)] {
+            let what = format!("{width:?} wide, closes: {closes}, padded {pad}");
+            let [dialog, sheet] = [SurfacePlace::Dialog, SurfacePlace::Sheet].map(|place| drawn(place, width, closes, pad));
+            assert!(dialog.2 == sheet.2, "{what}: the same picture");
+            let ([content, buttons], has_close, _) = dialog;
+            assert_eq!(content, buttons, "{what}: the body's content is in line with the buttons");
+            assert_eq!(content[1] - content[0], width.unwrap_or(484.0), "{what}");
+            assert_eq!(has_close, closes, "{what}");
+        }
+    }
 }

@@ -54,7 +54,7 @@ pub fn tokens(mut tokens: Tokens) -> Tokens {
     tokens
 }
 
-/// The widest its content gets.
+/// The widest its content gets, where it asks for no width.
 const WIDTH: f32 = 484.0;
 /// The bar's tilt, and its title's with it.
 const TILT: f32 = 1.6 * std::f32::consts::PI / 180.0;
@@ -88,9 +88,8 @@ impl Frame {
         // Its first view may come before the window's size does.
         let (win_w, win_h) = data.window.unwrap_or((960.0, 600.0));
         let win = (win_w, win_h - data.top);
-        let sheet = data.place == crate::ui::SurfacePlace::Sheet;
-        let w = if sheet { data.width } else { WIDTH }.min(win_w - 2.0 * ROOM[0]);
-        let bar_w = if sheet { w } else { w - CLOSE };
+        let w = data.width.unwrap_or(WIDTH).min(win_w - 2.0 * ROOM[0]);
+        let bar_w = if data.closes { w - CLOSE } else { w };
         let k = ((win.1 - LOW[0]) / (LOW[1] - LOW[0])).clamp(0.0, 1.0);
         let gaps = std::array::from_fn(|i| GAPS[1][i] + (GAPS[0][i] - GAPS[1][i]) * k);
         Frame { win, top: data.top, w, bar_w, title: Title::fit(data, bar_w - 28.0), gaps }
@@ -231,11 +230,12 @@ fn draw(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiring
         open.open = u >= OPENS;
         (u, open.seed, open.height.clone())
     };
-    let sheet = data.place == crate::ui::SurfacePlace::Sheet;
     let leaves = Leaves::at(data.gone * CLOSES);
 
-    // A sheet's body clips what it scrolls, so it comes with room at its sides past the content.
-    let body = if sheet { parts.body.mx(-ui.spacing().s7).w(frame.w + 2.0 * ui.spacing().s7) } else { parts.body };
+    // A body that clips what it scrolls comes with room at its sides: that goes past the frame's content, so the body's
+    // own lies in line with the title and the buttons.
+    let pad = parts.body_pad;
+    let body = if pad > 0.0 { parts.body.mx(-pad).w(frame.w + 2.0 * pad) } else { parts.body };
     let laid = height.clone();
     let panel = col().w(frame.w).max_h(frame.most()).on_layout_any(move |[_, _, _, h], tx| {
         // What takes the pointer follows in the frame this asks for; the slabs are painted by this one's.
@@ -578,7 +578,8 @@ mod tests {
             place,
             window: Some(window),
             top: if sheet { 52.0 } else { 0.0 },
-            width: if sheet { 760.0 } else { 520.0 },
+            width: sheet.then_some(760.0),
+            closes: !sheet,
             title,
             name_in_title: None,
             gone: 0.0,
