@@ -26,7 +26,7 @@
 //! each: torrents on two volumes of one container are each held against the whole, not together.
 //! Rare (the startup disk's data is one volume), so not added up.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -51,15 +51,16 @@ pub struct Known {
     pub free_bytes: Option<u64>,
 }
 
-/// The destinations to probe, each with the files whose allocation counts there.
-pub type Wanted = BTreeMap<AbsolutePath, BTreeSet<PathBuf>>;
+/// The destinations to probe, each with the files whose allocation counts there. They're hashed, not sorted: this is made
+/// at every publish, and sorting paths compares them part by part (#478).
+pub type Wanted = BTreeMap<AbsolutePath, HashSet<PathBuf>>;
 
 /// What a probe found at a destination: its disk (`None` when statfs can't reach it), and the bytes
 /// allocated to each file asked about (0 for one that isn't there).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reading {
     pub disk: Option<crate::platform::Disk>,
-    pub allocated: BTreeMap<PathBuf, u64>,
+    pub allocated: HashMap<PathBuf, u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,7 +78,7 @@ pub struct Report {
 }
 
 /// How a destination is probed: [`probe`], or in tests one that stalls.
-pub type Probe = Arc<dyn Fn(&Path, &BTreeSet<PathBuf>) -> Reading + Send + Sync>;
+pub type Probe = Arc<dyn Fn(&Path, &HashSet<PathBuf>) -> Reading + Send + Sync>;
 
 /// Counts the moments a disk's free space is known to have moved (see [`moved`]).
 static MOVED: AtomicU64 = AtomicU64::new(0);
@@ -126,7 +127,7 @@ pub fn needs(files: impl IntoIterator<Item = (u64, Option<u64>)>) -> Option<u64>
 /// ([`super::probes::watch`]), and tells `report` what it found: while a probe has taken longer than
 /// [`STALLED_AFTER`], that it's stalled.
 pub fn watch(probe: Probe, wanted: channel::Receiver<Wanted>, every: Duration, report: impl Fn(Report) -> bool + Send + Sync + 'static) {
-    let probe: super::probes::Probe<AbsolutePath, BTreeSet<PathBuf>, Reading> =
+    let probe: super::probes::Probe<AbsolutePath, HashSet<PathBuf>, Reading> =
         Arc::new(move |destination, files| probe(destination, files));
     super::probes::watch(probe, wanted, every, move |destination, found| {
         let found = match found {
