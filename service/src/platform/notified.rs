@@ -4,7 +4,8 @@
 use std::path::Path;
 
 /// Watches folders for changes, through notify's own backend: what `engine/files.rs`'s watcher uses.
-/// Nothing is narrowed here (#931).
+/// Nothing is narrowed here (#931). That macOS lost events (`Flag::Rescan`) notify 8.2 passes on only when it names a
+/// folder watched here or one in it, not one above.
 pub struct Listener(notify::RecommendedWatcher);
 
 impl Listener {
