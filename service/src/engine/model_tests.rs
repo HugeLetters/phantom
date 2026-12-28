@@ -11315,7 +11315,9 @@ fn a_stub_left_on_a_drive_that_was_away_has_no_file_made_at_its_own_path() {
     let (off, other_off) =
         (SetPriority { id: 0, file: 0, priority: Priority::Off }, SetPriority { id: 0, file: 1, priority: Priority::Off });
     let (gone, delete, back) = (DestinationGone { pack: 0 }, DeleteFile { pack: 0, file: 0 }, DestinationBack { pack: 0 });
-    let with = |away: [Step; 3], then: &[Step]| [&with_a_stub()[..], std::slice::from_ref(&gone), &away, &[back.clone()], then].concat();
+    let with = |away: [Step; 3], then: &[Step]| {
+        [&with_a_stub()[..], std::slice::from_ref(&gone), &away, std::slice::from_ref(&back), then].concat()
+    };
     let away = [NORMAL, delete.clone(), off];
     replay(&with(away.clone(), &[other_off.clone(), Restart, Pause(0), Resume(0)]));
     replay(&with([NORMAL, delete, Undo], &[other_off]));
