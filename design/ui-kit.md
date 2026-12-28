@@ -377,8 +377,9 @@ Two glyphs bypass the style's icons: the dialog's × and the dropdown's chevron.
 
 The sort mark is two icons, `SortAscending` and `SortDescending`: `ui.table` hands them to rune-kit's table in place of
 its own chevrons, in the same 14-point box, so a style's mark moves no title. Phantom's are the kit's.
-A column is never narrower than its title with the mark, in the look's own letters (`Ui::column_width`); at a column's end a
-sorted title moves over the padding before it.
+A column is never narrower than its header: the title in the look's own letters, the cell's padding and, where it sorts, the
+mark, all inside the column (`Ui::titled`, which `Ui::table` applies to every column). It's the least a drag leaves it, and a
+column's width too where that's more than its own.
 
 A sign among words (↓ ↑ → › ▸ ☀ ☾ ◐) is an icon, never a letter (`ui/signs.rs`, #1434): `ui.signed` draws a
 line with its signs as the look's icons, `signed_size` measures it, and `ui.sign` is one alone. The words

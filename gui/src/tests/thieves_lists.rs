@@ -8,6 +8,7 @@ use rune_kit::{SortDir, TableState, TableStyle};
 
 use super::wired::{every_style, in_style_with};
 use super::*;
+use crate::model::layout::Column;
 use crate::style::phantom::PHANTOM;
 use crate::style::thieves::{THIEVES, palette};
 use crate::style::{Look, Style, ThemeHalf};
@@ -279,12 +280,11 @@ fn the_column_titles_are_whole() {
                         let letters: Vec<_> = elements.iter().filter(|e| e.path.contains(&header) && e.text.is_some()).collect();
                         let own = style.id() == THIEVES.id();
                         assert!(letters.len() > usize::from(own), "{header}: {}", if own { "in letters of its own" } else { "a title" });
-                        // Sorted, it may start in the padding of the column before, clear of its title.
                         let before = end;
                         for letter in letters {
                             let [x, _, w, _] = letter.rect;
                             end = end.max(x + w);
-                            let inside = x > before + 2.0 && x + w <= cell.rect[0] + cell.rect[2];
+                            let inside = x > before + 2.0 && x >= cell.rect[0] && x + w <= cell.rect[0] + cell.rect[2];
                             assert!(
                                 !letter.text_cut && inside,
                                 "{header}, by {sorted}, {width} wide, in {}: {:?}",
@@ -294,6 +294,58 @@ fn the_column_titles_are_whole() {
                         }
                     }
                     assert!(drawn >= columns.len().min(shown), "{list} at {width}: {drawn}");
+                }
+            }
+        }
+    }
+}
+
+/// In both lists, in every style, a column dragged as narrow as it goes and sorted by has its title whole and its sort
+/// mark, both inside its padding.
+#[test]
+fn no_column_is_dragged_narrower_than_its_header() {
+    let lists = [("table", &Column::ALL.map(Column::id)[..]), ("files", &["path", "progress", "size", "priority"])];
+    for style in every_style() {
+        let pad = ui(style).spacing().cell_pad;
+        for (list, columns) in lists {
+            for column in columns {
+                // A window each, wide enough for every column: a drag leaves widths behind.
+                let mut rt = album(style);
+                rt.set_viewport((1400.0, 700.0), 2.0);
+                settle(&mut rt);
+                settle(&mut rt);
+                let header = format!("{list}/header/{column}");
+                let handle = if list == "table" { format!("grips/{column}/resize") } else { format!("{header}/resize") };
+                // Status is as wide as its longest word: no edge to drag.
+                if *column != "status" {
+                    let (x, y) = rt.find(&handle).unwrap_or_else(|| panic!("no {handle}"));
+                    rt.pointer_down(x, y);
+                    for step in 1..=20 {
+                        rt.pointer_move(x - 60.0 * step as f32, y);
+                        rt.frame(1.0 / 60.0);
+                    }
+                    rt.pointer_up(x - 1200.0, y);
+                }
+                rt.update(|s, _| if list == "table" { &mut s.table } else { &mut s.pane.files }.set_sort(*column, SortDir::Descending));
+                settle(&mut rt);
+                settle(&mut rt);
+                let [x, _, w, _] = rect(&rt, &header);
+                let elements = rt.elements();
+                let inner = format!("{header}/inner");
+                let parts: Vec<_> = elements
+                    .iter()
+                    .filter(|e| !e.exiting && e.path.contains(&inner) && (e.text.is_some() || e.path.ends_with("/sort")))
+                    .collect();
+                assert!(parts.iter().any(|e| e.path.ends_with("/sort")), "{header} in {}: a mark", style.id());
+                for part in parts {
+                    let [from, _, wide, _] = part.rect;
+                    // A boxed letter stands a little inside or outside its box.
+                    assert!(
+                        !part.text_cut && from > x + pad - 2.0 && from + wide < x + w - pad + 2.0,
+                        "{header} in {}, {x} + {w}: {:?} at {from} + {wide}",
+                        style.id(),
+                        part.text
+                    );
                 }
             }
         }

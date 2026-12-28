@@ -135,16 +135,16 @@ fn the_pane_goes_as_far_under_the_bar_as_its_motion_says() {
     }
 }
 
-/// A column is as wide as its title takes with the sort mark, in the look's own letters; at a column's end, where the
-/// title moves over the padding, without it.
+/// A column is no narrower than its title in the look's own letters, its padding and, where it sorts, the mark; a
+/// `min` for its content that's more stays.
 #[test]
-fn a_column_is_as_wide_as_its_title_takes() {
+fn a_column_is_no_narrower_than_its_header() {
     const MARK: f32 = 16.0;
     let ui = Look::build(&ThemeHalf::defaults(&PHANTOM)).ui;
     let title = ui.header_width("Priority") - MARK;
-    for (align, mark) in [(Align::Start, MARK), (Align::End, 0.0)] {
-        let column = TableColumn::new("priority", "Priority").align(align);
-        assert_eq!([10.0, 500.0].map(|own| ui.column_width(&column, own)), [(title + mark).ceil(), 500.0], "{align:?}");
+    let column = || TableColumn::new("priority", "Priority");
+    for (column, least) in [(column(), title), (column().sortable(), title + MARK), (column().min(200.0).sortable(), 200.0)] {
+        assert_eq!([0.0, 500.0].map(|w| ui.titled(column.clone()).clamp(w)), [least.ceil(), 500.0]);
     }
 }
 
