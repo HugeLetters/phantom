@@ -47,7 +47,7 @@ impl Geometry {
 }
 
 /// The part of the slab's rim out from a small face.
-const RIM_SMALL: f32 = 1.5;
+pub(super) const RIM_SMALL: f32 = 1.5;
 
 /// The button's slot for a button whose content is `glyph`.
 pub(super) fn draw(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, glyph: Icon) -> El {

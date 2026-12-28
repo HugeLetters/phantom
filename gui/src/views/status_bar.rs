@@ -61,7 +61,7 @@ pub fn status_bar(s: &Phantom, ui: &Ui, width: f32, room: f32, layer: &mut Vec<E
         String::new()
     };
     let connection_room = CONNECTION_ROOM + ui.status_dot_width();
-    let line_room = width - words_room - connection_room - MARK_ROOM;
+    let line_room = width - words_room - connection_room - MARK_ROOM - ui.drawn_notice_room();
     let left = words_room + connection_room + s.bar.newest().map_or(0.0, |n| notice_need(ui, n, line_room));
     let totals = if left + ui.text(Role::Value, &speeds).figures().width() <= width { speeds } else { String::new() };
 
@@ -105,7 +105,8 @@ fn notices(s: &Phantom, newest: &crate::notice::Notice, ui: &Ui, window: f32, li
     // The severity is the mark's: ⓘ, ⚠ or ⛔ before the words; a receipt (✓) has none.
     let mark = Some(mark_of(newest)).filter(|(icon, _)| *icon != Icon::Done).map(|(icon, tone)| ui.notice_mark(icon, tone));
     let words = sentence_line(ui, &newest.short, ui.tokens().ty.text_small, ui.tone_color(Tone::Normal), line_room);
-    let across = (window - line_room + sentence_width(&newest.short, ui.tokens().ty.text_small, line_room) + 30.0) / window;
+    let across =
+        (window - line_room - ui.drawn_notice_room() + sentence_width(&newest.short, ui.tokens().ty.text_small, line_room) + 30.0) / window;
     let data = NoticeData {
         line: words.clone(),
         mark: Some(mark_of(newest)).filter(|(icon, _)| *icon != Icon::Done),

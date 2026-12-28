@@ -158,7 +158,7 @@ pub fn idle(key: &str, w: f32, h: f32) -> (Vec<[f32; 2]>, Leaned) {
 }
 
 /// How much a button swells under the pointer.
-const SWELL: f32 = 0.064;
+pub(super) const SWELL: f32 = 0.064;
 
 /// The slab's rim, out from its face.
 pub(super) const RIM: f32 = 2.0;
@@ -375,16 +375,8 @@ pub(super) fn posed(
     swell: f32,
     picture: El,
 ) -> El {
-    let Amounts { hov, prs, foc, at_once, .. } = amounts;
-    // The pose: swollen and tilted as the hover comes in, a little swollen while focused, shrunk and
-    // tilting less while pressed.
-    let e = hov.max(0.0);
-    let mut scale = 1.0 + swell * e + 0.03 * foc * (1.0 - e.min(1.0));
-    let mut turn = tilt(seed, 0.032, 0.088) * e;
-    // The pose before the press: the shape that takes the pointer past the idle one.
-    let reach_pose = (scale, turn);
-    scale += (0.92 - scale) * prs;
-    turn += (tilt(seed, 0.02, 0.05) - turn) * prs;
+    // The pose before the press is the shape that takes the pointer past the idle one.
+    let (reach_pose, (mut scale, mut turn)) = stance(amounts, seed, swell);
 
     let past_box = el().size(past.w, past.h).slant(past.angle).pin(Some(PAD + past.x), Some(PAD + past.y), None, None);
     let frame = || el().size(w + 2.0 * PAD, h + 2.0 * PAD).pin(Some(-PAD), Some(-PAD), None, None);
@@ -395,7 +387,7 @@ pub(super) fn posed(
     // hover or a press settled, and as the next began. It isn't snapped to whole pixels either:
     // Phantom moves it every frame, and a snap landing as a spring settles shows as the same hop
     // (Rune: `El::pixel_snap`). At rest the matrix is the identity, and Rune draws it as it is.
-    if !at_once {
+    if !amounts.at_once {
         (scale, turn) = kicked(ui, b.key, scale, turn);
     }
     let drawn = frame()
@@ -409,6 +401,15 @@ pub(super) fn posed(
     let slab_box = el().size(w, h).pin(Some(-hit.x), Some(-hit.y), None, None).child(drawn).child(reach);
     let upright = el().size(hit.w, hit.h).slant(-hit.angle).child(slab_box);
     wiring.attach(el().size(hit.w, hit.h).slant(hit.angle).child(upright))
+}
+
+/// How far a button is swollen and turned, before the press and with it: swollen by `swell` and tilted as the hover comes
+/// in, a little swollen while focused, shrunk and tilting less while pressed.
+pub(super) fn stance(a: Amounts, seed: u32, swell: f32) -> ((f32, f32), (f32, f32)) {
+    let e = a.hov.max(0.0);
+    let scale = 1.0 + swell * e + 0.03 * a.foc * (1.0 - e.min(1.0));
+    let turn = tilt(seed, 0.032, 0.088) * e;
+    ((scale, turn), (scale + (0.92 - scale) * a.prs, turn + (tilt(seed, 0.02, 0.05) - turn) * a.prs))
 }
 
 /// `scale` and `turn` eased on the sketch's kick.

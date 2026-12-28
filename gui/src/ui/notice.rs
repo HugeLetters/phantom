@@ -52,6 +52,11 @@ pub struct NoticeData {
 }
 
 impl Ui {
+    /// What a notice the look draws takes past what the bar keeps for one: its plate.
+    pub fn drawn_notice_room(&self) -> f32 {
+        if self.blocks.notice.is_some() { 56.0 } else { 0.0 }
+    }
+
     /// [`Ui::notice_button`] as the look draws it, if it does.
     pub fn drawn_notice<S: 'static>(&self, key: &str, says: &str, data: NoticeData, on_press: impl Fn(&mut S) + 'static) -> Option<El> {
         let slot = self.blocks.notice.clone()?;
