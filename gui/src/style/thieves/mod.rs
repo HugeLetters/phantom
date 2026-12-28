@@ -29,6 +29,9 @@ mod paper;
 mod picture;
 mod progress;
 mod shapes;
+mod sketch_colors;
+mod sketch_column;
+mod sketch_notice;
 mod slabs;
 mod speed;
 mod stars;
@@ -99,6 +102,11 @@ fn power_saving(value: Option<Value>) -> PowerSaving {
     }
 }
 
+/// Design round (#1012): which version is drawn, from the environment.
+pub(crate) fn option(name: &str) -> String {
+    std::env::var(name).unwrap_or_default()
+}
+
 pub struct Thieves;
 
 pub static THIEVES: Thieves = Thieves;
@@ -144,6 +152,10 @@ impl Style for Thieves {
                 divider: Rc::new(divider::divider),
                 page_cut: Some(page_cut::block()),
                 picture: Rc::new(picture::picture),
+                notice: (!option("PT_NOTICE").is_empty()).then(|| Rc::new(sketch_notice::draw) as crate::ui::blocks::NoticeSlot),
+                column_grip: (!option("PT_COLUMN").is_empty()).then(|| Rc::new(sketch_column::draw) as crate::ui::blocks::GripSlot),
+                swatch: (!option("PT_COLOR").is_empty()).then(|| Rc::new(sketch_colors::swatch) as crate::ui::blocks::SwatchSlot),
+                picker: (!option("PT_COLOR").is_empty()).then(|| Rc::new(sketch_colors::picker) as crate::ui::blocks::PickerSlot),
                 keys: Some(Rc::new(button::key_chips)),
                 status_dot: ghost::block(),
                 warning_sign: warning::block(parent.blocks.warning_sign.clone()),

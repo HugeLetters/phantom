@@ -104,6 +104,12 @@ pub type Band = Rc<dyn Fn(&Ui, BandSide) -> El>;
 /// How each icon is drawn.
 pub type Icons = Rc<dyn Fn(Icon) -> &'static rune::Icon>;
 
+/// Design round (#1012): the status bar's notice, a column's title under a grip, a color's swatch and the picker's fields.
+pub type NoticeSlot = Rc<dyn Fn(&Ui, &super::NoticeData, &ButtonData, &ButtonWiring) -> El>;
+pub type GripSlot = Rc<dyn Fn(&Ui, &super::GripData) -> (El, bool)>;
+pub type SwatchSlot = Rc<dyn Fn(&Ui, &super::SwatchData, &ButtonData, &ButtonWiring) -> El>;
+pub type PickerSlot = Rc<dyn Fn(&Ui, &super::PickerData, El, El) -> (El, El)>;
+
 /// Every block, as a look draws it.
 #[derive(Clone)]
 pub struct Blocks {
@@ -130,6 +136,10 @@ pub struct Blocks {
     pub picture: Picture,
     /// The keys in a tooltip the look draws itself; `None`: they're words. Phantom's tooltips are Rune's.
     pub keys: Option<DrawKeys>,
+    pub notice: Option<NoticeSlot>,
+    pub column_grip: Option<GripSlot>,
+    pub swatch: Option<SwatchSlot>,
+    pub picker: Option<PickerSlot>,
 }
 
 impl Blocks {

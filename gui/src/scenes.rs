@@ -1366,6 +1366,21 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.service = Box::new(demo_service().hard_to_reach(HardToReach::NoRouter));
         s.bar.tell(Notice::error("Not a magnet link or .torrent URL"));
     }),
+    // Design round (#1012): a notice of a severity (`PT_SEV`: warning, error, receipt), one or `PT_N` of them.
+    ("pt-notice", |s| {
+        let var = |name: &str| std::env::var(name).unwrap_or_default();
+        s.service = Box::new(demo_service());
+        s.table.select("0");
+        for n in 0..var("PT_N").parse().unwrap_or(1) {
+            s.bar.tell(match var("PT_SEV").as_str() {
+                "error" => Notice::error("Can't open Finder").with_text(format!("Attempt {n}")),
+                "warning" => Notice::warning("Settings were reset").with_text(format!("Attempt {n}")),
+                _ => Notice::new("Added the torrent").with_text(format!("Big Buck Bunny ({n})")),
+            });
+        }
+        in_thieves(&s.looks);
+        pt_zoom(&s.zoom);
+    }),
     ("many-errors", |s| {
         s.service = Box::new(failing_adds());
         for n in 0..12 {
@@ -1693,6 +1708,19 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
         model::settings::customize::open(s);
         split_open(s, theme::Appearance::Light);
         in_thieves(&s.looks);
+    }),
+    // Design round (#1012): Tile split, Light's as the icon has it and Dark's set by hand; with `PT_PICKER`, its picker.
+    ("pt-swatches", |s| {
+        settings_scene(s, Tab::Appearance, demo_settings(false));
+        in_thieves(&s.looks);
+        let by_hand = std::env::var("PT_HEX").ok().and_then(|hex| style::setting::Rgb::parse(&hex, style::setting::Space::Srgb));
+        tint(s, &[(theme::Appearance::Dark, Tint::Color(by_hand.unwrap_or(BLUE)))]);
+        model::settings::customize::open(s);
+        if std::env::var_os("PT_PICKER").is_some() {
+            let tile = style::phantom::app_icon::TILE;
+            model::settings::customize::open_picker(s, model::settings::Side::Only(theme::Appearance::Dark), tile);
+        }
+        pt_zoom(&s.zoom);
     }),
     ("thieves-settings-icons", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
@@ -2586,6 +2614,13 @@ fn in_thieves(looks: &crate::windows::Shared<theme::Looks>) {
             let settings = style::setting::Values::defaults(style.settings());
             looks.borrow_mut().set(half, style::ThemeHalf { style, settings });
         }
+    }
+}
+
+/// 200%, with `PT_ZOOM` in the environment.
+fn pt_zoom(zoom: &crate::windows::Shared<model::zoom::Zooms>) {
+    for _ in 0..if std::env::var_os("PT_ZOOM").is_some() { 5 } else { 0 } {
+        zoom.borrow_mut().step(model::zoom::Step::In);
     }
 }
 

@@ -81,6 +81,27 @@ pub struct PopupParts {
     pub most: Vec<String>,
 }
 
+/// What a style draws a swatch and the picker's fields from (design round, #1012).
+pub struct SwatchData {
+    pub key: &'static str,
+    pub color: rune::Color,
+    pub hand_set: bool,
+    /// How big the color is, and its place.
+    pub size: f32,
+    pub side: f32,
+}
+
+pub struct PickerData<'a> {
+    pub key: &'a str,
+    pub hue: f32,
+    pub sat: f32,
+    pub light: f32,
+    pub square: (f32, f32),
+    pub bar: f32,
+    pub square_focused: bool,
+    pub bar_focused: bool,
+}
+
 impl Ui {
     /// How wide a hex field is that shows any code whole, with the caret after it.
     fn code_width(&self) -> f32 {
@@ -102,6 +123,16 @@ impl Ui {
         on_press: impl Fn(&mut S) + 'static,
     ) -> El {
         let k = &self.k;
+        if let Some(slot) = self.blocks.swatch.clone() {
+            let mut ui = self.clone();
+            let side = SWATCH + 2.0 * (RING + RING_GAP);
+            ui.blocks.button = Rc::new(move |ui, b, wiring| {
+                let key = if b.key.contains("dark") { "swatch-dark" } else { "swatch-light" };
+                slot(ui, &SwatchData { key, color, hand_set, size: SWATCH, side }, b, wiring)
+            });
+            let button = ui.button(key, "").accessible(label).tab_stop().on_press(on_press);
+            return button.on_part(move |part| part.description(help.clone()).help(help)).build();
+        }
         let swatch = el()
             .key(key)
             .role("button")
@@ -261,6 +292,8 @@ impl Ui {
                 .a11y_hidden()
                 .inert()
         };
+        // The marks are the look's where it draws them.
+        let own = self.blocks.picker.is_none();
         let pick = on_pick.clone();
         let square = el()
             .key(format!("{key}-square"))
@@ -295,7 +328,7 @@ impl Ui {
                     true
                 }
             })
-            .child(mark(el().absolute(at.h * w - 6.0, (1.0 - at.l) * h - 6.0).size(12.0, 12.0).radius(6.0)));
+            .children(own.then(|| mark(el().absolute(at.h * w - 6.0, (1.0 - at.l) * h - 6.0).size(12.0, 12.0).radius(6.0))));
         let pick = on_pick.clone();
         let bar = el()
             .key(format!("{key}-bar"))
@@ -323,7 +356,21 @@ impl Ui {
                 on_pick(s, Pick::Up(picked));
                 true
             })
-            .child(mark(el().absolute(2.0, (1.0 - at.s) * h - 3.0).size(BAR - 4.0, 6.0).radius(3.0)));
+            .children(own.then(|| mark(el().absolute(2.0, (1.0 - at.s) * h - 3.0).size(BAR - 4.0, 6.0).radius(3.0))));
+        let (square, bar) = match &self.blocks.picker {
+            Some(slot) => {
+                let heard = |el: El, name: &str| {
+                    let on = self.local::<bool>(&format!("{key}-{name}-focused"));
+                    let now = *on.borrow();
+                    let heard = rune::BoolHandler::any(move |focused, tx| *on.borrow_mut() = focused && tx.focus_visible());
+                    (el.no_focus_ring().chain_on_focus_change_handler(heard), now)
+                };
+                let ((square, square_focused), (bar, bar_focused)) = (heard(square, "square"), heard(bar, "bar"));
+                let data = PickerData { key, hue: at.h, sat: at.s, light: at.l, square: SQUARE, bar: BAR, square_focused, bar_focused };
+                slot(self, &data, square, bar)
+            }
+            None => (square, bar),
+        };
         let PopupParts { field, switch, button, lines, most } = parts;
         let beside = GAP + natural_width(&button) + switch.as_ref().map_or(0.0, |_| GAP + self.space_width());
         let button_below = POPUP_WIDTH - 2.0 * PAD - beside < self.code_width();

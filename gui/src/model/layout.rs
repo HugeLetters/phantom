@@ -433,6 +433,9 @@ pub struct ColumnResize {
 pub struct ColumnDrag {
     pub column: Column,
     before: ColumnOrder,
+    /// Where its left edge was, and is with the pointer.
+    pub from: f32,
+    pub at: f32,
 }
 
 /// The person's choices about the main window, kept in `gui.json`: the columns' order and those
@@ -547,7 +550,7 @@ impl WindowPrefs {
 
     /// A drag on `column`'s header began.
     pub fn start_move(&mut self, column: Column) {
-        self.moving = Some(ColumnDrag { column, before: self.kept.order.clone() });
+        self.moving = Some(ColumnDrag { column, before: self.kept.order.clone(), from: 0.0, at: 0.0 });
     }
 
     /// The dragged column is over index `to` of those `shown` (in order, the dragged one among

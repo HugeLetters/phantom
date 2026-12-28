@@ -39,7 +39,25 @@ pub struct NoticeParts {
     pub content: El,
 }
 
+/// What a style draws the bar's notice from (design round, #1012).
+#[derive(Clone)]
+pub struct NoticeData {
+    pub line: El,
+    pub mark: Option<(Icon, Tone)>,
+    /// How many there are, and the worst one's tone; none for one.
+    pub count: Option<(String, Tone)>,
+}
+
 impl Ui {
+    /// [`Ui::notice_button`] as the look draws it, if it does.
+    pub fn drawn_notice<S: 'static>(&self, key: &str, says: &str, data: NoticeData, on_press: impl Fn(&mut S) + 'static) -> Option<El> {
+        let slot = self.blocks.notice.clone()?;
+        let mut ui = self.clone();
+        let data = NoticeData { line: data.line.key(format!("{key}-text")).live_region(rune::LiveRegion::Polite), ..data };
+        ui.blocks.button = Rc::new(move |ui, b, wiring| slot(ui, &data, b, wiring));
+        Some(ui.button(key.to_owned(), "").accessible(says).tab_stop().on_press(on_press).build().min_w(0.0).shrink())
+    }
+
     /// A button of the status bar's: its notice, keyed `notice`, or another (`key`): the `mark` of the newest's severity
     /// (none for a receipt), then its `line` (`notice-text`), one line of text; the `pill` (`notice-count`), a count tinted by the worst
     /// severity; and › (`notice-open`). It fills on hover. A control: Tab reaches it, with the

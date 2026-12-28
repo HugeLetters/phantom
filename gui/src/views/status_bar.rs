@@ -19,7 +19,7 @@ use crate::bar::machine::{Entry, Way};
 use crate::model::Phantom;
 use crate::notice::{Listing, NoticeAction, Severity};
 use crate::service::Connection;
-use crate::ui::{Button, Icon, NoticeParts, Role, Tone, Ui};
+use crate::ui::{Button, Icon, NoticeData, NoticeParts, Role, Tone, Ui};
 
 /// `room`: how tall the popover may be, above the bar; `width`: how wide the bar is.
 pub fn status_bar(s: &Phantom, ui: &Ui, width: f32, room: f32, layer: &mut Vec<El>) -> El {
@@ -103,7 +103,10 @@ fn notices(s: &Phantom, newest: &crate::notice::Notice, ui: &Ui, window: f32, li
     // The severity is the mark's: ⓘ, ⚠ or ⛔ before the words; a receipt (✓) has none.
     let mark = Some(mark_of(newest)).filter(|(icon, _)| *icon != Icon::Done).map(|(icon, tone)| ui.notice_mark(icon, tone));
     let words = sentence_line(ui, &newest.short, ui.tokens().ty.text_small, ui.tone_color(Tone::Normal), line_room);
-    let line = ui.notice_button("notice", words, mark, pill).on_press(crate::overlay::press_notices);
+    let data = NoticeData { line: words.clone(), mark: Some(mark_of(newest)).filter(|(icon, _)| *icon != Icon::Done), count: pill.clone() };
+    let line = ui
+        .drawn_notice("notice", newest.short.as_str(), data, crate::overlay::press_notices)
+        .unwrap_or_else(|| ui.notice_button("notice", words, mark, pill).on_press(crate::overlay::press_notices));
     // As wide as the widest notice in the list needs, so it doesn't change from page to page.
     // Measured only while it's open.
     let open = crate::overlay::up(s) == Some(crate::overlay::Overlay::Notices);

@@ -59,7 +59,7 @@ const HOVER_OUT: Spring = Spring { omega: 16.0, zeta: 1.0 };
 const PRESS: Spring = Spring { omega: 24.0, zeta: 1.0 };
 const DISABLED: Spring = Spring { omega: 13.0, zeta: 1.0 };
 /// Focus comes as the hover does.
-const FOCUS: Spring = HOVER_IN;
+pub(super) const FOCUS: Spring = HOVER_IN;
 
 /// The room around the slab for its copies, its shadow and its swell.
 pub(super) const PAD: f32 = 6.0;

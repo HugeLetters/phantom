@@ -14,6 +14,24 @@ use super::{Button, Cut, Icon, Role, Said, Text, Tone, Ui};
 /// The ids of the empty columns at a table's left and right ends ([`Ui::table`]): a screen's cell there is empty.
 pub const TABLE_ROOM: [&str; 2] = ["room-left", "room-right"];
 
+/// What a style draws over a column's title from (design round, #1012). Lengths are the grip's.
+pub struct GripData<'a> {
+    pub key: &'a str,
+    pub title: &'a str,
+    /// Its title is at its right end.
+    pub end: bool,
+    /// Its list is sorted by it, the smallest first.
+    pub sorted: Option<bool>,
+    pub hovered: bool,
+    pub pressed: bool,
+    pub dragging: bool,
+    /// Its left edge in the list, and where the pointer has taken it.
+    pub start: f32,
+    pub at: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
 impl Text<'_> {
     /// As a table's cell shows it: one line, its end cut where the column is narrower, whole on hover.
     pub fn in_cell(self) -> El {
@@ -150,6 +168,15 @@ impl Ui {
         let tint = self.colors.grip_active;
         let grip = rune::el().grow(1.0).h_full().radius(self.k.radius.sm).cursor(rune::Cursor::Pointer).hover(self.k.c.hover);
         if active { grip.fill(tint) } else { grip }
+    }
+
+    /// [`Ui::column_grip`] as the look draws it, if it does, and whether it lies over the others.
+    pub fn drawn_grip(&self, data: impl FnOnce(bool) -> GripData<'static>, key: &str) -> Option<(El, bool)> {
+        let slot = self.blocks.column_grip.clone()?;
+        let over = self.local::<bool>(&format!("{key}\u{0}grip"));
+        let (drawn, above) = slot(self, &data(*over.borrow()));
+        let grip = rune::el().grow(1.0).h_full().cursor(rune::Cursor::Pointer).child(drawn);
+        Some((grip.on_hover_change_any(move |inside, _| *over.borrow_mut() = inside), above))
     }
 
     /// A status that carries a warning: its text in the warning color and the warning sign after it, the

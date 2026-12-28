@@ -326,23 +326,45 @@ fn grips(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
         };
         let active = s.prefs.moving.as_ref().is_some_and(|m| m.column == c);
         let (all, shown, left) = (spans.clone(), shown.clone(), start + GRIP_INSET);
-        let grip = ui.column_grip(active).key("grip").on_press(move |s: &mut Phantom| sort_by(s, c)).on_drag(
+        let drawn = spans.iter().find(|(s, _)| *s == c).map_or(0.0, |(_, w)| *w);
+        let (moved, at) = (s.prefs.moved, s.prefs.moving.as_ref().map_or(0.0, |m| m.at));
+        let sorted = s.table.sort().filter(|(by, _)| *by == c.id()).map(|(_, dir)| dir == rune_kit::SortDir::Ascending);
+        let data = |hovered| crate::ui::GripData {
+            key: c.id(),
+            title: c.title(),
+            end: matches!(c, Column::Size | Column::Down | Column::Up | Column::Peers | Column::Eta),
+            sorted,
+            hovered,
+            pressed: active,
+            dragging: active && moved,
+            start,
+            at,
+            width: drawn - 2.0 * GRIP_INSET,
+            height: ui.spacing().table_header,
+        };
+        let (grip, above) = ui.drawn_grip(data, c.id()).unwrap_or_else(|| (ui.column_grip(active), false));
+        let grip = grip.key("grip").on_press(move |s: &mut Phantom| sort_by(s, c)).on_drag(
             move |s: &mut Phantom, d: &mut Drag, _: &mut Tx| match d.phase {
                 Phase::Down => {
                     s.prefs.moved = false;
                     s.prefs.start_move(c);
+                    if let Some(m) = &mut s.prefs.moving {
+                        (m.from, m.at) = (start, start);
+                    }
                     d.data = left + d.x;
                 }
                 Phase::Move if d.dx.abs() > DRAG_SLOP || s.prefs.moved => {
                     s.prefs.moved = true;
+                    if let Some(m) = &mut s.prefs.moving {
+                        m.at = m.from + d.dx;
+                    }
                     s.prefs.move_to(&shown, layout::drop_index(&all, c, d.data + d.dx));
                 }
                 Phase::Move => {}
                 Phase::Up => s.prefs.end_move(d.cancelled()),
             },
         );
-        let drawn = spans.iter().find(|(s, _)| *s == c).map_or(0.0, |(_, w)| *w);
-        let mut cell = cell.key(c.id()).h_full().px(GRIP_INSET).child(grip);
+        let mut cell = cell.paint_order(i16::from(above)).key(c.id()).h_full().px(GRIP_INSET).child(grip);
         // Status is as wide as its longest word: no edge to drag.
         if c != Column::Status {
             let bounds = declared(c);
