@@ -5,6 +5,8 @@ mod backdrop;
 mod band;
 mod chips;
 mod copying;
+#[cfg(target_os = "macos")]
+mod counting;
 mod dialogs;
 mod divider;
 mod fields;

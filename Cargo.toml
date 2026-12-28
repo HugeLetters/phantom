@@ -51,6 +51,14 @@ lto = "fat"
 codegen-units = 1
 strip = "symbols"
 
+# As what ships, but with its symbols and quicker to build: for counting and sampling (#1433).
+[profile.perf]
+inherits = "release"
+lto = false
+codegen-units = 16
+strip = false
+debug = "line-tables-only"
+
 # No debug info for dependencies: it was most of `target/`, and we don't step into them. Our own
 # crates keep it. To debug into a dependency, build with
 # `--config 'profile.dev.package."*".debug=true'`.

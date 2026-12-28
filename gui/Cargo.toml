@@ -64,6 +64,10 @@ objc2-app-kit = { version = "0.3", default-features = false, features = ["std", 
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSGraphics", "NSGraphicsContext"] }
 
 [dev-dependencies]
+# Counting the work (#1433, tests/counting.rs): Rune's own renderer and its counting allocator, at `rune`'s rev.
+rune-host = { git = "https://github.com/anomalyco/rune", rev = "591bc516d500b169855c176a50eab40f38c11dec" }
+rune-gpu = { git = "https://github.com/anomalyco/rune", rev = "591bc516d500b169855c176a50eab40f38c11dec" }
+procwatch = { git = "https://github.com/anomalyco/rune", rev = "591bc516d500b169855c176a50eab40f38c11dec" }
 lifecycle = { workspace = true, features = ["harness"] }
 machine = { workspace = true, features = ["harness"] }
 proptest = "1.12"
