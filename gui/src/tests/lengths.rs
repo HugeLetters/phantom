@@ -4,7 +4,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use rune::{Align, El, Runtime};
+use rune::{El, Runtime};
 
 use super::grounds::{main_window, settings_window};
 use super::settle;

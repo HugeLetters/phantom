@@ -43,11 +43,11 @@ fn alike(table: impl Fn() -> TableState, ours: fn(&Drawn) -> El, before: fn(&Dra
     }
 }
 
-/// Titles that fit, one that's cut, at either end.
+/// Titles at either end, each column as wide as its header: a narrower one is widened ([`Ui::titled`]).
 fn columns() -> Vec<TableColumn> {
     vec![
         TableColumn::new("name", "Name").flex(1.0).sortable().resizable(false),
-        TableColumn::new("progress", "Progress").width(60.0).sortable().resizable(false),
+        TableColumn::new("progress", "Progress").width(100.0).sortable().resizable(false),
         TableColumn::new("size", "Size").width(84.0).align(Align::End).sortable().resizable(false),
         TableColumn::new("peers", "Peers").width(84.0).align(Align::End).sortable().resizable(false),
     ]
@@ -240,12 +240,13 @@ fn the_widest_speed_fits_on_its_plate() {
     }
 }
 
-/// Wider titles leave Name the room for a common name, with every column there.
+/// Wider titles leave Name the room for a common name, with every column there: at the default 960 less what Peers'
+/// header takes from Name (a column is never narrower than its title and sort mark).
 #[test]
 fn a_common_name_is_whole_beside_every_column() {
     let t = TorrentInfo { download_bytes_per_sec: 20 << 20, ..torrent(1, "Big Buck Bunny (2008)") };
     let mut rt = in_style_with(&THIEVES, MemoryService::new().with_torrents(vec![t]));
-    rt.set_viewport((960.0, 600.0), 2.0);
+    rt.set_viewport((975.0, 600.0), 2.0);
     settle(&mut rt);
     settle(&mut rt);
     rect(&rt, "table/header/eta");
