@@ -213,7 +213,7 @@ impl Ui {
         let parts = parts(&raised);
         let (body, place) = raised.popup(key, anchor, at, gamut, parts, on_pick);
         self.floats(
-            Floating { key, kind: Float::Popover { tail: false }, at: At::Own(place) },
+            Floating { key, kind: Float::Popover { tail: None }, at: At::Own(place) },
             Close::Modal { press: Rc::new(on_close), escape: Rc::new(on_escape) },
             |_| body,
             layer,

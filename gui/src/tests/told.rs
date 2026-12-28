@@ -1,18 +1,22 @@
 //! What a style isn't left to know by itself (#1552): the kit sees to it, or tells it.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use rune::{Color, ElementInfo, el};
+use rune::{Color, El, ElementInfo, el};
 
 use super::grounds::{main_window, settings_window};
 use super::lengths::{Altered, scene, shown};
 use crate::model::Phantom;
 use crate::scenes::{MAIN, SETTINGS};
-use crate::style::Style;
 use crate::style::phantom::PHANTOM;
+use crate::style::setting::Values;
+use crate::style::thieves::THIEVES;
+use crate::style::{Built, Style};
 use crate::ui::wiring::WIRED;
-use crate::ui::{ButtonData, ButtonWiring, PictureData, ScrimData, Size, StatusData, StatusDot, Surface, Ui};
+use crate::ui::{
+    Backdrop, BackdropData, Backing, ButtonData, ButtonWiring, Float, PictureData, ScrimData, Size, StatusData, StatusDot, Surface, Ui,
+};
 
 /// A table row's own button and one in a line of text are no Tab stops, and a row's has a little room round it,
 /// however a style's slot wires what it draws.
@@ -141,4 +145,45 @@ fn the_bar_makes_room_for_the_mark_a_style_draws() {
     assert_eq!((phantom, narrow.1), (narrow, 7.0));
     assert_eq!(wide, (narrow.0 + 60, 67.0));
     assert!(DOTS.with(|dots| dots.borrow().iter().all(|key| key == "status-dot")));
+}
+
+thread_local!(static TAIL: Cell<f32> = const { Cell::new(0.0) });
+
+/// A popover's tail is where its opener says, in either look: none has a place of its own for it.
+#[test]
+fn a_popovers_tail_points_where_its_told() {
+    fn moved(b: &mut Built, own: Backdrop) {
+        let draw = own.draw.clone();
+        let draw = move |ui: &Ui, d: &BackdropData, el: El| {
+            let backing = match d.backing {
+                Backing::Float(Float::Popover { tail: Some(at) }) => Backing::Float(Float::Popover { tail: Some(at + TAIL.get()) }),
+                other => other,
+            };
+            draw(ui, &BackdropData { backing, ..*d }, el)
+        };
+        b.blocks.backdrop = Some(Backdrop { draw: Rc::new(draw), ..own });
+    }
+    static PLAIN: Altered = Altered(|b| moved(b, Backdrop::phantom()));
+    static TORN: Altered = Altered(|b| moved(b, THIEVES.build(&Values::defaults(THIEVES.settings())).blocks.backdrop.expect("its own")));
+    for (style, name) in [(&PLAIN as &'static dyn Style, "phantom"), (&TORN, "thieves")] {
+        let picture = |by: f32| {
+            TAIL.set(by);
+            let mut rt = main_window(scene(MAIN, "notice-named-lone-open"), style);
+            rt.set_system_reduced_motion(true);
+            let mut rt = shown(rt);
+            let image = rt.capture_subtree_pixels("kit-root").expect("the window draws on the CPU");
+            (image.size().0 as usize, image.rgba().to_vec())
+        };
+        let pictures = [0.0, 60.0, 120.0].map(picture);
+        // The middle of the columns where two differ: halfway between their two tails.
+        let between = |a: &(usize, Vec<u8>), b: &(usize, Vec<u8>)| {
+            let differ = a.1.chunks(4).zip(b.1.chunks(4)).enumerate().filter(|(_, (a, b))| a != b).map(|(i, _)| i % a.0);
+            let (from, to) = differ.fold((usize::MAX, 0), |(from, to), x| (from.min(x), to.max(x)));
+            assert!(from < to, "{name}: nothing moved");
+            (from + to) as f32 / 2.0
+        };
+        let [first, second] = [between(&pictures[0], &pictures[1]), between(&pictures[1], &pictures[2])];
+        // A torn sheet's edge hides a little of a tail here and there.
+        assert!((second - first - 60.0).abs() <= 6.0, "{name}: from {first} to {second}");
+    }
 }

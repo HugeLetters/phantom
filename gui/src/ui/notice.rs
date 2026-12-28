@@ -26,6 +26,9 @@ const MIN_WIDTH: f32 = 320.0;
 const MAX_WIDTH: f32 = 480.0;
 /// The share of the window the popover may take at most, so at the 640 pt minimum it leaves the list in view.
 const WINDOW_SHARE: f32 = 0.7;
+/// How far in from the popover's left end its tail is: under the mark in the bar's notice, which the popover starts
+/// in line with ([`Ui::notice_button`]: the mark is 16 points wide, 6 in).
+const TAIL_AT: f32 = 18.0;
 /// Where the focus rests in the popover while on none of its controls.
 pub const NOTICES_REST: &str = "notices-rest";
 
@@ -198,7 +201,7 @@ impl Ui {
         let on_close: Rc<dyn Fn(&mut S)> = Rc::new(on_close);
         let at = At::Beside(Beside::new(&anchor, Placement::TopStart, self.spacing.tail + 4.0));
         self.floats(
-            Floating { key, kind: Float::Popover { tail: true }, at },
+            Floating { key, kind: Float::Popover { tail: Some(TAIL_AT) }, at },
             Close::Modal { press: on_close.clone(), escape: on_close },
             |ui| ui.notice_content(key, parts(ui), room, on_key),
             layer,

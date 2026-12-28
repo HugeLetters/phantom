@@ -11,7 +11,7 @@ use super::Ui;
 use super::float::Float;
 
 /// What a background is drawn for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Backing {
     Window(WindowPlace),
     /// The list or the details pane ([`Ui::panel`]).
@@ -129,9 +129,9 @@ pub fn phantom(ui: &Ui, d: &BackdropData, el: El) -> El {
             let rule = rune::el().key("rule").pin(Some(0.0), None, Some(0.0), Some(0.0)).h(1.0);
             el.child(rule.fill(c.border_muted).a11y_hidden())
         }
-        Backing::Float(Float::Popover { tail: true }) => {
+        Backing::Float(Float::Popover { tail: Some(at) }) => {
             let (fill, edge) = (ui.colors.raised_fill, ui.colors.raised_edge);
-            let el = el.child(tail(ui.spacing.tail, fill, edge));
+            let el = el.child(tail(at, ui.spacing.tail, fill, edge));
             ui.k.elevate(el.radius(ui.k.radius.lg).fill(fill).border(1.0, edge), &ui.k.elevation.overlay)
         }
         Backing::Float(Float::Menu { .. }) => ui.k.elevate(el.radius(ui.k.radius.md).fill(c.layer_01), &ui.k.elevation.floating),
@@ -139,18 +139,15 @@ pub fn phantom(ui: &Ui, d: &BackdropData, el: El) -> El {
             let el = el.radius(ui.k.radius.lg).fill(c.layer_01).border(1.0, ui.colors.border_on_page).token_motion(ui.k.motion.overlay);
             ui.k.shadow_layers(&ui.k.elevation.overlay).fold(el, |el, shadow| el.box_shadow(shadow))
         }
-        Backing::Float(Float::Popover { tail: false } | Float::Tip) => {
+        Backing::Float(Float::Popover { tail: None } | Float::Tip) => {
             popover::raised(&ui.k, el, ui.k.radius.md).border(1.0, ui.colors.border_on_page)
         }
     }
 }
 
-/// How far in from its left edge a popover's tail starts.
-const TAIL_IN: f32 = 18.0;
-
-/// The tail under a popover, `depth` long: a turned square in its fill and border, clipped to its lower half,
+/// The tail under a popover, `depth` long, which starts `at` in from its left edge: a turned square in its fill and border, clipped to its lower half,
 /// which covers the panel's own border where they meet.
-fn tail(depth: f32, fill: rune::Color, border: rune::Color) -> El {
+fn tail(at: f32, depth: f32, fill: rune::Color, border: rune::Color) -> El {
     let side = depth * std::f32::consts::SQRT_2;
     let square = rune::el()
         .size(side, side)
@@ -161,7 +158,7 @@ fn tail(depth: f32, fill: rune::Color, border: rune::Color) -> El {
     rune::el()
         .key("notice-tail")
         .size(2.0 * depth, depth + 1.0)
-        .pin(Some(TAIL_IN), None, None, Some(-depth - 1.0))
+        .pin(Some(at), None, None, Some(-depth - 1.0))
         .clip_rounded(0.0)
         .child(square)
 }
