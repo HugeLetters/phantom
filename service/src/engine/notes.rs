@@ -358,6 +358,24 @@ mod tests {
         assert!(start_checks(&notes, &BTreeSet::new(), &paths), "one set Off and noted, gone (rule 6)");
     }
 
+    /// Its drive silent as it's set Off, a file whose time wasn't settled is read, whatever's found there, and no look
+    /// settles its note first; one with a time is told by that (#1534).
+    #[test]
+    fn a_file_not_seen_as_it_was_set_off_is_told_as_changed() {
+        let time = UNIX_EPOCH + Duration::from_secs(5);
+        let note = |modified| Note { file: id(5, None), why: Why::Made, kept: Some(Kept { len: 10, modified }) };
+        let mut notes = BTreeMap::from([(0, note(None)), (1, note(Some(time))), (2, note(None)), (3, Note { kept: None, ..note(None) })]);
+        unseen(&mut notes, &BTreeSet::from([0, 1, 3]));
+        assert_eq!(unsettled(&notes).collect::<Vec<_>>(), [2], "not set Off");
+        let off = |i: usize, modified| gate::off(Noted::Same, notes[&i].kept, Some(&Stamp { inode: 5, len: 10, modified }));
+        for modified in [None, Some(UNIX_EPOCH), Some(time)] {
+            assert_eq!((off(0, modified), off(3, modified)), (gate::Off::Read, gate::Off::Read), "{modified:?}");
+        }
+        assert_eq!(off(1, Some(time)), gate::Off::Kept);
+        let json = serde_json::to_string(&notes[&0]).unwrap();
+        assert_eq!(serde_json::from_str::<Note>(&json).unwrap(), notes[&0], "{json}");
+    }
+
     #[test]
     fn a_note_round_trips() {
         let note = Note { file: id(5, Some(10)), why: Why::Matched, kept: None };

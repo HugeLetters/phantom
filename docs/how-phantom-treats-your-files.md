@@ -104,7 +104,8 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
      file completes and seeds, and the torrent never stops for an Off file.
    - **a file that changed** is read first, piece by piece (only read, never written): Phantom keeps
      offering the pieces that still match, copied into the stub if it gets one, and stops offering
-     only those that don't. One that still reads as the torrent's stays where it is, noted anew.
+     only those that don't. One that still reads as the torrent's stays where it is, noted anew. A file
+     Phantom couldn't tell the time of, its drive not answering as it was set Off either, is read the same way.
      Files that changed together are let go of together, once each is read.
    - **a file that's gone:** Phantom stops offering its pieces.
 

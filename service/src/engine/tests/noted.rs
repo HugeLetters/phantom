@@ -569,20 +569,28 @@ async fn an_edit_of_a_file_set_off_while_its_drive_is_silent_is_told() {
     engine.stop().await;
 }
 
-/// A whole file set Off, edited, and Normal again before it's read: the edit is told by the next start, if not before.
+/// A whole file set Off, edited, and Normal again before it's read: the edit is told by the next start, if not before. Its
+/// time settled and its drive answering, or neither (#1534).
 #[tokio::test(flavor = "multi_thread")]
 async fn an_edit_between_off_and_normal_again_is_told() {
-    let dir = temp();
-    let half = half(dir.path()).await;
-    let (engine, id) = (&half.engine, half.id);
-    let files = vec![index_of(engine, id, "a.bin").await];
-    engine.command(id, TorrentCommand::SetPriority { files: files.clone(), priority: Priority::Off }).await.unwrap();
-    write_into(&half.folder, "a.bin", &[0xee; PIECE], 0);
-    engine.command(id, TorrentCommand::SetPriority { files, priority: Priority::Normal }).await.unwrap();
-    judged(engine, id).await;
-    let whole = files_on(engine, id).await.iter().any(|(name, had, _)| name == "a.bin" && *had == Some(2 * PIECE as u64));
-    assert!(differs(engine, id).await || !whole, "the edit was taken for the torrent's");
-    engine.stop().await;
+    side_by_side(2, [false, true], |silent| async move {
+        let dir = temp();
+        let half = half_with(dir.path(), silent.then_some(Duration::from_secs(3600))).await;
+        let (engine, id) = (&half.engine, half.id);
+        let files = vec![index_of(engine, id, "a.bin").await];
+        let drive = silent.then(|| half.hangs(Patience { wait: Duration::from_millis(200), ..LONG }, false));
+        engine.command(id, TorrentCommand::SetPriority { files: files.clone(), priority: Priority::Off }).await.unwrap();
+        write_into(&half.folder, "a.bin", &[0xee; PIECE], 0);
+        engine.inspect(|a| a.coarse = None).await;
+        engine.command(id, TorrentCommand::SetPriority { files, priority: Priority::Normal }).await.unwrap();
+        drop(drive);
+        judged(engine, id).await;
+        settled(engine).await;
+        let whole = files_on(engine, id).await.iter().any(|(name, had, _)| name == "a.bin" && *had == Some(2 * PIECE as u64));
+        assert!(differs(engine, id).await || !whole, "silent {silent}: the edit was taken for the torrent's");
+        engine.stop().await;
+    })
+    .await;
 }
 
 /// Quit with a look under way, a file written since it began: that look says nothing, and what the person changes
@@ -813,7 +821,7 @@ async fn a_resume_reads_only_the_files_a_pause_couldnt_note() {
     .await;
 }
 
-/// Which file is set Off, and what becomes of its torrent before its drive answers again.
+/// What becomes of a torrent with a file set Off before its drive answers again.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Then {
     Answers,
