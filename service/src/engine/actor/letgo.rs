@@ -402,6 +402,11 @@ impl Actor {
         if own.is_none() && torrent.granting.is_some() {
             return false;
         }
+        // Nor while what a check found isn't read: it may be Files don't match too. Every event reads it, a poll's at the
+        // latest, and a look after that finds them again.
+        if super::check_over(torrent, &self.session_folder()).is_some() {
+            return false;
+        }
         let in_librqbit = match &torrent.lib {
             lib::Lib::In(handle) => !matches!(handle.stats().state, TorrentStatsState::Initializing { .. }),
             lib::Lib::Adding(_) | lib::Lib::Resuming(_) | lib::Lib::Rechecking(_) | lib::Lib::Opening(_) | lib::Lib::Out => false,

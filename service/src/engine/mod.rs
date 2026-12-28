@@ -232,6 +232,9 @@ struct Probes {
     /// Where it notes, landing by hand, each size check that found nothing and each read it skipped (#1298).
     #[cfg(test)]
     skips: actor::landing::Skips,
+    /// From the start on, each check is over before the actor does anything else ([`actor::hooks::Hooks`]).
+    #[cfg(test)]
+    checks_end_at_once: bool,
 }
 
 impl Probes {
@@ -245,6 +248,8 @@ impl Probes {
             landing: None,
             #[cfg(test)]
             skips: Default::default(),
+            #[cfg(test)]
+            checks_end_at_once: false,
         }
     }
 }

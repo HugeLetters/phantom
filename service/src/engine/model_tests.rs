@@ -5147,6 +5147,8 @@ struct Sut {
     last_first: std::cell::Cell<bool>,
     /// Within [`Step::AtOnce`], before its last step, or at its Kill.
     unheard: bool,
+    /// Whether each check is over before the engine does anything else, from its next start on.
+    checks_end_at_once: std::cell::Cell<bool>,
 }
 
 /// A step that fails with the gate held still ends: the runtime waits for the trash's thread.
@@ -5417,7 +5419,13 @@ impl Sut {
             };
             super::trash::held_at(&gate) + actor.torrents.values().filter(|t| held(t)).count()
         });
-        let probes = super::Probes { disks: roomy_disks(), landing: Some(held), skips: self.skips.clone(), ..super::Probes::real() };
+        let probes = super::Probes {
+            disks: roomy_disks(),
+            landing: Some(held),
+            skips: self.skips.clone(),
+            checks_end_at_once: self.checks_end_at_once.get(),
+            ..super::Probes::real()
+        };
         let add_into: super::actor::AddInto =
             Arc::new(|session, id, add, destination, factory| Box::pin(super::actor::add_into(session, id, add, destination, factory)));
         self.engine = Some(self.rt.block_on(Engine::start_with(config, add_into, factory, probes)).unwrap());
@@ -5787,6 +5795,7 @@ impl StateMachineTest for EngineModel {
             tick: Default::default(),
             last_first: Default::default(),
             unheard: false,
+            checks_end_at_once: Default::default(),
         };
         sut.start();
         sut
@@ -11091,5 +11100,21 @@ fn a_resume_after_an_edit_beside_a_replaced_file_makes_no_file_before_its_check(
     let (replaced, edited) = (Overwrite { pack: 0, file: 0 }, Edit { pack: 0, file: 2 });
     for [first, then] in [[replaced.clone(), edited.clone()], [edited, replaced]] {
         replay(&[DeleteFile { pack: 0, file: 1 }, Add { pack: Some(0), paused: true }, first, then, Resume(0)]);
+    }
+}
+
+/// #773 (`cc a59fea1f…`): a start whose check of a torrent is over before the engine does anything else, as a small one's
+/// can be. The look its files' check came from let go of the Off file that's gone, before what the check found was read:
+/// Files don't match, where none is let go of. Put back by hand, that file was shown as not on disk from then on.
+#[test]
+fn an_off_file_gone_isnt_let_go_of_before_what_a_starts_check_found_is_read() {
+    use Step::*;
+    let gone = vec![SetPriority { id: 0, file: 2, priority: Priority::Off }, DeleteFile { pack: 1, file: 2 }, Kill];
+    for goes in [gone, vec![TrashCrashed { id: 0, files: vec![2] }]] {
+        let mut steps = vec![Add { pack: Some(1), paused: false }, Edit { pack: 1, file: 0 }, Kill];
+        steps.extend(goes);
+        let crash = steps.len() - 1;
+        steps.push(PutBack { pack: 1, file: 2 });
+        replay_with(&steps, |n, sut| sut.checks_end_at_once.set(n == crash));
     }
 }

@@ -649,7 +649,11 @@ impl Actor {
             noting: Default::default(),
             streams: Vec::new(),
             #[cfg(test)]
-            hooks: Hooks { landing: landing.map(|(held, skips)| landing::Landing::new(held, skips)), ..Hooks::default() },
+            hooks: Hooks {
+                landing: landing.map(|(held, skips)| landing::Landing::new(held, skips)),
+                checks_end_at_once: probes.checks_end_at_once,
+                ..Hooks::default()
+            },
             adds_waiting: Vec::new(),
             unasked: false,
             coarse: None,
