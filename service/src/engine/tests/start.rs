@@ -272,3 +272,61 @@ async fn a_whole_file_of_a_downloading_torrent_edited_is_checked_at_the_next_sta
     assert_eq!(std::fs::read(&path).unwrap()[PIECE..], [0xee; PIECE], "the person's edit");
     engine.stop().await;
 }
+
+/// How a run ends before the torrent goes on downloading.
+#[derive(Clone, Copy, Debug)]
+enum Then {
+    Quit,
+    Crash,
+    PauseAndResume,
+}
+
+/// Phantom writes into a file it's still downloading, so it takes a person's edit of one for its own: after a quit, a
+/// crash that comes after a look at the file, or a Pause and a Resume, nothing checks it, and the download goes over an
+/// edit of a part it didn't have yet (ADR 0015, #1568). Full checks are held, so a torrent that finishes had none.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_edit_of_a_part_still_to_download_is_downloaded_over() {
+    side_by_side(3, [Then::Quit, Then::Crash, Then::PauseAndResume], |then| async move {
+        use std::os::unix::fs::FileExt;
+        let dir = temp();
+        let dir = dir.path();
+        let whole: Vec<u8> = (0..4 * PIECE).map(|n| (n * 7 + n / PIECE) as u8).collect();
+        let seeded = dir.join("seed/pack");
+        std::fs::create_dir_all(&seeded).unwrap();
+        std::fs::write(seeded.join("a.bin"), &whole).unwrap();
+        let (seeder, torrent, hash, _) = seed(dir, &seeded, PIECE as u32).await;
+        let seeding = seeder.get(librqbit::api::TorrentIdOrHash::parse(&hash).unwrap()).unwrap();
+        seeding.wait_until_initialized().await.unwrap();
+        seeder.pause(&seeding).await.unwrap();
+
+        // Half of it is had, and nobody gives the rest yet.
+        let folder = dir.join("one");
+        let path = folder.join("pack/a.bin");
+        std::fs::create_dir_all(folder.join("pack")).unwrap();
+        std::fs::write(&path, [&whole[..2 * PIECE], &[0; 2 * PIECE]].concat()).unwrap();
+        let gate = Arc::new(super::super::files::Gate::default());
+        let _opens = Opens(gate.clone());
+        let mut engine = engine_at(dir, &gate, Ticks::Usual).await;
+        let id = add_to(&engine, AddSource::TorrentFile(torrent), false, &folder).await.unwrap().id;
+        wait_for(&engine, id, Status::Downloading).await;
+        std::fs::OpenOptions::new().write(true).open(&path).unwrap().write_all_at(&[0xee; PIECE], 3 * PIECE as u64).unwrap();
+        settled(&engine).await;
+
+        gate.hold(true);
+        match then {
+            Then::Quit => engine.stop().await,
+            Then::Crash => engine.kill().await,
+            Then::PauseAndResume => engine.command(id, TorrentCommand::Pause).await.unwrap(),
+        }
+        assert_eq!(std::fs::read(&path).unwrap()[3 * PIECE..], [0xee; PIECE], "{then:?}: the edit is there till the download gets to it");
+        seeder.unpause(&seeding).await.unwrap();
+        match then {
+            Then::Quit | Then::Crash => engine = engine_at(dir, &gate, Ticks::Usual).await,
+            Then::PauseAndResume => engine.command(id, TorrentCommand::Resume).await.unwrap(),
+        }
+        wait_for(&engine, id, Status::Seeding).await;
+        assert!(std::fs::read(&path).unwrap() == whole, "{then:?}: downloaded over the edit");
+        engine.stop().await;
+    })
+    .await;
+}
