@@ -26,7 +26,7 @@
 //! each: torrents on two volumes of one container are each held against the whole, not together.
 //! Rare (the startup disk's data is one volume), so not added up.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -51,12 +51,15 @@ pub struct Known {
     pub free_bytes: Option<u64>,
 }
 
-/// The destinations to probe, each with the files whose allocation counts there. They're hashed, not sorted: this is made
-/// at every publish, and sorting paths compares them part by part (#478).
-pub type Wanted = BTreeMap<AbsolutePath, HashSet<PathBuf>>;
+/// The destinations to probe, each with the files whose allocation counts there.
+pub type Wanted = BTreeMap<AbsolutePath, Files>;
 
-/// What a probe found at a destination: its disk (`None` when statfs can't reach it), and the bytes
-/// allocated to each file asked about (0 for one that isn't there).
+/// Files with the length each comes to (the longest, where two torrents have it). They're hashed, not sorted: this is
+/// made at every publish, and sorting paths compares them part by part (#478).
+pub type Files = HashMap<PathBuf, u64>;
+
+/// What a probe found at a destination: its disk (`None` when statfs can't reach it, or when no file needs space on
+/// it, so nobody asks what's free), and the bytes allocated to each file asked about (0 for one that isn't there).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reading {
     pub disk: Option<crate::platform::Disk>,
@@ -78,7 +81,7 @@ pub struct Report {
 }
 
 /// How a destination is probed: [`probe`], or in tests one that stalls.
-pub type Probe = Arc<dyn Fn(&Path, &HashSet<PathBuf>) -> Reading + Send + Sync>;
+pub type Probe = Arc<dyn Fn(&Path, &Files) -> Reading + Send + Sync>;
 
 /// Counts the moments a disk's free space is known to have moved (see [`moved`]).
 static MOVED: AtomicU64 = AtomicU64::new(0);
@@ -89,13 +92,20 @@ pub fn moved() {
     MOVED.fetch_add(1, Ordering::SeqCst);
 }
 
-/// statfs of the destination, and stat of each file. A destination is read afresh the first time,
+/// stat of each file, and statfs of the destination if one of them still needs space: Finder's figure costs about
+/// 9 ms of processor time a call, which was nearly all a seeding service used (#478). A destination is read afresh the first time,
 /// after its disk couldn't be reached (it may be another drive's now), and after each [`moved`];
 /// otherwise a reading kept a moment will do ([`Fresh`]).
 pub fn probe() -> Probe {
     // The [`moved`] count each destination was last read at; none for one new or not reached.
     let read_at: Mutex<BTreeMap<PathBuf, u64>> = Mutex::new(BTreeMap::new());
     Arc::new(move |destination, files| {
+        let mut taken: HashMap<PathBuf, u64> = files.keys().map(|f| (f.clone(), allocated(f))).collect();
+        let growing: Vec<&PathBuf> = files.iter().filter(|(f, len)| taken[*f] < **len).map(|(f, _)| f).collect();
+        if growing.is_empty() {
+            read_at.lock().unwrap().remove(destination);
+            return Reading { disk: None, allocated: taken };
+        }
         let moved = MOVED.load(Ordering::SeqCst);
         let fresh = if read_at.lock().unwrap().get(destination) == Some(&moved) { Fresh::Recent } else { Fresh::Now };
         let disk = crate::platform::disk(destination, fresh);
@@ -107,7 +117,11 @@ pub fn probe() -> Probe {
                 read_at.remove(destination);
             }
         }
-        Reading { disk, allocated: files.iter().map(|f| (f.clone(), allocated(f))).collect() }
+        // What's free, then what's taken: a file that grew in between needs less, never more than was free for it.
+        for file in growing {
+            taken.insert(file.clone(), allocated(file));
+        }
+        Reading { disk, allocated: taken }
     })
 }
 
@@ -127,8 +141,7 @@ pub fn needs(files: impl IntoIterator<Item = (u64, Option<u64>)>) -> Option<u64>
 /// ([`super::probes::watch`]), and tells `report` what it found: while a probe has taken longer than
 /// [`STALLED_AFTER`], that it's stalled.
 pub fn watch(probe: Probe, wanted: channel::Receiver<Wanted>, every: Duration, report: impl Fn(Report) -> bool + Send + Sync + 'static) {
-    let probe: super::probes::Probe<AbsolutePath, HashSet<PathBuf>, Reading> =
-        Arc::new(move |destination, files| probe(destination, files));
+    let probe: super::probes::Probe<AbsolutePath, Files, Reading> = Arc::new(move |destination, files| probe(destination, files));
     super::probes::watch(probe, wanted, every, move |destination, found| {
         let found = match found {
             super::probes::Probed::Read(reading) => Found::Read(reading),
@@ -253,6 +266,20 @@ mod tests {
                 prop_assert_eq!(volume.short(), known);
             }
         }
+    }
+
+    /// A disk is asked what's free only while a file there needs space.
+    #[test]
+    fn a_disk_whose_files_are_whole_isnt_asked() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::platform::fake_disk(dir.path(), 1 << 40, None);
+        let file = dir.path().join("file");
+        std::fs::write(&file, [1; 100_000]).unwrap();
+        let read = |len: u64| probe()(dir.path(), &Files::from([(file.clone(), len)]));
+        let whole = read(1);
+        assert_eq!(whole.disk, None);
+        assert_eq!(whole.allocated, HashMap::from([(file.clone(), allocated(&file))]));
+        assert!(read(1 << 30).disk.is_some());
     }
 
     /// The issue's table, pinned as it's written: 5 free; 6 then 2 warns the 6 and the disk, 4 then 2 the disk only.
