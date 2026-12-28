@@ -40,7 +40,7 @@
 //!   stays as it went, so Undo can tell it's the one.
 
 use std::any::TypeId;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
@@ -713,16 +713,16 @@ impl Depth {
 /// watched recursively isn't watched again (with inotify, the two would share one watch).
 pub fn to_watch<'a>(torrents: impl IntoIterator<Item = (&'a Path, Option<PathBuf>)>) -> BTreeMap<PathBuf, Depth> {
     let mut folders = BTreeMap::new();
-    let mut own = BTreeSet::new();
+    let mut own = HashSet::new();
     for (destination, folder) in torrents {
         folders.entry(destination.to_owned()).or_insert(Depth::OneLevel);
         own.extend(folder);
     }
-    for folder in own {
-        folders.insert(folder, Depth::Recursive);
-    }
-    let recursive: Vec<PathBuf> = folders.iter().filter(|(_, d)| **d == Depth::Recursive).map(|(f, _)| f.clone()).collect();
-    folders.retain(|folder, _| !recursive.iter().any(|r| folder != r && folder.starts_with(r)));
+    // Each folder's own few parents are looked up, not every folder under every other: with a thousand torrents that
+    // was a million comparisons at every size check (#478).
+    let covered = |folder: &Path| folder.ancestors().skip(1).any(|above| own.contains(above));
+    folders.retain(|folder, _| !covered(folder));
+    folders.extend(own.iter().filter(|folder| !covered(folder)).map(|folder| (folder.clone(), Depth::Recursive)));
     folders
 }
 
@@ -1457,6 +1457,22 @@ mod tests {
         ];
         let expected = BTreeMap::from([(p("/d"), Depth::OneLevel), (p("/d/pack"), Depth::Recursive), (p("/e"), Depth::OneLevel)]);
         assert_eq!(to_watch(torrents), expected);
+    }
+
+    proptest::proptest! {
+        /// Whatever is in whatever: a folder is watched exactly when it's a destination or an own folder and no own
+        /// folder is above it, recursively exactly when it's an own folder.
+        #[test]
+        fn folders_in_folders_are_watched_once(torrents in proptest::collection::vec(("(/[ab]){1,4}", proptest::option::of("(/[ab]){1,4}")), 0..8)) {
+            let watched = to_watch(torrents.iter().map(|(destination, own)| (Path::new(destination), own.as_ref().map(PathBuf::from))));
+            let own: BTreeSet<&Path> = torrents.iter().filter_map(|(_, own)| own.as_deref().map(Path::new)).collect();
+            let all = torrents.iter().map(|(destination, _)| Path::new(destination)).chain(own.iter().copied());
+            let expected: BTreeMap<PathBuf, Depth> = all
+                .filter(|folder| !own.iter().any(|above| above != folder && folder.starts_with(above)))
+                .map(|folder| (folder.to_owned(), if own.contains(folder) { Depth::Recursive } else { Depth::OneLevel }))
+                .collect();
+            proptest::prop_assert_eq!(watched, expected);
+        }
     }
 
     #[test]
