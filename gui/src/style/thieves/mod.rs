@@ -126,8 +126,11 @@ impl Style for Thieves {
 
     fn build(&self, settings: &Values, parent: Parent) -> Built {
         let parent = parent(true);
-        let on = || Tokens { kit: parent.tokens.clone(), colors: parent.colors.clone() };
+        let on = || surface::warned(Tokens { kit: parent.tokens.clone(), colors: parent.colors.clone() });
+        let window = on();
         Built {
+            tokens: window.kit,
+            colors: window.colors,
             blocks: Blocks {
                 icons: Rc::new(icons::icon),
                 button: Rc::new(button::slab),

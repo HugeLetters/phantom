@@ -470,6 +470,8 @@ figures, one small wedge for › and ▸, and the chips' ☀ ☾ ◐. Punctuatio
   - **Motion:** the star turns, once in 7.85 s, 30 pictures a second, and the "!" stands upright. It stands still as what
     never stops does ([Power saving](#power-saving)).
   - **The other warning signs** (a folder that can't be reached, a notice) stand still, cut out of one colour.
+- **Every warning is that yellow** (the user, 2026-12-28): a setting's note, a notice's mark, the count of notices (on 18% of it).
+  Only where it can't be read is it another: white on the red band, black on an off-white slip. Errors stay red.
 - **Rows added and removed** ([clip](reference/phantom-thieves-row-added.mp4), [clip](reference/phantom-thieves-row-removed.mp4)):
   - **Added:** slams in from the right with an overshoot (0.38 s), from 900 points away, or the list's width in a wider window.
     The rows below make room as in [The list](#the-list), and the row shows no more of itself than that room.

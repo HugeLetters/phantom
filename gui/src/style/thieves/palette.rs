@@ -88,7 +88,8 @@ pub fn icon_ghost(half: Appearance) -> GhostColors {
     GhostColors { tile, ghost, eyes }
 }
 
-/// The star the status bar's ghost holds up while peers can't connect, and a status that warns: its star and its word.
+/// Every warning (the user, 2026-12-28): its words, its star, the notices' count of them, and the star the status bar's
+/// ghost holds up while peers can't connect.
 pub fn sign_yellow() -> Color {
     hex("#ffd400")
 }

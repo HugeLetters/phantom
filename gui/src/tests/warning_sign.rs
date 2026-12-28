@@ -90,13 +90,23 @@ fn every_styles_sign_takes_the_same_room() {
     }
 }
 
+/// On every ground its words, its sign and a count of notices are the one yellow (the user, 2026-12-28), but for the two
+/// it can't be read on: the red band, where every word is white, and an off-white slip.
 #[test]
-fn a_warned_status_is_yellow_and_white_on_the_red_band() {
+fn a_warning_is_yellow_wherever_that_can_be_read() {
     let ui: Ui = Look::build(&ThemeHalf::defaults(&THIEVES)).ui;
     let ink = |ground, role| ui.on(ground).text(role, "Downloading").tone(Tone::Warning).ink();
-    assert_eq!(ink(Ground::Panel, Role::Status), palette::sign_yellow());
+    let yellow = palette::sign_yellow();
+    for ground in [Ground::Main, Ground::Panel, Ground::Secondary, Ground::Raised] {
+        for role in [Role::Status, Role::Detail] {
+            assert_eq!(ink(ground, role), yellow, "{role:?} on {ground:?}");
+        }
+        let on = ui.on(ground);
+        assert_eq!(on.tokens().c.warning.icon, yellow, "a sign on {ground:?}");
+        assert_eq!(on.colors().count_fill(Tone::Warning), yellow.alpha(0.18), "a count on {ground:?}");
+    }
     assert_eq!(ink(Ground::Chosen, Role::Status), palette::white());
-    assert_ne!(ink(Ground::Panel, Role::Detail), palette::sign_yellow(), "a setting's note keeps its own");
+    assert_eq!(ink(Ground::Slip, Role::Detail), palette::black());
 }
 
 /// Only a status has the star: what goes with a line or a notice is the look's icon, as Phantom draws it.

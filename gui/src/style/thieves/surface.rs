@@ -15,16 +15,23 @@ use rune::{El, Family, LineCap, Shape, TextStyle, Transition, canvas, canvas_wit
 
 use super::cut::{Cut, part, stretch, strips, strips_of};
 use super::lettering::{self, Base, Glyph};
-use super::palette::{black, cyan, paper, red, scrim_lines, surface, surface_muted};
+use super::palette::{black, cyan, paper, red, scrim_lines, sign_yellow, surface, surface_muted};
 use super::shapes::{cover, inflate, moved, noise, turned};
 use super::slabs::{Content, Quad, ROOM, Recipe, slabs};
 use super::{button, fonts};
 use crate::ui::wiring::Flags;
-use crate::ui::{Room, ScrimData, Spring, Surface, SurfaceData, SurfaceParts, SurfaceWiring, Tokens, Ui};
+use crate::ui::{Room, ScrimData, Spring, Surface, SurfaceData, SurfaceParts, SurfaceWiring, Tokens, Tone, Ui};
 
 /// The block, whole.
 pub fn block() -> Surface {
     Surface { draw: Rc::new(draw), scrim: Rc::new(scrim), room: Rc::new(room), exit: Some(CLOSES) }
+}
+
+/// `t` with every warning in the style's one yellow: its text, its sign, and a count of notices.
+pub fn warned(mut t: Tokens) -> Tokens {
+    (t.kit.c.warning.icon, t.kit.c.warning.fg) = (sign_yellow(), sign_yellow());
+    t.colors.count_fill[Tone::Warning as usize] = sign_yellow().alpha(0.18);
+    t
 }
 
 /// The tokens of what's on the slabs, from Phantom's in Dark: it reads in the off-white, its quieter text
