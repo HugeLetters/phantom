@@ -26,6 +26,18 @@ pub struct Art<'a> {
     pub added: bool,
 }
 
+/// A color that opens its picker, and what's being done to it.
+#[derive(Clone, Copy)]
+pub struct Swatch {
+    pub color: Color,
+    /// Set by hand, not the theme's or the icon's own.
+    pub by_hand: bool,
+    pub pressed: bool,
+    pub focused: bool,
+    /// Its picker is showing.
+    pub open: bool,
+}
+
 /// What a picture shows.
 #[derive(Clone, Copy)]
 pub enum Pictured<'a> {
@@ -44,6 +56,8 @@ pub enum Pictured<'a> {
         dark: Art<'a>,
         faces: [(Color, Color); 2],
     },
+    /// A color, in place of a picture: a color setting's swatch.
+    Color(Swatch),
     /// The one an Appearance shows, by itself, under a heading that says which.
     Half {
         art: Art<'a>,

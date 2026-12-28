@@ -13,6 +13,13 @@ pub fn picture(ui: &Ui, d: &PictureData) -> El {
             Some(side) => one(ui, art.image, side),
             None => previews(ui, &[(art.image, None)]),
         },
+        // In the look's own corners, a ring in the accent color round one set by hand.
+        Pictured::Color(swatch) => {
+            let (k, side) = (ui.tokens(), d.side.unwrap_or(PREVIEW));
+            let flat = el().size(side, side).radius(k.radius.sm).fill(swatch.color).border(1.0, k.c.border_strong);
+            let flat = flat.focus_ring(2.0, 1.0, k.c.border_focus);
+            if swatch.by_hand { flat.outline(1.5, 2.0, k.c.bg_accent) } else { flat }
+        }
         Pictured::Vacant => vacant(ui, d.side.unwrap_or(PREVIEW)),
         // As large as it's drawn here, an icon has round corners of its own.
         Pictured::Half { art, .. } => {

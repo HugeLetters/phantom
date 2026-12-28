@@ -1716,13 +1716,22 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
     // Design round (#1012): Tile split, Light's as the icon has it and Dark's set by hand; with `PT_PICKER`, its picker.
     ("pt-swatches", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
-        in_thieves(&s.looks);
-        let by_hand = std::env::var("PT_HEX").ok().and_then(|hex| style::setting::Rgb::parse(&hex, style::setting::Space::Srgb));
-        tint(s, &[(theme::Appearance::Dark, Tint::Color(by_hand.unwrap_or(BLUE)))]);
+        if std::env::var_os("PT_PHANTOM").is_none() {
+            in_thieves(&s.looks);
+        }
+        let hex = |name: &str| std::env::var(name).ok().and_then(|hex| style::setting::Rgb::parse(&hex, style::setting::Space::Srgb));
+        let by_hand = [(theme::Appearance::Light, hex("PT_LIGHT")), (theme::Appearance::Dark, hex("PT_HEX"))];
+        let mut tints: Vec<_> = by_hand.into_iter().filter_map(|(half, hex)| Some((half, Tint::Color(hex?)))).collect();
+        if tints.is_empty() && std::env::var_os("PT_JOINED").is_none() {
+            tints.push((theme::Appearance::Dark, Tint::Color(BLUE)));
+        }
+        tint(s, &tints);
         model::settings::customize::open(s);
         if std::env::var_os("PT_PICKER").is_some() {
             let tile = style::phantom::app_icon::TILE;
-            model::settings::customize::open_picker(s, model::settings::Side::Only(theme::Appearance::Dark), tile);
+            let joined = std::env::var_os("PT_JOINED").is_some();
+            let side = if joined { model::settings::Side::Both } else { model::settings::Side::Only(theme::Appearance::Dark) };
+            model::settings::customize::open_picker(s, side, tile);
         }
         pt_zoom(&s.zoom);
     }),

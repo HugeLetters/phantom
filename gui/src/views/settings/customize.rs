@@ -145,6 +145,7 @@ fn swatch(
         swatch_key.clone(),
         color.color(),
         tints.iter().all(|t| matches!(t, Tint::Color(_))),
+        open.picker.as_ref().is_some_and(|p| p.half == side && p.key == key),
         &label,
         help(s, icon.id, first, key),
         move |s: &mut SettingsWindow| open_picker(s, side, key),

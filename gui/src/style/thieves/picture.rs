@@ -11,9 +11,9 @@
 
 use rune::{Color, El, Live, Pixels, Shape, canvas, el, icon, row};
 
-use super::palette::{black, paper, surface};
+use super::palette::{black, cyan, paper, red, surface};
 use super::shapes::{clip_convex, inflate, key_seed, moved, noise, turned};
-use crate::ui::{Art, Glide, Icon, Moves, PictureData, Pictured, Spring, Ui};
+use crate::ui::{Art, Glide, Icon, Moves, PictureData, Pictured, Spring, Swatch, Ui};
 
 type Pts = Vec<[f32; 2]>;
 
@@ -66,6 +66,7 @@ pub fn picture(ui: &Ui, d: &PictureData) -> El {
         None => card,
     };
     match &d.shows {
+        Pictured::Color(swatch) => color(ui, d, swatch),
         Pictured::Vacant => {
             let seed = key_seed(d.key);
             placed(vacant(ui, d, &Card::new(seed, 1.0, lean(seed))))
@@ -200,6 +201,65 @@ impl Card {
     }
 }
 
+// ------------------------------------------------------------------ a color (design round, #1012)
+
+/// How big a color's card is against a list's: its window is about as big as Phantom's swatch.
+const COLOR_K: f32 = 0.68;
+/// How one set by hand leans, in radians.
+const BY_HAND: f32 = 0.16;
+
+/// A color as a photo card: flat and whole in the window, in a thin black line that parts white from the paper.
+/// `PT_BY_HAND` picks how one set by hand shows: A it leans, and the others lie straight; B a pencil on its corner; C it
+/// lies on another card.
+fn color(ui: &Ui, d: &PictureData, c: &Swatch) -> El {
+    let way = super::option("PT_BY_HAND");
+    let spring = |name, to: f32, spring: Spring| if ui.reduced_motion() { to } else { ui.spring(d.key, name, to, spring) };
+    let on = |on: bool| f32::from(u8::from(on));
+    let lit = d.active || c.open;
+    let hov = spring("hovered", on(lit), if lit { PARTS } else { CLOSES }).max(0.0);
+    let chosen = spring("pressed", on(c.pressed || c.open), CLOSES).clamp(0.0, 1.0);
+    let foc = spring("focused", on(c.focused), PARTS).max(0.0) * (1.0 - hov.min(1.0));
+    let hand = spring("by hand", on(c.by_hand), PARTS).max(0.0);
+    let side = d.side.unwrap_or(CARD * COLOR_K);
+    // As the icon above it leans, the light one's to the right and the dark one's to the left.
+    let to = if d.key.contains("dark") { -BY_HAND } else { BY_HAND };
+    let angle = if way == "A" { to * hand } else { to * 0.6 };
+    let card = Card::new(key_seed(if to < 0.0 { "dark" } else { "light" }), COLOR_K, angle);
+    let copy = |x: f32, y: f32| moved(&card.paper, x, y);
+    let mut s = Shape::new();
+    if foc > 0.01 {
+        s = s.fill(copy(3.2 * foc, 3.2 * foc), cyan());
+    }
+    if hov > 0.01 {
+        s = s.fill(copy(-2.6 * hov, -2.0 * hov), cyan()).fill(copy(2.6 * hov, 2.4 * hov), red());
+    }
+    if way == "C" && hand > 0.01 {
+        // Over the copies, so it's seen under the pointer too.
+        let under = turned(&card.paper, -3.0 * angle * hand, card.mid[0], card.mid[1]);
+        s = s.fill(under, paper()).fill(inflate(&card.paper, 1.0), black());
+    }
+    let s = s
+        .fill(card.paper.clone(), paper().mix(red(), chosen))
+        .fill(card.window.clone(), black())
+        .fill(inflate(&card.window, -0.9), c.color);
+    let pencil = (way == "B" && hand > 0.01).then(|| {
+        const SIDE: f32 = 20.0;
+        let seed = key_seed("pencil");
+        let r = |n: u32| noise(seed.wrapping_mul(37).wrapping_add(n));
+        let cut = [[-10.5 + r(1), -9.0 - r(2)], [11.0, -10.0 + 2.0 * r(3)], [9.5 + r(4), 9.0 + r(5)], [-11.0, 10.0 - 1.5 * r(6)]];
+        let cut: Pts = cut.iter().map(|p| p.map(|v| SIDE / 2.0 + v * 0.54 * hand)).collect();
+        let face = Shape::new().fill(inflate(&cut, 1.1), paper()).fill(cut, black());
+        let glyph = icon(ui.icon(Icon::Rename), 9.0).color(paper()).opacity(hand.min(1.0));
+        let corner = card.paper[2];
+        at(
+            el().size(SIDE, SIDE).center().child(at(canvas(face).size(SIDE, SIDE), 0.0, 0.0)).child(glyph),
+            corner[0] - SIDE / 2.0 + 0.6,
+            corner[1] - SIDE / 2.0 - 3.4,
+        )
+    });
+    let drawn = el().size(CARD * COLOR_K, CARD * COLOR_K).child(over(canvas(s), &card)).children(pencil);
+    el().size(side, side).child(at(drawn.inert(), side / 2.0 - card.mid[0], side / 2.0 - card.mid[1])).no_focus_ring()
+}
 // ------------------------------------------------------------------ a pair's motion
 
 /// A pair on its way apart or together.

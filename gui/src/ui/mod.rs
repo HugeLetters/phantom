@@ -80,7 +80,7 @@ pub use notice::NOTICES_REST;
 pub use notice::{NoticeData, NoticeParts};
 pub use page_cut::{PageCut, PageCutData, PageRoom};
 pub use palette::{PaletteParts, PaletteRow};
-pub use picture::{Art, PictureData, Pictured};
+pub use picture::{Art, PictureData, Pictured, Swatch};
 pub use popover::Said;
 pub use progress::{Bar, Doing, ProgressData, percent};
 pub use sheet::{Fit, HEADER, Halves, HalvesOn, IMAGES, ListRowParts, titlebar};

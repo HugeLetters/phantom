@@ -118,20 +118,24 @@ impl Ui {
         key: String,
         color: rune::Color,
         hand_set: bool,
+        open: bool,
         label: &str,
         help: String,
         on_press: impl Fn(&mut S) + 'static,
     ) -> El {
         let k = &self.k;
-        if let Some(slot) = self.blocks.swatch.clone() {
+        if self.blocks.swatch.is_some() || std::env::var_os("PT_ONE_PART").is_some() {
+            // One part draws an App icon's picture and a color: the look's Picture.
             let mut ui = self.clone();
-            let side = SWATCH + 2.0 * (RING + RING_GAP);
             ui.blocks.button = Rc::new(move |ui, b, wiring| {
-                let key = if b.key.contains("dark") { "swatch-dark" } else { "swatch-light" };
-                slot(ui, &SwatchData { key, color, hand_set, size: SWATCH, side }, b, wiring)
+                let f = b.flags;
+                let swatch = super::Swatch { color, by_hand: hand_set, pressed: f.pressed, focused: f.focused, open };
+                let data = super::PictureData { key: b.key, shows: super::Pictured::Color(swatch), side: Some(SWATCH), active: f.hovered };
+                wiring.attach((ui.blocks.picture)(ui, &data))
             });
-            let button = ui.button(key, "").accessible(label).tab_stop().on_press(on_press);
-            return button.on_part(move |part| part.description(help.clone()).help(help)).build();
+            let swatch = ui.button(key, "").accessible(label).tab_stop().on_press(on_press);
+            let swatch = swatch.on_part(move |part| part.description(help.clone()).help(help)).build();
+            return row().size(SWATCH + 2.0 * (RING + RING_GAP), SWATCH + 2.0 * (RING + RING_GAP)).center().child(swatch);
         }
         let swatch = el()
             .key(key)

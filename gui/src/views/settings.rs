@@ -791,10 +791,15 @@ fn style_control(
                 (None, None) => format!("{} · style default", rgb.text()),
             };
             let swatch_key = format!("{control_key}-swatch");
-            let swatch =
-                ui.color_swatch(swatch_key.clone(), rgb.color(), set.is_some(), setting.label, help, move |s: &mut SettingsWindow| {
-                    open_picker(s, side, key)
-                });
+            let swatch = ui.color_swatch(
+                swatch_key.clone(),
+                rgb.color(),
+                set.is_some(),
+                editor.picker.as_ref().is_some_and(|p| p.side == side && p.key == key),
+                setting.label,
+                help,
+                move |s: &mut SettingsWindow| open_picker(s, side, key),
+            );
             let swatch = if focus { swatch.tab_index(1) } else { swatch };
             if let (Some(picker), Some(field)) =
                 (editor.picker.as_ref().filter(|p| p.side == side && p.key == key), editor.color(side, key))
