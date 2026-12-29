@@ -1651,45 +1651,80 @@ fn the_notices_words_light_and_press_its_button() {
 }
 
 /// Phantom's count is a pill, as high as it's round, in the tint of the worst notice, with › outside it; a lone notice's › has
-/// none. Pointed at or held, on the words, only its button fills, the pill staying as it was, and the words stay clear of the
-/// fill and of the focus's ring round it.
+/// none. Pointed at or held, on the words or on the button, the pill's tint gets stronger and › brighter, held a step further,
+/// and nothing fills behind them. The words stay clear of the focus's ring round the button.
 #[test]
-fn phantoms_button_alone_fills_under_the_pointer() {
+fn phantoms_button_lights_its_pill_and_arrow_under_the_pointer() {
     let cases = [
         (Notice::new("Told"), 1, None),
         (Notice::new("Told"), 24, Some(0.12)),
         (Notice::warning("Told"), 24, Some(0.18)),
         (Notice::error("Told"), 24, Some(0.18)),
     ];
-    for (notice, count, tint) in cases {
-        let mut rt = told(&PHANTOM, (960.0, 600.0), &vec![notice; count]);
+    for ((notice, count, tint), on_words) in cases.iter().flat_map(|case| [(case, true), (case, false)]) {
+        let mut rt = told(&PHANTOM, (960.0, 600.0), &vec![notice.clone(); *count]);
         let part = |rt: &Runtime<Phantom>, key: &str| in_notice(rt, key);
-        let pill = |rt: &Runtime<Phantom>| part(rt, "pill").map(|pill| (pill.rect[3], pill.radius, pill.fill.a));
-        let at_rest = |rt: &Runtime<Phantom>| match (pill(rt), tint) {
-            (None, None) => true,
-            (Some((height, radius, a)), Some(tint)) => (height, radius) == (16.0, 8.0) && (a - tint).abs() < 0.005,
-            _ => false,
-        };
-        assert!(at_rest(&rt), "{count}: {:?}", pill(&rt));
-        let (more, area) = (part(&rt, "more").expect("›").rect, part(&rt, "area").expect("the button's area"));
-        if let Some(pill) = part(&rt, "pill") {
-            assert!(pill.rect[0] + pill.rect[2] + 5.5 <= more[0], "{count}: › {more:?} is outside the pill {:?}", pill.rect);
+        let (more, area) = (part(&rt, "more").expect("›").rect, part(&rt, "area").expect("the button's area").rect);
+        let pill = part(&rt, "pill").map(|pill| pill.rect);
+        if let Some(pill) = pill {
+            assert!(pill[0] + pill[2] + 5.5 <= more[0], "{count}: › {more:?} is outside the pill {pill:?}");
         }
         let words = rect(&rt, "notice-text");
         // The ring is 2 wide, outside the area.
-        assert!(words[0] + words[2] + 1.0 <= area.rect[0] - 2.0, "{count}: the words {words:?} and {:?}", area.rect);
-        assert_eq!(area.fill.a, 0.0, "{count}: nothing at rest");
-        let (x, y) = (words[0] + 5.0, words[1] + words[3] / 2.0);
+        assert!(words[0] + words[2] + 1.0 <= area[0] - 2.0, "{count}: the words {words:?} and {area:?}");
+        let [x, y, w, h] = if on_words { [words[0], words[1], 10.0, words[3]] } else { area };
+        let (x, y) = (x + w / 2.0, y + h / 2.0);
+        // What the button's area shows: all of it but the pill and ›, and › alone.
+        let shown = |rt: &mut Runtime<Phantom>| {
+            let all = rt.capture_subtree_pixels("kit-root").expect("drawn on the CPU").rgba().to_vec();
+            let within = |[x, y, w, h]: [f32; 4], px: f32, py: f32| px >= x && px < x + w && py >= y && py < y + h;
+            let (mut around, mut arrow) = (Vec::new(), Vec::new());
+            for row in (2.0 * area[1]) as usize..(2.0 * (area[1] + area[3])) as usize {
+                for column in (2.0 * area[0]) as usize..(2.0 * (area[0] + area[2])) as usize {
+                    let (px, py) = ((column as f32 + 0.5) / 2.0, (row as f32 + 0.5) / 2.0);
+                    let pixel: [u8; 4] = all[(row * 1920 + column) * 4..][..4].try_into().expect("a pixel");
+                    if within(more, px, py) {
+                        arrow.push(pixel);
+                    } else if !pill.is_some_and(|[x, y, w, h]| within([x - 0.5, y - 0.5, w + 1.0, h + 1.0], px, py)) {
+                        around.push(pixel);
+                    }
+                }
+            }
+            (around, arrow)
+        };
+        // How far › stands out from what's behind it, at its strongest.
+        let strength = |arrow: &[[u8; 4]], behind: [u8; 4]| {
+            arrow.iter().map(|p| (0..3).map(|i| u32::from(p[i].abs_diff(behind[i]))).sum::<u32>()).max().expect("›")
+        };
+        let lit = |rt: &Runtime<Phantom>, step: f32| {
+            let drawn = part(rt, "pill").map(|pill| (pill.rect[3], pill.radius, pill.fill.a));
+            match (drawn, tint) {
+                (None, None) => {}
+                (Some((height, radius, a)), Some(tint)) => {
+                    assert_eq!((height, radius), (16.0, 8.0));
+                    assert!((a - tint - step).abs() < 0.005, "{count}, on the words {on_words}: {a} for {tint} + {step}");
+                }
+                _ => panic!("{count}: {drawn:?}"),
+            }
+            assert_eq!(part(rt, "area").expect("the area").fill.a, 0.0, "{count}: nothing fills");
+        };
+        lit(&rt, 0.0);
+        let (around, rest) = shown(&mut rt);
         rt.pointer_move(x, y);
         super::wait(&mut rt, 0.5);
-        let hovered = part(&rt, "area").expect("the area").fill.a;
-        assert!(hovered > 0.0 && at_rest(&rt), "{count}: hovered {hovered}, {:?}", pill(&rt));
+        lit(&rt, 0.08);
+        let (still, hovered) = shown(&mut rt);
+        assert!(still == around, "{count}, on the words {on_words}: nothing around them lights");
+        let (dim, bright) = (strength(&rest, around[0]), strength(&hovered, around[0]));
+        assert!(bright > dim, "{count}, on the words {on_words}: › {dim} then {bright}");
         rt.pointer_down(x, y);
         super::wait(&mut rt, 0.5);
-        let pressed = part(&rt, "area").expect("the area").fill.a;
-        assert!(pressed > hovered && at_rest(&rt), "{count}: pressed {pressed}, {:?}", pill(&rt));
+        lit(&rt, 0.16);
+        let (still, pressed) = shown(&mut rt);
+        assert!(still == around && pressed == hovered, "{count}, on the words {on_words}: pressed, the pill alone goes further");
     }
 }
+
 /// In a small window the words give way, and Phantom Thieves' notice keeps the room its plate takes: the line is cut
 /// once, to the room it's given, and isn't cut again to make the plate fit.
 #[test]

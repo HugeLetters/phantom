@@ -14,10 +14,13 @@ const DISABLED: f32 = 0.5;
 /// How strong a toned button's fill is, in its tone's color.
 const TINT: f32 = 0.18;
 
+/// How much stronger a tiny button's pill is tinted under the pointer; pressed, twice as much.
+const LIT_TINT: f32 = 0.08;
+
 /// A tiny button's height.
 const PILL: f32 = 16.0;
 
-/// How far past a tiny button, all round, its fill under the pointer reaches, and so where its focus ring begins.
+/// How far past a tiny button, all round, its focus ring begins.
 const AREA: f32 = 2.0;
 
 /// It leaves the wiring to be attached to all of it, but for a dropdown's.
@@ -87,12 +90,21 @@ pub fn button(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
     if b.fill { built.w_full() } else { built }
 }
 
-/// A tiny button: its label in a pill, tinted by its tone, and › beside it, where there's more behind it. It answers the
-/// pointer on its own area alone, with the look's quiet fill there and the focus ring round that. Both are drawn from its
-/// flags, as the pointer may be on the words that label it, where Rune doesn't light it.
+/// A tiny button: its label in a pill, tinted by its tone, and › beside it, where there's more behind it. Under the
+/// pointer the pill's tint is stronger and › brighter, with no fill behind them; pressed, the tint is stronger again. A
+/// lone › only brightens. That's drawn from its flags, as the pointer may be on the words that label it, where Rune
+/// doesn't light it. The focus ring goes round its own area.
 fn pill(ui: &Ui, b: &ButtonData) -> El {
     let k = ui.tokens();
     let (ink, tint) = b.tone.map_or((k.c.text_base, 0.12), |tone| (ui.tone_color(tone.into()), TINT));
+    // How much stronger the pill's tint is for what the pointer or a key is doing.
+    let lit = match (b.flags.pressed, b.flags.hovered) {
+        _ if b.flags.disabled => None,
+        (true, _) => Some(2.0 * LIT_TINT),
+        (false, true) => Some(LIT_TINT),
+        (false, false) => None,
+    };
+    let tint = tint + lit.unwrap_or(0.0);
     let pill = (!b.label.is_empty()).then(|| {
         let font = k.ty.text_xsmall_medium.features("'tnum' 1");
         // The wiring says the label to a screen reader.
@@ -100,15 +112,13 @@ fn pill(ui: &Ui, b: &ButtonData) -> El {
         let pill = el().key("pill").h(PILL).min_w(26.0).px(9.0).radius(k.radius.lg.min(PILL / 2.0)).center();
         pill.fill(k.alpha(ink, tint)).child(label)
     });
-    let fill = match (b.flags.pressed, b.flags.hovered) {
-        _ if b.flags.disabled => None,
-        (true, _) => Some(k.c.pressed),
-        (false, true) => Some(k.c.hover),
-        (false, false) => None,
-    };
     let area = el().key("area").pin(Some(-AREA), Some(-AREA), Some(-AREA), Some(-AREA)).radius(k.radius.sm);
-    let area = fill.into_iter().fold(area, El::fill).focus_ring(2.0, 0.0, k.c.border_focus);
-    let more = b.more.then(|| ui.sign(Icon::Into, &ui.text(Role::Detail, "")).key("more"));
+    let area = area.focus_ring(2.0, 0.0, k.c.border_focus);
+    let more = b.more.then(|| {
+        let beside = ui.text(Role::Detail, "");
+        let ink = if lit.is_some() { k.c.text_base } else { beside.ink() };
+        ui.mark_of(Icon::Into, beside.font(), ink).key("more")
+    });
     let button = row().h(PILL).gap(ui.spacing().s3).center().child(area).children(pill).children(more);
     let button = if b.fill { button.w_full() } else { button };
     if b.flags.disabled { button.opacity(DISABLED) } else { button }

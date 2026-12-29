@@ -32,6 +32,16 @@ that keep the flags.
     part without one presses on Space itself;
   - `hover`, `pressed`: the flag stays false.
 
+**Words that act for a button.** Content beside a button can be its label (`Button::build_in_label`),
+as an HTML `<label>` is. The label is then the control: it takes the pointer, press, focus and key,
+and its name is what's written in it. The part the style attached is only read out. The slot draws
+from its flags as always and isn't told, so a style that lights a button by its own hover must draw
+from the flags for the words to light it; every style does for a tiny one. The status bar's notice
+is built this way and has no slot: a mark, a sentence and a tiny button (`Size::Tiny`) with a tone
+and more behind it (›). The size alone decides the shape: Phantom's is the label in a pill with ›
+beside it, Phantom Thieves' a plate holding both. Phantom's lights up and takes the focus ring on the
+button's own area only, whether the pointer is on the button or on its words.
+
 **What isn't the style's to decide.** A table row's own button (`Size::InRow`) and a press in a line of text
 (`Size::Inline`) are no Tab stops: the wiring sees to it, however the slot attaches it. The room round a row's button is
 the kit's as well.
@@ -742,7 +752,7 @@ window's root draws `draw(gone)`, `gone` running up to 1 on the window's clock, 
   the keys: Tab reaches the tab shown, the arrows pick the one beside it.
 - **Phantom's own highlights go through its slot**, each screen's look moved into it; its stills
   and scripted frames don't change, byte for byte.
-- **Phantom's own button goes through its slot** as rune-kit's button with its ring; its stills
+- **Phantom's own button goes through its slot** as rune-kit's button with its ring (a tiny one is its own pill and ›); its stills
   don't change.
 - **The pressed flag** comes from a passive press observer and the hover handler, since a drag
   handler would swallow a press that moves, and from a key preview and the key's release, since
