@@ -186,6 +186,14 @@ holds the text (`value`), and hands out `on_change`, carrying the new text, whic
 its state and follows with the field's own change, and `on_submit`, Return's. Phantom attaches
 nothing to a field: the editor takes the focus and the keys. Every rule in this table still holds.
 
+## When a slot is added
+
+(The user, 2026-12-28, #1552.)
+
+A new slot is allowed only when two looks have to build different elements for the same thing, and no existing slot could do it if told one more fact about what the thing *means* (its tone, that it's chosen, that it's happening now). Slots, kinds and flags are named for what a thing is, never for the screen it's on.
+
+The kit never decides how a thing looks: it says what the thing is, and the style draws it, even a line between two groups.
+
 ## What a style builds on
 
 A whole style builds on kit's neutral basis (tokens, lengths, and the plain speed and warning sign) and takes nothing from the parent it's handed. The parent, the app's own look, is for a style that is only partly drawn. A style in a crate of its own must be whole, and depends on `kit` and Rune only.

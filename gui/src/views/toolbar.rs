@@ -18,7 +18,7 @@ use rune::{El, row};
 use crate::commands::InApp;
 use crate::model::{AddNote, Phantom, add_torrent_file, link_problem, submit_url};
 use crate::platform::band::{Ends, Side};
-use crate::ui::{BandSide, KeyLine, Ui};
+use crate::ui::{KeyLine, Ui};
 
 /// The widest the link field gets; the narrowest, before the band's free room gives way.
 pub const FIELD_MAX: f32 = 460.0;
@@ -136,9 +136,7 @@ pub fn toolbar(s: &Phantom, ui: &Ui, band: Band, menu: Option<El>, overlays: &mu
     let field = row().w(band.field()).child(field.grow(1.0).min_w(0.0));
     let field = row().key("band-field").gap(band.gap).center_y().child(field).child(add).child(add_file);
     // Each side's free room is what keeps the field in the window's middle.
-    let free = |key: &'static str, side: BandSide, width: f32| {
-        row().key(key).w(width).min_w(DRAG_MIN).h_full().center().window_drag().child(ui.band(side))
-    };
+    let free = |key: &'static str, width: f32| row().key(key).w(width).min_w(DRAG_MIN).h_full().window_drag();
     let (left, right) = band.free();
     // The main menu at the end away from the window buttons.
     let menu_side = band.ends.buttons.side.other();
@@ -156,9 +154,9 @@ pub fn toolbar(s: &Phantom, ui: &Ui, band: Band, menu: Option<El>, overlays: &mu
         .center_y()
         .window_drag()
         .children(menu_left)
-        .child(free("band-left", BandSide::Left, left))
+        .child(free("band-left", left))
         .child(field)
         // The right side takes what rounding leaves, so it ends where the band's end begins.
-        .child(free("band-right", BandSide::Right, right).grow(1.0))
+        .child(free("band-right", right).grow(1.0))
         .children(menu_right)
 }

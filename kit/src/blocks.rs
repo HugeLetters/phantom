@@ -53,8 +53,6 @@
 //! A color picker's fields ([`Picker`]) come with their pointer and keys: the slot gets each with where the picked color
 //! is in it, and draws the mark there, the frame and the focus.
 //!
-//! The keys a tooltip lists ([`DrawKeys`]) take no input: the slot gets the keys pressed together.
-//!
 //! The status bar's notice ([`DrawnNotice`]) is a button: a look that draws its own gets the line, the mark, the count and a
 //! button's data and wiring. With none, it's Phantom's ([`Ui::notice_button`]).
 //!
@@ -67,12 +65,11 @@
 
 use std::rc::Rc;
 
-use rune::{El, el};
+use rune::El;
 
 use super::backdrop::Backdrop;
 use super::color_picker::Picker;
 use super::divider::Divider;
-use super::hover_tip::DrawKeys;
 use super::notice::DrawnNotice;
 use super::page_cut::PageCut;
 use super::picture::Picture;
@@ -82,8 +79,8 @@ use super::table::ColumnGrip;
 use super::text_field::{Editor, FieldData};
 use super::warning::DrawWarningSign;
 use super::{
-    BandSide, ButtonData, ButtonWiring, EitherSlot, FieldWiring, HighlightData, HighlightWiring, Icon, ProgressData, Surface, TabsData,
-    TabsWiring, TextSlot, ToggleData, ToggleWiring, Ui,
+    ButtonData, ButtonWiring, EitherSlot, FieldWiring, HighlightData, HighlightWiring, Icon, ProgressData, Surface, TabsData, TabsWiring,
+    TextSlot, ToggleData, ToggleWiring, Ui,
 };
 
 /// Draws a button of its own size and shape from its data and what it's doing now
@@ -111,14 +108,6 @@ pub type ProgressBar = Rc<dyn Fn(&Ui, &ProgressData) -> El>;
 /// after `lead`, what the screen puts in the bar before them, drawn as is. Phantom's behaviour
 /// comes with it in the [`TabsWiring`]: each tab's key, role and pick, and the bar's keys.
 pub type TabBar = Rc<dyn Fn(&Ui, &TabsData, Option<El>, &TabsWiring) -> El>;
-/// Draws what goes in the band's free room on one side (a logo), which stays a place to
-/// drag the window by.
-pub type Band = Rc<dyn Fn(&Ui, BandSide) -> El>;
-
-/// Nothing in the band's free room: it's only there to drag the window by.
-pub fn no_band(_: &Ui, _: BandSide) -> El {
-    el()
-}
 /// How each icon is drawn.
 pub type Icons = Rc<dyn Fn(Icon) -> &'static rune::Icon>;
 
@@ -138,7 +127,6 @@ pub struct Blocks {
     pub status_dot: StatusDot,
     pub warning_sign: DrawWarningSign,
     pub tab_bar: TabBar,
-    pub band: Band,
     pub surface: Surface,
     pub text: TextSlot,
     pub backdrop: Backdrop,
@@ -148,8 +136,6 @@ pub struct Blocks {
     pub page_cut: Option<PageCut>,
     pub picture: Picture,
     pub picker: Picker,
-    /// The keys in a tooltip the look draws itself; `None`: they're words. Phantom's tooltips are Rune's.
-    pub keys: Option<DrawKeys>,
     /// The status bar's notice; `None`: Phantom's way, a row with a count in an oval ([`Ui::notice_button`]).
     pub notice: Option<DrawnNotice>,
 }

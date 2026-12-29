@@ -163,11 +163,9 @@ impl Style for Thieves {
                 page_cut: Some(page_cut::block()),
                 picture: Rc::new(picture::picture),
                 picker: Rc::new(picker::picker),
-                keys: Some(Rc::new(button::key_chips)),
                 notice: Some(DrawnNotice { draw: Rc::new(notice::draw), room: notice::ROOM }),
                 status_dot: kit::status::plain(),
                 warning_sign: warning::block(Rc::new(kit::warning::plain)),
-                band: Rc::new(kit::blocks::no_band),
             },
             grounds: Grounds {
                 panel: Some(surface::plated(on())),

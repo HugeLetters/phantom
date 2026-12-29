@@ -12,7 +12,7 @@ use super::palette::{
     black, error, error_on_paper, error_on_surface, off_on_red, off_text, off_text_on_surface, paper, red, slip_muted, surface, white,
 };
 use super::shapes::{key_seed, loose};
-use super::{backdrop, fonts};
+use super::{backdrop, button, fonts};
 use kit::{Cut, Figures, Ground, Plain, Role, TextData, TextSize, TextSlot, Tone, Ui};
 
 /// The block, whole.
@@ -51,6 +51,7 @@ fn set(ui: &Ui, d: &TextData) -> Set {
         Role::Detail => (13.0, 18.0, Kind::Plain),
         Role::Value => (14.0, 18.0, Kind::Figures),
         Role::Status => (14.0, 18.0, Kind::Capitals),
+        Role::Key => unreachable!("a key is its chip"),
     };
     // What's typed over is plain, letter for letter.
     let kind = if d.plain { Kind::Plain } else { kind };
@@ -113,6 +114,9 @@ fn behind(ui: &Ui, d: &TextData) -> Paint {
 }
 
 fn plain(ui: &Ui, d: &TextData) -> Plain {
+    if d.role == Role::Key {
+        return button::key_plain(d.index);
+    }
     Plain { font: face(&set(ui, d)), ink: ink(ui, d) }
 }
 
@@ -164,6 +168,9 @@ fn figure_width(part: &str, font: TextStyle) -> f32 {
 }
 
 fn measure(ui: &Ui, d: &TextData, shown: &str, wrap: Option<f32>) -> (f32, f32) {
+    if d.role == Role::Key {
+        return button::key_size(d.index, shown);
+    }
     let pad = plate(ui, d).map_or([0.0; 2], |(pad, _)| pad);
     let (w, h) = measure_words(ui, d, shown, wrap.map(|w| w - 2.0 * pad[0]));
     (w + 2.0 * pad[0], h + 2.0 * pad[1])
@@ -218,6 +225,9 @@ const NAME_PLATE: [f32; 2] = [12.0, 3.0];
 const STRIP: [f32; 2] = [21.0, 2.5];
 
 fn draw(ui: &Ui, d: &TextData, shown: &str) -> El {
+    if d.role == Role::Key {
+        return button::key_chip(d.index, shown);
+    }
     if d.role == Role::Heading && ui.ground() == Ground::Raised {
         let ([x, y], seed) = (STRIP, key_seed(d.text));
         let strip = move |w: f32, h: f32| rune::Shape::new().fill(loose(w, h, 11.0, seed), paper());

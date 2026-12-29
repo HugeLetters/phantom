@@ -34,6 +34,10 @@ pub enum Role {
     Value,
     /// What a torrent or a file is doing, or what's wrong with it.
     Status,
+    /// A key of a shortcut a tooltip lists, as it's shown ([`Ui::help_lines`]). Those pressed together lie side
+    /// by side, apart only by what the style draws, by each one's place ([`TextData::index`]). A key is no taller than a
+    /// line of the tooltip's words and a row of them no wider than the keys as words, whose box Rune places.
+    Key,
 }
 
 /// How a [`Role::Value`]'s figures are set.
@@ -90,6 +94,8 @@ pub struct TextData<'a> {
     pub line: Option<f32>,
     /// It's being typed over (Rename): set as [`TextSlot::plain`] says, letter for letter.
     pub plain: bool,
+    /// Its place among the texts it lies in a row with, from 0: a key's ([`Role::Key`]).
+    pub index: usize,
 }
 
 /// A text in one face and one ink.
@@ -140,6 +146,7 @@ impl Ui {
             room: None,
             line: None,
             plain: false,
+            index: 0,
         };
         Text { ui: self, data, tip: None }
     }
@@ -194,6 +201,12 @@ impl<'a> Text<'a> {
     /// How tall a line of it is, in place of the look's.
     pub fn line(mut self, height: f32) -> Self {
         self.data.line = Some(height);
+        self
+    }
+
+    /// Its place in its row ([`TextData::index`]).
+    pub fn index(mut self, index: usize) -> Self {
+        self.data.index = index;
         self
     }
 

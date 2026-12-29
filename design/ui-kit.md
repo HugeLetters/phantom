@@ -32,7 +32,7 @@ Phantom's drawing is the file of the part's name in `style/phantom/` (a text fie
 | Element | Drawn by | Notes |
 |---|---|---|
 | Window ground | `kit/src/lib.rs` `page` | `k.c.page`, edge to edge under the transparent titlebar |
-| Band (toolbar) | `views/toolbar.rs`; free room: slot `Blocks::band` (`kit/src/tabs.rs`) | link field, Add, Add file…, ☰ off the Mac |
+| Band (toolbar) | `views/toolbar.rs`; its free room is a row that drags the window | link field, Add, Add file…, ☰ off the Mac |
 | Link field | `kit/src/text_field.rs` (rune-kit `TextInput` + sheen + 1 pt outline inside on focus) | placeholder shortened to fit |
 | Add (primary), Add file… | `kit/src/button.rs` (rune-kit `Button`, ring 2.5 pt out) | Add's "why it's off" is a note |
 | Add's note | `kit/src/popover.rs` `note` → `refusal` | tooltip surface with the error icon |
@@ -134,13 +134,13 @@ reads the variant.
 | 8 | **Progress bar** | doing: running, moving, checking, sharing, queued, waiting, paused, done, unknown, failed · value: a fraction, no telling, nothing to measure yet | changing status (by its word) | torrent list, files list, details | `progress_bar` |
 | 9 | **Mark** | shape: dot, glyph (✓ ⚠ ⛔ ⓘ), count · tone · size | hovered (says why) | status dot, notice marks, ⚠ in the list, a refusal's error icon, setting notes, the notices' count | `status_dot`; every ⚠ (after a status, before a line, beside a notice): `warning_sign`, from what it's the sign of and its size |
 | 10 | **Rule** | kind: hairline, grip · on: ground, card, float | grip: hovered, dragging | tab bar's rule, card hairlines, popover and palette rules, a menu's separators, the divider, column grips | the divider: `divider` ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-divider)); column grips: `column_grip`; a menu's separators: `backdrop` (`Backing::Rule`); the line that cuts what scrolls: `backdrop` (`Backing::Cut`) |
-| 11 | **Bar** | place: band (top), status bar (bottom), sheet header · side (free room) | — | toolbar band, status bar, settings' tab band | `band` (free room) |
+| 11 | **Bar** | place: band (top), status bar (bottom), sheet header · side (free room) | — | toolbar band, status bar, settings' tab band | — |
 | 12 | **Focus mark** | shape: the control's box, or a shape the slot hands it | focused | every control that takes Tab: buttons, fields, toggles, segments, chips, rows' cursor where a list selects several | — (focus is each slot's in ADR 0016) |
-| 13 | **Text** | kind: title, heading, column, name, text, detail, value, status · size: small, regular, large · figures: free, equal, column · cut · tone: error, warning, off · quiet | — | every text a screen sets: [kinds](#text-what-it-is-not-how-it-looks); what's left off: [§3 text](#text) | `text` |
+| 13 | **Text** | kind: title, heading, column, name, text, detail, value, status, key · size: small, regular, large · figures: free, equal, column · cut · tone: error, warning, off · quiet | — | every text a screen sets: [kinds](#text-what-it-is-not-how-it-looks); what's left off: [§3 text](#text) | `text` |
 | 14 | **Icons** | the `Icon` list · size · tone | — | every glyph; rune-kit's glyphs move here | `icons` |
 | 15 | **Speed** | way: down, up · value: a figure, none | — | the torrent list's Down and Up columns | `speed` |
 | 16 | **Picture** | shows: one icon, a pair as one picture, two side by side with ☀ and ☾, one Appearance's by itself, none yet (the place for one more), a flat color · side: the list's place for it, or none (small, beside a value) | active (its row is hovered, has the keyboard or is chosen; a color: hovered) · a color: by hand, Dark's, pressed, focused, its picker open | the App icon list, the App icon's row in Settings, Edit App icon, color swatches | `picture` ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-picture)) |
-| 17 | **Keys** | the keys pressed together | — | tooltips that list keys (the palette's magnifier, Add file…), in a look that draws its own tooltips; in Phantom's, Rune draws them | `keys` |
+| 17 | **Keys** | the keys pressed together | — | tooltips that list keys (the palette's magnifier, Add file…), in a look that draws its own tooltips; in Phantom's, Rune draws them | `text` (`Role::Key`, a text each) |
 | 18 | **Scroll bar** | — | shown while there's more than fits | menus taller than their window, submenus and dropdown lists too (`Ui::scroll_bar`, `kit/src/scroll_bar.rs`); a look's thumb is painted under what scrolls, a lit row too | the thumb: `backdrop` (`Backing::ScrollThumb`), its width `Backdrop::scroll_thumb`; a look with none has rune-kit's bar. Where it lies, its length, the drag and the paging are the kit's and Rune's |
 | — | **Motion primitives** | appear and leave (per Surface level), highlight move, press, value change, status change, list add and remove, reveal on hover | — | every part reads them; see [§5](#motion-primitives) | — (`k.motion`) |
 
@@ -187,6 +187,7 @@ ui.text(Role::Title, name).cut(Cut::Middle).room(room).build()
 | `Detail` | what goes with something else; small: with an item of a dense list (the palette's places and keys) | paths (`paths::path`), notes under settings, explanations in dialogs, captions, the Info tab, errors |
 | `Value` | a figure | sizes, peers, ETA, priority, zoom, item counts, the totals, a notice's place |
 | `Status` | what a torrent or a file is doing | the Status column; a file's "Too big", "Missing", "Doesn't match" |
+| `Key` | a key of a shortcut, told its place among those pressed together (`.index()`) | a tooltip that lists keys |
 
 A kit part's own texts (buttons, tabs, segments, checkbox lines, menus and their keys, text fields and
 placeholders, the progress number) are that part's.
@@ -411,16 +412,16 @@ back there instead (`Built::row_motion`), as Phantom Thieves does.
 | Segments | `tab_bar` slot; `either` slot, for a choice of two | tabs `b77e16b5`; a choice of two in Phantom Thieves is its switch: `a8162383` |
 | Progress bar | `progress_bar` slot | `03bc628c`, `3af0ae86`, `746a62a8`; SPEC |
 | Mark | `status_dot` slot | ⚠ `2f682739`; SPEC (status bar, footer) |
-| Rule, Bar | `band` slot | SPEC (toolbar, status bar) |
+| Rule, Bar | — | SPEC (toolbar, status bar) |
 | Focus mark | each slot draws its own (ADR 0016) | button 1a–1f, field, toggle, tabs, row's cyan shard |
-| Text | `text` slot: seven kinds | SPEC: type, per style |
+| Text | `text` slot: nine kinds | SPEC: type, per style |
 | Icons | `icons` slot | the folder icon, noted on #1012 |
 | Motion | `ui.local`, `ui.spring`, `ui.clock` (#1304), `ui.turning` (a background's loop); ADR 0010 | each entry's own open, close and hover motion |
 
 What ADR 0016 brings becomes the kit's shared machinery, not a part: slots, flags, wiring, local
 state, `reach`, the rune-kit hand-out (#1319). Of `blocks.rs`: `progress_bar` and `status_dot` are
-parts 8 and 9; `tab` became Highlight's `tab` shape (#1320); `tab_bar` becomes Segments; `band` becomes
-Bar; `field_focus` folded into Field (#1413), which draws a row's frame on `Ground::Chosen`; `icons` stays.
+parts 8 and 9; `tab` became Highlight's `tab` shape (#1320); `tab_bar` becomes Segments; `band` and `keys`
+are gone (#1552); `field_focus` folded into Field (#1413), which draws a row's frame on `Ground::Chosen`; `icons` stays.
 
 ### Highlight, mapped (#1320)
 
