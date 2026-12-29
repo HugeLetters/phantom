@@ -143,14 +143,11 @@ impl Look {
             let at = self.at.get(&file.index)?;
             let (noted, note) = (self.noted(file.index), self.asked.notes.get(&file.index));
             let mut file = file.clone();
-            // Short as Phantom left it, a grant stopped midway: what's kept aside needn't be in it.
-            if let Some(now) = at.stamp()
-                && let Some(aside) = self.aside.get(&file.index)
-                && notes::as_left(note, noted, &now)
-            {
-                file.progress_bytes = file.progress_bytes.saturating_sub(*aside);
-            }
             let shared = self.asked.shared.get(file.index).copied().unwrap_or(0);
+            if let Some(now) = at.stamp() {
+                let aside = || self.aside.get(&file.index).copied().unwrap_or(0);
+                file.progress_bytes = notes::must_hold(note, noted, &now, file.progress_bytes, shared, aside);
+            }
             Some((file.index, Found { file, at: at.stamp(), links: at.links, taken: at.taken, noted, shared, changed: false }))
         };
         let files = self.asked.files.iter().filter(|f| gets.contains(&f.index)).filter_map(found).collect();

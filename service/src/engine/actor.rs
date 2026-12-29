@@ -3324,19 +3324,21 @@ fn note_checked(
     let judged = gate::judged(&facts);
     // Short as Phantom left it, a grant stopped midway: what's kept aside needn't be in it, as in `Look::disk`.
     let parts = storage.torrent(&record.info_hash).slots.clone();
+    let shared = record.info.as_ref().map(|info| info.shared_bytes()).unwrap_or_default();
     let cut = |i: usize, had: u64| {
-        let Some(AtPath { file, stamp: Some(stamp), .. }) = now_at(i) else { return false };
+        let AtPath { file, stamp, .. } = now_at(i)?;
+        let stamp = stamp.as_ref()?;
         let note = record.notes.get(&i);
         let noted = notes::noted(note, file.as_ref());
         // Another file there, empty, is no one's yet (rule 2).
         if stamp.len == 0 && noted != lifecycle::disk::Noted::Same {
-            return false;
+            return None;
         }
-        let left = stamp.len < had && notes::as_left(note, noted, stamp);
-        stamp.len < had.saturating_sub(if left { parts.parts().bytes(i) } else { 0 })
+        let must = notes::must_hold(note, noted, stamp, had, shared.get(i).copied().unwrap_or(0), || parts.parts().bytes(i));
+        (stamp.len < must).then_some((i, had.max(must)))
     };
-    let cut = added.had.iter().map(|(&i, &had)| (i, had)).filter(|&(i, had)| normal.contains(&i) && cut(i, had));
-    let cut: BTreeMap<usize, u64> = cut.filter(|(i, _)| !judged.dont_match.contains(i)).collect();
+    let own = added.had.iter().filter(|(i, _)| normal.contains(i) && !judged.dont_match.contains(i));
+    let cut: BTreeMap<usize, u64> = own.filter_map(|(&i, &had)| cut(i, had)).collect();
     let read = |gets: bool| -> BTreeMap<usize, notes::Identity> {
         identities.iter().filter(|(i, _)| normal.contains(i) == gets).filter_map(|(&i, at)| Some((i, (*at)?))).collect()
     };

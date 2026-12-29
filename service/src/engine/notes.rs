@@ -285,6 +285,17 @@ pub fn as_left(note: Option<&Note>, noted: Noted, now: &Stamp) -> bool {
     noted == Noted::Same && kept.len == now.len && !lifecycle::disk::changed_since_noted(noted, Some(*kept), Some(now))
 }
 
+/// How long the file at a path, `now`, must be at least, of which Phantom `had` that much (rule 2): Phantom never cuts a
+/// file, so someone cut a shorter one. A check that fails a piece for a neighbour's sake counts it as had of neither file
+/// (#1671), so of one shorter than its `note` keeps it, its `shared` bytes (those in pieces it shares) count too. One short
+/// as Phantom left it, a grant stopped midway, needn't hold what's kept `aside` of it.
+pub fn must_hold(note: Option<&Note>, noted: Noted, now: &Stamp, had: u64, shared: u64, aside: impl FnOnce() -> u64) -> u64 {
+    if now.len < had && as_left(note, noted, now) {
+        return had.saturating_sub(aside());
+    }
+    let was = note.and_then(|n| n.kept).map(|kept| kept.len).filter(|_| noted == Noted::Same);
+    was.map(|was| was.min(had + shared)).filter(|&must| now.len < must).unwrap_or(had)
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -396,6 +407,19 @@ mod tests {
         assert_eq!(serde_json::from_str::<Note>(&json).unwrap(), notes[&0], "{json}");
     }
 
+    /// #1671: a file shorter than its note keeps it must hold what it shares too, though a check of its neighbour stopped
+    /// counting that; another file, or one with no note, only what was had of it.
+    #[test]
+    fn a_file_shorter_than_noted_must_hold_what_it_shares_too() {
+        let note = Note { file: id(5, None), why: Why::Matched, kept: Some(Kept { len: 100, modified: None }) };
+        let must = |note: Option<&Note>, noted, len| must_hold(note, noted, &Stamp { inode: 5, len, modified: None }, 60, 30, || 0);
+        assert_eq!(must(Some(&note), Noted::Same, 89), 90);
+        assert_eq!(must(Some(&note), Noted::Same, 90), 60, "long enough for it");
+        assert_eq!(must(Some(&note), Noted::Differs, 89), 60, "another file");
+        assert_eq!(must(None, Noted::None, 89), 60);
+        let short = Note { kept: Some(Kept { len: 80, modified: None }), ..note };
+        assert_eq!(must(Some(&short), Noted::Same, 70), 80, "no more than was there");
+    }
     #[test]
     fn a_note_round_trips() {
         let note = Note { file: id(5, Some(10)), why: Why::Matched, kept: None };
