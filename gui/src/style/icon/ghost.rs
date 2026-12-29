@@ -17,8 +17,6 @@ pub struct Colors {
     pub tile: Rgb,
     pub ghost: Rgb,
     pub eyes: Rgb,
-    /// Whether the tile darkens toward its foot as much as a dark look's does.
-    pub dark: bool,
     /// The ghost on a tile a person colored by hand; `None` leaves that icon as the family draws it for no style.
     pub ghost_by_hand: Option<Rgb>,
 }
@@ -41,21 +39,22 @@ const ORIGINAL: Rgb = Rgb::Srgb([0x2a, 0x2a, 0x2c]);
 const ON_LIGHT: Rgb = Rgb::Srgb([0xff, 0xff, 0xff]);
 const ON_DARK: Rgb = Rgb::Srgb([0xef, 0xf0, 0xf2]);
 
-/// The colors of a `tile` set by hand.
-fn by_hand(tile: Rgb, chosen: &Chosen<Colors>) -> Colors {
-    let (ghost, dark) = match (chosen.style, chosen.half) {
-        (Some(&Colors { ghost_by_hand: Some(ghost), dark, .. }), _) => (ghost, dark),
-        (_, Appearance::Light) => (ON_LIGHT, false),
-        (_, Appearance::Dark) => (ON_DARK, true),
+/// The colors of a `tile` set by hand, and whether it darkens as a dark look's tile does.
+fn by_hand(tile: Rgb, chosen: &Chosen<Colors>) -> (Colors, bool) {
+    let said = chosen.style.and_then(|colors| colors.ghost_by_hand);
+    let (ghost, dark) = match (said, chosen.half) {
+        (Some(ghost), _) => (ghost, chosen.dark),
+        (None, Appearance::Light) => (ON_LIGHT, false),
+        (None, Appearance::Dark) => (ON_DARK, true),
     };
     let eyes = mix(tile, Rgb::Srgb([0; 3]), if dark { 0.60 } else { 0.55 });
-    Colors { tile, ghost, eyes, dark, ghost_by_hand: None }
+    (Colors { tile, ghost, eyes, ghost_by_hand: said }, dark)
 }
 
 fn draw(picture: &str, chosen: &Chosen<Colors>) -> Option<String> {
-    let Colors { tile, ghost, eyes, dark, .. } = match chosen.of(&TILE) {
+    let (Colors { tile, ghost, eyes, .. }, dark) = match chosen.of(&TILE) {
         Choice::Original => return None,
-        Choice::Follow(colors) => *colors,
+        Choice::Follow(colors) => (*colors, chosen.dark),
         Choice::ByHand(tile) => by_hand(tile, chosen),
     };
     let top = mix(tile, Rgb::Srgb([0xff; 3]), 0.10);
@@ -68,6 +67,7 @@ fn draw(picture: &str, chosen: &Chosen<Colors>) -> Option<String> {
             .replace(EYE, &format!(r#"fill="{}"/>"#, svg_color(eyes))),
     )
 }
+
 /// `a` moved `t` of the way to `b`, byte by byte, as the mockups mixed them: in sRGB's bytes for
 /// two sRGB colors, in Display P3's when either is P3 (the mix of two colors only sRGB holds is
 /// sRGB's, as ever).

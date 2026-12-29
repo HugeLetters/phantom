@@ -56,7 +56,7 @@ impl AppStyle for phantom::Phantom {
         icons.register(&GHOST, |look| {
             let [tile, text, surface] = ["background", "text", "surface"].map(|key| look.settings.color(key).expect("one of its colors"));
             let ghost_by_hand = Some(if look.dark { text } else { surface });
-            ghost::Colors { tile, ghost: text, eyes: tile, dark: look.dark, ghost_by_hand }
+            ghost::Colors { tile, ghost: text, eyes: tile, ghost_by_hand }
         });
     }
 }
@@ -159,6 +159,11 @@ pub struct Look {
 }
 
 impl Look {
+    /// Whether it's a dark one, whichever half shows it.
+    pub fn dark(&self) -> bool {
+        self.ui.tokens().dark
+    }
+
     /// `look` as its style builds it.
     pub fn build(look: &ThemeHalf) -> Look {
         let mut built = look.build();

@@ -68,7 +68,7 @@ impl AppStyle for Thieves {
                 Appearance::Dark => [pal.black, pal.primary_on_black, pal.ink_on(pal.primary_on_black)],
             }
             .map(Rgb::of);
-            ghost_icon::Colors { tile, ghost, eyes, dark: look.dark, ghost_by_hand: None }
+            ghost_icon::Colors { tile, ghost, eyes, ghost_by_hand: None }
         });
     }
 }

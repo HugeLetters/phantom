@@ -516,7 +516,7 @@ fn phantom_thieves_colors_each_halfs_icon() {
     let look = crate::style::Look::build(&crate::style::ThemeHalf::defaults(&crate::style::thieves::THIEVES));
     let [red, black, paper] = [Palette::default().primary, Palette::default().black, Palette::default().paper].map(Rgb::of);
     for (half, tile, ghost, eyes) in [(Appearance::Light, red, paper, black), (Appearance::Dark, black, red, paper)] {
-        assert_eq!(GHOST.colors(&look, half), Some(ghost::Colors { tile, ghost, eyes, dark: true, ghost_by_hand: None }), "{half:?}");
+        assert_eq!(GHOST.colors(&look, half), Some(ghost::Colors { tile, ghost, eyes, ghost_by_hand: None }), "{half:?}");
     }
 }
 

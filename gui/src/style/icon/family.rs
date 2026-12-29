@@ -41,6 +41,8 @@ pub struct IconSetting<Colors: 'static> {
 /// What a family draws an icon with, in one half.
 pub struct Chosen<'a, Colors> {
     pub half: Appearance,
+    /// Whether the look it shows is a dark one, which either half may show.
+    pub dark: bool,
     /// What the half's style filled in; `None` if it registered nothing for the family.
     pub style: Option<&'a Colors>,
     values: &'a IconValues,
@@ -118,7 +120,7 @@ impl<Colors> IconFamily<Colors> {
     /// What `look`'s style gives it in `half`.
     pub fn colors(&self, look: &Look, half: Appearance) -> Option<Colors> {
         let colors = look.icon_colors.of(self)?;
-        Some(colors(&StyleHalf { settings: &look.resolved, half, dark: look.ui.tokens().dark }))
+        Some(colors(&StyleHalf { settings: &look.resolved, half, dark: look.dark() }))
     }
 }
 
@@ -141,13 +143,13 @@ impl<Colors> AnyFamily for IconFamily<Colors> {
 
     fn draw(&self, icon: &str, values: &IconValues, look: &Look, half: Appearance) -> Option<String> {
         let style = self.colors(look, half);
-        (self.draw)(square::picture(icon)?, &Chosen { half, style: style.as_ref(), values })
+        (self.draw)(square::picture(icon)?, &Chosen { half, dark: look.dark(), style: style.as_ref(), values })
     }
 
     fn color(&self, key: &str, values: &IconValues, look: &Look, half: Appearance) -> Option<Rgb> {
         let setting = self.settings.iter().find(|setting| setting.key == key)?;
         let style = self.colors(look, half);
-        Some(match (Chosen { half, style: style.as_ref(), values }).of(setting) {
+        Some(match (Chosen { half, dark: look.dark(), style: style.as_ref(), values }).of(setting) {
             Choice::Original => setting.original,
             Choice::Follow(colors) => (setting.follows)(colors),
             Choice::ByHand(rgb) => rgb,
