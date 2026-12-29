@@ -10,7 +10,7 @@ use crate::model::Phantom;
 use crate::style::setting::{Value, Values};
 use crate::style::theme::Appearance;
 use crate::style::thieves::{NAMES, THIEVES};
-use crate::style::{Look, ThemeHalf};
+use crate::style::{Look, Style, ThemeHalf};
 use crate::ui::{Cut, Ground, Role, Ui};
 
 const CHOICES: [&str; 3] = ["ransom", "inverted", "plain"];
