@@ -112,9 +112,9 @@ fn number(pal: Palette, d: Drawing, selected: bool) -> (String, Paint) {
     let ink = if d.off {
         pal.black
     } else if selected {
-        pal.paper
+        pal.ink_on(pal.primary_deep)
     } else if d.design == Design::Error {
-        pal.primary
+        pal.wrong_on_paper
     } else if d.value.is_none() {
         pal.unknown_number
     } else {
@@ -247,7 +247,7 @@ fn finish(pal: Palette, t: f64, chosen: bool, wide: Option<Rc<Cell<f32>>>) -> El
             let square = [corner(column, row), corner(column + 1, row), corner(column + 1, row + 1), corner(column, row + 1)];
             let square = clip_convex(&square, &come);
             if square.len() >= 3 {
-                sh = sh.fill(square, if chosen { pal.primary } else { pal.black });
+                sh = sh.fill(square, if chosen { pal.primary_on_paper } else { pal.black });
             }
         }
         sh
@@ -424,7 +424,7 @@ fn draw(pal: Palette, d: Drawing, value: f32, t: f64, selected: bool, w: f32, sh
     let sh = match d.design {
         Design::Seeding => sh,
         // Its shadow is red, but off-white on the red band.
-        Design::Error if !selected => sh.fill(moved(&track, 2.5, 2.5), pal.primary),
+        Design::Error if !selected => sh.fill(moved(&track, 2.5, 2.5), pal.wrong_on_black),
         _ => sh.fill(moved(&track, 2.5, 2.5), d.paper(pal)),
     };
     patterned(pal, d, value, t, sh.fill(track.clone(), pal.black), &track, [w, fill])
@@ -451,7 +451,7 @@ fn patterned(pal: Palette, d: Drawing, p: f32, t: f64, mut sh: Shape, quad: &[[f
             let arrow = |tip: f32| in_track(vec![[0.0, 0.0], [body, 0.0], [body + tip, h / 2.0], [body, h], [0.0, h]]);
             let head = arrow(12.0);
             if head.len() >= 3 {
-                sh = sh.fill(head, pal.primary);
+                sh = sh.fill(head, pal.primary_on_black);
             }
             // The stripes, short of its tip.
             let clip = arrow(6.0);
@@ -462,7 +462,7 @@ fn patterned(pal: Palette, d: Drawing, p: f32, t: f64, mut sh: Shape, quad: &[[f
                 let (a, b) = ([x, h], [x + h, 0.0]);
                 let whole = inner[0] <= x && x + h <= inner[1];
                 if let Some((a, b)) = if whole { Some((a, b)) } else { clip_segment(a, b, &clip) } {
-                    sh = sh.line(a, b, 3.0, LineCap::Butt, pal.paper.alpha(0.85));
+                    sh = sh.line(a, b, 3.0, LineCap::Butt, pal.ink_on(pal.primary_on_black).alpha(0.85));
                 }
                 x += pitch;
             }
@@ -478,7 +478,7 @@ fn patterned(pal: Palette, d: Drawing, p: f32, t: f64, mut sh: Shape, quad: &[[f
                 for piece in chevron(x, h) {
                     let r = if whole { piece } else { clip_convex(&piece, &area) };
                     if r.len() >= 3 {
-                        sh = sh.fill(r, pal.primary);
+                        sh = sh.fill(r, pal.primary_on_paper);
                     }
                 }
                 x += pitch;
@@ -503,7 +503,7 @@ fn patterned(pal: Palette, d: Drawing, p: f32, t: f64, mut sh: Shape, quad: &[[f
                 }
             }
             let sx = place([(t * 0.9).fract() as f32 * fw, h / 2.0])[0];
-            sh = sh.fill(vec![[sx, -2.0], [sx + 4.0, -2.0], [sx + 1.0, h + 2.0], [sx - 3.0, h + 2.0]], pal.primary);
+            sh = sh.fill(vec![[sx, -2.0], [sx + 4.0, -2.0], [sx + 1.0, h + 2.0], [sx - 3.0, h + 2.0]], pal.primary_on_paper);
         }
         Design::Paused => {
             let area = region(vec![[0.0, 0.0], [fw, 0.0], [fw, h], [0.0, h]]);
@@ -539,9 +539,9 @@ fn patterned(pal: Palette, d: Drawing, p: f32, t: f64, mut sh: Shape, quad: &[[f
             torn.extend((0..5).map(|k| [xt + (noise(50 + k) - 0.3) * 8.0, h * k as f32 / 4.0]));
             torn.push([0.0, h]);
             let dx = place([xt, h / 2.0])[0];
-            sh = sh.fill(region(torn), pal.primary);
+            sh = sh.fill(region(torn), pal.wrong_on_black);
             let bolt = moved(&[[6.0, 0.0], [12.0, 6.0], [9.0, 8.0], [16.0, h]], dx, 0.0);
-            sh = sh.stroke(bolt.clone(), 1.6, pal.primary);
+            sh = sh.stroke(bolt.clone(), 1.6, pal.wrong_on_black);
             let stretch = 1.25 * (fw - xt).max(0.0);
             if stretch > 0.0 {
                 for leg in bolt.windows(2) {
@@ -549,7 +549,7 @@ fn patterned(pal: Palette, d: Drawing, p: f32, t: f64, mut sh: Shape, quad: &[[f
                     let leg = [[a[0] - 0.8, a[1]], [b[0] - 0.8, b[1]], [b[0] + stretch + 0.8, b[1]], [a[0] + stretch + 0.8, a[1]]];
                     let r = clip_convex(&leg, quad);
                     if r.len() >= 3 {
-                        sh = sh.fill(r, pal.primary);
+                        sh = sh.fill(r, pal.wrong_on_black);
                     }
                 }
             }

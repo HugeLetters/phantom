@@ -37,7 +37,7 @@ pub fn raised(pal: Palette, tokens: Tokens) -> Tokens {
     (k.c.text_weak, k.c.text_muted, k.c.text_faint) = (pal.raised_muted, pal.raised_muted, pal.raised_muted);
     (k.radius.sm, k.radius.md, k.radius.lg) = (0.0, 0.0, 0.0);
     // A menu's separators, its ticks and arrows.
-    (k.c.border_muted, t.colors.menu_marks) = (pal.menu_rule, Some(pal.primary));
+    (k.c.border_muted, t.colors.menu_marks) = (pal.menu_rule, Some(pal.primary_on_black));
     let shadow = vec![Shadow { x: 8.0, y: 8.0, color: pal.black, ..Default::default() }];
     (k.elevation.md, k.elevation.overlay) = (shadow.clone(), shadow);
     (t.colors.raised_fill, t.colors.raised_edge, t.colors.border_on_page) = (pal.black, pal.paper, pal.paper);
@@ -50,7 +50,7 @@ pub fn slip(pal: Palette, tokens: Tokens) -> Tokens {
     let c = &mut t.kit.c;
     (c.text_strong, c.text_base, c.icon_base) = (pal.black, pal.black, pal.black);
     (c.text_weak, c.text_muted, c.text_faint) = (pal.slip_muted, pal.slip_muted, pal.slip_muted);
-    c.danger.fg = pal.error_on_paper;
+    (c.danger.icon, c.danger.fg) = (pal.wrong_on_paper, pal.error_on_paper);
     // The yellow can't be read on off-white.
     (c.warning.icon, c.warning.fg) = (pal.black, pal.black);
     t
@@ -113,7 +113,7 @@ pub fn float(pal: Palette, ui: &Ui, d: &BackdropData, kind: Float, el: El) -> El
         return palette(pal, ui, d, el, u, d.gone * CLOSES);
     }
     let seed = key_seed(d.key);
-    let sheet = kept(ui, d.key, move |w, h| match kind {
+    let sheet = kept(pal, ui, d.key, move |w, h| match kind {
         Float::Popover { tail } => sheet(pal, w, h, seed, tail),
         Float::Menu { .. } => panel(pal, w, h),
         Float::Palette | Float::Tip => torn(pal, w, h, seed),
@@ -223,7 +223,7 @@ fn palette(pal: Palette, ui: &Ui, d: &BackdropData, el: El, u: f32, v: f32) -> E
     let opacity = ease_out((u - 0.02) / 0.05) * (1.0 - v / 0.09);
     // Nothing of it shows in its first frame, which lays it out.
     let tall = height.unwrap_or(300.0);
-    let sheet = kept(ui, d.key, move |w, h| dropped(pal, w, h, seed)).pin(Some(0.0), Some(-BEHIND), Some(0.0), Some(0.0));
+    let sheet = kept(pal, ui, d.key, move |w, h| dropped(pal, w, h, seed)).pin(Some(0.0), Some(-BEHIND), Some(0.0), Some(0.0));
     let rows = rune::col().w_full().min_h(0.0).shrink().child(sheet).child(rows);
     let rows = rows.offset(0.0, -0.3 * tall * up).opacity(shown(opacity)).instant_changes().transition(Transition::none());
     // It comes from behind the bar: nothing of it shows over the bar's middle.
@@ -254,7 +254,7 @@ fn dropped(pal: Palette, w: f32, h: f32, seed: u32) -> Shape {
 /// The palette's search row `el` on its bar: the text field's slab ([`super::field`]), larger, turned with what's in
 /// it. Rune finds the letter under the pointer in it as it's drawn (`tests/shaped.rs`).
 pub fn search(pal: Palette, ui: &Ui, d: &BackdropData, el: El) -> El {
-    let slab = kept(ui, d.key, move |w, h| {
+    let slab = kept(pal, ui, d.key, move |w, h| {
         let slab = loose(w, h, 7.0, 41);
         let shape = Shape::new().cut(moved(&slab, 6.0, 5.0), pal.cyan).cut(inflate(&slab, 2.5), pal.black);
         shape.cut(slab, pal.paper)

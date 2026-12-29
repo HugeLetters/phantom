@@ -119,7 +119,7 @@ pub fn slab(pal: Palette, ui: &Ui, d: &FieldData, editor: Editor, _: &FieldWirin
     let font = if on_slip { TextStyle::new(ON_SLIP, 700.0).family(Family::Named(fonts::ROUNDED)) } else { face(12.5) };
     // Off, the text takes the grey of a button's red letters, and the placeholder one a quarter of
     // the way from it to the slab's.
-    let ink_off = pal.grey(pal.primary);
+    let ink_off = pal.grey(pal.primary_on_paper);
     let hint_off = ink_off.mix(pal.grey(pal.paper), 0.25);
     let editor = editor.font(font).ink(pal.black.mix(ink_off, off)).selection(pal.cyan).plain_after(
         ui,
@@ -159,7 +159,7 @@ fn frame(pal: Palette, of: &Frame, w: f32, h: f32, refd: f32, foc: f32, off: f32
     let slab = moved(&loose(w - x, h - 2.0 * y, of.slant, 41), x, y);
     let mut parts = Vec::new();
     if refd > 0.001 {
-        parts.push((moved(&slab, of.refused.0 * refd, of.refused.1 * refd), pal.primary.alpha(refd)));
+        parts.push((moved(&slab, of.refused.0 * refd, of.refused.1 * refd), pal.primary_on_black.alpha(refd)));
     }
     // Off, the shadow stays where it was, and it and the rim take the grey of an off button's.
     let shadow = pal.black.mix(pal.cyan, foc).mix(pal.grey(pal.black), off);

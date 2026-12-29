@@ -194,9 +194,9 @@ pub fn slab(pal: Palette, ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El 
     let ground = if primary { pal.paper } else { rest_fill };
     let (press_ink, press_ground) = (press_colors(pal, b.emphasis).2, if trashes { pal.paper } else { pal.primary });
     // The hint's chips: red, black on the wipe's red; off, they grey out too.
-    let keys = |chip: Color| Keys { chip: off(chip), ink: off(pal.white) };
-    let rest = lettered(b.label, hint.map(|(h, _)| (h, keys(pal.primary))), off(ink), off(ground), k);
-    let pressed = lettered(b.label, hint.map(|(h, _)| (h, keys(pal.black))), off(press_ink), off(press_ground), k);
+    let keys = |chip: Color, ink: Color| Keys { chip: off(chip), ink: off(ink) };
+    let rest = lettered(b.label, hint.map(|(h, _)| (h, keys(pal.primary, pal.bright_on_primary))), off(ink), off(ground), k);
+    let pressed = lettered(b.label, hint.map(|(h, _)| (h, keys(pal.black, pal.white))), off(press_ink), off(press_ground), k);
     let cut = Cut { shape: slab, size: [w, h], k, rim: RIM, drop: 4.0, colors: [rest_fill, rest_edge] };
     let picture = picture(pal, ui, amounts, seed, cut, b.emphasis, [rest, pressed]);
     let part = wired(ui, b, wiring, amounts, seed, [hit, hit], [w, h], picture);
@@ -333,15 +333,19 @@ pub(super) fn copy_colors(pal: Palette, emphasis: Emphasis, prs: f32, near: Colo
 /// A slab's face, rim and letters at rest.
 pub(super) fn rest_colors(pal: Palette, emphasis: Emphasis) -> (Color, Color, Color) {
     match emphasis {
-        Emphasis::Primary => (pal.paper, pal.black, pal.primary),
-        Emphasis::Destructive => (pal.destructive, pal.destructive, pal.paper),
+        Emphasis::Primary => (pal.paper, pal.black, pal.primary_on_paper),
+        Emphasis::Destructive => (pal.destructive, pal.destructive, pal.ink_on(pal.destructive)),
         Emphasis::Secondary | Emphasis::Quiet { .. } => (pal.black, pal.paper, pal.paper),
     }
 }
 
 /// The face, rim and letters the press's wipe brings.
 pub(super) fn press_colors(pal: Palette, emphasis: Emphasis) -> (Color, Color, Color) {
-    if emphasis == Emphasis::Destructive { (pal.paper, pal.paper, pal.destructive) } else { (pal.primary, pal.black, pal.paper) }
+    if emphasis == Emphasis::Destructive {
+        (pal.paper, pal.paper, pal.destructive_on_paper)
+    } else {
+        (pal.primary, pal.black, pal.on_primary)
+    }
 }
 
 /// The face `pts` over its `rim`, the press's colors wiped in over both from the right as far as
@@ -601,25 +605,27 @@ impl QuietColors {
         // The boxed letter: the window's ground in the ink's box, so whichever of the two reads there.
         let ground = if contrast(base, pal.black) > contrast(base, pal.paper) { pal.black } else { pal.paper };
         if ui.ground() == Ground::Chosen {
+            let mark = pal.mark_on_primary;
             return QuietColors {
-                ink: base.mix(pal.black, e).mix(pal.off_on_primary, dis),
-                ground: ground.mix(pal.paper, e).mix(pal.black, dis),
-                zigzag: pal.black,
-                strike: pal.black,
+                ink: base.mix(mark, e).mix(pal.off_on_primary, dis),
+                ground: ground.mix(pal.against(mark), e).mix(pal.against(pal.off_on_primary), dis),
+                zigzag: mark,
+                strike: mark,
                 keys: Keys {
                     chip: pal.primary.mix(pal.black, e).mix(pal.grey(pal.black), dis),
-                    ink: pal.white.mix(pal.grey(pal.white), dis),
+                    ink: pal.bright_on_primary.mix(pal.white, e).mix(pal.grey(pal.white), dis),
                 },
             };
         }
         // The hint's chips stay red as the letters turn red on hover; off, they fade with them.
         let fade = 1.0 - 0.45 * dis;
+        let primary = if ground == pal.paper { pal.primary_on_paper } else { pal.primary_on_black };
         QuietColors {
-            ink: base.mix(pal.primary, e).mix(base.alpha(0.55), dis),
+            ink: base.mix(primary, e).mix(base.alpha(0.55), dis),
             ground,
-            zigzag: pal.primary,
+            zigzag: primary,
             strike: pal.off_strike,
-            keys: Keys { chip: pal.primary.alpha(fade), ink: pal.white.alpha(fade) },
+            keys: Keys { chip: pal.primary.alpha(fade), ink: pal.bright_on_primary.alpha(fade) },
         }
     }
 }
@@ -736,12 +742,12 @@ fn chip(i: usize, key: &str, keys: Keys, k: f32) -> El {
 
 /// The face and ink of a tooltip's key.
 pub(super) fn key_plain(pal: Palette, i: usize) -> Plain {
-    Plain { font: chip_face(i, TIP_KEY * HINT), ink: pal.white }
+    Plain { font: chip_face(i, TIP_KEY * HINT), ink: pal.bright_on_primary }
 }
 
 /// A tooltip's key at place `i`, a chip apart from the one before it.
 pub(super) fn key_chip(pal: Palette, i: usize, key: &str) -> El {
-    let chip = chip(i, key, Keys { chip: pal.primary, ink: pal.white }, TIP_KEY);
+    let chip = chip(i, key, Keys { chip: pal.primary, ink: pal.bright_on_primary }, TIP_KEY);
     if i == 0 { chip } else { chip.ml(CHIP_GAP * TIP_KEY * HINT) }
 }
 

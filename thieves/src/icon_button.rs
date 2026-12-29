@@ -72,7 +72,7 @@ pub(super) fn draw(pal: Palette, ui: &Ui, b: &ButtonData, wiring: &ButtonWiring,
     };
     let (rest_fill, rest_edge, ink) = button::rest_colors(pal, b.emphasis);
     let off = move |c: Color| c.mix(pal.grey(c), dis);
-    let near = if on_red { pal.black } else { pal.primary };
+    let near = if on_red { pal.mark_on_primary } else { pal.primary };
     let colors = button::copy_colors(pal, b.emphasis, prs, near);
     let outline = slab.clone();
     let behind = button::drifting_layer(ui, amounts, w, h, move |t| {
@@ -107,7 +107,7 @@ pub(super) fn draw(pal: Palette, ui: &Ui, b: &ButtonData, wiring: &ButtonWiring,
 
     // The icon: a loud one's in the slab's ink; a quiet one's in paper, white on the red.
     let ink = if quiet {
-        let rest = if on_red { pal.white } else { pal.paper };
+        let rest = if on_red { pal.bright_on_primary } else { pal.paper };
         rest.mix(if on_red { pal.off_on_primary } else { pal.off_icon }, dis)
     } else {
         off(ink.mix(button::press_colors(pal, b.emphasis).2, prs))
@@ -117,7 +117,7 @@ pub(super) fn draw(pal: Palette, ui: &Ui, b: &ButtonData, wiring: &ButtonWiring,
     };
     let mut strike = Shape::new();
     if dis > 0.001 {
-        let color = if on_red && quiet { pal.black } else { pal.off_strike };
+        let color = if on_red && quiet { pal.mark_on_primary } else { pal.off_strike };
         let width = if k < 1.0 { 1.8 } else { 2.8 };
         strike = strike.line([-1.0, h * 0.94], [w + 1.0, h * 0.06], width, LineCap::Butt, color.alpha(dis));
     }

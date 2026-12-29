@@ -36,7 +36,7 @@ pub fn block(pal: Palette) -> Surface {
 /// primary.
 pub fn signed(pal: Palette, mut t: Tokens) -> Tokens {
     (t.kit.c.warning.icon, t.kit.c.warning.fg) = (pal.yellow, pal.yellow);
-    t.kit.c.danger.icon = pal.primary;
+    t.kit.c.danger.icon = pal.wrong_on_black;
     t.colors.count_fill[Tone::Warning as usize] = pal.yellow.alpha(0.18);
     t
 }
@@ -506,7 +506,7 @@ impl Mark {
         if self.lit > 0.0 {
             shape = shape.fill(moved(&inflate(&corner.patch, -3.0), x, y), pal.primary.alpha(self.lit));
         }
-        let (r, ink) = (if self.pressed { 4.5 } else { 5.0 }, pal.black.mix(pal.paper, self.lit));
+        let (r, ink) = (if self.pressed { 4.5 } else { 5.0 }, pal.black.mix(pal.on_primary, self.lit));
         [1.0, -1.0].into_iter().fold(shape, |shape, d| {
             let ends = turned(&[[x - r, y - r * d], [x + r, y + r * d]], corner.tilt, x, y);
             shape.line(ends[0], ends[1], 2.8, LineCap::Butt, ink)

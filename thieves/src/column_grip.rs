@@ -97,7 +97,7 @@ fn underline(pal: Palette, a: Amounts, (x0, words): (f32, f32), h: f32, shape: S
         return shape;
     }
     let line = Zigzag { x0, x1: x0 + words, y: h - 6.8, pitch: 6.0, amp: 2.4 };
-    line.draw(shape, 1.9 + 1.1 * a.held, pal.primary.alpha(a.hover))
+    line.draw(shape, 1.9 + 1.1 * a.held, pal.primary_on_paper.alpha(a.hover))
 }
 
 /// The red slab of a `w` × `h` title, wiped in from the left, the cyan sliver behind its right end last.
@@ -159,7 +159,7 @@ pub fn column_grip(pal: Palette, ui: &Ui, d: &GripData, hovered: bool, grip: El)
         over = over.child(taken.child(draw(|pal, a, _, size, s| slab(pal, a.taken, size, s))).child(letters.child(title(
             ui,
             d,
-            pal.paper,
+            pal.on_primary,
             pal.primary,
             h,
         ))));

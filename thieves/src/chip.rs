@@ -107,7 +107,7 @@ pub(super) fn draw(pal: Palette, ui: &Ui, b: &ButtonData, wiring: &ButtonWiring,
     let edge = out(frames[0].0);
 
     // The hover's copies; the near one is the focus's while it has it.
-    let near = if red_ground { pal.black } else { pal.primary };
+    let near = if red_ground { pal.mark_on_primary } else { pal.primary };
     let (outline, far) = (edge.clone(), between(COPIES));
     let copies =
         button::drifting_layer(ui, amounts, s, s, move |t| button::copies(&outline, far, amounts, t, (pal.cyan, near.mix(pal.cyan, foc))));
@@ -126,7 +126,7 @@ pub(super) fn draw(pal: Palette, ui: &Ui, b: &ButtonData, wiring: &ButtonWiring,
         }
     }
     let face = Face::of(pal, picture);
-    let (page, ink) = (face.page.mix(pal.primary, on.min(1.0)), face.ink.mix(pal.white, on.min(1.0)));
+    let (page, ink) = (face.page.mix(pal.primary, on.min(1.0)), face.ink.mix(pal.bright_on_primary, on.min(1.0)));
     let rim = out(frames[frames.len() - 1].0);
     let faced = button::wiped(&rim, &card, [s, s], prs, [page, pal.paper.mix(pal.black, prs)], [pal.primary, pal.black]);
 
@@ -134,14 +134,14 @@ pub(super) fn draw(pal: Palette, ui: &Ui, b: &ButtonData, wiring: &ButtonWiring,
         let mark = el().size(s, s).center().child(icon(ui.icon(picture.glyph), SIGN).color(ink).a11y_hidden());
         mark.children(half.map(|color| layer(half_disc(color, s), s, s)))
     };
-    let rest = sign(ink, face.half.map(|half| half.mix(pal.white, on.min(1.0))));
+    let rest = sign(ink, face.half.map(|half| half.mix(pal.bright_on_primary, on.min(1.0))));
     let signs = if prs > 0.001 {
         // On either side of the wipe, as a button's letters.
         let cut = button::wipe(&rim, s, prs).0.clamp(0.0, s);
         let side = |x: f32, w: f32, sign: El| {
             el().size(w, s).pin(Some(x), Some(0.0), None, None).clip_rounded(0.0).child(sign.pin(Some(-x), Some(0.0), None, None))
         };
-        el().size(s, s).child(side(0.0, cut, rest)).child(side(cut, s - cut, sign(pal.paper, None)))
+        el().size(s, s).child(side(0.0, cut, rest)).child(side(cut, s - cut, sign(pal.on_primary, None)))
     } else {
         rest
     };
