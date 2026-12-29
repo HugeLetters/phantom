@@ -2804,8 +2804,8 @@ impl Actor {
     fn details(&self, id: TorrentId) -> Result<Details, Failure> {
         let record = self.with_info(id)?;
         let torrent = &self.torrents[&id];
-        let mut files = files(record, &torrent.polled.file_progress, &missing(&torrent.lifecycle.phase));
-        let mismatched = gate::mismatched(&torrent.lifecycle.phase);
+        let mut files = files(record, &torrent.polled.file_progress, &torrent.lifecycle.phase.missing_files());
+        let mismatched = torrent.lifecycle.phase.mismatched();
         let too_big = torrent.too_big();
         for f in &mut files {
             // A stubbed file's stub is Phantom's: the file isn't at its path.
@@ -2892,7 +2892,7 @@ impl Actor {
     fn normal_again(&mut self, id: TorrentId, was_off: &BTreeSet<usize>, back: &BTreeSet<usize>) -> bool {
         let Some(torrent) = self.torrents.get(&id) else { return false };
         let Some(info) = &torrent.record.info else { return false };
-        let missing = missing(&torrent.lifecycle.phase);
+        let missing = torrent.lifecycle.phase.missing_files();
         let maybe: Vec<usize> = was_off
             .iter()
             .copied()
@@ -3284,7 +3284,7 @@ fn note_checked(
 ) -> (BTreeSet<usize>, BTreeMap<usize, u64>) {
     let asked = added.asked;
     let identities = storage.identities(&torrent.record.info_hash);
-    let missing = missing(&torrent.lifecycle.phase);
+    let missing = torrent.lifecycle.phase.missing_files();
     let normal = torrent.record.normal();
     let paths = torrent.record.paths();
     let record = &torrent.record;
@@ -3586,30 +3586,13 @@ fn came_to<T>(done: Result<T, tokio::task::JoinError>) -> Option<T> {
     }
 }
 
-/// The files missing, by index: those of a torrent that's Missing files.
-fn missing(phase: &Phase) -> BTreeSet<usize> {
-    match phase {
-        Phase::FilesDontMatch { gone, .. } => gone.keys().copied().collect(),
-        // As it was, until the trash says how it went, or the move ends.
-        Phase::Deleting { was } | Phase::Moving { was, .. } => missing(was),
-        Phase::FetchingInfo
-        | Phase::FetchFailed { .. }
-        | Phase::CheckDue { .. }
-        | Phase::Checking { .. }
-        | Phase::Ready
-        | Phase::Unchecked
-        | Phase::DestinationUnavailable { .. }
-        | Phase::Error { .. }
-        | Phase::DeleteFailed { .. }
-        | Phase::Deleted => BTreeSet::new(),
-    }
-}
-
 /// Updates `uncounted` as a torrent's phase goes from `before` to `next`: files that can't be read
 /// are added as it's set aside, kept while a check is yet to end, forgotten once none is.
 pub(super) fn track_uncounted(uncounted: &mut BTreeSet<usize>, before: &Phase, next: &Phase) {
     match next {
-        Phase::CheckDue { .. } | Phase::DeleteFailed { .. } | Phase::DestinationUnavailable { .. } => uncounted.extend(missing(before)),
+        Phase::CheckDue { .. } | Phase::DeleteFailed { .. } | Phase::DestinationUnavailable { .. } => {
+            uncounted.extend(before.missing_files())
+        }
         // An Error is no check's end: a file's bytes are as unreadable as they were.
         Phase::Checking { .. } | Phase::Unchecked | Phase::Deleting { .. } | Phase::Moving { .. } | Phase::Error { .. } => {}
         Phase::FetchingInfo | Phase::FetchFailed { .. } | Phase::Ready | Phase::FilesDontMatch { .. } | Phase::Deleted => uncounted.clear(),
@@ -3622,7 +3605,7 @@ pub(super) fn track_uncounted(uncounted: &mut BTreeSet<usize>, before: &Phase, n
 /// Halted as `lifecycle` is, it shows no number (ADR 0015, rule 3).
 fn shown_had(t: &Torrent, lifecycle: &State, files: &mut [File]) -> counting::Shown {
     let phase = &t.lifecycle.phase;
-    let (missing, theirs) = (missing(phase), gate::mismatched(phase));
+    let (missing, theirs) = (phase.missing_files(), phase.mismatched());
     let check = match (lifecycle.status(t.polled.finished), &t.lib) {
         (Some(Status::Checking), lib::Lib::Rechecking(_)) => counting::Check::UnderWay { checked: t.polled.checked_bytes },
         (Some(Status::Checking), _) if t.lifecycle.status(t.polled.finished) == Some(Status::Checking) => {
@@ -3857,7 +3840,7 @@ fn torrent_info(
     let stats = &t.polled;
     // Size and progress from the files you're getting: librqbit counts whole pieces, which
     // spill into neighbouring files that may be Off.
-    let mut files = files(&t.record, &stats.file_progress, &missing(&t.lifecycle.phase));
+    let mut files = files(&t.record, &stats.file_progress, &t.lifecycle.phase.missing_files());
     shown_as(&mut files, priorities);
     let size_bytes = files.iter().filter(|f| f.priority.gets()).map(|f| f.size_bytes).sum();
     let status = lifecycle.status(finished)?;
