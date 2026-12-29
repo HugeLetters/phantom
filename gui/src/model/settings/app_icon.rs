@@ -1,6 +1,7 @@
 //! The App icon (#257): its choice and the images added ([`AppIcon`]), drawn off the main thread by
 //! its loader and render queue, its sheet's chips and pairs, and the names it's shown by.
 
+use std::borrow::Cow;
 use std::path::Path;
 use std::rc::Rc;
 
@@ -10,6 +11,7 @@ use rune::{FileDialogOptions, Key, Tx};
 use crate::platform::app_icon::loader::Loader;
 use crate::platform::app_icon::wide::wide;
 use crate::platform::app_icon::{FILE, FOLLOW, Icons, Manifest};
+use crate::style::icon::square::{DRAWINGS, square};
 use crate::style::icon::{IconSettings, Tint};
 use crate::style::theme::Appearance;
 use crate::style::theme::Looks;
@@ -33,6 +35,8 @@ pub struct AppIcon {
     pub style: Icons,
     /// Each icon drawn, by id, once decoded; the picker names those not (yet) drawn.
     pub images: Vec<(String, rune::Image)>,
+    /// What each shipped icon is drawn from, for a style that frames it itself.
+    squares: Vec<(&'static str, Square)>,
     /// The image files added as icons of their own, by id ([`crate::platform::app_icon::FILE`]),
     /// in the order they were added; kept in `gui.json`.
     pub added: Vec<String>,
@@ -81,6 +85,8 @@ struct Drawn {
     svg: String,
     /// The last finished render: what shows.
     image: Option<rune::Image>,
+    /// Its drawing for a style that frames it itself, of the SVG last started.
+    square: Option<Square>,
     /// The render running, of an SVG that may already be one behind `svg`.
     rendering: Option<rune::Image>,
     /// `rendering` is a drawing that keeps Display P3 ([`wide`]): its pixels are P3's, and so
@@ -92,11 +98,11 @@ struct Drawn {
 
 impl Drawn {
     fn new(id: &'static str, half: Appearance, svg: String) -> Self {
-        Self { id, half, svg, image: None, rendering: None, rendering_wide: false, queued: true }
+        Self { id, half, svg, image: None, square: None, rendering: None, rendering_wide: false, queued: true }
     }
 
     /// Starts rendering `svg` if it hasn't been and nothing else is rendering.
-    fn drive(&mut self, cache: Option<&rune::ImageCache>, #[cfg(test)] started: &std::cell::Cell<usize>) {
+    fn drive(&mut self, cache: Option<&Rc<rune::ImageCache>>, #[cfg(test)] started: &std::cell::Cell<usize>) {
         if let (true, None, Some(cache)) = (self.queued, &self.rendering, cache) {
             // A drawing that keeps P3 is drawn with its colors as P3's bytes, and its pixels
             // taken as P3's once rendered ([`promote`]).
@@ -106,6 +112,7 @@ impl Drawn {
             // its bytes, which must not be tagged P3 for both.
             let drawn = wide.map_or_else(|| self.svg.clone(), |svg| svg + "<!-- Display P3 -->");
             self.rendering = Some(cache.svg(drawn.into_bytes(), DRAWN_PT, 2.0));
+            self.square = Some(Square::new(self.svg.clone(), cache));
             self.queued = false;
             #[cfg(test)]
             started.set(started.get() + 1);
@@ -131,6 +138,48 @@ impl Drawn {
     }
 }
 
+/// An icon's drawing for a style that frames it itself ([`kit::Drawing`]): what a drawn icon, or a shipped one, is made from.
+struct Square {
+    /// The icon as the system shows it; [`square`] takes its form off only when it's rendered.
+    svg: Cow<'static, str>,
+    id: u64,
+    cache: Rc<rune::ImageCache>,
+}
+
+impl Square {
+    fn new(svg: impl Into<Cow<'static, str>>, cache: &Rc<rune::ImageCache>) -> Self {
+        let svg = svg.into();
+        Self { id: proto::fnv1a(svg.as_bytes()), svg, cache: cache.clone() }
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many drawings a style asked for.
+    pub static DRAWINGS_RENDERED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+impl kit::Drawing for Square {
+    fn id(&self) -> u64 {
+        self.id
+    }
+
+    fn image(&self) -> rune::Image {
+        #[cfg(test)]
+        DRAWINGS_RENDERED.with(|n| n.set(n.get() + 1));
+        let svg = square(&self.svg);
+        let image = self.cache.svg(wide(&svg).map_or(svg, |svg| svg + "<!-- Display P3 -->").into_bytes(), DRAWN_PT, 2.0);
+        // A headless run shows it in its first frame.
+        if cfg!(test) || rune::tooling::headless_run().is_some() {
+            let _ = image.wait();
+        }
+        image
+    }
+
+    fn gamut(&self) -> rune::ColorGamut {
+        if wide(&self.svg).is_some() { rune::ColorGamut::DisplayP3 } else { rune::ColorGamut::Srgb }
+    }
+}
 /// How big a drawn icon is rendered: 128 pt at 2× (256 px), twice what the biggest tile of one
 /// shows (the Customize sheet's, 64 pt), whatever it costs: the full 1024 px took 90 ms, this 5 ms.
 /// The Dock and the bundle don't show it (they take the SVG, `AppIcon::shown`).
@@ -184,6 +233,7 @@ impl AppIcon {
             choice,
             style,
             images: Vec::new(),
+            squares: Vec::new(),
             added: Vec::new(),
             cache: None,
             loader: Loader::now(),
@@ -301,7 +351,7 @@ impl AppIcon {
                 None => Drawn::new(id, half, svg),
             };
             next.drive(
-                self.cache.as_deref(),
+                self.cache.as_ref(),
                 #[cfg(test)]
                 &self.started,
             );
@@ -341,7 +391,7 @@ impl AppIcon {
         for d in &mut self.drawn {
             changed |= d.promote();
             d.drive(
-                self.cache.as_deref(),
+                self.cache.as_ref(),
                 #[cfg(test)]
                 &self.started,
             );
@@ -366,6 +416,15 @@ impl AppIcon {
             Some(drawn) => drawn.image.as_ref(),
             None => self.image(id),
         }
+    }
+
+    /// The drawing [`Self::image_in`] is made from; none for an image a person added.
+    pub fn drawing_in(&self, id: &str, half: Appearance) -> Option<&dyn kit::Drawing> {
+        let square = match self.drawn.iter().find(|d| d.id == id && d.half == half) {
+            Some(drawn) => drawn.square.as_ref(),
+            None => self.squares.iter().find(|(i, _)| *i == id).map(|(_, square)| square),
+        };
+        square.map(|square| square as &dyn kit::Drawing)
     }
 
     /// Every image drawn from settings, shown or being rendered: for a headless run to wait for.
@@ -493,10 +552,11 @@ impl AppIcon {
         if let Some(manifest) = &self.manifest {
             self.images = manifest.everyone().map(|icon| (icon.id.clone(), shown(&cache, &icon.bytes))).collect();
         }
+        self.squares = DRAWINGS.map(|(id, svg)| (id, Square::new(svg, &cache))).into();
         self.cache = Some(cache);
         for d in &mut self.drawn {
             d.drive(
-                self.cache.as_deref(),
+                self.cache.as_ref(),
                 #[cfg(test)]
                 &self.started,
             );

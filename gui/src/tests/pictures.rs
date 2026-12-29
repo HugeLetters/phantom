@@ -13,7 +13,7 @@ use crate::model::settings::{AppIcon, SettingsWindow};
 use crate::platform::app_icon::{Manifest, manifest_dir};
 use crate::style::setting::{Value, Values};
 use crate::style::theme::{Appearance, Looks};
-use crate::style::thieves::{PICTURES_CUT, POWER_SAVING, THIEVES};
+use crate::style::thieves::{PICTURES_CUT, POWER_SAVING, THIEVES, palette};
 use crate::style::{Style, ThemeHalf};
 use crate::{scenes, views};
 
@@ -317,4 +317,87 @@ fn edit_app_icon_has_its_icons_on_cards() {
         card.unwrap_or_else(|| panic!("{half:?}: no card")).rect[0] - place.rect[0]
     });
     assert!(leans[0] < -1.0 && leans[1] < -1.0 && (leans[0] - leans[1]).abs() > 0.5, "each leans its own way: {leans:?}");
+}
+
+/// The pixels of the picture whose path ends in `place`, a line at a time.
+fn shot(rt: &mut Runtime<SettingsWindow>, place: &str) -> Vec<Vec<[u8; 3]>> {
+    let path = rt.elements().into_iter().find(|e| !e.exiting && e.path.ends_with(place)).unwrap_or_else(|| panic!("no {place}")).path;
+    let shot = rt.capture_subtree_pixels(&path).expect("the window draws on the CPU");
+    let line = |line: &[u8]| line.as_chunks::<4>().0.iter().map(|[r, g, b, _]| [*r, *g, *b]).collect();
+    shot.rgba().chunks_exact(shot.size().0 as usize * 4).map(line).collect()
+}
+
+/// From the paper to the picture, in from each side of a card, there's the paper, one edge and the picture (#1684): no
+/// black line round the picture, and none of it on the paper, at every place, zoom and density. The tiles are the ghost's,
+/// red and blue: neither has a round corner's black in the frame.
+#[test]
+fn a_picture_meets_its_frame_in_one_clean_edge() {
+    let paper = {
+        let [_, rest @ ..] = u32::from_str_radix(&palette::Palette::default().paper.hex()[1..7], 16).expect("a color").to_be_bytes();
+        rest
+    };
+    let places = [
+        ("settings-customize-split", ["customize-icon-light-picture", "customize-icon-dark-picture"]),
+        ("settings-icon-row-tinted", ["app-icon-preview/light", "app-icon-preview/dark"]),
+    ];
+    for (scene, places) in places {
+        let mut rt = sheet(scene);
+        // 100%, then 125% and 200%, two steps on and three more.
+        for (scale, steps, zoom) in [(1.0, 0, 100), (2.0, 0, 100), (2.0, 2, 125), (2.0, 3, 200)] {
+            for _ in 0..steps {
+                rt.state.zoom.borrow_mut().step(crate::model::zoom::Step::In);
+            }
+            rt.set_viewport((1280.0, 1000.0), scale);
+            rt.update(|_, tx| tx.blur());
+            wait(&mut rt, 1.0);
+            for place in places {
+                let shot = shot(&mut rt, place);
+                let (wide, high) = (shot[0].len(), shot.len());
+                let rows = (high * 2 / 5..high / 2).flat_map(|y| {
+                    let row = shot[y].clone();
+                    [row.clone(), row.into_iter().rev().collect()]
+                });
+                let columns = (wide * 2 / 5..wide / 2).flat_map(|x| {
+                    let column: Vec<_> = shot.iter().map(|row| row[x]).collect();
+                    [column.clone(), column.into_iter().rev().collect()]
+                });
+                for line in rows.chain(columns) {
+                    let near = |a: [u8; 3], b: [u8; 3]| a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 4);
+                    let after = line.iter().skip_while(|px| !near(**px, paper)).skip_while(|px| near(**px, paper));
+                    let inside: Vec<_> = after.copied().take(4).collect();
+                    // The ghost is no nearer than this, on the smallest card at 1x.
+                    let tile = inside[3];
+                    let edge = inside.iter().take_while(|px| !tile.iter().zip(**px).all(|(a, b)| a.abs_diff(b) <= 12)).count();
+                    assert!(edge <= 2, "{scene} {place} at {scale}, {zoom}: {inside:?}");
+                    let between = |px: &[u8; 3]| {
+                        (0..3).all(|c| {
+                            let (lo, hi) = (paper[c].min(tile[c]), paper[c].max(tile[c]));
+                            (lo.saturating_sub(12)..=hi.saturating_add(12)).contains(&px[c])
+                        })
+                    };
+                    assert!(inside[..edge].iter().all(between), "{scene} {place} at {scale}, {zoom}: {inside:?}");
+                }
+            }
+        }
+    }
+}
+
+/// Phantom shows the icons as the system does and renders none of their drawings; Phantom Thieves renders each once.
+#[test]
+fn only_a_style_that_shows_the_drawings_has_them_rendered() {
+    let rendered = || crate::model::settings::DRAWINGS_RENDERED.with(|n| n.take());
+    let mut rt = sheet("thieves-settings-icons");
+    assert!(rendered() > 14, "each card's");
+    rt.update(|_, _| ());
+    wait(&mut rt, 0.2);
+    assert_eq!(rendered(), 0, "and once");
+    for half in Appearance::BOTH {
+        rt.state.looks.borrow_mut().set(half, ThemeHalf::phantom(half == Appearance::Dark));
+    }
+    rt.update(|_, _| ());
+    wait(&mut rt, 1.0);
+    let (x, y) = rt.find("icon-pair-0").expect("a pair");
+    rt.pointer_move(x, y);
+    wait(&mut rt, 0.5);
+    assert_eq!(rendered(), 0, "none in Phantom");
 }

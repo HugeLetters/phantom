@@ -600,8 +600,14 @@ The Picture ([design/ui-kit.md](../../design/ui-kit.md) §2, part 16) draws the 
   `HighlightBuilder::build_with`, which hands it the highlight's flags, so a part in a row can move with it.
 - **The size is the style's** beside a setting: the row grows with it. In the list a picture has a place as tall as
   the row's content, and may draw a little past it.
-- **`Art::added`** tells a person's own image, of any shape and maybe see-through, from an icon the app ships, which has round
-  corners of its own.
+- **An icon is two things** (the user, 2026-12-29, #1684): its drawing, a full square with its colors to every edge, and the
+  form a system gives it, on the Mac round corners and a margin. `Art::image` is the icon as the system shows it, which
+  Phantom's look previews; `Art::drawing` is the square itself, for a style that frames it. Both come from one SVG
+  (`gui/src/style/icon/square.rs` takes the form off). It's rendered when a style asks for it, and kept as long as the style
+  keeps it: a look that never asks pays nothing. A person's own file has no drawing.
+  Windows and GNOME cut no icon to a shape: each brings its own, on a see-through ground
+  ([Windows](https://learn.microsoft.com/en-us/windows/apps/design/iconography/app-icon-design),
+  [GNOME](https://developer.gnome.org/hig/guidelines/app-icons.html)). Linux shows the Mac's form today.
 
 The Picture also draws a color swatch (`Pictured::Color`). A swatch is pressed itself, so the kit puts a button's wiring on
 what the slot returns. `Blocks::picker` draws a color picker field's frame, marks and focus, and `Spacing::picker_apart`

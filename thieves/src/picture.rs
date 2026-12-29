@@ -11,7 +11,7 @@
 //! A picture is cut out of its icon once, into pixels already turned ([`Cutting`]), and kept until the icon changes. So
 //! a card is a shape and an image: a turned element would cost a layer each while the sheet scrolls.
 
-use rune::{Color, El, Live, Pixels, Shape, canvas, el, icon, row};
+use rune::{Color, ColorGamut, El, FillRule, Image, Live, Path, Pixels, Shape, canvas, el, icon, row};
 
 use super::palette::Palette;
 use super::shapes::{clip_convex, inflate, key_seed, moved, noise, turned};
@@ -24,8 +24,11 @@ const CARD: f32 = 58.0;
 const MID: [f32; 2] = [28.0, 27.5];
 /// How far down and right its shadow falls.
 const SHADOW: f32 = 3.2;
-/// How wide a shipped icon is drawn: wider than the card's window, so its round corners don't show.
-const ART: f32 = 47.0;
+/// How far a picture goes on under the frame: more than the half pixel its image may be moved by to start on a whole one.
+const UNDER_FRAME: f32 = 0.6;
+/// How wide an icon's drawing is: a little more than the window, 38 high, and what's under the frame, so none of its
+/// edges show.
+const ART: f32 = 39.8;
 /// Pixels a point: what a card has at the largest zoom, 200%, on a 2x display.
 const FINE: f32 = 4.0;
 
@@ -159,21 +162,24 @@ impl Card {
         if dark { [-x * along - y * off, -y * along + x * off] } else { [x * along + y * off, y * along - x * off] }
     }
 
-    /// The black in the window: what shows where a picture is see-through, or isn't read yet. A little inside it, so no dark
-    /// line shows round a picture.
-    fn ground(&self) -> Pts {
-        inflate(&self.window, -0.4 * self.k)
+    /// The window and a little past it, which the frame covers: a picture fills this, so the frame's edge is what cuts it
+    /// off, and none of it lies on the paper, whichever pixel its image starts on.
+    fn behind(&self) -> Pts {
+        inflate(&self.window, UNDER_FRAME * self.k)
     }
 
-    /// Under the pictures: the shadow and the paper, whole.
+    /// Under the pictures: the shadow, and the black that shows where a picture is see-through, or isn't read yet.
     fn under(&self, pal: Palette) -> Shape {
-        self.under_with(pal, &self.ground(), pal.black, Shape::new())
+        Shape::new().fill(self.shadow(&self.paper), pal.black).fill(self.behind(), pal.black)
     }
 
-    /// The shadow and the paper, with `window` filled `inside`.
-    fn under_with(&self, pal: Palette, window: &[[f32; 2]], inside: Color, shape: Shape) -> Shape {
-        let shadow = moved(&self.paper, SHADOW * self.k, SHADOW * self.k);
-        shape.fill(shadow, pal.black).fill(self.paper.clone(), pal.paper).fill(window.to_vec(), inside)
+    /// Over the pictures: the paper round the window.
+    fn over(&self, pal: Palette) -> Shape {
+        framed(pal, &self.paper, &self.window, Shape::new())
+    }
+
+    fn shadow(&self, paper: &[[f32; 2]]) -> Pts {
+        moved(paper, SHADOW * self.k, SHADOW * self.k)
     }
 
     /// The same of the two halves, `open` of the way apart.
@@ -184,25 +190,24 @@ impl Card {
                 moved(&self.half(&pts, dark), x, y)
             })
         };
-        let papers = halves(self.paper.clone());
-        let shape = papers.iter().fold(shape, |shape, half| shape.fill(moved(half, SHADOW * self.k, SHADOW * self.k), pal.black));
-        let shape = papers.into_iter().fold(shape, |shape, half| shape.fill(half, pal.paper));
-        halves(self.ground()).into_iter().fold(shape, |shape, half| shape.fill(half, pal.black))
+        let shape = halves(self.paper.clone()).iter().fold(shape, |shape, half| shape.fill(self.shadow(half), pal.black));
+        halves(self.behind()).into_iter().fold(shape, |shape, half| shape.fill(half, pal.black))
     }
 
-    /// Over the pictures: the halves' white edges along the cut.
-    fn edges(&self, pal: Palette, open: f32, shape: Shape) -> Shape {
-        let open = open.max(0.0);
-        // A little past the window, so none of the picture shows at the edge's ends.
-        let window = inflate(&self.window, 0.8 * self.k);
+    /// Each half's paper, its white edge along the cut with it.
+    fn over_halves(&self, pal: Palette, open: f32, shape: Shape) -> Shape {
         [false, true].into_iter().fold(shape, |shape, dark| {
-            let edge = clip_convex(&window, &self.beside(dark, -0.2 * open, EDGE * open * self.k));
             let [x, y] = self.moved_by(dark, open);
-            if edge.len() < 3 { shape } else { shape.fill(moved(&edge, x, y), pal.paper) }
+            let window = clip_convex(&self.window, &self.beside(dark, EDGE * open.max(0.0) * self.k, 200.0));
+            framed(pal, &moved(&self.half(&self.paper, dark), x, y), &moved(&window, x, y), shape)
         })
     }
 }
 
+/// `paper` with `window` cut out of it.
+fn framed(pal: Palette, paper: &[[f32; 2]], window: &[[f32; 2]], shape: Shape) -> Shape {
+    shape.fill_path_with(&Path::new().polygon(paper).polygon(window), FillRule::EvenOdd, pal.paper)
+}
 // ------------------------------------------------------------------ a color
 
 /// A color's card against a list's: its window is about as big as Phantom's swatch.
@@ -337,7 +342,7 @@ fn pair(pal: Palette, ui: &Ui, d: &PictureData, card: &Card, arts: [Art; 2]) -> 
         .child(shape(Card::under_halves))
         .children(half(false))
         .children(half(true))
-        .child(shape(Card::edges))
+        .child(shape(Card::over_halves))
         .children(joined)
 }
 
@@ -348,65 +353,100 @@ fn offset(cut: El, [x, y]: [f32; 2], open: f32) -> El {
 /// A card in one piece, of one icon or of a pair's two.
 fn whole(pal: Palette, ui: &Ui, key: &str, card: &Card, arts: &[Art]) -> El {
     let side = CARD * card.k;
-    el().size(side, side).child(over(canvas(card.under(pal)), card)).children(cutting(ui, key, card, arts, None))
+    let picture = cutting(ui, key, card, arts, None);
+    el().size(side, side).child(over(canvas(card.under(pal)), card)).children(picture).child(over(canvas(card.over(pal)), card))
 }
 
 // ------------------------------------------------------------------ the pictures
 
-/// A picture cut out of its icon, or a pair's two, and what it was cut from.
+/// A picture cut out of its icon, or a pair's two, and the ones it's cut from next.
 #[derive(Default)]
-struct Cutting(Option<Cut>);
+struct Cutting {
+    cut: Option<Cut>,
+    /// Being read or rendered. No other starts meanwhile, so a color being dragged doesn't pile them up.
+    coming: Option<Vec<Picture>>,
+}
 
 struct Cut {
-    /// The icons' pixels, by their signatures.
+    /// The icons, by their signatures.
     of: Vec<(u64, u64)>,
     card: Card,
-    drawn: El,
+    drawn: Option<El>,
+    /// Kept while it shows, so a pair's halves are cut from what the whole one was, with nothing rendered again.
+    _from: Vec<Picture>,
+}
+
+/// What an icon's picture is cut from: its drawing, or a person's own image.
+struct Picture {
+    image: Image,
+    /// A drawing's number, and what its pixels are in.
+    drawing: Option<(u64, ColorGamut)>,
+}
+
+impl Picture {
+    fn of(art: &Art) -> Option<Picture> {
+        match art.drawing {
+            Some(drawing) => Some(Picture { image: drawing.image(), drawing: Some((drawing.id(), drawing.gamut())) }),
+            None => art.image.map(|image| Picture { image: image.clone(), drawing: None }),
+        }
+    }
+
+    fn signature(&self) -> (u64, u64) {
+        self.drawing.map_or_else(|| self.image.pixels().signature(), |(id, _)| (id, 0))
+    }
 }
 
 /// The picture of `arts` in `card`, or only the half on one side of the cut. Cut once, and again only for another
-/// icon: a build with nothing new makes no pixels. None until every icon is read.
+/// icon: a build with nothing new makes no pixels. None until every icon is read; one in new colors is what it was until
+/// they're rendered.
 fn cutting(ui: &Ui, key: &str, card: &Card, arts: &[Art], half: Option<bool>) -> Option<El> {
-    let images: Option<Vec<_>> = arts.iter().map(|art| art.image).collect();
-    let images = images?;
-    if images.iter().any(|image| !image.is_ready()) {
-        // Drawn again until it is: a matter of milliseconds.
-        ui.clock();
-        return None;
-    }
-    let of: Vec<_> = images.iter().map(|image| image.pixels().signature()).collect();
+    let of = arts.iter().map(|art| art.drawing.map(|d| (d.id(), 0)).or_else(|| art.image.map(|i| i.pixels().signature())));
+    let of = of.collect::<Option<Vec<_>>>()?;
     let kept = ui.local::<Cutting>(&format!("{key}\u{0}cutting"));
     let mut kept = kept.borrow_mut();
-    if let Some(cut) = kept.0.as_ref().filter(|cut| cut.of == of && cut.card == *card) {
-        return Some(cut.drawn.clone());
+    let is_new = |cut: &Option<Cut>| cut.as_ref().is_none_or(|cut| cut.of != of || cut.card != *card);
+    if is_new(&kept.cut) {
+        if kept.coming.is_none() {
+            kept.coming = arts.iter().map(Picture::of).collect();
+        }
+        if let Some(from) = kept.coming.take_if(|coming| coming.iter().all(|picture| picture.image.is_ready())) {
+            let sources: Option<Vec<_>> = from.iter().map(Source::read).collect();
+            let drawn = sources.map(|sources| cut_out(card, &sources, half));
+            kept.cut = Some(Cut { of: from.iter().map(Picture::signature).collect(), card: card.clone(), drawn, _from: from });
+        }
+        if is_new(&kept.cut) {
+            // Drawn again until it is: a matter of milliseconds.
+            ui.clock();
+        }
     }
-    let sources: Option<Vec<_>> = images.iter().zip(arts).map(|(image, art)| Source::read(image, art.added)).collect();
-    let drawn = cut_out(card, &sources?, half);
-    kept.0 = Some(Cut { of, card: card.clone(), drawn: drawn.clone() });
-    Some(drawn)
+    kept.cut.as_ref().filter(|cut| cut.card == *card).and_then(|cut| cut.drawn.clone())
 }
-
 /// An icon's pixels, straight alpha.
 struct Source {
     w: usize,
     h: usize,
     rgba: Vec<u8>,
-    gamut: rune::ColorGamut,
+    gamut: ColorGamut,
     added: bool,
 }
 
 impl Source {
-    fn read(image: &rune::Image, added: bool) -> Option<Source> {
+    fn read(Picture { image, drawing }: &Picture) -> Option<Source> {
         // An icon drawn in Display P3 has its pixels set, not decoded.
         let pixels = image.pixels();
         let set = pixels.with_rgba(|w, h, rgba| (w, h, rgba.to_vec(), pixels.gamut()));
         let decoded = || image.with_mip(0, |w, h, mip| (w, h, straight(mip), image.gamut()));
         let (w, h, rgba, gamut) = set.or_else(decoded)?;
-        (w > 0 && h > 0).then_some(Source { w: w as usize, h: h as usize, rgba, gamut, added })
+        (w > 0 && h > 0).then_some(Source {
+            w: w as usize,
+            h: h as usize,
+            rgba,
+            gamut: drawing.map_or(gamut, |(_, gamut)| gamut),
+            added: drawing.is_none(),
+        })
     }
 
-    /// Points a pixel. A shipped icon fills the window with its round corners outside it; an image a person added is
-    /// all inside it.
+    /// Points a pixel. A drawing fills the window, to a little past it; an image a person added is all inside it.
     fn scale(&self) -> f32 {
         let (w, h) = (self.w as f32, self.h as f32);
         if self.added { (34.0 / w).min(37.0 / h) } else { ART / w.max(h) }
@@ -465,11 +505,11 @@ thread_local! {
     pub static CUTS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
-/// `sources` cut to the card's window and turned with it, as an image in the card's box.
+/// `sources` cut to the card's window, to a little under its frame, and turned with it, as an image in the card's box.
 fn cut_out(card: &Card, sources: &[Source], half: Option<bool>) -> El {
     #[cfg(any(test, feature = "harness"))]
     CUTS.with(|cuts| cuts.set(cuts.get() + 1));
-    let window = half.map_or_else(|| card.window.clone(), |dark| card.half(&card.window, dark));
+    let window = half.map_or_else(|| card.behind(), |dark| card.half(&card.behind(), dark));
     let ends = |i: usize| window.iter().fold((f32::MAX, f32::MIN), |(lo, hi), p| (lo.min(p[i]), hi.max(p[i])));
     let ((x0, x1), (y0, y1)) = (ends(0), ends(1));
     let (x0, y0, x1, y1) = (x0.floor() - 1.0, y0.floor() - 1.0, x1.ceil() + 1.0, y1.ceil() + 1.0);
@@ -557,7 +597,8 @@ fn vacant(pal: Palette, ui: &Ui, d: &PictureData, card: &Card) -> El {
 /// The frame alone, the sheet and the frame's own shadow showing through it, and the plus, `open` of its quarter turn.
 fn empty(pal: Palette, card: &Card, open: f32, shape: Shape) -> Shape {
     let through = clip_convex(&card.window, &moved(&card.window, SHADOW, SHADOW));
-    let shape = card.under_with(pal, &card.window, pal.black, shape).fill(through, pal.surface);
+    let shape = shape.fill(card.shadow(&card.paper), pal.black).fill(card.paper.clone(), pal.paper).fill(card.window.clone(), pal.black);
+    let shape = shape.fill(through, pal.surface);
     let k = (25.0 + 4.0 * open) / 24.0;
     let bars = PLUS.map(|bar| {
         let bar = bar.map(|[x, y]| [card.mid[0] + (x - 12.0) * k, card.mid[1] + (y - 12.0) * k]);
@@ -591,6 +632,24 @@ mod tests {
                 let corners =
                     turned(&[[-x, -y], [x, -y], [x, y], [-x, y]].map(|[x, y]| [MID[0] + x, MID[1] + y]), card.angle, MID[0], MID[1]);
                 assert!(corners.iter().all(|p| inside(&inflate(&card.window, 0.02), *p)), "{w} by {h}: {corners:?} in {:?}", card.window);
+            }
+        }
+    }
+
+    /// A picture goes on under its frame by more than its image may be moved to start on a whole pixel, on every side of the
+    /// window, and never out from under the paper: whole, or a pair's half.
+    #[test]
+    fn a_picture_ends_under_its_frame() {
+        // Half a pixel on a 1x screen at 100%.
+        const MOVED: f32 = 0.5;
+        for card in cards() {
+            let behind = card.behind();
+            assert!(inflate(&card.window, MOVED).iter().all(|p| inside(&behind, *p)), "{behind:?} round {:?}", card.window);
+            assert!(inflate(&behind, MOVED).iter().all(|p| inside(&card.paper, *p)), "{behind:?} in {:?}", card.paper);
+            for dark in [false, true] {
+                // The cut has an edge of its own.
+                let (half, paper) = (card.half(&behind, dark), card.half(&card.paper, dark));
+                assert!(half.iter().all(|p| inside(&inflate(&paper, 0.02), *p)), "{half:?} in {paper:?}");
             }
         }
     }
