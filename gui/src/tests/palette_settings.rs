@@ -6,7 +6,7 @@
 use rune::{Key, KeyEvent, Mods};
 
 use super::*;
-use crate::model::palette::{Group, Kind, Place, SettingRef, name_score};
+use crate::model::palette::{Group, Kind, Place, SettingRef, name_score, row_key};
 use crate::model::settings::{Side, Tab};
 use crate::style::setting::Value;
 use crate::style::theme::Appearance;
@@ -475,4 +475,30 @@ fn a_sheet_over_settings_opens_in_the_place_of_the_one_open() {
     let sheet = d.settings.state.sheet.as_ref().expect("Settings is open");
     assert!(sheet.edit().is_some(), "the Look's sheet is open");
     assert!(sheet.icons().is_none(), "in the App icon's place");
+}
+
+/// A saved theme's name too long for the palette is cut in the middle, its ◐ ☀ ☾ kept, and whole on hover; a row
+/// that fits says nothing on hover (#1706).
+#[test]
+fn a_long_theme_name_is_cut_in_the_middle_and_whole_on_hover() {
+    const LONG: &str = "Evening in the old library, warm paper and brass, the one with the softer contrast for reading late at night";
+    let mut d = desk_with_palette();
+    let themes = [LONG, "Soft"].map(|name| SavedTheme { name: Name::parse(name).expect("a name"), theme: Theme::fresh() });
+    d.settings.state.saved = Saved::new(themes.to_vec(), |_: &[SavedTheme]| {});
+    d.settle();
+    search(&mut d, "themes");
+    press(&mut d, Key::Enter);
+    for (row, name, cut) in [(0, format!("{LONG} ◐"), true), (3, "Soft ◐".to_owned(), false)] {
+        let at = format!("{}/label", row_key(row));
+        let elements = d.main.elements();
+        let label = elements.iter().find(|e| !e.exiting && e.path.ends_with(&at)).unwrap_or_else(|| panic!("no {at}"));
+        let shown = d.main.element_details(&label.path).and_then(|d| d.displayed_text().map(str::to_owned)).expect("drawn");
+        if cut {
+            let (start, end) = shown.split_once('…').unwrap_or_else(|| panic!("no … in {shown:?}"));
+            assert!(!start.is_empty() && name.starts_with(start), "its start: {shown:?}");
+            assert!(end.contains("night"), "its end: {shown:?}");
+        }
+        let (rect, whole) = (label.rect, cut.then_some(name));
+        assert_eq!(hovered(&mut d.main, rect), whole, "{shown:?}");
+    }
 }

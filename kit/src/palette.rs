@@ -10,7 +10,7 @@ use rune::{BoolHandler, El, TextStyle, Transition, Tx, TxHandler, col, el, icon,
 use super::float::{At, Close, Dismiss, Float, Floating};
 use super::ground::marked;
 use super::hover_tip::KeyLine;
-use super::text::{Cut, Role, Text};
+use super::text::{Cut, Role, Text, tip};
 use super::{Backing, Ground, Icon, Shape, Ui};
 
 /// One command as the palette lists it.
@@ -35,7 +35,7 @@ pub struct PaletteRow {
 /// The narrowest the panel is, however short its commands: it's placed so that, at this width, it's
 /// centred in the window, and it keeps its left edge as it widens, so only its right edge moves.
 const MIN_WIDTH: f32 = 440.0;
-/// The widest it grows to, for a long name; a longer label is cut.
+/// The widest it grows to, for a long name; a longer label is cut in its middle.
 const MAX_WIDTH: f32 = 720.0;
 /// How many rows the list shows before it scrolls: the panel's height is capped here, not at a
 /// share of the window.
@@ -189,7 +189,7 @@ impl Ui {
                         .pt(pad.top + over)
                         .pb(pad.bottom)
                         .center_y()
-                        .child(self.text(Role::Heading, &heading).cut(Cut::Middle).build().grow(1.0).shrink()),
+                        .child(self.text(Role::Heading, &heading).cut(Cut::Middle).whole_on_hover().build().grow(1.0).shrink()),
                 );
             }
             let pick = on_pick.clone();
@@ -213,7 +213,7 @@ impl Ui {
                         // An empty slot the icon's size.
                         None => el().w(ui.spacing.palette_icon).h(ui.spacing.palette_icon),
                     })
-                    .child(ui.signed(&r.label, label.font(), label.ink()).key("label").truncate().shrink());
+                    .child(tip(ui.signed(&r.label, label.font(), label.ink()).truncate_middle(), &r.label, &r.label).key("label").shrink());
                 // What's left of the row is the place, which gives way first; the value and the key
                 // keep their width.
                 item = item.child(match r.place {

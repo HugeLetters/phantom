@@ -41,6 +41,8 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   and any text that can be long (a torrent, folder, theme or icon name), is one line: cut with "…" in
   its middle when it doesn't fit, its whole text in a tooltip while it's cut. A path is cut by
   segments (next rule) and drawn by `paths::path`; any other text keeps both ends (`Ui::text` with `Cut::Middle`).
+  **One exception** (the user, 2026-12-26, [#1012](https://github.com/HugeLetters/phantom/issues/1012)): a torrent's
+  name in the torrent list is cut at its end, in every theme, still whole on hover while it's cut.
   It wraps only where wrapping clearly reads better (a sentence, a note). A fixed word (a column title,
   a button) is never cut: its place is made wide enough. No column, as laid out or
   dragged, is narrower than its title, its sort mark and its padding, all inside it (`Ui::titled`;
