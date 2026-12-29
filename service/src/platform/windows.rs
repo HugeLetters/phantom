@@ -40,6 +40,19 @@ pub fn drive(_path: &Path) -> Option<Drive> {
     None
 }
 
+/// Told of none.
+pub(super) struct MountEvents(Infallible);
+
+impl MountEvents {
+    pub(super) fn new() -> io::Result<Self> {
+        Err(unsupported("word of mounts"))
+    }
+
+    pub(super) fn wait(&mut self) -> io::Result<()> {
+        match self.0 {}
+    }
+}
+
 pub fn fs_kind(_path: &Path) -> Option<String> {
     None
 }

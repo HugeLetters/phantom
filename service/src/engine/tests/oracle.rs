@@ -764,6 +764,8 @@ struct World {
     _ends: tokio::sync::watch::Sender<()>,
     /// Whether the drive watch's news lies ([`Step::Lies`]), and how often it said that a folder that was away is there.
     lies: Option<Arc<AtomicU64>>,
+    /// Moves as something is mounted or unmounted, as far as the engine is told.
+    mounts: tokio::sync::watch::Sender<()>,
     id: Option<u64>,
     /// Where the torrent's folder is, or last was: in `downloads` as it's there.
     folder: PathBuf,
@@ -844,6 +846,7 @@ impl World {
             open,
             _ends: ends,
             lies: None,
+            mounts: Default::default(),
             id: None,
             folder: dir.join("downloads/pack"),
             away: false,
@@ -935,7 +938,9 @@ impl World {
         use super::super::files::At;
         let factory =
             super::super::files::Factory::default().with_gate(At::Read, self.gate.clone()).with_gate(At::Made, self.making.clone());
-        self.engine = Some(Engine::start_with(config, add_into, factory, super::super::Probes::real()).await.unwrap());
+        // No event of a mount, the drives' own included, unless they're told lies: then false ones, all the time.
+        let probes = super::super::Probes { mounts: Some(self.mounts.subscribe()), ..super::super::Probes::real() };
+        self.engine = Some(Engine::start_with(config, add_into, factory, probes).await.unwrap());
         self.lie();
     }
 
@@ -944,9 +949,10 @@ impl World {
         let Some(back) = self.lies.clone() else { return };
         let home = self.dir().canonicalize().unwrap();
         let folders = [home.join("downloads"), home.join("elsewhere")].map(|at| AbsolutePath::new(at).unwrap());
-        let engine = self.engine().actor.downgrade();
+        let (engine, mounts) = (self.engine().actor.downgrade(), self.mounts.clone());
         tokio::spawn(async move {
             for n in 0usize.. {
+                mounts.send_replace(());
                 let folder = folders[n % 2].clone();
                 let unavailable = match n / 2 % 4 {
                     0 | 2 => None,

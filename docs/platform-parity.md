@@ -63,6 +63,7 @@ works there.
 | The bundle is the menu entry, the icon and the open handlers; the system hands links and files over as events | The app writes its own `.desktop` and icon, which lists it for magnet links and .torrent files without making it their default; Rune delivers a launch's arguments, not events, so `launch_args` rewrites a magnet or path for it | #506, PR #546, `gui/src/platform/launch_args.rs` |
 | The menu bar, at the top of the screen | The band's main menu (☰), the same menus as submenus; Settings… and Quit at its end | `gui/src/views/main_menu.rs` |
 | Traffic lights at the band's left | GNOME's window buttons where its `button-layout` puts them, in its order; the ☰ at the other end | `gui/src/platform/band.rs` |
+| Word of anything mounted or unmounted: a kernel queue's `EVFILT_FS` | Waiting on `/proc/self/mountinfo` | `platform::mounts` |
 | A volume's name and free space from Finder | The mount's name and `statvfs`'s free space | `platform::disk` (`Disk`) |
 | Names compared Unicode-composed (NFC), `F_FULLFSYNC` | Names as they are, `fsync` | `platform::Names` and the GUI's `platform::names`, `platform::full_fsync` |
 | One process per bundle, by macOS | One per app id on the session bus, by Rune | `platform::instance::claim` |

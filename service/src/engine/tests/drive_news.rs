@@ -106,3 +106,37 @@ async fn news_that_a_drive_is_back_starts_nothing_by_itself() {
     assert_eq!(std::fs::read(&paths[0]).unwrap(), vec![7; length], "the person's");
     engine.stop().await;
 }
+
+/// The system tells of a real drive ejected and back: the watch says so with its next poll hours away.
+// macOS only: the disk is an image `hdiutil` makes.
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_drives_eject_and_return_are_told_of_by_the_systems_events() {
+    let dir = temp();
+    let Some(disk) = SmallDisk::new(dir.path()) else { return };
+    let films = AbsolutePath::new(disk.mount.join("films")).unwrap();
+    std::fs::create_dir(&films).unwrap();
+    let (tells, mut told) = tokio::sync::mpsc::unbounded_channel();
+    let mounts = crate::platform::mounts().expect("the system tells");
+    let watch = super::super::drive_watch::DriveWatch::start(HOUR, Some(mounts), move |news| tells.send(news).is_ok());
+    watch.want(BTreeSet::from([films.clone()]));
+    let mut says = async |there: bool| {
+        let news = async { while told.recv().await.expect("it watches").unavailable.is_none() != there {} };
+        tokio::time::timeout(Duration::from_secs(20), news).await.unwrap_or_else(|_| panic!("never told, there: {there}"));
+    };
+    says(true).await;
+    for _ in 0..2 {
+        if disk.eject().is_none() {
+            return;
+        }
+        let gone = std::time::Instant::now();
+        says(false).await;
+        eprintln!("told {:?} after the eject", gone.elapsed());
+        if disk.back().is_none() {
+            return;
+        }
+        let back = std::time::Instant::now();
+        says(true).await;
+        eprintln!("told {:?} after its return", back.elapsed());
+    }
+}
