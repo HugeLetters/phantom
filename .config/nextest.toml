@@ -36,7 +36,7 @@ cpu = { max-threads = "num-cpus" }
 disk-image = { max-threads = 1 }
 
 [[profile.default.overrides]]
-filter = 'package(gui) or package(kit)'
+filter = 'package(gui) or package(kit) or package(thieves)'
 test-group = 'cpu'
 
 [[profile.default.overrides]]

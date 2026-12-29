@@ -6,16 +6,16 @@
 //! Drawn from amounts that spring toward the tone ([ADR 0010]), so any state follows any other midway. At rest it
 //! asks for no frame.
 //!
-//! [ADR 0010]: ../../../docs/adr/0010-component-state-as-eased-amounts.md
+//! [ADR 0010]: ../../../../docs/adr/0010-component-state-as-eased-amounts.md
 
 use std::rc::Rc;
 
 use rune::{El, Path, Shape, canvas, el};
 
-use super::thieves::palette::{black, red, sign_yellow, white};
-use super::thieves::shapes::{circle, clip_convex, inflate, moved, turned};
-use super::thieves::warning_parts;
 use kit::{Glide, Moves, Spring, StatusData, StatusDot, Tone, Ui};
+use thieves::palette::{black, red, sign_yellow, white};
+use thieves::shapes::{circle, clip_convex, inflate, moved, turned};
+use thieves::warning_parts;
 
 /// The box it's drawn in, square. The star in its hand reaches a little past it.
 const SIZE: f32 = 30.0;

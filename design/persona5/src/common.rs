@@ -84,7 +84,7 @@ pub fn cyan() -> Color {
 
 // ------------------------------------------------------------------ fonts
 
-// Phantom Thieves is set in the three faces the app bundles (gui/src/style/thieves/fonts, the
+// Phantom Thieves is set in the three faces the app bundles (thieves/src/fonts, the
 // same name lists as its fonts.rs), so it looks the same on every system. Each is one weight.
 /// The serif: Besley Black.
 pub const SERIF: &str = "Besley, Besley Black, Superclarendon, DejaVu Serif";

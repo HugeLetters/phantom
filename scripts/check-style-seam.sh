@@ -3,9 +3,11 @@
 # draws with the kit and Rune alone, so that a style can be a package another app uses, as the kit is one.
 # Non-test code only:
 #
-#   a style (gui/src/style/<name>/, and standin.rs) may use std, rune, rune_kit, kit and its own modules.
-#   Refused: any other crate or module of gui, another style's name (Phantom's too), and SCRIM, CHIP,
-#   ROW_PIC, window_layout.
+#   a style (gui/src/style/<name>/, standin.rs, and the crate thieves/) may use std, rune, rune_kit, kit and
+#   its own modules. Refused: any other crate or module of gui, another style's name (Phantom's too), and
+#   SCRIM, CHIP, ROW_PIC, window_layout. gui/src/style/thieves/ is no style but the app's adapter for the
+#   crate, and isn't looked at.
+#   thieves/ depends on kit, rune and rune-kit alone (itself, for its tests).
 #   kit/ names no style, inside an identifier neither (phantom_dialog), and depends on no crate of this
 #   workspace. With that, the compiler sees to the rest.
 #
@@ -21,8 +23,10 @@ python3 -I - <<'PY'
 import os, re, subprocess, sys
 
 STYLE_ITEMS = {"SCRIM", "CHIP", "ROW_PIC", "window_layout"}
-# Every folder of gui/src/style/ is a style but this, the App icon's.
-NOT_A_STYLE = "icon"
+# Every folder of gui/src/style/ is a style but these: the App icon's, and the adapter of a style in its own crate.
+NOT_A_STYLE = {"icon", "thieves"}
+# The styles that are crates of their own, each in a folder of its name.
+CRATES = ["thieves"]
 STYLE_NAME = re.compile(r"(?:^|_)(phantom|thieves|stand_?in)(?=_|$)")
 
 LEX = re.compile(
@@ -177,9 +181,12 @@ def refused(path, crates):
     parts = path.split("/src/", 1)[1][: -len(".rs")].split("/")
     if parts[-1] == "mod":
         parts.pop()
-    if path.startswith("kit/"):
+    top = path.split("/", 1)[0]
+    if top == "kit":
         own = None
-    elif parts[0] == "style" and len(parts) > 1 and (os.path.isdir("gui/src/style/" + parts[1]) or parts[1] == "standin") and parts[1] != NOT_A_STYLE:
+    elif top in CRATES:
+        own = top
+    elif parts[0] == "style" and len(parts) > 1 and (os.path.isdir("gui/src/style/" + parts[1]) or parts[1] == "standin") and parts[1] not in NOT_A_STYLE:
         own = parts[1].replace("_", "")
     else:
         return []
@@ -198,6 +205,9 @@ def refused(path, crates):
         if segs[0] in crates and (used or len(segs) > 1):
             hits.add((segs[0], line))
             continue
+        # A crate's own modules are all its own.
+        if top in CRATES:
+            continue
         if segs[0] == "crate":
             full = segs[1:]
         elif segs[0] in ("self", "super"):
@@ -215,12 +225,16 @@ def refused(path, crates):
     return hits
 
 
-crates = dependencies("gui/Cargo.toml") - {"rune", "rune_kit", "kit"}
+crates = dependencies("gui/Cargo.toml") | {"gui"}
+crates -= {"rune", "rune_kit", "kit", *CRATES}
 found = {}
 ours = set(re.findall(r'"(\w+)"', re.search(r"^members = \[(.*?)\]", open("Cargo.toml", encoding="utf-8").read(), re.M | re.S).group(1)))
 for name in dependencies("kit/Cargo.toml") & ours:
     found["kit/Cargo.toml", name] = {1}
-listed = ["git", "ls-files", "--cached", "--others", "--exclude-standard", "gui/src/style/*.rs", "kit/src/*.rs"]
+for crate in CRATES:
+    for name in dependencies(crate + "/Cargo.toml") - {"rune", "rune_kit", "kit"}:
+        found[crate + "/Cargo.toml", name] = {1}
+listed = ["git", "ls-files", "--cached", "--others", "--exclude-standard", "gui/src/style/*.rs", "kit/src/*.rs", *[c + "/src/*.rs" for c in CRATES]]
 for path in subprocess.check_output(listed, text=True).split():
     name = path.rsplit("/", 1)[-1]
     if name == "tests.rs" or name.endswith("_tests.rs") or "/tests/" in path or not os.path.exists(path):

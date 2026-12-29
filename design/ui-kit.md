@@ -532,7 +532,7 @@ dialog and popover renders draw Cancel and Show in Files as full slabs.
 ### The kit knows nothing of Phantom
 
 Decided (the user, 2026-12-27, [#1552](https://github.com/HugeLetters/phantom/issues/1552)): the kit
-is a package of its own, the workspace's crate [`kit`](../kit/src/lib.rs), and Phantom Thieves becomes another on
+is a package of its own, the workspace's crate [`kit`](../kit/src/lib.rs), and Phantom Thieves is another, `thieves`, on
 top, so that an app other than Phantom can use them. So the kit must not know Phantom: none of its crates, screens, paths or sentences, and no
 style's name. What it needs, Phantom hands in as plain data: a tooltip's words short and whole (`Said`), a notice's line as
 an element, and, as a window is set up, how to tell whether the app is in front and how the system is powered

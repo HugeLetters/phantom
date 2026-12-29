@@ -403,7 +403,7 @@ as the list would number the outer element.
 `Fn(&Ui, &EitherData, &EitherWiring) -> El`, and how wide it is with given words
 ([`EitherSlot`](../../kit/src/either.rs)). It's for a style that draws both values as one control:
 Phantom Thieves draws them as its switch, by the user's decision (desk `a8162383`), the two
-being one part with their own words ([`two_words.rs`](../../gui/src/style/thieves/two_words.rs)).
+being one part with their own words ([`two_words.rs`](../../thieves/src/two_words.rs)).
 
 - **The slot is optional.** With none along the chain, the choice is the segments above. Phantom fills
   none, so its own look has one path for two values and for five.

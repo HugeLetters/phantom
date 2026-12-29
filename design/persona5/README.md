@@ -85,7 +85,7 @@ are. `motion` and `noise` read the sketch's state (`S`) for time, pointer and se
   a texture per session from a random seed, and drift it. Nebulae that truly morph need a GPU
   shader through Rune's effect slots (`El::effect`), evaluated per pixel each frame.
 - **Fonts:** Phantom Thieves is set in the three faces the app bundles
-  (`gui/src/style/thieves/fonts`); off the Mac, put them in `P5_FONT_DIR`. Jose's shop's face is a
+  (`thieves/src/fonts`); off the Mac, put them in `P5_FONT_DIR`. Jose's shop's face is a
   macOS system font, named rather than bundled. Rune doesn't look
   system fonts up by name, and a face it hasn't loaded silently falls back to Inter. `main.rs`
   reads the files from `/System/Library/Fonts` at start, and a theme needs the same. No fan-made

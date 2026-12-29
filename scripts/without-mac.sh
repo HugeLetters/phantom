@@ -5,7 +5,7 @@
 # (.github/workflows/ci.yml, "Mac scope"). It may if it touches only the interface or docs
 # (scripts/ci-scope.sh), whose tests the Linux job runs too, and nothing made for the Mac:
 #   gui/src/platform/ and gui/tests/ (the AppKit and opening-files tests)
-#   a file of gui or kit with code only the Mac compiles, before the PR or after it (test files may)
+#   a file of gui, kit or thieves with code only the Mac compiles, before the PR or after it (test files may)
 # Exits 0 if so. Otherwise prints why and exits 1.
 set -euo pipefail
 
@@ -25,7 +25,7 @@ while IFS= read -r path; do
 		exit 1
 		;;
 	gui/src/*/tests/* | gui/src/tests/* | gui/src/*tests.rs) ;;
-	gui/*.rs | kit/*.rs)
+	gui/*.rs | kit/*.rs | thieves/*.rs)
 		for rev in "$base" "$head"; do
 			# Read whole: `grep -q` on a pipe would stop `git show` early, which pipefail takes for no match.
 			text=$(git show "$rev:$path" 2>/dev/null) || continue

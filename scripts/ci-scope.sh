@@ -3,7 +3,7 @@
 #
 # Which tests a PR's changed files can break, for CI (.github/actions/ci-scope):
 #   none   only docs/ and *.md: no test reads them
-#   gui    only gui/, kit/ and design/, docs with them or not: no other crate depends on gui or kit, or reads any
+#   gui    only gui/, kit/, thieves/ and design/, docs with them or not: no other crate depends on gui, kit or thieves, or reads any
 #   all    anything else, a manifest included: its features reach other crates' dependencies
 set -euo pipefail
 
@@ -12,7 +12,7 @@ while IFS= read -r path; do
     case $path in
     */Cargo.toml) scope=all ;;
     *.md | docs/*) [[ -n $scope ]] || scope=none ;;
-    gui/* | kit/* | design/*) [[ $scope == all ]] || scope=gui ;;
+    gui/* | kit/* | thieves/* | design/*) [[ $scope == all ]] || scope=gui ;;
     *) scope=all ;;
     esac
 done

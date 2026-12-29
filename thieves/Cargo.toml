@@ -1,0 +1,21 @@
+[package]
+name = "thieves"
+version.workspace = true
+edition.workspace = true
+
+# Persona 5: Phantom Thieves, a whole style (#1552). It draws with the kit and Rune and knows nothing of Phantom: none
+# of its other crates belongs here.
+[lints]
+workspace = true
+
+[dependencies]
+kit.workspace = true
+rune.workspace = true
+rune-kit.workspace = true
+
+[features]
+# What tests look at, here and in an app's, and a plain grey where they have no shader.
+harness = ["kit/harness"]
+
+[dev-dependencies]
+thieves = { path = ".", features = ["harness"] }
