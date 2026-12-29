@@ -19,12 +19,12 @@ export const ICONS: [string, string, string, number][] = [
   ["sea-of-souls-dark-hour", "Sea of Souls (Dark Hour)", "persona-3-reload", 80],
   ["sea-of-souls", "Sea of Souls", "persona-3-reload", 55],
   ["phantom-thief", "Phantom Thief", "persona-5", 46],
-  ["phantom-thief-alt", "Phantom Thief (Alt)", "persona-5", 82],
-  ["phantom-thief-alt-2", "Phantom Thief (Alt 2)", "persona-5", 87],
+  ["phantom-thief-alt", "Phantom Thief (Dark)", "persona-5", 82],
+  ["phantom-thief-alt-2", "Phantom Thief (Dark 2)", "persona-5", 87],
   ["calling-card", "Calling Card", "persona-5", 51],
   ["calling-card-alt", "Calling Card (Alt)", "persona-5", 50],
   ["calling-card-alt-2", "Calling Card (Alt 2)", "persona-5", 84],
-  ["black-mask", "Black Mask", "persona-5", 85],
+  ["black-mask", "Calling Card (Light)", "persona-5", 85],
 ];
 const DEFAULT = "phantom"; // compiled into the bundle; the only one macOS 26 restyles for dark and tinted
 // designed light/dark pairs as (name, dark, light); the name is the picker's short label for the pair
@@ -32,29 +32,20 @@ export const PAIRS: [string, string, string][] = [
   ["Dark Hour", "dark-hour", "full-moon"],
   ["Memento Mori", "memento-mori-dark-hour", "memento-mori"],
   ["Sea of Souls", "sea-of-souls-dark-hour", "sea-of-souls"],
-  ["Phantom Thief (Alt)", "phantom-thief-alt", "phantom-thief"],
-  ["Phantom Thief (Alt 2)", "phantom-thief-alt-2", "phantom-thief"],
+  ["Phantom Thief", "phantom-thief-alt", "phantom-thief"],
+  ["Phantom Thief (Alt)", "phantom-thief-alt-2", "phantom-thief"],
   ["Calling Card", "calling-card", "black-mask"],
 ];
-// each theme's own icon, used by "Follow theme": one icon, or a (dark, light) pair
-const THEMES: Record<string, string | [string, string]> = {
-  phantom: "phantom",
-  "persona-3-reload": ["dark-hour", "full-moon"],
-  "persona-5": ["calling-card", "black-mask"],
-};
 // iconset file name -> pixel size
 const ICONSET: [string, number][] = [16, 32, 128, 256, 512].flatMap((s) =>
   [1, 2].map((x): [string, number] => [`icon_${s}x${s}${x === 2 ? "@2x" : ""}.png`, s * x]),
 );
-
-const side = (v: string | [string, string]) => (typeof v === "string" ? { icon: v } : { dark: v[0], light: v[1] });
 
 function manifest() {
   return {
     default: DEFAULT,
     icons: ICONS.map(([id, name, theme]) => ({ id, name, theme, file: `${id}.icns` })),
     pairs: PAIRS.map(([name, dark, light]) => ({ name, dark, light })),
-    themes: Object.fromEntries(Object.entries(THEMES).map(([t, v]) => [t, side(v)])),
   };
 }
 

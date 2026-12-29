@@ -51,13 +51,13 @@
     },
     {
       "id": "phantom-thief-alt",
-      "name": "Phantom Thief (Alt)",
+      "name": "Phantom Thief (Dark)",
       "theme": "persona-5",
       "file": "phantom-thief-alt.icns"
     },
     {
       "id": "phantom-thief-alt-2",
-      "name": "Phantom Thief (Alt 2)",
+      "name": "Phantom Thief (Dark 2)",
       "theme": "persona-5",
       "file": "phantom-thief-alt-2.icns"
     },
@@ -81,7 +81,7 @@
     },
     {
       "id": "black-mask",
-      "name": "Black Mask",
+      "name": "Calling Card (Light)",
       "theme": "persona-5",
       "file": "black-mask.icns"
     }
@@ -103,12 +103,12 @@
       "light": "sea-of-souls"
     },
     {
-      "name": "Phantom Thief (Alt)",
+      "name": "Phantom Thief",
       "dark": "phantom-thief-alt",
       "light": "phantom-thief"
     },
     {
-      "name": "Phantom Thief (Alt 2)",
+      "name": "Phantom Thief (Alt)",
       "dark": "phantom-thief-alt-2",
       "light": "phantom-thief"
     },
@@ -117,18 +117,5 @@
       "dark": "calling-card",
       "light": "black-mask"
     }
-  ],
-  "themes": {
-    "phantom": {
-      "icon": "phantom"
-    },
-    "persona-3-reload": {
-      "dark": "dark-hour",
-      "light": "full-moon"
-    },
-    "persona-5": {
-      "dark": "calling-card",
-      "light": "black-mask"
-    }
-  }
+  ]
 }

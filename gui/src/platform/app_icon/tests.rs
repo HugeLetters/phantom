@@ -205,3 +205,16 @@ fn the_linux_scripts_ship_the_icons_beside_the_executables() {
     assert!(install.contains(&format!("\ncp design/icons/app/* \"$stage/{ICONS_BESIDE}/\"\n")));
     assert!(package.contains(&format!("\ncp design/icons/app/* \"$stage/$NAME/{ICONS_BESIDE}/\"\n")));
 }
+
+/// The Persona 5 icons' names in the picker, and its two Phantom Thief pairs: the deep reds' is the plain one.
+#[test]
+fn the_phantom_thief_icons_and_pairs_are_named_as_they_ship() {
+    let m = manifest();
+    let name = |id: &str| m.icon(id).expect("shipped").name.as_str();
+    assert_eq!(
+        ["phantom-thief", "phantom-thief-alt", "phantom-thief-alt-2", "black-mask"].map(name),
+        ["Phantom Thief", "Phantom Thief (Dark)", "Phantom Thief (Dark 2)", "Calling Card (Light)"]
+    );
+    let pairs: Vec<_> = m.pairs().iter().filter(|p| p.light == "phantom-thief").map(|p| (p.name.as_str(), p.dark.as_str())).collect();
+    assert_eq!(pairs, [("Phantom Thief", "phantom-thief-alt"), ("Phantom Thief (Alt)", "phantom-thief-alt-2")]);
+}
