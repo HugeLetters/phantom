@@ -228,6 +228,9 @@ fn a_p3_tiles_preview_is_drawn_as_display_p3() {
     let gamut = |half| icon.image_in("phantom", half).expect("drawn").pixels().gamut();
     assert_eq!(gamut(Appearance::Dark), rune::ColorGamut::DisplayP3, "a P3 tile");
     assert_eq!(gamut(Appearance::Light), rune::ColorGamut::Srgb, "an sRGB tile");
+    let drawing = |half| icon.drawing_in("phantom", half).expect("its drawing");
+    assert_eq!(Appearance::BOTH.map(|half| drawing(half).gamut()), Appearance::BOTH.map(gamut), "and their drawings");
+    assert_eq!(drawing(Appearance::Dark).image().wait().ok(), Some([256, 256]), "a full square");
 }
 
 /// The icons' pictures are decoded at the size the tiles draw them at, at most (a 1024 px picture

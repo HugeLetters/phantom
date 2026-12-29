@@ -1108,7 +1108,7 @@ fn app_icon(icon: &AppIcon, sheet: &SettingsSheet, ui: &Ui, faces: [(rune::Color
 
 /// The icon `id` as `half` shows it, for a picture.
 fn art<'a>(icon: &'a AppIcon, id: &'a str, half: Appearance) -> Art<'a> {
-    Art { image: icon.image_in(id, half), id, added: icon.added.iter().any(|added| added == id) }
+    Art { image: icon.image_in(id, half), id, drawing: icon.drawing_in(id, half) }
 }
 
 /// The faces of the App icon's chips and marks, `(page, text)` of ☀ then ☾: the current theme's

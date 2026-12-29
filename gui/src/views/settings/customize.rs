@@ -98,7 +98,7 @@ fn index(half: Appearance) -> usize {
 
 /// The icon as `half` draws it.
 fn picture(s: &SettingsWindow, icon: &StyleIcon, half: Appearance, ui: &Ui) -> El {
-    let art = Art { image: s.app_icon.image_in(icon.id, half), id: icon.id, added: false };
+    let art = Art { image: s.app_icon.image_in(icon.id, half), id: icon.id, drawing: s.app_icon.drawing_in(icon.id, half) };
     let key = format!("customize-icon-{}-picture", half.key());
     row().py(ui.spacing().s3).child(ui.half_picture(&key, art, half == Appearance::Dark, PREVIEW))
 }

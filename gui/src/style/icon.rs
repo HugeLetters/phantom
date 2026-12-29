@@ -5,6 +5,7 @@
 //! their defaults is the shipped picture, untouched.
 
 pub mod ghost;
+pub mod square;
 
 use std::collections::BTreeMap;
 

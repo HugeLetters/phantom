@@ -8,7 +8,7 @@
 
 use std::rc::Rc;
 
-use rune::{Color, El, Image};
+use rune::{Color, ColorGamut, El, Image};
 
 use super::Ui;
 use super::sheet::ROW_PIC;
@@ -16,17 +16,28 @@ use super::sheet::ROW_PIC;
 /// Draws a picture from its data ([`PictureData`]).
 pub type Picture = Rc<dyn Fn(&Ui, &PictureData) -> El>;
 
+/// An icon's drawing itself, without the form a system gives an icon: a full square, its colors to every edge. It's
+/// rendered when a style asks, so one that shows icons as the system does costs nothing.
+pub trait Drawing {
+    /// Another drawing, or the same in other colors, has another.
+    fn id(&self) -> u64;
+    /// It, 256 pixels square, rendered off the main thread. Two that ask while either keeps it share one.
+    fn image(&self) -> Image;
+    /// What its pixels are in, whatever the image says.
+    fn gamut(&self) -> ColorGamut;
+}
+
 /// One icon's image.
 #[derive(Clone, Copy)]
 pub struct Art<'a> {
+    /// The icon as the system shows it, with its round corners and the margin round them, or a person's own file as it is.
     /// `None` while it isn't read or drawn yet.
     pub image: Option<&'a Image>,
     /// Which icon it is.
     pub id: &'a str,
-    /// A person's own file: any shape, maybe see-through, with no icon's round corners.
-    pub added: bool,
+    /// The drawing `image` is made from. `None`: a person's own file, of any shape, maybe see-through.
+    pub drawing: Option<&'a dyn Drawing>,
 }
-
 /// A color that opens its picker, and what's being done to it. That the pointer is over it is
 /// [`PictureData::active`].
 #[derive(Clone, Copy)]
