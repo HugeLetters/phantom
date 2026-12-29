@@ -4,7 +4,6 @@
 
 use rune::Icon as Drawing;
 
-use super::palette::{red_hex, white_hex};
 use kit::Icon;
 
 /// One filled path, even-odd: a ring inside another is a hole.
@@ -165,17 +164,13 @@ cut_out!(
     "thieves-info",
     "M0.24 21.4L20.3 22L23.16 1.2L2.62 3.2ZM10.42 4.6L14.14 4.3L13.71 7.6L10.29 7.8ZM9.95 9.8L13.98 9.4L12.74 18.6L9.72 18.8Z"
 );
-/// The one sign that keeps its own colors, on every ground: the red star, its "!" white.
+/// The star in the color it's given, which is the primary on every ground ([`super::surface::signed`]), its "!" in one of its own.
 static ERROR: Drawing = Drawing {
     name: "thieves-error",
     view: 24.0,
     body: concat!(
-        r#"<path fill=""#,
-        red_hex!(),
-        r#"" d="M18.53 11.02L21.61 5.46L15.3 6.29L12.81 1.33L9.59 5.85L4.12 4.68L5.69 10.05L1 13.65L6.54 15.71L6.54 21.43L11.5 18.58L16 22.21L16.83 16.49L22.4 15.22Z"/>"#,
-        r#"<path fill=""#,
-        white_hex!(),
-        r#"" d="M10.3 6.4L13.9 6.1L13 13.4L11.1 13.5ZM10.9 15L13.2 14.8L13.1 17.2L11 17.3Z"/>"#
+        r#"<path fill="currentColor" d="M18.53 11.02L21.61 5.46L15.3 6.29L12.81 1.33L9.59 5.85L4.12 4.68L5.69 10.05L1 13.65L6.54 15.71L6.54 21.43L11.5 18.58L16 22.21L16.83 16.49L22.4 15.22Z"/>"#,
+        r##"<path fill="#ffffff" d="M10.3 6.4L13.9 6.1L13 13.4L11.1 13.5ZM10.9 15L13.2 14.8L13.1 17.2L11 17.3Z"/>"##
     ),
 };
 cut_out!(

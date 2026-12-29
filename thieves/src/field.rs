@@ -34,7 +34,7 @@ use rune::{Color, El, Family, Shape, TextStyle, canvas_with, el, row, text};
 use kit::style::Sides;
 
 use super::fonts;
-use super::palette::{black, cyan, grey, off_strike, paper, placeholder, red};
+use super::palette::Palette;
 use super::shapes::{inflate, loose, moved};
 use kit::{Editor, FieldData, FieldWiring, Ground, Spring, Ui};
 
@@ -97,7 +97,7 @@ pub fn face(size: f32) -> TextStyle {
 }
 
 /// The field's slot ([`kit::blocks::Field`]).
-pub fn slab(ui: &Ui, d: &FieldData, editor: Editor, _: &FieldWiring) -> El {
+pub fn slab(pal: Palette, ui: &Ui, d: &FieldData, editor: Editor, _: &FieldWiring) -> El {
     let f = d.flags;
     let of = if ui.ground() == Ground::Chosen { &IN_ROW } else { &OPEN };
     let h = d.height.unwrap_or(HEIGHT);
@@ -106,7 +106,7 @@ pub fn slab(ui: &Ui, d: &FieldData, editor: Editor, _: &FieldWiring) -> El {
     let off = ui.spring(d.key, "disabled", f32::from(u8::from(f.disabled)), OFF).clamp(0.0, 1.0);
     let frame = canvas_with(move |[cw, ch], _| {
         let (w, h) = (cw - 2.0 * ROOM, ch - 2.0 * ROOM);
-        let parts = frame(of, w, h, refd, foc, off);
+        let parts = frame(pal, of, w, h, refd, foc, off);
         let mut s = Shape::new();
         for (pts, color) in parts {
             s = s.fill(moved(&pts, ROOM, ROOM), color);
@@ -119,15 +119,18 @@ pub fn slab(ui: &Ui, d: &FieldData, editor: Editor, _: &FieldWiring) -> El {
     let font = if on_slip { TextStyle::new(ON_SLIP, 700.0).family(Family::Named(fonts::ROUNDED)) } else { face(12.5) };
     // Off, the text takes the grey of a button's red letters, and the placeholder one a quarter of
     // the way from it to the slab's.
-    let ink_off = grey(red());
-    let hint_off = ink_off.mix(grey(paper()), 0.25);
-    let editor =
-        editor.font(font).ink(black().mix(ink_off, off)).selection(cyan()).plain_after(ui, d.prefix, placeholder().mix(hint_off, off));
+    let ink_off = pal.grey(pal.primary);
+    let hint_off = ink_off.mix(pal.grey(pal.paper), 0.25);
+    let editor = editor.font(font).ink(pal.black.mix(ink_off, off)).selection(pal.cyan).plain_after(
+        ui,
+        d.prefix,
+        pal.placeholder.mix(hint_off, off),
+    );
     // It stops as far in from the slab's right end as it starts, clear of its lean.
     let editor = row().w_full().h(h).child(editor.h(h));
     let mut field = el().w_full().h(h).children((!on_slip).then_some(frame)).child(editor);
     if f.empty && !d.placeholder.is_empty() {
-        let hint = text(d.placeholder.to_owned()).font(font).color(placeholder().mix(hint_off, off)).truncate();
+        let hint = text(d.placeholder.to_owned()).font(font).color(pal.placeholder.mix(hint_off, off)).truncate();
         let inset = ui.spacing().field_text;
         let after = if on_slip { AFTER } else { 0.0 };
         field = field.child(row().pin(Some(inset + after), Some(0.0), Some(inset), Some(0.0)).center_y().child(hint));
@@ -136,7 +139,7 @@ pub fn slab(ui: &Ui, d: &FieldData, editor: Editor, _: &FieldWiring) -> El {
     if off > 0.001 {
         let over = canvas_with(move |[cw, ch], _| {
             let (w, h) = (cw - 2.0 * ROOM, ch - 2.0 * ROOM);
-            Shape::new().fill(moved(&strike(w, h), ROOM, ROOM), off_strike().alpha(off))
+            Shape::new().fill(moved(&strike(w, h), ROOM, ROOM), pal.off_strike.alpha(off))
         })
         .pin(Some(-ROOM), Some(-ROOM), Some(-ROOM), Some(-ROOM))
         .inert();
@@ -151,18 +154,18 @@ pub fn slab(ui: &Ui, d: &FieldData, editor: Editor, _: &FieldWiring) -> El {
 
 /// The frame's shapes in a `w` × `h` box, its origin the box's, bottom first, each with its color:
 /// refused, focused and off as far as their amounts, and tilted about the box's middle.
-fn frame(of: &Frame, w: f32, h: f32, refd: f32, foc: f32, off: f32) -> Vec<(Vec<[f32; 2]>, Color)> {
+fn frame(pal: Palette, of: &Frame, w: f32, h: f32, refd: f32, foc: f32, off: f32) -> Vec<(Vec<[f32; 2]>, Color)> {
     let (x, y) = of.inset;
     let slab = moved(&loose(w - x, h - 2.0 * y, of.slant, 41), x, y);
     let mut parts = Vec::new();
     if refd > 0.001 {
-        parts.push((moved(&slab, of.refused.0 * refd, of.refused.1 * refd), red().alpha(refd)));
+        parts.push((moved(&slab, of.refused.0 * refd, of.refused.1 * refd), pal.primary.alpha(refd)));
     }
     // Off, the shadow stays where it was, and it and the rim take the grey of an off button's.
-    let shadow = black().mix(cyan(), foc).mix(grey(black()), off);
+    let shadow = pal.black.mix(pal.cyan, foc).mix(pal.grey(pal.black), off);
     parts.push((moved(&slab, of.shadow.0, of.shadow.1), shadow));
-    parts.push((inflate(&slab, of.rim + (RIM_OFF - of.rim) * off), black().mix(grey(black()), off)));
-    parts.push((slab, paper().mix(grey(paper()), off)));
+    parts.push((inflate(&slab, of.rim + (RIM_OFF - of.rim) * off), pal.black.mix(pal.grey(pal.black), off)));
+    parts.push((slab, pal.paper.mix(pal.grey(pal.paper), off)));
     parts.into_iter().map(|(pts, c)| (tilted(&pts, w, h, of.tilt), c)).collect()
 }
 
@@ -222,13 +225,14 @@ mod tests {
     /// whole field shaken either way, focused, off, short and long.
     #[test]
     fn the_frame_stays_in_its_margin() {
+        let pal = Palette::default();
         const SHAKE: f32 = OPEN.shake;
         for w in [40.0, 120.0, 300.0, 560.0, 1200.0, 2400.0] {
             for h in [22.0, 26.0, 28.0, 40.0] {
                 for (refd, dx) in [(0.0, 0.0), (1.0, SHAKE), (1.0, -SHAKE), (0.5, SHAKE)] {
                     for (foc, off) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0)] {
                         let struck = (off > 0.0).then(|| strike(w, h));
-                        for pts in frame(&OPEN, w, h, refd, foc, off).into_iter().map(|(pts, _)| pts).chain(struck) {
+                        for pts in frame(pal, &OPEN, w, h, refd, foc, off).into_iter().map(|(pts, _)| pts).chain(struck) {
                             for [x, y] in moved(&pts, dx, 0.0) {
                                 let at = format!("{w}×{h}, refused {refd}, shaken {dx}: ({x}, {y})");
                                 assert!(x >= -MARGIN.left && x <= w + MARGIN.right, "{at}");
@@ -247,10 +251,11 @@ mod tests {
     /// the text at one end and past the field at the other.
     #[test]
     fn in_a_row_the_frame_stays_in_the_row() {
+        let pal = Palette::default();
         let h = 24.0;
         for w in [150.0, 300.0, 560.0, 1200.0] {
             for (refd, dx) in [(0.0, 0.0), (1.0, IN_ROW.shake), (1.0, -IN_ROW.shake)] {
-                for (pts, _) in frame(&IN_ROW, w, h, refd, 1.0, 0.0) {
+                for (pts, _) in frame(pal, &IN_ROW, w, h, refd, 1.0, 0.0) {
                     for [x, y] in moved(&pts, dx, 0.0) {
                         let at = format!("{w}×{h}, refused {refd}, shaken {dx}: ({x}, {y})");
                         assert!(x >= TEXT - 10.0 && x <= w + 10.0 && y >= -2.0 && y <= h + 2.0, "{at}");

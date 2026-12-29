@@ -10,7 +10,7 @@
 use rune::{Color, El, Shape, canvas, canvas_with};
 
 use super::cut::{Cut, part, strips};
-use super::palette::{black, paper, poster_red, poster_shade, row_line, shard, surface};
+use super::palette::Palette;
 use super::paper::{Edge, Outline, Paper, RIM as PAPER_RIM, Side, depth};
 use super::shapes::{inflate, key_seed, moved, noise};
 use super::stars::{covers, stars};
@@ -37,37 +37,37 @@ pub(super) const FOOT_TOP: [f32; 2] = [9.0, 14.0];
 const FOOT: f32 = 15.0;
 
 /// The Backdrop's slot ([`kit::blocks::Blocks::backdrop`]).
-pub fn backdrop(ui: &Ui, d: &BackdropData, el: El) -> El {
+pub fn backdrop(pal: Palette, ui: &Ui, d: &BackdropData, el: El) -> El {
     match d.backing {
         // The black under all of it is the black shard; the rest of the poster covers the stars that reach past it.
-        Backing::Window(_) => el.fill(black()).child(stars(ui, SHARD)).child(poster(ui, d.key)),
+        Backing::Window(_) => el.fill(pal.black).child(stars(pal, ui, SHARD)).child(poster(pal, ui, d.key)),
         // Where the pane lands between two pixels, as in a resize, it's drawn there: rounded, its top and its
         // height would go apart, and its bends tremble.
         Backing::Panel(place) => {
-            let sheet = kept(ui, d.key, move |w, h| sheet(&pane(place, w, h).outline()));
-            let foot = kept(ui, &format!("{}\u{0}foot", d.key), move |w, h| over_rows(&pane(place, w, h).outline()));
+            let sheet = kept(ui, d.key, move |w, h| sheet(pal, &pane(place, w, h).outline()));
+            let foot = kept(ui, &format!("{}\u{0}foot", d.key), move |w, h| over_rows(pal, &pane(place, w, h).outline()));
             let covers = covers(ui, d.key, TORN);
             el.child(covers).child(sheet.pixel_snap(false)).child(foot.pixel_snap(false).paint_order(1))
         }
-        Backing::StatusBar => el.child(covers(ui, d.key, [FOOT, 0.0])).child(kept(ui, d.key, foot)),
-        Backing::Header => el.child(kept(ui, d.key, header)),
+        Backing::StatusBar => el.child(covers(ui, d.key, [FOOT, 0.0])).child(kept(ui, d.key, move |w, h| foot(pal, w, h))),
+        Backing::Header => el.child(kept(ui, d.key, move |w, h| header(pal, w, h))),
         // Its rows have plates of their own.
         Backing::Card => el,
         Backing::Rule => el.fill(ui.tokens().c.border_muted).rotate(super::float::MENU_RULE_TURN),
         Backing::Cut { top } => {
-            let (seed, ground) = (key_seed(d.key), if ui.ground() == Ground::Secondary { surface() } else { black() });
-            el.child(kept(ui, d.key, move |w, h| cut(w, h, top, seed, ground)))
+            let (seed, ground) = (key_seed(d.key), if ui.ground() == Ground::Secondary { pal.surface } else { pal.black });
+            el.child(kept(ui, d.key, move |w, h| cut(pal, w, h, top, seed, ground)))
         }
-        Backing::ScrollThumb => el.child(kept(ui, d.key, scroll_thumb)),
-        Backing::Float(kind) => super::float::float(ui, d, kind, el),
-        Backing::Search => super::float::search(ui, d, el),
+        Backing::ScrollThumb => el.child(kept(ui, d.key, move |w, h| scroll_thumb(pal, w, h))),
+        Backing::Float(kind) => super::float::float(pal, ui, d, kind, el),
+        Backing::Search => super::float::search(pal, ui, d, el),
         Backing::Row => {
             let seed = key_seed(d.key);
-            el.child(kept(ui, d.key, move |w, h| plated(Shape::new(), &row(w, h, seed), black())))
+            el.child(kept(ui, d.key, move |w, h| plated(pal, Shape::new(), &row(w, h, seed), pal.black)))
         }
         // Its place is in the key: a theme saved or deleted changes which row is the last.
         Backing::UnderHead { first, last } => {
-            el.child(kept(ui, &format!("{}\u{0}{first} {last}", d.key), move |w, h| tooth(w, h, first, last)))
+            el.child(kept(ui, &format!("{}\u{0}{first} {last}", d.key), move |w, h| tooth(pal, w, h, first, last)))
         }
     }
 }
@@ -76,9 +76,9 @@ pub fn backdrop(ui: &Ui, d: &BackdropData, el: El) -> El {
 pub const SCROLL_THUMB: f32 = 6.0;
 
 /// A scroll bar's thumb: a slip of off-white paper, its ends on the slant, with no track.
-fn scroll_thumb(w: f32, h: f32) -> Shape {
+fn scroll_thumb(pal: Palette, w: f32, h: f32) -> Shape {
     const LEAN: f32 = 4.0;
-    Shape::new().cut(vec![[0.0, LEAN], [w, 0.0], [w, h - LEAN], [0.0, h]], paper())
+    Shape::new().cut(vec![[0.0, LEAN], [w, 0.0], [w, h - LEAN], [0.0, h]], pal.paper)
 }
 
 /// A drawing behind the element it's put in, as large as it, that takes no pointer. The same element
@@ -102,9 +102,9 @@ pub(super) fn under(shape: Shape, w: f32, h: f32) -> El {
 }
 
 /// The plate `q` in its rim.
-pub(super) fn plated(shape: Shape, q: &[[f32; 2]], fill: Color) -> Shape {
+pub(super) fn plated(pal: Palette, shape: Shape, q: &[[f32; 2]], fill: Color) -> Shape {
     let [rim, edge] = RIM;
-    shape.cut(inflate(q, edge), black()).cut(inflate(q, rim), paper()).cut(q.to_vec(), fill)
+    shape.cut(inflate(q, edge), pal.black).cut(inflate(q, rim), pal.paper).cut(q.to_vec(), fill)
 }
 
 /// Where the off-white shard ends and the black one begins, at the window's top and at its foot, in its widths.
@@ -112,7 +112,7 @@ const SHARD: [f32; 2] = [0.655, 0.335];
 
 /// The poster, but for the black shard: the wall with two broad cuts a shade deeper, the off-white shard
 /// down the middle, and a thin strip of it to its left.
-fn poster(ui: &Ui, key: &str) -> El {
+fn poster(pal: Palette, ui: &Ui, key: &str) -> El {
     let (w, h) = ui.window_size().unwrap_or((960.0, 600.0));
     let kept = ui.local::<Option<(f32, f32, El)>>(&format!("{key}\u{0}poster"));
     let mut kept = kept.borrow_mut();
@@ -120,11 +120,11 @@ fn poster(ui: &Ui, key: &str) -> El {
         return poster.clone();
     }
     let shards = [
-        ([[0.0, 0.0], [0.60, 0.0], [0.26, 1.0], [0.0, 1.0]], poster_red()),
-        ([[0.0, 0.10], [0.20, 0.0], [0.27, 0.0], [0.0, 0.42]], poster_shade()),
-        ([[0.0, 0.72], [0.17, 0.55], [0.13, 1.0], [0.0, 1.0]], poster_shade()),
-        ([[0.50, 0.0], [SHARD[0], 0.0], [SHARD[1], 1.0], [0.115, 1.0]], shard()),
-        ([[0.485, 0.0], [0.492, 0.0], [0.098, 1.0], [0.082, 1.0]], shard()),
+        ([[0.0, 0.0], [0.60, 0.0], [0.26, 1.0], [0.0, 1.0]], pal.poster),
+        ([[0.0, 0.10], [0.20, 0.0], [0.27, 0.0], [0.0, 0.42]], pal.poster_shade),
+        ([[0.0, 0.72], [0.17, 0.55], [0.13, 1.0], [0.0, 1.0]], pal.poster_shade),
+        ([[0.50, 0.0], [SHARD[0], 0.0], [SHARD[1], 1.0], [0.115, 1.0]], pal.shard),
+        ([[0.485, 0.0], [0.492, 0.0], [0.098, 1.0], [0.082, 1.0]], pal.shard),
     ];
     let shards = shards.map(|(points, color)| (points.map(|[x, y]| [x * w, y * h]), color));
     let draw = |shape, between| shards.iter().fold(shape, |shape: Shape, (points, color)| shape.fill(part(points, between), *color));
@@ -135,9 +135,9 @@ fn poster(ui: &Ui, key: &str) -> El {
 
 /// The status bar's black in its box, which ends at the window's sides and foot: a slab in the panels' rim, whose top
 /// falls from left to right.
-fn foot(w: f32, h: f32) -> Shape {
+fn foot(pal: Palette, w: f32, h: f32) -> Shape {
     let [rim, edge] = FOOT_RIM;
-    [(edge, black()), (rim, paper()), (0.0, black())]
+    [(edge, pal.black), (rim, pal.paper), (0.0, pal.black)]
         .into_iter()
         .fold(Shape::new(), |shape, (up, color)| shape.cut(foot_slab(w, h, up).to_vec(), color))
 }
@@ -174,20 +174,20 @@ fn pane(place: PanelPlace, w: f32, h: f32) -> Paper {
     }
 }
 
-fn sheet(outline: &Outline) -> Shape {
+fn sheet(pal: Palette, outline: &Outline) -> Shape {
     let [rim, edge] = PANE_RIM;
     // The black under the rim's middle, then a band down each side: the black line, a little of it under the rim.
-    let sheet = Shape::new().cut(inflate(&outline.face, rim / 2.0), black());
-    let sheet = Side::ALL.into_iter().fold(sheet, |sheet, side| outline.band(sheet, side, [rim - 1.0, edge], black()));
-    Side::ALL.into_iter().fold(sheet, |sheet, side| outline.band(sheet, side, [0.0, rim], paper()))
+    let sheet = Shape::new().cut(inflate(&outline.face, rim / 2.0), pal.black);
+    let sheet = Side::ALL.into_iter().fold(sheet, |sheet, side| outline.band(sheet, side, [rim - 1.0, edge], pal.black));
+    Side::ALL.into_iter().fold(sheet, |sheet, side| outline.band(sheet, side, [0.0, rim], pal.paper))
 }
 
 /// The foot's rim once more, over the rows, which it cuts along the bent edge. A little narrower than the rim under it,
 /// whose own outer edge stays the one that shows.
 const OVER: f32 = PAPER_RIM - 0.5;
 
-fn over_rows(outline: &Outline) -> Shape {
-    outline.band(Shape::new(), Side::Foot, [0.0, OVER], paper())
+fn over_rows(pal: Palette, outline: &Outline) -> Shape {
+    outline.band(Shape::new(), Side::Foot, [0.0, OVER], pal.paper)
 }
 
 /// A row's plate, cut on the slant, a little different for each.
@@ -210,7 +210,7 @@ const BEHIND: f32 = 20.0;
 /// A row's part of the black field the rows under a head row lie on, over its `w` × `h` box. Its sides lean as a
 /// plate's do and step back at the next row, so the field's are toothed. Only its outside has a rim: the parts' blacks
 /// meet, each drawn once, with the list's line between two.
-fn tooth(w: f32, h: f32, first: bool, last: bool) -> Shape {
+fn tooth(pal: Palette, w: f32, h: f32, first: bool, last: bool) -> Shape {
     let [rim, edge] = RIM;
     let foot = [TOOTH[0], w - TOOTH[1]];
     let [left, right] = [0, 1].map(|side| move |y: f32| foot[side] + LEAN[side].min(DEEP / h) * (h - y));
@@ -218,36 +218,36 @@ fn tooth(w: f32, h: f32, first: bool, last: bool) -> Shape {
     let mut shape = Shape::new();
     if last {
         shape = shape
-            .rect(between([foot[0] - edge, h - 1.0], [foot[1] + edge, h + edge]), black())
-            .rect(between([foot[0] - rim, h - 1.0], [foot[1] + rim, h + rim]), paper());
+            .rect(between([foot[0] - edge, h - 1.0], [foot[1] + edge, h + edge]), pal.black)
+            .rect(between([foot[0] - rim, h - 1.0], [foot[1] + rim, h + rim]), pal.paper);
     }
     // The step back in at the left, under the row above.
     if !first {
         shape = shape
-            .rect(between([foot[0] - edge, -1.0], [left(0.0), edge]), black())
-            .rect(between([foot[0] - rim, -1.0], [left(0.0), rim]), paper());
+            .rect(between([foot[0] - edge, -1.0], [left(0.0), edge]), pal.black)
+            .rect(between([foot[0] - rim, -1.0], [left(0.0), rim]), pal.paper);
     }
     // The step out at the right: from under the head too.
     shape = shape
-        .rect(between([foot[1] + rim, -edge], [right(0.0) + edge, 1.0]), black())
-        .rect(between([foot[1], -rim], [right(0.0) + rim, 1.0]), paper());
+        .rect(between([foot[1] + rim, -edge], [right(0.0) + edge, 1.0]), pal.black)
+        .rect(between([foot[1], -rim], [right(0.0) + rim, 1.0]), pal.paper);
     // A little under the next row, which is drawn over it: where a row's height isn't whole pixels, its last one would
     // let the poster through.
     let end = if last { h } else { h + 1.0 };
     // Under the step, but the first's goes on up behind the head.
     let from = |y: f32| if first { top } else { y };
     shape = shape
-        .fill(band(left, [-edge, 0.5 - rim], [from(rim), h]), black())
-        .fill(band(left, [-rim, 1.0], [from(0.0), h]), paper())
-        .fill(band(right, [rim - 0.5, edge], [-edge, h]), black())
-        .fill(band(right, [-1.0, rim], [-rim, h]), paper())
-        .cut(vec![[left(0.0), 0.0], [right(0.0), 0.0], [right(end), end], [left(end), end]], black());
+        .fill(band(left, [-edge, 0.5 - rim], [from(rim), h]), pal.black)
+        .fill(band(left, [-rim, 1.0], [from(0.0), h]), pal.paper)
+        .fill(band(right, [rim - 0.5, edge], [-edge, h]), pal.black)
+        .fill(band(right, [-1.0, rim], [-rim, h]), pal.paper)
+        .cut(vec![[left(0.0), 0.0], [right(0.0), 0.0], [right(end), end], [left(end), end]], pal.black);
     if first {
         // The head's plate ends in line with the right side, so only the left's corner shows from behind it.
         let half = w / 2.0;
-        shape.fill(vec![[left(top), top], [half, top], [half, 1.0], [left(0.0) - 0.1, 1.0]], black())
+        shape.fill(vec![[left(top), top], [half, top], [half, 1.0], [left(0.0) - 0.1, 1.0]], pal.black)
     } else {
-        shape.rect(between([left(0.0), -0.5], [foot[1], 0.5]), row_line())
+        shape.rect(between([left(0.0), -0.5], [foot[1], 0.5]), pal.row_line)
     }
 }
 
@@ -261,7 +261,7 @@ const THICK: [f32; 2] = [1.6, 3.8];
 /// The edge that cuts what scrolls, over the last `h` points of the rows: an off-white line that climbs to the right, thin
 /// at one end, and past it the `ground` they lie on, out to where the box really cuts them. So a row ends at the line,
 /// whatever of it shows.
-fn cut(w: f32, h: f32, top: bool, seed: u32, ground: Color) -> Shape {
+fn cut(pal: Palette, w: f32, h: f32, top: bool, seed: u32, ground: Color) -> Shape {
     // The line's side toward the rows: at the box's cut at one end, nearly `h` in from it at the other.
     let near = |x: f32| {
         let along = (x + COVERS[0]) / (w + COVERS[0] + COVERS[1]);
@@ -275,7 +275,7 @@ fn cut(w: f32, h: f32, top: bool, seed: u32, ground: Color) -> Shape {
     let [a, b] = [-LINE[0], w + LINE[1]];
     Shape::new()
         .cut(vec![[from, near(from)], [to, near(to)], [to, past], [from, past]], ground)
-        .cut(vec![[a + 1.5, near(a)], [b, near(b)], [b - 2.0, near(b) + out * ends[1]], [a, near(a) + out * ends[0]]], paper())
+        .cut(vec![[a + 1.5, near(a)], [b, near(b)], [b - 2.0, near(b) + out * ends[1]], [a, near(a) + out * ends[0]]], pal.paper)
 }
 
 /// The box between two corners, as [`Shape::rect`] takes it.
@@ -290,8 +290,8 @@ fn band(side: impl Fn(f32) -> f32, [near, far]: [f32; 2], [top, foot]: [f32; 2])
 
 /// The off-white band under a list's column titles, `w` × `h` its whole line, cut as in the picture that was
 /// approved. Its ends lean so little that the first title and the last lie whole on it.
-fn header(w: f32, h: f32) -> Shape {
-    Shape::new().cut(header_band(w, h).to_vec(), paper())
+fn header(pal: Palette, w: f32, h: f32) -> Shape {
+    Shape::new().cut(header_band(w, h).to_vec(), pal.paper)
 }
 
 fn header_band(w: f32, h: f32) -> [[f32; 2]; 4] {
@@ -299,26 +299,26 @@ fn header_band(w: f32, h: f32) -> [[f32; 2]; 4] {
 }
 
 /// The off-white plate of a heading that lies on the window, and its shadow.
-pub(super) fn tag(w: f32, h: f32) -> Shape {
-    tagged(w, 0.0, h)
+pub(super) fn tag(pal: Palette, w: f32, h: f32) -> Shape {
+    tagged(pal, w, 0.0, h)
 }
 
 /// How far [`tag`] reaches over its box.
 pub(super) const TAG_OVER: f32 = 4.5;
 
 /// The same inside its box but for the shadow, for a heading in a body that scrolls: that would cut it.
-pub(super) fn tag_inside(w: f32, h: f32) -> Shape {
-    tagged(w, TAG_OVER, h - TAG_OVER)
+pub(super) fn tag_inside(pal: Palette, w: f32, h: f32) -> Shape {
+    tagged(pal, w, TAG_OVER, h - TAG_OVER)
 }
 
-fn tagged(w: f32, top: f32, foot: f32) -> Shape {
+fn tagged(pal: Palette, w: f32, top: f32, foot: f32) -> Shape {
     let q = [[0.0, top - 0.5], [w + 4.0, top - TAG_OVER], [w - 3.0, foot + 1.5], [5.0, foot + 3.5]];
-    Shape::new().cut(moved(&q, 3.5, 3.5), black()).cut(q.to_vec(), paper())
+    Shape::new().cut(moved(&q, 3.5, 3.5), pal.black).cut(q.to_vec(), pal.paper)
 }
 
 /// The black plate of a line that lies on the window.
-pub(super) fn slip(w: f32, h: f32) -> Shape {
-    plated(Shape::new(), &[[4.0, 0.0], [w + 2.0, 1.0], [w - 3.0, h], [-2.0, h - 0.5]], black())
+pub(super) fn slip(pal: Palette, w: f32, h: f32) -> Shape {
+    plated(pal, Shape::new(), &[[4.0, 0.0], [w + 2.0, 1.0], [w - 3.0, h], [-2.0, h - 0.5]], pal.black)
 }
 
 #[cfg(test)]
@@ -486,7 +486,7 @@ mod tests {
             let cuts = s.cuts.clone();
             let draw = move |w: f32, h: f32| {
                 cuts.set(cuts.get() + 1);
-                sheet(&pane(PanelPlace::Above, w, h).outline())
+                sheet(Palette::default(), &pane(PanelPlace::Above, w, h).outline())
             };
             el().key("root").w_full().h_full().child(kept(&ui, "panel", draw))
         };

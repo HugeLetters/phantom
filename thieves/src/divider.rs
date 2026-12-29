@@ -5,7 +5,7 @@
 
 use rune::{El, Live, Shape, canvas, el};
 
-use super::palette::{black, cyan, paper, red};
+use super::palette::Palette;
 use super::shapes::{inflate, moved};
 use kit::{DividerData, Glide, Moves, Spring, Ui};
 
@@ -69,7 +69,7 @@ impl Moves for Plate {
 }
 
 /// The plate over its `W` × `H` box; nothing at all while it isn't shown.
-fn plate(a: Amounts, sh: Shape) -> Shape {
+fn plate(pal: Palette, a: Amounts, sh: Shape) -> Shape {
     if a.shown <= 0.0 {
         return sh;
     }
@@ -79,20 +79,20 @@ fn plate(a: Amounts, sh: Shape) -> Shape {
     };
     let q = [[4.0, 0.0], [W + 1.0, 0.6], [W - 4.0, H], [-1.0, H - 0.6]];
     let [rim, edge] = RIM;
-    let face = black().mix(red(), a.held);
-    let ink = |ends: f32| paper().mix(face, 0.78 * ends);
+    let face = pal.black.mix(pal.primary, a.held);
+    let ink = |ends: f32| pal.paper.mix(face, 0.78 * ends);
     let (left, right, mid) = (W / 2.0 - 8.0, W / 2.0 + 8.0, H / 2.0);
-    sh.fill(grown(&moved(&q, -4.5 * a.shown, -2.0 * a.shown)), cyan())
-        .fill(grown(&moved(&q, 5.0 * a.shown, 2.0 * a.shown)), red())
-        .fill(grown(&inflate(&q, edge)), black())
-        .fill(grown(&inflate(&q, rim)), paper())
+    sh.fill(grown(&moved(&q, -4.5 * a.shown, -2.0 * a.shown)), pal.cyan)
+        .fill(grown(&moved(&q, 5.0 * a.shown, 2.0 * a.shown)), pal.primary)
+        .fill(grown(&inflate(&q, edge)), pal.black)
+        .fill(grown(&inflate(&q, rim)), pal.paper)
         .fill(grown(&q), face)
         .fill(grown(&[[left - 5.5, mid + 3.0], [left + 0.5, mid - 3.4], [left + 5.0, mid + 2.6]]), ink(a.up_ends))
         .fill(grown(&[[right - 5.0, mid - 2.6], [right + 5.5, mid - 3.0], [right - 0.5, mid + 3.4]]), ink(a.down_ends))
 }
 
 /// The divider's slot ([`kit::divider::Divider`]).
-pub fn divider(ui: &Ui, d: &DividerData, gap: El) -> El {
+pub fn divider(pal: Palette, ui: &Ui, d: &DividerData, gap: El) -> El {
     let doing = Doing { shown: d.hovered || d.dragging, held: d.dragging, up: d.up, down: d.down, still: ui.reduced_motion() };
     let moving = ui.moves::<Plate>(d.key, |p| p.doing = doing);
     // On its way, it's drawn from its springs as it's painted, and the view isn't built for it. At rest it's
@@ -100,10 +100,10 @@ pub fn divider(ui: &Ui, d: &DividerData, gap: El) -> El {
     let on_its_way = moving.borrow().on_its_way();
     let drawing = if on_its_way {
         let now = moving.clone();
-        ui.canvas_on_clock(|_| f64::INFINITY, move |_, _, shape| plate(now.borrow().at, shape))
+        ui.canvas_on_clock(|_| f64::INFINITY, move |_, _, shape| plate(pal, now.borrow().at, shape))
     } else {
         let at = moving.borrow().at;
-        canvas(plate(at, Shape::new()))
+        canvas(plate(pal, at, Shape::new()))
     };
     // One layer, so it fades as a whole.
     let layer = el().size(W, H).instant_changes().inert().a11y_hidden();

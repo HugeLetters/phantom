@@ -10,7 +10,7 @@ use super::{MIB, app, torrent, wait};
 use crate::model::Phantom;
 use crate::service::MemoryService;
 use crate::style::phantom::PHANTOM;
-use crate::style::thieves::{THIEVES, palette};
+use crate::style::thieves::{THIEVES, palette::Palette};
 use crate::style::{AppStyle, Look, ThemeHalf};
 use crate::ui::warning::Warns;
 use crate::ui::{Ground, Role, Tone, Ui};
@@ -96,7 +96,7 @@ fn every_styles_sign_takes_the_same_room() {
 fn a_warning_is_yellow_wherever_that_can_be_read() {
     let ui: Ui = Look::build(&ThemeHalf::defaults(&THIEVES)).ui;
     let ink = |ground, role| ui.on(ground).text(role, "Downloading").tone(Tone::Warning).ink();
-    let yellow = palette::sign_yellow();
+    let yellow = Palette::default().yellow;
     for ground in [Ground::Main, Ground::Panel, Ground::Secondary, Ground::Raised] {
         for role in [Role::Status, Role::Detail] {
             assert_eq!(ink(ground, role), yellow, "{role:?} on {ground:?}");
@@ -105,8 +105,8 @@ fn a_warning_is_yellow_wherever_that_can_be_read() {
         assert_eq!(on.tokens().c.warning.icon, yellow, "a sign on {ground:?}");
         assert_eq!(on.colors().count_fill(Tone::Warning), yellow.alpha(0.18), "a count on {ground:?}");
     }
-    assert_eq!(ink(Ground::Chosen, Role::Status), palette::white());
-    assert_eq!(ink(Ground::Slip, Role::Detail), palette::black());
+    assert_eq!(ink(Ground::Chosen, Role::Status), Palette::default().white);
+    assert_eq!(ink(Ground::Slip, Role::Detail), Palette::default().black);
 }
 
 /// Only a status has the star: what goes with a line or a notice is the look's icon, as Phantom draws it.

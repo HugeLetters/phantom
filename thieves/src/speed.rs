@@ -7,7 +7,7 @@ use rune::{El, Family, Shape, TextStyle, canvas_with, el, row, text};
 
 use super::backdrop::behind;
 use super::fonts;
-use super::palette::{black, speed_down, speed_up};
+use super::palette::Palette;
 use super::shapes::{activation_seed, living};
 use kit::speed::DrawSpeed;
 use kit::{Ground, SpeedData, Way};
@@ -39,17 +39,17 @@ fn cut(w: f32, h: f32, seed: u32, room: f32) -> Vec<[f32; 2]> {
 }
 
 /// The slot, over the `plain` speed.
-pub fn block(plain: DrawSpeed) -> DrawSpeed {
+pub fn block(pal: Palette, plain: DrawSpeed) -> DrawSpeed {
     Rc::new(move |ui, d| match d.value {
-        Some(value) if ui.ground() != Ground::Chosen => speed(d, value),
+        Some(value) if ui.ground() != Ground::Chosen => speed(pal, d, value),
         _ => plain(ui, d),
     })
 }
 
-fn speed(d: &SpeedData, value: &str) -> El {
+fn speed(pal: Palette, d: &SpeedData, value: &str) -> El {
     let (color, seed) = match d.way {
-        Way::Down => (speed_down(), activation_seed(d.key, 1)),
-        Way::Up => (speed_up(), activation_seed(d.key, 2)),
+        Way::Down => (pal.speed_down, activation_seed(d.key, 1)),
+        Way::Up => (pal.speed_up, activation_seed(d.key, 2)),
     };
     let words = rune::text::measure(value, &[], face(), None).0;
     let plate = canvas_with(move |[w, h], _| Shape::new().fill(cut(w, h, seed, (w - words) / 2.0), color));
@@ -57,7 +57,7 @@ fn speed(d: &SpeedData, value: &str) -> El {
     let [least, most] = ROOM;
     let room = || el().grow(1.0).min_w(least);
     let width = words + 2.0 * most;
-    let figure = text(value.to_owned()).font(face()).color(black()).truncate().min_w(0.0).shrink();
+    let figure = text(value.to_owned()).font(face()).color(pal.black).truncate().min_w(0.0).shrink();
     // A tooltip of the figure's own would win over the plate's, which says more.
     let figure = if d.finer.is_none() { figure.help_when_truncated(value.to_owned()) } else { figure };
     let speed = row().w(width).h(HEIGHT).min_w(0.0).shrink().ml(-OUT).child(plate).child(room()).child(figure).child(room());

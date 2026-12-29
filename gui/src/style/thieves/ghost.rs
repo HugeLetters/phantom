@@ -13,7 +13,7 @@ use std::rc::Rc;
 use rune::{El, Path, Shape, canvas, el};
 
 use kit::{Glide, Moves, Spring, StatusData, StatusDot, Tone, Ui};
-use thieves::palette::{black, red, sign_yellow, white};
+use thieves::palette::Palette;
 use thieves::shapes::{circle, clip_convex, inflate, moved, turned};
 use thieves::warning_parts;
 
@@ -137,7 +137,7 @@ fn put(shape: Shape, q: &[[f32; 2]], color: rune::Color) -> Shape {
 }
 
 /// The ghost in pose `p`.
-fn draw(p: Pose, shape: Shape) -> Shape {
+fn draw(pal: Palette, p: Pose, shape: Shape) -> Shape {
     const FAR: f32 = 2000.0;
     let lean = (-7.0 * p.star).to_radians();
     let posed = |q: &[[f32; 2]]| turned(&boxed(q), lean, 15.0, 28.0);
@@ -146,38 +146,38 @@ fn draw(p: Pose, shape: Shape) -> Shape {
     // The red copy behind, which only a filled white sheet has.
     let shadow = 26.0 * (p.full * 2.0 - 1.0).max(0.0) * (1.0 - p.lost);
     if shadow > 0.5 {
-        sh = put(sh, &posed(&moved(&body, shadow, shadow)), red());
+        sh = put(sh, &posed(&moved(&body, shadow, shadow)), pal.primary);
     }
-    sh = put(sh, &posed(&body), white());
+    sh = put(sh, &posed(&body), pal.white);
     if p.lost > 0.001 {
         // The wipe's edge leans, as a pressed button's does.
         let x = 960.0 - 820.0 * p.lost;
         let side = [[x + 60.0, -FAR], [FAR, -FAR], [FAR, FAR], [x - 60.0 - 0.06 * FAR, FAR]];
         let part = if p.lost > 0.99 { body.clone() } else { clip_convex(&body, &side) };
-        sh = put(sh, &posed(&part), red());
+        sh = put(sh, &posed(&part), pal.primary);
     }
     if p.full < 0.999 {
         // Thicker at the foot than at the head, as the icons' strokes are.
         let inside = moved(&inflate(&body, -40.0), -5.0, -8.0);
         let y = 880.0 - 700.0 * p.full;
         let above = [[-FAR, -FAR], [FAR, -FAR], [FAR, y - 0.12 * FAR], [-FAR, y + 0.12 * FAR]];
-        sh = put(sh, &posed(&clip_convex(&inside, &above)), black());
+        sh = put(sh, &posed(&clip_convex(&inside, &above)), pal.black);
     }
     if p.tear > 0.01 {
         let [l, r] = TEAR;
         let side = |a: [f32; 2], b: [f32; 2]| [0, 1].map(|k| (a[k] + b[k]) / 2.0 + (a[k] - b[k]) / 2.0 * p.tear);
         let mut q: Vec<_> = (0..4).map(|i| side(l[i], r[i])).collect();
         q.extend((0..4).rev().map(|i| side(r[i], l[i])));
-        sh = put(sh, &posed(&q), black());
+        sh = put(sh, &posed(&q), pal.black);
     }
-    sh = put(sh, &posed(&inflate(&MASK, 11.0 + 5.0 * (1.0 - p.full))), white());
-    sh = put(sh, &posed(&MASK), black());
-    sh = EYES.iter().fold(sh, |sh, eye| put(sh, &posed(eye), white()));
-    held(p.star, sh)
+    sh = put(sh, &posed(&inflate(&MASK, 11.0 + 5.0 * (1.0 - p.full))), pal.white);
+    sh = put(sh, &posed(&MASK), pal.black);
+    sh = EYES.iter().fold(sh, |sh, eye| put(sh, &posed(eye), pal.white));
+    held(pal, p.star, sh)
 }
 
 /// The notices' warning star and its "!", `amount` of the way into the ghost's hand.
-fn held(amount: f32, shape: Shape) -> Shape {
+fn held(pal: Palette, amount: f32, shape: Shape) -> Shape {
     let size = STAR * amount;
     if size < 0.5 {
         return shape;
@@ -185,27 +185,27 @@ fn held(amount: f32, shape: Shape) -> Shape {
     let [star, bar, dot] = warning_parts();
     let set = |q: &[[f32; 2]]| -> Vec<[f32; 2]> { q.iter().map(|p| [0, 1].map(|k| HAND[k] + (p[k] - 12.0) * size / 24.0)).collect() };
     // No crumb of the hem shows between the star's points.
-    let sh = put(shape, &circle(HAND[0], HAND[1], 6.8 * amount), black());
+    let sh = put(shape, &circle(HAND[0], HAND[1], 6.8 * amount), pal.black);
     let star = set(&star);
-    let sh = put(sh, &inflate(&star, 1.3), black());
-    let sh = put(sh, &star, sign_yellow());
-    put(put(sh, &set(&bar), black()), &set(&dot), black())
+    let sh = put(sh, &inflate(&star, 1.3), pal.black);
+    let sh = put(sh, &star, pal.yellow);
+    put(put(sh, &set(&bar), pal.black), &set(&dot), pal.black)
 }
 
 /// The block, whole.
-pub fn block() -> StatusDot {
-    StatusDot { draw: Rc::new(ghost), width: LEAD + SIZE }
+pub fn block(pal: Palette) -> StatusDot {
+    StatusDot { draw: Rc::new(move |ui, d| ghost(pal, ui, d)), width: LEAD + SIZE }
 }
 
-fn ghost(ui: &Ui, d: &StatusData) -> El {
+fn ghost(pal: Palette, ui: &Ui, d: &StatusData) -> El {
     let doing = Doing { tone: d.tone, still: ui.reduced_motion() };
     let moving = ui.moves::<Ghost>(d.key, |g| g.doing = doing);
     // On its way, it's drawn from its springs as it's painted, and the view isn't built for it.
     let drawing = if moving.borrow().on_its_way() {
         let now = moving.clone();
-        ui.canvas_on_clock(|_| f64::INFINITY, move |_, _, shape| draw(now.borrow().at, shape))
+        ui.canvas_on_clock(|_| f64::INFINITY, move |_, _, shape| draw(pal, now.borrow().at, shape))
     } else {
-        canvas(draw(moving.borrow().at, Shape::new()))
+        canvas(draw(pal, moving.borrow().at, Shape::new()))
     };
     let drawing = drawing.key("status-ghost").size(SIZE, SIZE).pin(Some(LEAD), Some(-RAISE), None, None);
     el().size(LEAD + SIZE, HEIGHT).instant_changes().inert().a11y_hidden().child(drawing)

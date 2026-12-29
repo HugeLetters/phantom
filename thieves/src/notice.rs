@@ -7,7 +7,7 @@ use rune::{Color, El, el, icon, row, text};
 use super::backdrop::FOOT_TOP;
 use super::button::{self, Cut};
 use super::icon_button::RIM_SMALL;
-use super::palette::{black, error_on_paper, paper, sign_yellow};
+use super::palette::Palette;
 use super::shapes::{moved, turned};
 use super::text::figures;
 use kit::{ButtonData, ButtonWiring, Emphasis, Icon, NoticeData, Tone, Ui};
@@ -22,23 +22,23 @@ const FIGURE: f32 = 12.5;
 const INTO: [f32; 2] = [7.0, 13.0];
 
 /// The slot ([`kit::blocks::Blocks::notice`]).
-pub(super) fn draw(ui: &Ui, d: &NoticeData, b: &ButtonData, wiring: &ButtonWiring) -> El {
+pub(super) fn draw(pal: Palette, ui: &Ui, d: &NoticeData, b: &ButtonData, wiring: &ButtonWiring) -> El {
     let count = d.count.as_ref().map(|(count, _)| count.as_str());
     let w = count.map_or(0.0, |count| rune::text::measure(count, &[], figures(FIGURE), None).0 + 3.5) + INTO[0] + 11.0;
     let gap = ui.spacing().s3;
     let words = row().gap(gap).center_y().h(ui.spacing().status_line).px(gap).min_w(0.0).shrink();
-    let plate = el().key("notice-count").size(w, PLATE).ml(5.0).mr(3.0).child(plate(ui, d, b, w));
+    let plate = el().key("notice-count").size(w, PLATE).ml(5.0).mr(3.0).child(plate(pal, ui, d, b, w));
     let part = words.children(d.mark.clone()).child(d.line.clone()).child(plate);
     // The plate shows the focus: no ring round the words.
     wiring.attach(part.no_focus_ring())
 }
 
 /// The plate's face and ink, by the worst notice; a lone notice's is white.
-fn tone(d: &NoticeData) -> (Color, Color) {
+fn tone(pal: Palette, d: &NoticeData) -> (Color, Color) {
     match d.count {
-        Some((_, Tone::Warning)) => (sign_yellow(), black()),
-        Some((_, Tone::Error)) => (paper(), error_on_paper()),
-        _ => (paper(), black()),
+        Some((_, Tone::Warning)) => (pal.yellow, pal.black),
+        Some((_, Tone::Error)) => (pal.paper, pal.error_on_paper),
+        _ => (pal.paper, pal.black),
     }
 }
 
@@ -62,20 +62,20 @@ fn shape(w: f32) -> Vec<[f32; 2]> {
 
 /// A small button's slab (0.8 of one), and smaller where the line over the bar, which falls from left to right, leaves too
 /// little room for its copies over it.
-fn plate(ui: &Ui, d: &NoticeData, b: &ButtonData, w: f32) -> El {
+fn plate(pal: Palette, ui: &Ui, d: &NoticeData, b: &ButtonData, w: f32) -> El {
     let [left, right] = FOOT_TOP;
     let over = left + 0.2 - (right - left) * d.across;
     let k = ((PLATE / 2.0 + over - 0.5 - 0.044 * w) / 17.4).clamp(0.62, 0.8);
     let (bw, bh) = (w + 7.5 * k, 26.0 * k);
     let [x, y] = [(bw - w) / 2.0, (bh - PLATE) / 2.0];
     let (a, seed) = button::amounts(ui, b, ui.reduced_motion());
-    let (fill, ink) = tone(d);
+    let (fill, ink) = tone(pal, d);
     // The count leans with the plate at rest, and stands up as the hover straightens it.
     let turn = LEAN * (1.0 - a.hov.clamp(0.0, 1.0));
     let labels =
-        [(ink, true), (button::press_colors(Emphasis::Primary).2, false)].map(|(ink, named)| label(ui, d, ink, named).rotate(turn));
-    let cut = Cut { shape: moved(&shape(w), x, y), size: [bw, bh], k, rim: RIM_SMALL, drop: 4.0 * k };
-    let picture = button::picture(ui, a, seed, cut, Emphasis::Primary, [fill, black()], labels);
+        [(ink, true), (button::press_colors(pal, Emphasis::Primary).2, false)].map(|(ink, named)| label(ui, d, ink, named).rotate(turn));
+    let cut = Cut { shape: moved(&shape(w), x, y), size: [bw, bh], k, rim: RIM_SMALL, drop: 4.0 * k, colors: [fill, pal.black] };
+    let picture = button::picture(pal, ui, a, seed, cut, Emphasis::Primary, labels);
     let (drawn, _) = button::posing(ui, b.key, a, seed, [bw, bh], button::SWELL, picture);
     // Not inert: the count is read out with the line.
     el().size(bw, bh).pin(Some(-x), Some(-y), None, None).child(drawn).instant_changes()

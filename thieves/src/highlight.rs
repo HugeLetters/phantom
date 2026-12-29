@@ -36,7 +36,7 @@
 
 use rune::{El, Live, Shape as Drawing, canvas_with, el};
 
-use super::palette::{cyan, red, row_line};
+use super::palette::Palette;
 use super::shapes::{Zigzag, activation_seed, blade, clip_convex, key_seed, living, moved, noise, tilt};
 use super::tabs::plate;
 use kit::{Glide, Ground, HighlightData, HighlightWiring, Moves, Shape, Spring, Ui};
@@ -234,10 +234,10 @@ fn fades(k: f32) -> f32 {
 }
 
 /// The drawing behind the content at `t` seconds, in a box `w` × `h`.
-fn draw(c: Cut, a: Shown, t: f32, w: f32, h: f32) -> Drawing {
+fn draw(pal: Palette, c: Cut, a: Shown, t: f32, w: f32, h: f32) -> Drawing {
     let mut d = Drawing::new();
     if let Some(i) = c.plate {
-        return on_plate(a, &plate(i, w), w, h);
+        return on_plate(pal, a, &plate(i, w), w, h);
     }
     match c.shape {
         Shape::Row | Shape::Item => {
@@ -256,18 +256,18 @@ fn draw(c: Cut, a: Shown, t: f32, w: f32, h: f32) -> Drawing {
                 let sliver: Vec<[f32; 2]> = sliver(w, h, t, c.band_seed, c.reach).into_iter().map(stretch).collect();
                 // The sliver goes ahead of the band, or it would show through it.
                 d = d
-                    .fill(clip_convex(&sliver, &room), cyan().alpha(a.strength.powi(4)))
-                    .fill(clip_convex(&band, &room), red().alpha(a.strength));
+                    .fill(clip_convex(&sliver, &room), pal.cyan.alpha(a.strength.powi(4)))
+                    .fill(clip_convex(&band, &room), pal.primary.alpha(a.strength));
             }
             // The cursor: a cyan shard pointing at it, under the hover's red one.
             if a.focus > 0.001 {
-                d = d.fill(shard(h, c.focus_seed), cyan().alpha(a.focus));
+                d = d.fill(shard(h, c.focus_seed), pal.cyan.alpha(a.focus));
             }
             if a.hover > 0.001 {
                 // A red shard points at the row or the item, and a zigzag runs under it, fading with
                 // the hover.
-                d = d.fill(shard(h, c.hover_seed), red().alpha(a.hover));
-                d = Zigzag { x0: c.wave, x1: w, y: h - 4.0, pitch: 8.0, amp: 3.0 }.draw(d, 2.2, red().alpha(a.hover));
+                d = d.fill(shard(h, c.hover_seed), pal.primary.alpha(a.hover));
+                d = Zigzag { x0: c.wave, x1: w, y: h - 4.0, pitch: 8.0, amp: 3.0 }.draw(d, 2.2, pal.primary.alpha(a.hover));
             }
         }
         Shape::Tab | Shape::Segment => {
@@ -277,16 +277,16 @@ fn draw(c: Cut, a: Shown, t: f32, w: f32, h: f32) -> Drawing {
             let lean = 2.4 + 3.2 * noise(c.band_seed);
             if a.band > 0.001 {
                 // A red slanted slab, cut fresh each time, wiped in from its left end and out to it.
-                d = d.fill(slab(w, h, lean, a.band), red().alpha(a.strength));
+                d = d.fill(slab(w, h, lean, a.band), pal.primary.alpha(a.strength));
             }
             if a.hover > 0.001 {
                 // A short red zigzag under the label.
-                d = Zigzag { x0, x1, y: h - 6.0, pitch: 6.0, amp: 2.5 }.draw(d, 2.0, red().alpha(a.hover));
+                d = Zigzag { x0, x1, y: h - 6.0, pitch: 6.0, amp: 2.5 }.draw(d, 2.0, pal.primary.alpha(a.hover));
             }
             // The keyboard focus: a thin cyan sliver along the foot, from a little past its left
             // end to short of its right, thinning to the right.
             if a.focus > 0.001 {
-                d = d.fill(foot(w, h), cyan().alpha(a.focus));
+                d = d.fill(foot(w, h), pal.cyan.alpha(a.focus));
             }
         }
     }
@@ -295,20 +295,20 @@ fn draw(c: Cut, a: Shown, t: f32, w: f32, h: f32) -> Drawing {
 
 /// A tab's drawing on its plate `q`: the red wiped over all of it from its left side, at the plate's own
 /// lean; the zigzag under its label; the keyboard's sliver along its foot, clear of the edge.
-fn on_plate(a: Shown, q: &[[f32; 2]; 4], w: f32, h: f32) -> Drawing {
+fn on_plate(pal: Palette, a: Shown, q: &[[f32; 2]; 4], w: f32, h: f32) -> Drawing {
     let mut d = Drawing::new();
     if a.band > 0.001 {
         let at = -4.0 + (w + 12.0) * a.band.clamp(0.0, 1.0);
         let wiped = clip_convex(q, &[[-30.0, -8.0], [at + 4.0, -8.0], [at - 4.0, h + 8.0], [-30.0, h + 8.0]]);
         if wiped.len() > 2 {
-            d = d.fill(wiped, red().alpha(a.strength));
+            d = d.fill(wiped, pal.primary.alpha(a.strength));
         }
     }
     if a.hover > 0.001 {
-        d = Zigzag { x0: 13.5, x1: w - 13.5, y: h - 6.5, pitch: 6.0, amp: 2.5 }.draw(d, 2.0, red().alpha(a.hover));
+        d = Zigzag { x0: 13.5, x1: w - 13.5, y: h - 6.5, pitch: 6.0, amp: 2.5 }.draw(d, 2.0, pal.primary.alpha(a.hover));
     }
     if a.focus > 0.001 {
-        d = d.fill(vec![[5.0, h - 5.0], [w - 7.0, h - 5.5], [w - 8.0, h - 3.0], [4.5, h - 1.5]], cyan().alpha(a.focus));
+        d = d.fill(vec![[5.0, h - 5.0], [w - 7.0, h - 5.5], [w - 8.0, h - 3.0], [4.5, h - 1.5]], pal.cyan.alpha(a.focus));
     }
     d
 }
@@ -381,13 +381,13 @@ fn slab(w: f32, h: f32, lean: f32, k: f32) -> Vec<[f32; 2]> {
 
 /// The thin line between a row and the one above it, `side` points of the row being room past its list. It
 /// stays put as the row steps, and lies under every band.
-fn line(side: f32) -> El {
+fn line(pal: Palette, side: f32) -> El {
     const IN: f32 = 10.0;
-    super::backdrop::behind(el().h(1.0).fill(row_line()).pin(Some(side + IN), Some(0.0), Some(side + IN), None))
+    super::backdrop::behind(el().h(1.0).fill(pal.row_line).pin(Some(side + IN), Some(0.0), Some(side + IN), None))
 }
 
 /// The Highlight's slot ([`kit::blocks::Highlight`]).
-pub fn highlight(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiring) -> El {
+pub fn highlight(pal: Palette, ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiring) -> El {
     let f = h.flags;
     let key = h.key;
     // What's chosen: the selected one. A segment whose group slides an indicator leaves its
@@ -453,10 +453,10 @@ pub fn highlight(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiri
     let drawing = if on_its_way || (sliver_moves && springs.borrow().at.band > 0.001) {
         let (now, then) = (springs.clone(), springs.clone());
         let next = move |_| if sliver_moves && then.borrow().at.band > 0.001 { 0.0 } else { f64::INFINITY };
-        ui.canvas_on_clock(next, move |[w, h], t, _| draw(cut, now.borrow().at, if sliver_moves { t as f32 } else { 0.0 }, w, h))
+        ui.canvas_on_clock(next, move |[w, h], t, _| draw(pal, cut, now.borrow().at, if sliver_moves { t as f32 } else { 0.0 }, w, h))
     } else {
         let at = springs.borrow().at;
-        canvas_with(move |[w, h], _| draw(cut, at, 0.0, w, h))
+        canvas_with(move |[w, h], _| draw(pal, cut, at, 0.0, w, h))
     };
     // Behind the content, and never taking the pointer: the drawing, turned on a row or an item.
     let behind = el().pin(Some(left), Some(top), Some(right), Some(0.0)).instant_changes().paint_order(-1).inert();
@@ -485,7 +485,7 @@ pub fn highlight(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiri
                 Some(key) => place.key(key.to_owned()),
                 None => place,
             };
-            let place = if ui.ground() == Ground::Panel && index > 0 { place.child(line(side)) } else { place };
+            let place = if ui.ground() == Ground::Panel && index > 0 { place.child(line(pal, side)) } else { place };
             let s = springs.borrow();
             // Each row is painted over the next one, whatever either is doing: a band's foot dips under its
             // row, over the next one's line.

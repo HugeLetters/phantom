@@ -7,6 +7,7 @@ use kit::style::setting::{Resolved, Rgb, Setting, Values};
 use kit::style::{Built, Parent, Style};
 
 use ::thieves as look;
+use look::palette::Palette;
 
 use super::AppStyle;
 use super::icon::GhostColors;
@@ -41,7 +42,7 @@ impl Style for Thieves {
 
     fn build(&self, settings: &Values, parent: Parent) -> Built {
         let mut built = look::THIEVES.build(settings, parent);
-        built.blocks.status_dot = ghost::block();
+        built.blocks.status_dot = ghost::block(Palette::default());
         built
     }
 }
@@ -50,10 +51,10 @@ impl AppStyle for Thieves {
     /// In Light an off-white ghost with black eyes on a red tile, in Dark a red ghost with off-white
     /// eyes on a black one.
     fn icon_ghost(&self, _: &Resolved, half: Appearance) -> Option<GhostColors> {
-        use look::palette::{black, paper, red};
+        let pal = Palette::default();
         let [tile, ghost, eyes] = match half {
-            Appearance::Light => [red(), paper(), black()],
-            Appearance::Dark => [black(), red(), paper()],
+            Appearance::Light => [pal.primary, pal.paper, pal.black],
+            Appearance::Dark => [pal.black, pal.primary, pal.paper],
         }
         .map(Rgb::of);
         Some(GhostColors { tile, ghost, eyes })

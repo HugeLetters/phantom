@@ -15,7 +15,7 @@ use crate::style::oklab::{contrast, encode};
 use crate::style::phantom::PHANTOM;
 use crate::style::setting::Rgb;
 use crate::style::theme::Appearance;
-use crate::style::thieves::{THIEVES, fonts, palette};
+use crate::style::thieves::{THIEVES, fonts, palette::Palette};
 use crate::style::{Look, ThemeHalf};
 use crate::ui::{Cut, Ground, Role, Tone, Ui};
 
@@ -28,12 +28,12 @@ const ROLES: [Role; 7] = [Role::Title, Role::Heading, Role::Name, Role::Text, Ro
 /// Each ground a text lies on, with what's behind it there. A raised panel is black, as the window.
 fn grounds() -> [(Ground, Color); 6] {
     [
-        (Ground::Main, palette::black()),
-        (Ground::Panel, palette::black()),
-        (Ground::Raised, palette::black()),
-        (Ground::Slip, palette::paper()),
-        (Ground::Secondary, palette::surface()),
-        (Ground::Chosen, palette::red()),
+        (Ground::Main, Palette::default().black),
+        (Ground::Panel, Palette::default().black),
+        (Ground::Raised, Palette::default().black),
+        (Ground::Slip, Palette::default().paper),
+        (Ground::Secondary, Palette::default().surface),
+        (Ground::Chosen, Palette::default().primary),
     ]
 }
 
@@ -48,9 +48,9 @@ fn off_is_grey_and_nothing_else_is() {
                 if quiet { text.quiet().ink() } else { text.ink() }
             };
             let full = match ground {
-                Ground::Chosen => palette::white(),
-                Ground::Slip => palette::black(),
-                _ => palette::paper(),
+                Ground::Chosen => Palette::default().white,
+                Ground::Slip => Palette::default().black,
+                _ => Palette::default().paper,
             };
             assert_eq!(ink(Tone::Normal, false), full, "{role:?} on {ground:?}");
             assert_eq!(ink(Tone::Normal, true), full, "quiet {role:?} on {ground:?}");
@@ -349,13 +349,27 @@ fn unread<S: 'static>(rt: &mut Runtime<S>) -> Vec<String> {
     let width = picture.size().0 as usize;
     let near = |a: [u8; 3], b: [u8; 3], by: u8| a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= by);
     let bytes = |c: Color| [c.r, c.g, c.b].map(|v| (encode(v.clamp(0.0, 1.0)) * 255.0).round() as u8);
-    let poster = [palette::poster_red(), palette::poster_shade(), palette::shard(), palette::bare_shard()].map(bytes);
-    let greys = [palette::paper(), palette::black(), palette::red(), palette::deep_red(), palette::white()];
-    let off = [palette::off_text(), palette::off_text_on_surface(), palette::off_on_red(), palette::unknown_number()];
-    let hint = palette::grey(palette::red()).mix(palette::grey(palette::paper()), 0.25);
-    let off = greys.map(palette::grey).into_iter().chain(off).chain([hint]).chain(palette::off_words()).map(bytes).collect::<Vec<_>>();
+    let poster =
+        [Palette::default().poster, Palette::default().poster_shade, Palette::default().shard, Palette::default().bare_shard].map(bytes);
+    let greys = [
+        Palette::default().paper,
+        Palette::default().black,
+        Palette::default().primary,
+        Palette::default().primary_deep,
+        Palette::default().white,
+    ];
+    let off = [
+        Palette::default().off_text,
+        Palette::default().off_text_on_surface,
+        Palette::default().off_on_primary,
+        Palette::default().unknown_number,
+    ];
+    let pal = Palette::default();
+    let hint = pal.grey(Palette::default().primary).mix(pal.grey(Palette::default().paper), 0.25);
+    let off =
+        greys.map(|c| pal.grey(c)).into_iter().chain(off).chain([hint]).chain(Palette::default().off_words).map(bytes).collect::<Vec<_>>();
     // The style's red on its off-white, and the other way round: 4.3, as approved.
-    let pair = [palette::red(), palette::paper()].map(bytes);
+    let pair = [Palette::default().primary, Palette::default().paper].map(bytes);
     let elements = rt.elements();
     let on_page = |path: &str| path.starts_with("kit-root/app/") || path.starts_with("kit-root/settings-sheet/");
     let over: Vec<_> =
@@ -524,7 +538,7 @@ fn only_a_panels_title_lies_on_a_plate() {
     type Shows = fn(&Ui) -> crate::ui::Text<'_>;
     fn view((ui, text): &(Ui, Shows), _: &mut rune::Cx<(Ui, Shows)>) -> rune::El {
         let text = text(&ui.on(Ground::Panel)).build().absolute(40.0, 20.0);
-        rune::el().key("root").w_full().h_full().fill(palette::black()).child(text)
+        rune::el().key("root").w_full().h_full().fill(Palette::default().black).child(text)
     }
     let plated = |text: Shows| {
         let mut rt = Runtime::new((ui(), text), view, (300.0, 60.0), rune::Env { system_dark: true, scale: 1.0 });

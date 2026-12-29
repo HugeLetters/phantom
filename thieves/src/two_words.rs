@@ -22,7 +22,7 @@ use std::rc::Rc;
 use rune::{Color, El, Family, Shape, TextStyle, el, row, text};
 
 use super::fonts;
-use super::palette::{black, grey, off_strike, off_switch_rim, off_words, paper, switch_bar};
+use super::palette::Palette;
 use super::shapes::{clip_convex, cut, inflate, key_seed, noise, tilt};
 use super::toggle::{amounts, layer, posed};
 use kit::wiring::{Flags, Part, Wiring};
@@ -40,21 +40,21 @@ struct Word<'a, T> {
 }
 
 /// The switch: ON, and OFF, whose bar and rim are grey where ON's are paper, as the game's are.
-pub(super) fn switch(ui: &Ui, t: &ToggleData, wiring: &ToggleWiring) -> El {
+pub(super) fn switch(pal: Palette, ui: &Ui, t: &ToggleData, wiring: &ToggleWiring) -> El {
     // As wide as the user approved them placed.
-    let on = Word { word: "ON", value: true, wide: 1.24, pale: paper() };
-    let off = Word { word: "OFF", value: false, wide: 1.86, pale: switch_bar() };
-    two_words(ui, t.key, t.flags, [on, off], t.checked, wiring)
+    let on = Word { word: "ON", value: true, wide: 1.24, pale: pal.paper };
+    let off = Word { word: "OFF", value: false, wide: 1.86, pale: pal.switch_bar };
+    two_words(pal, ui, t.key, t.flags, [on, off], t.checked, wiring)
 }
 
 /// A choice of two ([`kit::blocks::Blocks::either`]). Neither value is off, so both are in ON's
 /// colors.
-pub(super) fn either() -> EitherSlot {
-    fn draw(ui: &Ui, e: &EitherData, wiring: &EitherWiring) -> El {
+pub(super) fn either(pal: Palette) -> EitherSlot {
+    let draw = move |ui: &Ui, e: &EitherData, wiring: &EitherWiring| {
         let [first, second] = e.words;
-        let word = |word, value| Word { word, value, wide: measured(word), pale: paper() };
-        two_words(ui, e.key, e.flags, [word(first, Which::First), word(second, Which::Second)], e.chosen, wiring)
-    }
+        let word = |word, value| Word { word, value, wide: measured(word), pale: pal.paper };
+        two_words(pal, ui, e.key, e.flags, [word(first, Which::First), word(second, Which::Second)], e.chosen, wiring)
+    };
     EitherSlot { draw: Rc::new(draw), width: Rc::new(|words| bar(words.map(measured)) + 2.0 * BAR_RIM) }
 }
 
@@ -94,19 +94,27 @@ fn measured(word: &str) -> f32 {
 
 /// The control: `first` at the bar's left end, `second` at its right, the one whose value is `chosen`
 /// big. `key` and `flags` are the control's.
-fn two_words<T: PartialEq, P: Part>(ui: &Ui, key: &str, flags: Flags, [first, second]: [Word<T>; 2], chosen: T, wiring: &Wiring<P>) -> El {
+fn two_words<T: PartialEq, P: Part>(
+    pal: Palette,
+    ui: &Ui,
+    key: &str,
+    flags: Flags,
+    [first, second]: [Word<T>; 2],
+    chosen: T,
+    wiring: &Wiring<P>,
+) -> El {
     let a = &amounts(ui, key, flags, first.value == chosen);
     // The words grey by colour: a narrowed, tilted word drawn under an opacity goes through a
     // coarse layer and blurs.
-    let [off_ink, off_rim, off_small] = off_words();
+    let [off_ink, off_rim, off_small] = pal.off_words;
     let d = a.off;
     let (w, h) = (bar([first.wide, second.wide]), BAR.1);
     let lean = h * BAR_LEAN;
     let bar = cut(w, h, lean, 0.5, key_seed(key));
     // How chosen the first word is.
     let on = a.on.clamp(0.0, 1.0);
-    let pale = second.pale.mix(first.pale, on).mix(grey(paper()), d);
-    let rim_ink = black().mix(off_switch_rim(), d);
+    let pale = second.pale.mix(first.pale, on).mix(pal.grey(pal.paper), d);
+    let rim_ink = pal.black.mix(pal.off_switch_rim, d);
     // How selected it is: the game's selected row, here the hover or the focus.
     let picked = a.hovered.max(a.focused).clamp(0.0, 1.0);
     let wedge = w * (SLIVER + (WEDGE - SLIVER) * picked);
@@ -146,8 +154,8 @@ fn two_words<T: PartialEq, P: Part>(ui: &Ui, key: &str, flags: Flags, [first, se
         let big_seen = if m > 0.06 { 1.0 } else { 0.0 };
         let small_seen = (1.0 - big_seen) * ((picked - 0.5) * 2.0).clamp(0.0, 1.0);
         let rim = pale.mix(off_rim, d);
-        let big_ink = black().mix(off_ink, d);
-        let small_ink = paper().mix(off_small, d);
+        let big_ink = pal.black.mix(off_ink, d);
+        let small_ink = pal.paper.mix(off_small, d);
         let seed = key_seed(key) ^ key_seed(word);
         // Askew, as the game's words sit: each its own way, a little low, breaking out of the
         // bar's foot.
@@ -169,10 +177,10 @@ fn two_words<T: PartialEq, P: Part>(ui: &Ui, key: &str, flags: Flags, [first, se
     }
     if d > 0.001 {
         // A fat deep red strike through the bar and its word, rising to the right.
-        let strike = Shape::new().line([-9.0, h * 1.15], [w + 9.0, h * -0.15], 5.0, rune::LineCap::Butt, off_strike().alpha(d));
+        let strike = Shape::new().line([-9.0, h * 1.15], [w + 9.0, h * -0.15], 5.0, rune::LineCap::Butt, pal.off_strike.alpha(d));
         over = over.child(layer(strike, w, h));
     }
-    let behind = a.back(&inflate(&bar, BAR_RIM), 3.5);
+    let behind = a.back(pal, &inflate(&bar, BAR_RIM), 3.5);
     wiring.attach(posed(wiring, (w, h), BAR_RIM, BAR_LEAN, behind, face, Some(over.instant_changes()), a.poses(0.06)))
 }
 

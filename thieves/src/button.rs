@@ -48,7 +48,7 @@ use rune::{Color, El, Family, LineCap, Shape, TextStyle, canvas, canvas_with, el
 
 use super::fonts;
 use super::lettering::MIXED;
-use super::palette::{black, cyan, destructive, destructive_hatch, grey, off_on_red, off_strike, paper, red, white};
+use super::palette::Palette;
 use super::shapes::{Leaned, Zigzag, activation_seed, clip_convex, cover, inflate, key_seed, living, loose, moved, noise, tilt};
 use kit::style::oklab::contrast;
 use kit::{ButtonData, ButtonWiring, Emphasis, Ground, Plain, Size, Spring, Ui};
@@ -164,24 +164,24 @@ pub(super) const SWELL: f32 = 0.064;
 pub(super) const RIM: f32 = 2.0;
 
 /// The button's slot ([`kit::blocks::Button`]): the slab, or for a quiet button its letters.
-pub fn slab(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
+pub fn slab(pal: Palette, ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
     if let Some(open) = b.opens {
-        return super::dropdown::draw(ui, b, wiring, open);
+        return super::dropdown::draw(pal, ui, b, wiring, open);
     }
     if let Some(picture) = b.picture {
-        return super::chip::draw(ui, b, wiring, picture);
+        return super::chip::draw(pal, ui, b, wiring, picture);
     }
     if let Some(glyph) = b.icon {
-        return super::icon_button::draw(ui, b, wiring, glyph);
+        return super::icon_button::draw(pal, ui, b, wiring, glyph);
     }
     let (w, h, k, hint) = measure(b);
     let (amounts, seed) = amounts(ui, b, false);
     let Amounts { dis, .. } = amounts;
     if b.size == Size::Inline {
-        return inline(ui, b, amounts, b.emphasis == Emphasis::Quiet { muted: true });
+        return inline(pal, ui, b, amounts, b.emphasis == Emphasis::Quiet { muted: true });
     }
-    if let Emphasis::Quiet { muted } = b.emphasis {
-        return quiet(ui, b, wiring, Room { w, h, k }, hint, amounts, muted);
+    if let Emphasis::Quiet { .. } = b.emphasis {
+        return quiet(pal, ui, b, wiring, Room { w, h, k }, hint, amounts);
     }
     let primary = b.emphasis == Emphasis::Primary;
     let trashes = b.emphasis == Emphasis::Destructive;
@@ -189,16 +189,16 @@ pub fn slab(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
     let (slab, hit) = idle(b.key, w, h);
     // Both labels are always there, each clipped to its side of the wipe: a label changing color
     // would pass through red on red ([ADR 0010]). Off, both grey out.
-    let off = move |c: Color| c.mix(grey(c), dis);
-    let (rest_fill, rest_edge, ink) = rest_colors(b.emphasis);
-    let ground = if primary { paper() } else { rest_fill };
-    let (press_ink, press_ground) = (press_colors(b.emphasis).2, if trashes { paper() } else { red() });
+    let off = move |c: Color| c.mix(pal.grey(c), dis);
+    let (rest_fill, rest_edge, ink) = rest_colors(pal, b.emphasis);
+    let ground = if primary { pal.paper } else { rest_fill };
+    let (press_ink, press_ground) = (press_colors(pal, b.emphasis).2, if trashes { pal.paper } else { pal.primary });
     // The hint's chips: red, black on the wipe's red; off, they grey out too.
-    let keys = |chip: Color| Keys { chip: off(chip), ink: off(white()) };
-    let rest = lettered(b.label, hint.map(|(h, _)| (h, keys(red()))), off(ink), off(ground), k);
-    let pressed = lettered(b.label, hint.map(|(h, _)| (h, keys(black()))), off(press_ink), off(press_ground), k);
-    let cut = Cut { shape: slab, size: [w, h], k, rim: RIM, drop: 4.0 };
-    let picture = picture(ui, amounts, seed, cut, b.emphasis, [rest_fill, rest_edge], [rest, pressed]);
+    let keys = |chip: Color| Keys { chip: off(chip), ink: off(pal.white) };
+    let rest = lettered(b.label, hint.map(|(h, _)| (h, keys(pal.primary))), off(ink), off(ground), k);
+    let pressed = lettered(b.label, hint.map(|(h, _)| (h, keys(pal.black))), off(press_ink), off(press_ground), k);
+    let cut = Cut { shape: slab, size: [w, h], k, rim: RIM, drop: 4.0, colors: [rest_fill, rest_edge] };
+    let picture = picture(pal, ui, amounts, seed, cut, b.emphasis, [rest, pressed]);
     let part = wired(ui, b, wiring, amounts, seed, [hit, hit], [w, h], picture);
     el().size(w + 2.0 * PAD, h + 2.0 * PAD).child(part.pin(Some(PAD + hit.x), Some(PAD + hit.y), None, None))
 }
@@ -211,18 +211,20 @@ pub(super) struct Cut {
     pub(super) k: f32,
     pub(super) rim: f32,
     pub(super) drop: f32,
+    /// The face's and the rim's at rest.
+    pub(super) colors: [Color; 2],
 }
 
 /// What a button's slab is at `a`: the copies, the shadow, the face with the press's wipe, the two labels on either side
-/// of it (`rest`'s, and the pressed one's) and the strike. The face and rim are `fill` and `edge` at rest; the rest
-/// is `emphasis`'s.
+/// of it (`rest`'s, and the pressed one's) and the strike. What isn't in the cut's own colors is in
+/// `emphasis`'s.
 pub(super) fn picture(
+    pal: Palette,
     ui: &Ui,
     a: Amounts,
     seed: u32,
-    Cut { shape: slab, size: [w, h], k, rim: out, drop }: Cut,
+    Cut { shape: slab, size: [w, h], k, rim: out, drop, colors: [rest_fill, rest_edge] }: Cut,
     emphasis: Emphasis,
-    [rest_fill, rest_edge]: [Color; 2],
     [rest, pressed]: [El; 2],
 ) -> El {
     let Amounts { hov, prs, dis, foc, .. } = a;
@@ -232,26 +234,26 @@ pub(super) fn picture(
         let slab = slab.clone();
         move |t: f32| living_face(&slab, [w, h], k, a, t, seed)
     };
-    let (outline, colors) = (living.clone(), copy_colors(emphasis, prs, red()));
+    let (outline, colors) = (living.clone(), copy_colors(pal, emphasis, prs, pal.primary));
     let back = drifting_layer(ui, a, w, h, move |t| copies(&outline(t), k, a, t, colors));
     // Behind the slab, over the copies: the focus's cyan copy, and the shadow fading.
     let focus_copy = foc.clamp(0.0, 1.0) * (1.0 - e.clamp(0.0, 1.0));
     let mut behind = Shape::new();
     if focus_copy > 0.001 {
-        behind = behind.fill(moved(&slab, drop, drop), cyan().alpha(focus_copy));
+        behind = behind.fill(moved(&slab, drop, drop), pal.cyan.alpha(focus_copy));
     }
     // Off, the shadow stays, greyed with the slab.
     let shadow = (1.0 - e.clamp(0.0, 1.0)) * (1.0 - focus_copy);
     if !trashes {
-        behind = behind.fill(moved(&slab, drop, drop), black().mix(grey(black()), dis).alpha(shadow));
+        behind = behind.fill(moved(&slab, drop, drop), pal.black.mix(pal.grey(pal.black), dis).alpha(shadow));
     }
 
     // The face, in its rest colors, the red coming in as the wipe from the right; off, both
     // sides grey out.
-    let off = move |c: Color| c.mix(grey(c), dis);
-    let (press_fill, press_edge, _) = press_colors(emphasis);
+    let off = move |c: Color| c.mix(pal.grey(c), dis);
+    let (press_fill, press_edge, _) = press_colors(pal, emphasis);
     let fill = off(rest_fill);
-    let edge = off(if trashes { rest_edge } else { rest_edge.mix(black(), prs) });
+    let edge = off(if trashes { rest_edge } else { rest_edge.mix(pal.black, prs) });
     // Where the wipe crosses the box, over a rim. At rest and whole it's at the box's ends, however the rim drifts.
     let cut = move |rim: &[[f32; 2]]| wipe(rim, w, prs).0.clamp(0.0, w);
     let labels_cut = cut(&inflate(&living(drift(ui, a)), out));
@@ -262,7 +264,7 @@ pub(super) fn picture(
         if trashes {
             // Over all of the box, so its lines run a little past the slab's loose corners.
             let cut = cut(&rim);
-            for ((from, to), color) in [(0.0, cut), (cut, w)].into_iter().zip(destructive_hatch()) {
+            for ((from, to), color) in [(0.0, cut), (cut, w)].into_iter().zip(pal.destructive_hatch) {
                 for line in hatch([from, to], w, h, k) {
                     face = face.fill(line, off(color));
                 }
@@ -275,7 +277,7 @@ pub(super) fn picture(
     let mut strike = Shape::new();
     if dis > 0.001 {
         let at = |x: f32| h * 0.70 + (h * 0.36 - h * 0.70) * (x + 4.0 * k) / (w + 8.0 * k);
-        strike = strike.line([-4.0 * k, at(-4.0 * k)], [w + 4.0 * k, at(w + 4.0 * k)], 3.6 * k, LineCap::Butt, off_strike().alpha(dis));
+        strike = strike.line([-4.0 * k, at(-4.0 * k)], [w + 4.0 * k, at(w + 4.0 * k)], 3.6 * k, LineCap::Butt, pal.off_strike.alpha(dis));
     }
     let side = |x: f32, width: f32, label: El| {
         el().pin(Some(x), Some(0.0), None, None)
@@ -324,22 +326,22 @@ pub(super) fn copies(pts: &[[f32; 2]], k: f32, a: Amounts, t: f32, (far, near): 
 
 /// The two copies' colors: the cyan one (pressed, a destructive slab is paper, so its paper copy
 /// goes red), then `near`.
-pub(super) fn copy_colors(emphasis: Emphasis, prs: f32, near: Color) -> (Color, Color) {
-    (if emphasis == Emphasis::Destructive { paper().mix(destructive(), prs) } else { cyan() }, near)
+pub(super) fn copy_colors(pal: Palette, emphasis: Emphasis, prs: f32, near: Color) -> (Color, Color) {
+    (if emphasis == Emphasis::Destructive { pal.paper.mix(pal.destructive, prs) } else { pal.cyan }, near)
 }
 
 /// A slab's face, rim and letters at rest.
-pub(super) fn rest_colors(emphasis: Emphasis) -> (Color, Color, Color) {
+pub(super) fn rest_colors(pal: Palette, emphasis: Emphasis) -> (Color, Color, Color) {
     match emphasis {
-        Emphasis::Primary => (paper(), black(), red()),
-        Emphasis::Destructive => (destructive(), destructive(), paper()),
-        Emphasis::Secondary | Emphasis::Quiet { .. } => (black(), paper(), paper()),
+        Emphasis::Primary => (pal.paper, pal.black, pal.primary),
+        Emphasis::Destructive => (pal.destructive, pal.destructive, pal.paper),
+        Emphasis::Secondary | Emphasis::Quiet { .. } => (pal.black, pal.paper, pal.paper),
     }
 }
 
 /// The face, rim and letters the press's wipe brings.
-pub(super) fn press_colors(emphasis: Emphasis) -> (Color, Color, Color) {
-    if emphasis == Emphasis::Destructive { (paper(), paper(), destructive()) } else { (red(), black(), paper()) }
+pub(super) fn press_colors(pal: Palette, emphasis: Emphasis) -> (Color, Color, Color) {
+    if emphasis == Emphasis::Destructive { (pal.paper, pal.paper, pal.destructive) } else { (pal.primary, pal.black, pal.paper) }
 }
 
 /// The face `pts` over its `rim`, the press's colors wiped in over both from the right as far as
@@ -533,17 +535,17 @@ pub(super) struct Amounts {
 /// is its cyan copy. Off, the hover goes, the letters fade to half and a deep red stroke strikes
 /// them through on the slant, rising to the right. On the style's red, where red and see-through
 /// letters sink in, hover and off take other colors ([`QuietColors::of`]).
-fn quiet(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, at: Room, hint: Option<(&str, f32)>, a: Amounts, muted: bool) -> El {
+fn quiet(pal: Palette, ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, at: Room, hint: Option<(&str, f32)>, a: Amounts) -> El {
     let Room { w, h, k } = at;
     let e = a.hov.clamp(0.0, 1.0);
-    let colors = QuietColors::of(ui, muted, e, a.dis);
+    let colors = QuietColors::of(pal, ui, b.emphasis == Emphasis::Quiet { muted: true }, e, a.dis);
     let letters = lettered(b.label, hint.map(|(h, _)| (h, colors.keys)), colors.ink, colors.ground, k);
     let focus = a.foc.clamp(0.0, 1.0) * (1.0 - e) * (1.0 - a.dis);
     let mut under = Shape::new();
     if focus > 0.001 {
         let (top, foot) = (h - 6.0 * k, h - 1.0 * k);
         let tape = vec![[3.0 * k, top], [w - 1.0 * k, top - 1.0 * k], [w - 3.0 * k, foot], [1.0 * k, foot + 0.5 * k]];
-        under = under.fill(tape, cyan().alpha(focus));
+        under = under.fill(tape, pal.cyan.alpha(focus));
     }
     if e > 0.001 {
         under = zigzag(under, w, h, k, (2.0 + a.prs) * k, colors.zigzag.alpha(e));
@@ -564,9 +566,9 @@ fn quiet(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, at: Room, hint: Option<
 /// An inline button ([`Size::Inline`]): its label as it is, with no ransom letters to move the
 /// line. Hovered or pressed, the letters take the full ink, never red, over the quiet button's
 /// zigzag, which thickens while it's pressed. At rest it's the text alone.
-fn inline(ui: &Ui, b: &ButtonData, a: Amounts, muted: bool) -> El {
+fn inline(pal: Palette, ui: &Ui, b: &ButtonData, a: Amounts, muted: bool) -> El {
     let e = a.hov.clamp(0.0, 1.0);
-    let colors = QuietColors::of(ui, muted, e, 0.0);
+    let colors = QuietColors::of(pal, ui, muted, e, 0.0);
     let font = ui.tokens().ty.text_small;
     let ink = if muted { ui.tokens().c.text_muted } else { ui.tokens().c.text_base };
     let ink = ink.mix(ui.tokens().c.text_base, e);
@@ -593,28 +595,31 @@ impl QuietColors {
     /// Its colors on `ui`'s ground, hovered by `e` and off by `dis`. On a chosen row, the style's red,
     /// whose ink is light: hovered, the letters turn black, and the zigzag with them; off, they're a
     /// solid pale grey struck through in black; the hint's chips are dark.
-    fn of(ui: &Ui, muted: bool, e: f32, dis: f32) -> QuietColors {
+    fn of(pal: Palette, ui: &Ui, muted: bool, e: f32, dis: f32) -> QuietColors {
         let c = &ui.tokens().c;
         let base = if muted { c.text_muted } else { c.text_base };
         // The boxed letter: the window's ground in the ink's box, so whichever of the two reads there.
-        let ground = if contrast(base, black()) > contrast(base, paper()) { black() } else { paper() };
+        let ground = if contrast(base, pal.black) > contrast(base, pal.paper) { pal.black } else { pal.paper };
         if ui.ground() == Ground::Chosen {
             return QuietColors {
-                ink: base.mix(black(), e).mix(off_on_red(), dis),
-                ground: ground.mix(paper(), e).mix(black(), dis),
-                zigzag: black(),
-                strike: black(),
-                keys: Keys { chip: red().mix(black(), e).mix(grey(black()), dis), ink: white().mix(grey(white()), dis) },
+                ink: base.mix(pal.black, e).mix(pal.off_on_primary, dis),
+                ground: ground.mix(pal.paper, e).mix(pal.black, dis),
+                zigzag: pal.black,
+                strike: pal.black,
+                keys: Keys {
+                    chip: pal.primary.mix(pal.black, e).mix(pal.grey(pal.black), dis),
+                    ink: pal.white.mix(pal.grey(pal.white), dis),
+                },
             };
         }
         // The hint's chips stay red as the letters turn red on hover; off, they fade with them.
         let fade = 1.0 - 0.45 * dis;
         QuietColors {
-            ink: base.mix(red(), e).mix(base.alpha(0.55), dis),
+            ink: base.mix(pal.primary, e).mix(base.alpha(0.55), dis),
             ground,
-            zigzag: red(),
-            strike: off_strike(),
-            keys: Keys { chip: red().alpha(fade), ink: white().alpha(fade) },
+            zigzag: pal.primary,
+            strike: pal.off_strike,
+            keys: Keys { chip: pal.primary.alpha(fade), ink: pal.white.alpha(fade) },
         }
     }
 }
@@ -730,20 +735,20 @@ fn chip(i: usize, key: &str, keys: Keys, k: f32) -> El {
 }
 
 /// The face and ink of a tooltip's key.
-pub(super) fn key_plain(i: usize) -> Plain {
-    Plain { font: chip_face(i, TIP_KEY * HINT), ink: white() }
+pub(super) fn key_plain(pal: Palette, i: usize) -> Plain {
+    Plain { font: chip_face(i, TIP_KEY * HINT), ink: pal.white }
 }
 
 /// A tooltip's key at place `i`, a chip apart from the one before it.
-pub(super) fn key_chip(i: usize, key: &str) -> El {
-    let chip = chip(i, key, Keys { chip: red(), ink: white() }, TIP_KEY);
+pub(super) fn key_chip(pal: Palette, i: usize, key: &str) -> El {
+    let chip = chip(i, key, Keys { chip: pal.primary, ink: pal.white }, TIP_KEY);
     if i == 0 { chip } else { chip.ml(CHIP_GAP * TIP_KEY * HINT) }
 }
 
 /// How large [`key_chip`] is, with the room before it.
 pub(super) fn key_size(i: usize, key: &str) -> (f32, f32) {
     let s = TIP_KEY * HINT;
-    let (w, h) = rune::text::measure(key, &[], key_plain(i).font, None);
+    let (w, h) = rune::text::measure(key, &[], chip_face(i, s), None);
     let before = if i == 0 { 0.0 } else { CHIP_GAP * s };
     (before + w + 2.0 * CHIP_PAD * s, h)
 }
@@ -768,30 +773,32 @@ mod tests {
 
     #[test]
     fn a_quiet_button_reads_on_the_styles_red() {
+        let pal = Palette::default();
         let ui = Ui::of(super::super::built());
         for muted in [false, true] {
             // Elsewhere hovering turns the letters red, as the zigzag is.
-            let hovered = QuietColors::of(&ui, muted, 1.0, 0.0);
-            assert!(contrast(hovered.ink, red()) < 1.001 && hovered.zigzag == red(), "muted {muted}");
+            let hovered = QuietColors::of(pal, &ui, muted, 1.0, 0.0);
+            assert!(contrast(hovered.ink, pal.primary) < 1.001 && hovered.zigzag == pal.primary, "muted {muted}");
         }
         // Chosen in the window's lists, and in a dialog's.
         for (list, muted) in [Ground::Panel, Ground::Secondary].into_iter().flat_map(|g| [(g, false), (g, true)]) {
             let ui = ui.on(list).on(Ground::Chosen).into_owned();
             for (state, e, dis) in [("hovered", 1.0, 0.0), ("off", 0.0, 1.0)] {
-                let q = QuietColors::of(&ui, muted, e, dis);
+                let q = QuietColors::of(pal, &ui, muted, e, dis);
                 let line = if dis > 0.0 { q.strike } else { q.zigzag };
                 for (what, color, on) in [
-                    ("letters", q.ink, red()),
+                    ("letters", q.ink, pal.primary),
                     ("boxed letter", q.ground, q.ink),
-                    ("zigzag or strike", line, red()),
-                    ("hint's chips", q.keys.chip, red()),
+                    ("zigzag or strike", line, pal.primary),
+                    ("hint's chips", q.keys.chip, pal.primary),
                     ("hint's letters", q.keys.ink, q.keys.chip),
                 ] {
                     let ratio = contrast(color, on);
                     assert!(color.a == 1.0 && ratio >= 3.0, "{what}, {state}, muted {muted}: {ratio}");
                 }
             }
-            let [hovered, off] = [(1.0, 0.0), (0.0, 1.0)].map(|(e, dis)| contrast(QuietColors::of(&ui, muted, e, dis).ink, red()));
+            let [hovered, off] =
+                [(1.0, 0.0), (0.0, 1.0)].map(|(e, dis)| contrast(QuietColors::of(pal, &ui, muted, e, dis).ink, pal.primary));
             assert!(off < hovered, "off is the weaker, muted {muted}: {off}, {hovered}");
         }
     }
@@ -807,6 +814,7 @@ mod tests {
     }
 
     fn one(s: &One, _: &mut rune::Cx<One>) -> El {
+        let pal = Palette::default();
         s.locals.begin();
         let ui = s.ui.in_window(&s.locals);
         let button = ui.button("p", if matches!(s.kind, "icon" | "quiet-icon" | "picture") { "" } else { "Replace" });
@@ -822,7 +830,7 @@ mod tests {
                 of: PictureOf::Appearance,
                 pages: Vec::new(),
                 texts: Vec::new(),
-                accent: red(),
+                accent: pal.primary,
             }),
             "dropdown" => button.opens(false),
             _ => button,

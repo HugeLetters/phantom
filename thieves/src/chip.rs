@@ -13,7 +13,7 @@
 use rune::{Color, El, Shape, el, icon};
 
 use super::button::{self, Amounts, layer};
-use super::palette::{black, cyan, paper, red, white};
+use super::palette::Palette;
 use super::shapes::{Leaned, inflate, key_seed, moved, noise, turned};
 use kit::style::oklab::contrast;
 use kit::wiring::Flags;
@@ -70,8 +70,8 @@ struct Face {
 }
 
 impl Face {
-    fn of(picture: &HalfPicture) -> Face {
-        let (light, dark) = (Face { page: paper(), ink: black(), half: None }, Face { page: black(), ink: paper(), half: None });
+    fn of(pal: Palette, picture: &HalfPicture) -> Face {
+        let (light, dark) = (Face { page: pal.paper, ink: pal.black, half: None }, Face { page: pal.black, ink: pal.paper, half: None });
         match (picture.of, picture.pages.as_slice(), picture.texts.as_slice()) {
             // ◐ lies on the Light half's page. Its filled half is the Dark half's page, where that can be told from it.
             (PictureOf::Theme, [page, rest @ ..], [ink, ..]) => {
@@ -84,7 +84,7 @@ impl Face {
 }
 
 /// The button's slot for a button whose content is `picture`.
-pub(super) fn draw(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, picture: &HalfPicture) -> El {
+pub(super) fn draw(pal: Palette, ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, picture: &HalfPicture) -> El {
     let s = picture.side;
     // In use a press does nothing, so none shows.
     let flags = Flags { pressed: b.flags.pressed && !b.selected, ..b.flags };
@@ -99,49 +99,49 @@ pub(super) fn draw(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, picture: &Hal
 
     let card = card(b.key, s);
     let frames: &[(f32, Color)] = if red_ground {
-        &[(FRAMES_ON_RED[0], black()), (FRAMES_ON_RED[1], paper())]
+        &[(FRAMES_ON_RED[0], pal.black), (FRAMES_ON_RED[1], pal.paper)]
     } else {
-        &[(FRAMES[0], paper()), (FRAMES[1], black()), (FRAMES[2], paper())]
+        &[(FRAMES[0], pal.paper), (FRAMES[1], pal.black), (FRAMES[2], pal.paper)]
     };
     let out = |to: f32| inflate(&card, RIM + (to - RIM) * on);
     let edge = out(frames[0].0);
 
     // The hover's copies; the near one is the focus's while it has it.
-    let near = if red_ground { black() } else { red() };
+    let near = if red_ground { pal.black } else { pal.primary };
     let (outline, far) = (edge.clone(), between(COPIES));
     let copies =
-        button::drifting_layer(ui, amounts, s, s, move |t| button::copies(&outline, far, amounts, t, (cyan(), near.mix(cyan(), foc))));
+        button::drifting_layer(ui, amounts, s, s, move |t| button::copies(&outline, far, amounts, t, (pal.cyan, near.mix(pal.cyan, foc))));
     let mut back = Shape::new();
     let focus = foc * (1.0 - e);
     if focus > 0.001 {
-        back = back.fill(moved(&edge, between(FOCUS), 3.0), cyan().alpha(focus));
+        back = back.fill(moved(&edge, between(FOCUS), 3.0), pal.cyan.alpha(focus));
     }
     let shadow = (1.0 - e) * (1.0 - foc) * (1.0 - on.min(1.0));
     if shadow > 0.001 {
-        back = back.fill(moved(&edge, 2.2, 2.2), black().alpha(shadow));
+        back = back.fill(moved(&edge, 2.2, 2.2), pal.black.alpha(shadow));
     }
     if on > 0.001 {
         for (to, color) in &frames[..frames.len() - 1] {
             back = back.fill(out(*to), *color);
         }
     }
-    let face = Face::of(picture);
-    let (page, ink) = (face.page.mix(red(), on.min(1.0)), face.ink.mix(white(), on.min(1.0)));
+    let face = Face::of(pal, picture);
+    let (page, ink) = (face.page.mix(pal.primary, on.min(1.0)), face.ink.mix(pal.white, on.min(1.0)));
     let rim = out(frames[frames.len() - 1].0);
-    let faced = button::wiped(&rim, &card, [s, s], prs, [page, paper().mix(black(), prs)], [red(), black()]);
+    let faced = button::wiped(&rim, &card, [s, s], prs, [page, pal.paper.mix(pal.black, prs)], [pal.primary, pal.black]);
 
     let sign = |ink: Color, half: Option<Color>| {
         let mark = el().size(s, s).center().child(icon(ui.icon(picture.glyph), SIGN).color(ink).a11y_hidden());
         mark.children(half.map(|color| layer(half_disc(color, s), s, s)))
     };
-    let rest = sign(ink, face.half.map(|half| half.mix(white(), on.min(1.0))));
+    let rest = sign(ink, face.half.map(|half| half.mix(pal.white, on.min(1.0))));
     let signs = if prs > 0.001 {
         // On either side of the wipe, as a button's letters.
         let cut = button::wipe(&rim, s, prs).0.clamp(0.0, s);
         let side = |x: f32, w: f32, sign: El| {
             el().size(w, s).pin(Some(x), Some(0.0), None, None).clip_rounded(0.0).child(sign.pin(Some(-x), Some(0.0), None, None))
         };
-        el().size(s, s).child(side(0.0, cut, rest)).child(side(cut, s - cut, sign(paper(), None)))
+        el().size(s, s).child(side(0.0, cut, rest)).child(side(cut, s - cut, sign(pal.paper, None)))
     } else {
         rest
     };
@@ -169,10 +169,9 @@ mod tests {
     use super::super::built;
     use super::*;
     use kit::{CHIP, CHIPS_APART, Tokens};
-    use rune_kit::Palette;
 
     /// A theme's two halves' colors, the Light one's first.
-    type Halves = [Palette; 2];
+    type Halves = [rune_kit::Palette; 2];
     const LIGHT: usize = 0;
     const DARK: usize = 1;
 
@@ -182,6 +181,7 @@ mod tests {
     }
 
     fn picture(theme: &Halves, half: Option<usize>) -> HalfPicture {
+        let pal = Palette::default();
         let glyph = match half {
             None => Icon::Both,
             Some(LIGHT) => Icon::Light,
@@ -189,19 +189,20 @@ mod tests {
         };
         let colors = half.map_or(theme.iter().collect(), |h| vec![&theme[h]]);
         let (pages, texts) = colors.into_iter().map(|c| (c.page, c.text_base)).unzip();
-        HalfPicture { side: CHIP, glyph, of: PictureOf::Theme, pages, texts, accent: red() }
+        HalfPicture { side: CHIP, glyph, of: PictureOf::Theme, pages, texts, accent: pal.primary }
     }
 
     /// Whether a card is a light one.
     fn light(face: Face) -> bool {
-        contrast(face.page, black()) > contrast(face.page, paper())
+        let pal = Palette::default();
+        contrast(face.page, pal.black) > contrast(face.page, pal.paper)
     }
 
     #[test]
     fn a_themes_chip_says_whether_each_half_is_light_or_dark() {
         let [fresh, night] = themes();
         for (theme, light_half) in [(&fresh, true), (&night, false)] {
-            let [both, sun, moon] = [None, Some(LIGHT), Some(DARK)].map(|h| Face::of(&picture(theme, h)));
+            let [both, sun, moon] = [None, Some(LIGHT), Some(DARK)].map(|h| Face::of(Palette::default(), &picture(theme, h)));
             assert_eq!([light(both), light(sun), light(moon)], [light_half, light_half, false]);
             // ◐'s filled half is the Dark half's own page, unless that would be lost on the card.
             assert_eq!(both.half, light_half.then_some(moon.page));
@@ -214,7 +215,7 @@ mod tests {
     #[test]
     fn an_appearances_chip_is_light_for_light_and_dark_for_dark_whatever_the_theme() {
         let [_, night] = themes();
-        let face = |half| Face::of(&HalfPicture { of: PictureOf::Appearance, ..picture(&night, half) });
+        let face = |half| Face::of(Palette::default(), &HalfPicture { of: PictureOf::Appearance, ..picture(&night, half) });
         assert_eq!([None, Some(LIGHT), Some(DARK)].map(|h| light(face(h))), [true, true, false]);
     }
 

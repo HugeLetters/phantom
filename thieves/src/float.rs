@@ -8,7 +8,7 @@ use rune::{El, Shadow, Shape, Transition};
 
 use super::backdrop::kept;
 use super::cut::Cut;
-use super::palette::{black, cyan, error_on_paper, menu_rule, menu_shadow, paper, raised_muted, red, slip_muted};
+use super::palette::Palette;
 use super::paper::{Edge, Paper, RIM, Side, depth};
 use super::shapes::{inflate, key_seed, loose, moved};
 use super::surface;
@@ -30,29 +30,29 @@ const TILTED: f32 = 400.0;
 
 /// What's on the black paper: off-white, as on a dialog. A box Rune draws there itself is a straight black one in an
 /// off-white line.
-pub fn raised(tokens: Tokens) -> Tokens {
-    let mut t = surface::tokens(tokens);
+pub fn raised(pal: Palette, tokens: Tokens) -> Tokens {
+    let mut t = surface::tokens(pal, tokens);
     let k = &mut t.kit;
-    (k.c.surface_raised, k.c.std_border) = (black(), paper());
-    (k.c.text_weak, k.c.text_muted, k.c.text_faint) = (raised_muted(), raised_muted(), raised_muted());
+    (k.c.surface_raised, k.c.std_border) = (pal.black, pal.paper);
+    (k.c.text_weak, k.c.text_muted, k.c.text_faint) = (pal.raised_muted, pal.raised_muted, pal.raised_muted);
     (k.radius.sm, k.radius.md, k.radius.lg) = (0.0, 0.0, 0.0);
     // A menu's separators, its ticks and arrows.
-    (k.c.border_muted, t.colors.menu_marks) = (menu_rule(), Some(red()));
-    let shadow = vec![Shadow { x: 8.0, y: 8.0, color: black(), ..Default::default() }];
+    (k.c.border_muted, t.colors.menu_marks) = (pal.menu_rule, Some(pal.primary));
+    let shadow = vec![Shadow { x: 8.0, y: 8.0, color: pal.black, ..Default::default() }];
     (k.elevation.md, k.elevation.overlay) = (shadow.clone(), shadow);
-    (t.colors.raised_fill, t.colors.raised_edge, t.colors.border_on_page) = (black(), paper(), paper());
+    (t.colors.raised_fill, t.colors.raised_edge, t.colors.border_on_page) = (pal.black, pal.paper, pal.paper);
     t
 }
 
 /// What's on a slip: black.
-pub fn slip(tokens: Tokens) -> Tokens {
-    let mut t = surface::tokens(tokens);
+pub fn slip(pal: Palette, tokens: Tokens) -> Tokens {
+    let mut t = surface::tokens(pal, tokens);
     let c = &mut t.kit.c;
-    (c.text_strong, c.text_base, c.icon_base) = (black(), black(), black());
-    (c.text_weak, c.text_muted, c.text_faint) = (slip_muted(), slip_muted(), slip_muted());
-    (c.danger.icon, c.danger.fg) = (error_on_paper(), error_on_paper());
+    (c.text_strong, c.text_base, c.icon_base) = (pal.black, pal.black, pal.black);
+    (c.text_weak, c.text_muted, c.text_faint) = (pal.slip_muted, pal.slip_muted, pal.slip_muted);
+    c.danger.fg = pal.error_on_paper;
     // The yellow can't be read on off-white.
-    (c.warning.icon, c.warning.fg) = (black(), black());
+    (c.warning.icon, c.warning.fg) = (pal.black, pal.black);
     t
 }
 
@@ -95,7 +95,7 @@ pub const MENU_RULE_TURN: f32 = -0.007;
 const SUB_SLIDE: f32 = 14.0;
 
 /// `el` on its paper, as it lies now.
-pub fn float(ui: &Ui, d: &BackdropData, kind: Float, el: El) -> El {
+pub fn float(pal: Palette, ui: &Ui, d: &BackdropData, kind: Float, el: El) -> El {
     let u = {
         let coming = ui.local::<Coming>(d.key);
         let mut coming = coming.borrow_mut();
@@ -110,13 +110,13 @@ pub fn float(ui: &Ui, d: &BackdropData, kind: Float, el: El) -> El {
         }
     };
     if kind == Float::Palette {
-        return palette(ui, d, el, u, d.gone * CLOSES);
+        return palette(pal, ui, d, el, u, d.gone * CLOSES);
     }
     let seed = key_seed(d.key);
     let sheet = kept(ui, d.key, move |w, h| match kind {
-        Float::Popover { tail } => sheet(w, h, seed, tail),
-        Float::Menu { .. } => panel(w, h),
-        Float::Palette | Float::Tip => torn(w, h, seed),
+        Float::Popover { tail } => sheet(pal, w, h, seed, tail),
+        Float::Menu { .. } => panel(pal, w, h),
+        Float::Palette | Float::Tip => torn(pal, w, h, seed),
     });
     let gone = ease_out(d.gone);
     // Never quite 0: Rune takes what's at 0 as hidden, and the focus would miss it.
@@ -163,30 +163,30 @@ fn cut(w: f32, h: f32, every: f32, seed: u32, up_from: Option<f32>) -> Paper {
 }
 
 /// A popover's sheet, the tip of its tail, if it has one, `tail` in from its left end.
-fn sheet(w: f32, h: f32, seed: u32, tail: Option<f32>) -> Shape {
+fn sheet(pal: Palette, w: f32, h: f32, seed: u32, tail: Option<f32>) -> Shape {
     // One with a tail grows up from it.
     let outline = cut(w, h, Edge::EVERY, seed, tail.map(|_| h)).outline();
     let point = tail.map(|tip| [[tip - 16.0, h - 4.0], [tip + 16.0, h - 4.0], [tip, h + 18.0]]);
-    let shape = Shape::new().cut(moved(&outline.face, 8.0, 7.0), black());
-    let shape = point.iter().fold(shape, |shape, point| shape.fill(inflate(point, RIM), paper()));
-    let shape = shape.cut(inflate(&outline.face, RIM / 2.0), black());
-    let shape = Side::ALL.into_iter().fold(shape, |shape, side| outline.band(shape, side, [0.0, RIM], paper()));
-    point.into_iter().fold(shape, |shape, point| shape.fill(point.to_vec(), black()))
+    let shape = Shape::new().cut(moved(&outline.face, 8.0, 7.0), pal.black);
+    let shape = point.iter().fold(shape, |shape, point| shape.fill(inflate(point, RIM), pal.paper));
+    let shape = shape.cut(inflate(&outline.face, RIM / 2.0), pal.black);
+    let shape = Side::ALL.into_iter().fold(shape, |shape, side| outline.band(shape, side, [0.0, RIM], pal.paper));
+    point.into_iter().fold(shape, |shape, point| shape.fill(point.to_vec(), pal.black))
 }
 
 /// A menu's panel: straight, its top left and bottom right corners cut.
-fn panel(w: f32, h: f32) -> Shape {
+fn panel(pal: Palette, w: f32, h: f32) -> Shape {
     let c = CORNER;
     let face = [[c, 0.0], [w, 0.0], [w, h - c], [w - c, h], [0.0, h], [0.0, c]];
     // Only what shows past the panel: what's under it would be shaded for nothing.
     let [dx, dy] = MENU_SHADOW;
     let past = [[w, dy], [w + dx, dy], [w + dx, h + dy - c], [w + dx - c, h + dy], [dx, h + dy], [dx, h], [w - c, h], [w, h - c]];
-    Shape::new().fill(past.to_vec(), menu_shadow()).cut(inflate(&face, MENU_RIM), paper()).cut(face.to_vec(), black())
+    Shape::new().fill(past.to_vec(), pal.menu_shadow).cut(inflate(&face, MENU_RIM), pal.paper).cut(face.to_vec(), pal.black)
 }
 
-fn torn(w: f32, h: f32, seed: u32) -> Shape {
+fn torn(pal: Palette, w: f32, h: f32, seed: u32) -> Shape {
     let face = cut(w, h, TORN, seed, None).outline().face;
-    Shape::new().cut(moved(&face, 3.0, 3.0), black()).cut(face, paper())
+    Shape::new().cut(moved(&face, 3.0, 3.0), pal.black).cut(face, pal.paper)
 }
 
 /// How ragged the palette's sheet is: as the panes.
@@ -202,7 +202,7 @@ const BAR: f32 = -0.012;
 
 /// The palette, `u` seconds after it came or `v` after it was closed: the search bar slides in from the left, the
 /// sheet drops from behind it; and back, the sheet first.
-fn palette(ui: &Ui, d: &BackdropData, el: El, u: f32, v: f32) -> El {
+fn palette(pal: Palette, ui: &Ui, d: &BackdropData, el: El, u: f32, v: f32) -> El {
     let seed = key_seed(d.key);
     let PaletteParts { frame, search, rows, height } = PaletteParts::of(el);
     let shown = |opacity: f32| opacity.clamp(0.001, 1.0);
@@ -223,7 +223,7 @@ fn palette(ui: &Ui, d: &BackdropData, el: El, u: f32, v: f32) -> El {
     let opacity = ease_out((u - 0.02) / 0.05) * (1.0 - v / 0.09);
     // Nothing of it shows in its first frame, which lays it out.
     let tall = height.unwrap_or(300.0);
-    let sheet = kept(ui, d.key, move |w, h| dropped(w, h, seed)).pin(Some(0.0), Some(-BEHIND), Some(0.0), Some(0.0));
+    let sheet = kept(ui, d.key, move |w, h| dropped(pal, w, h, seed)).pin(Some(0.0), Some(-BEHIND), Some(0.0), Some(0.0));
     let rows = rune::col().w_full().min_h(0.0).shrink().child(sheet).child(rows);
     let rows = rows.offset(0.0, -0.3 * tall * up).opacity(shown(opacity)).instant_changes().transition(Transition::none());
     // It comes from behind the bar: nothing of it shows over the bar's middle.
@@ -234,30 +234,30 @@ fn palette(ui: &Ui, d: &BackdropData, el: El, u: f32, v: f32) -> El {
 }
 
 /// The palette's sheet.
-fn dropped(w: f32, h: f32, seed: u32) -> Shape {
+fn dropped(pal: Palette, w: f32, h: f32, seed: u32) -> Shape {
     let half = depth(PALETTE) / 2.0;
     let edges = Side::ALL.map(|side| Edge::of(seed, side));
     let outline = Paper { ragged: PALETTE, left: half, right: w - half, top: [half; 2], foot: h - half, edges, up_from: None }.outline();
     // Its shadow is see-through, so only what shows of it is drawn, past the right side and under the foot, in two
     // pieces that don't overlap: all of it would shade the sheet's box a dozen times over (`cut.rs`).
-    let (inside, shadow) = ((w - 12.0).round(), black().alpha(0.8));
+    let (inside, shadow) = ((w - 12.0).round(), pal.black.alpha(0.8));
     let mut side = moved(&outline.side(Side::Right, 0.0), 9.0, 8.0);
     let [first, last] = [side[0][1], side[side.len() - 1][1]];
     side.extend([[inside, last], [inside, first]]);
     let mut foot: Vec<_> = moved(&outline.side(Side::Foot, 0.0), 9.0, 8.0).into_iter().filter(|p| p[0] < inside).collect();
     let end = foot[foot.len() - 1][0];
     foot.extend([[end, h - 6.0], [inside, h - 6.0], [inside, last]]);
-    let shape = Shape::new().fill(side, shadow).fill(foot, shadow).cut(inflate(&outline.face, RIM / 2.0), black());
-    Side::ALL.into_iter().fold(shape, |shape, side| outline.band(shape, side, [0.0, RIM], paper()))
+    let shape = Shape::new().fill(side, shadow).fill(foot, shadow).cut(inflate(&outline.face, RIM / 2.0), pal.black);
+    Side::ALL.into_iter().fold(shape, |shape, side| outline.band(shape, side, [0.0, RIM], pal.paper))
 }
 
 /// The palette's search row `el` on its bar: the text field's slab ([`super::field`]), larger, turned with what's in
 /// it. Rune finds the letter under the pointer in it as it's drawn (`tests/shaped.rs`).
-pub fn search(ui: &Ui, d: &BackdropData, el: El) -> El {
-    let slab = kept(ui, d.key, |w, h| {
+pub fn search(pal: Palette, ui: &Ui, d: &BackdropData, el: El) -> El {
+    let slab = kept(ui, d.key, move |w, h| {
         let slab = loose(w, h, 7.0, 41);
-        let shape = Shape::new().cut(moved(&slab, 6.0, 5.0), cyan()).cut(inflate(&slab, 2.5), black());
-        shape.cut(slab, paper())
+        let shape = Shape::new().cut(moved(&slab, 6.0, 5.0), pal.cyan).cut(inflate(&slab, 2.5), pal.black);
+        shape.cut(slab, pal.paper)
     });
     el.child(slab).rotate(BAR)
 }

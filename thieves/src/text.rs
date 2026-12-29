@@ -8,16 +8,18 @@ use std::rc::Rc;
 use rune::{Color as Paint, El, Family, TextStyle, row, text};
 
 use super::lettering::{self, Base};
-use super::palette::{
-    black, error, error_on_paper, error_on_surface, off_on_red, off_text, off_text_on_surface, paper, red, slip_muted, surface, white,
-};
+use super::palette::Palette;
 use super::shapes::{key_seed, loose};
 use super::{backdrop, button, fonts};
 use kit::{Cut, Figures, Ground, Plain, Role, TextData, TextSize, TextSlot, Tone, Ui};
 
 /// The block, whole.
-pub fn block() -> TextSlot {
-    TextSlot { draw: Rc::new(draw), measure: Rc::new(measure), plain: Rc::new(plain) }
+pub fn block(pal: Palette) -> TextSlot {
+    TextSlot {
+        draw: Rc::new(move |ui, d, shown| draw(pal, ui, d, shown)),
+        measure: Rc::new(measure),
+        plain: Rc::new(move |ui, d| plain(pal, ui, d)),
+    }
 }
 
 /// A text's look: its size, its line's height, and how it's set.
@@ -81,43 +83,43 @@ fn unit(size: f32) -> TextStyle {
 /// What a text is drawn in: off is grey, by its own tone or its row's, and nothing else is; what's wrong with
 /// an off file is still red. A column's title is black, on its list's band. On the chosen row, the style's red, every
 /// other text is white: the error's red sinks into it.
-fn ink(ui: &Ui, d: &TextData) -> Paint {
+fn ink(pal: Palette, ui: &Ui, d: &TextData) -> Paint {
     let ground = ui.ground();
     let tone = if ui.is_off() && d.tone == Tone::Normal { Tone::Muted } else { d.tone };
     match tone {
         Tone::Muted => match ground {
-            Ground::Chosen => off_on_red(),
-            Ground::Secondary => off_text_on_surface(),
-            Ground::Slip => slip_muted(),
-            _ => off_text(),
+            Ground::Chosen => pal.off_on_primary,
+            Ground::Secondary => pal.off_text_on_surface,
+            Ground::Slip => pal.slip_muted,
+            _ => pal.off_text,
         },
-        _ if d.role == Role::Column => black(),
-        _ if ground == Ground::Chosen => white(),
-        Tone::Normal if ground == Ground::Slip => black(),
-        Tone::Normal => paper(),
-        Tone::Error if ground == Ground::Secondary => error_on_surface(),
-        Tone::Error if ground == Ground::Slip => error_on_paper(),
-        Tone::Error => error(),
+        _ if d.role == Role::Column => pal.black,
+        _ if ground == Ground::Chosen => pal.white,
+        Tone::Normal if ground == Ground::Slip => pal.black,
+        Tone::Normal => pal.paper,
+        Tone::Error if ground == Ground::Secondary => pal.error_on_surface,
+        Tone::Error if ground == Ground::Slip => pal.error_on_paper,
+        Tone::Error => pal.error,
         tone => ui.tone_color(tone),
     }
 }
 
 /// What's behind a text, which the boxed letter is set in.
-fn behind(ui: &Ui, d: &TextData) -> Paint {
+fn behind(pal: Palette, ui: &Ui, d: &TextData) -> Paint {
     match ui.ground() {
-        _ if d.role == Role::Column => paper(),
-        Ground::Chosen => red(),
-        Ground::Secondary => surface(),
-        Ground::Slip => paper(),
-        _ => black(),
+        _ if d.role == Role::Column => pal.paper,
+        Ground::Chosen => pal.primary,
+        Ground::Secondary => pal.surface,
+        Ground::Slip => pal.paper,
+        _ => pal.black,
     }
 }
 
-fn plain(ui: &Ui, d: &TextData) -> Plain {
+fn plain(pal: Palette, ui: &Ui, d: &TextData) -> Plain {
     if d.role == Role::Key {
-        return button::key_plain(d.index);
+        return button::key_plain(pal, d.index);
     }
-    Plain { font: face(&set(ui, d)), ink: ink(ui, d) }
+    Plain { font: face(&set(ui, d)), ink: ink(pal, ui, d) }
 }
 
 /// A value's parts: its figures and words, and the units after figures.
@@ -197,7 +199,7 @@ fn measure_words(ui: &Ui, d: &TextData, shown: &str, wrap: Option<f32>) -> (f32,
 }
 
 /// A drawing for a box this large.
-type Plate = fn(f32, f32) -> rune::Shape;
+type Plate = fn(Palette, f32, f32) -> rune::Shape;
 
 /// What's under a text, and the room round its words there: a heading straight on the window, a dialog or a sheet has
 /// an off-white plate; a line straight on the window a black one, since the poster runs from off-white to black. No
@@ -224,28 +226,33 @@ const NAME_PLATE: [f32; 2] = [12.0, 3.0];
 /// palette's, from the edge of its paper to the other.
 const STRIP: [f32; 2] = [21.0, 2.5];
 
-fn draw(ui: &Ui, d: &TextData, shown: &str) -> El {
+fn draw(pal: Palette, ui: &Ui, d: &TextData, shown: &str) -> El {
     if d.role == Role::Key {
-        return button::key_chip(d.index, shown);
+        return button::key_chip(pal, d.index, shown);
     }
     if d.role == Role::Heading && ui.ground() == Ground::Raised {
         let ([x, y], seed) = (STRIP, key_seed(d.text));
-        let strip = move |w: f32, h: f32| rune::Shape::new().fill(loose(w, h, 11.0, seed), paper());
+        let strip = move |w: f32, h: f32| rune::Shape::new().fill(loose(w, h, 11.0, seed), pal.paper);
         let strip = backdrop::kept(ui, &format!("{}\u{0}strip", d.text), strip).pin(Some(-x), Some(-y), Some(-x), Some(-y));
-        return row().min_w(0.0).shrink().child(strip).child(words(ui, d, shown, black(), paper()).min_w(0.0));
+        return row().min_w(0.0).shrink().child(strip).child(words(ui, d, shown, pal.black, pal.paper).min_w(0.0));
     }
     if titles_a_panel(ui, d) {
         let [x, y] = NAME_PLATE;
-        let tag = backdrop::kept(ui, &format!("{}\u{0}plate", d.text), backdrop::tag).pin(Some(-x), Some(-y), Some(-x), Some(-y));
-        return row().min_w(0.0).shrink().child(tag).child(words(ui, d, shown, black(), paper()).min_w(0.0));
+        let tag = backdrop::kept(ui, &format!("{}\u{0}plate", d.text), move |w, h| backdrop::tag(pal, w, h)).pin(
+            Some(-x),
+            Some(-y),
+            Some(-x),
+            Some(-y),
+        );
+        return row().min_w(0.0).shrink().child(tag).child(words(ui, d, shown, pal.black, pal.paper).min_w(0.0));
     }
-    let (ink, behind) = (ink(ui, d), behind(ui, d));
+    let (ink, behind) = (ink(pal, ui, d), behind(pal, ui, d));
     match plate(ui, d) {
         None => words(ui, d, shown, ink, behind),
         Some(([x, y], draws)) => {
             // By its words, as a text has no key.
-            let kept = backdrop::kept(ui, &format!("{}\u{0}{:?}", d.text, d.role), draws);
-            let (ink, behind) = if d.role == Role::Heading { (black(), paper()) } else { (ink, behind) };
+            let kept = backdrop::kept(ui, &format!("{}\u{0}{:?}", d.text, d.role), move |w, h| draws(pal, w, h));
+            let (ink, behind) = if d.role == Role::Heading { (pal.black, pal.paper) } else { (ink, behind) };
             let plate = row().self_start().min_w(0.0).shrink().px(x).py(y).child(kept).child(words(ui, d, shown, ink, behind).min_w(0.0));
             // A text that wraps fills its room, up to its words in one line: its plate has to as well.
             if d.cut == Cut::Wrap { plate.w_full().max_w((measure_words(ui, d, shown, None).0 + 2.0 * x + 0.5).ceil()) } else { plate }

@@ -14,7 +14,7 @@ use crate::style::AppStyle;
 use crate::style::phantom::PHANTOM;
 use crate::style::saved::{Name, SavedTheme};
 use crate::style::theme::Appearance;
-use crate::style::thieves::{THIEVES, palette};
+use crate::style::thieves::{THIEVES, palette::Palette};
 
 /// A window's size, its scale, and its zoom in steps from 100%.
 type Seen = ((f32, f32), f32, i32);
@@ -102,7 +102,7 @@ fn the_rows_under_the_head_lie_on_one_black_field() {
         let foot = rows[3][1] + rows[3][3];
         // Clear of the sides' teeth, before the names.
         let seen_part = part(&rt, &shot, [x + 28.0, x + 35.0], [y + 5.0, foot - 1.0]);
-        let (black, line) = (bytes(palette::black()), bytes(palette::row_line()));
+        let (black, line) = (bytes(Palette::default().black), bytes(Palette::default().row_line));
         let mut lit = 0.0;
         for (at, pixels) in seen_part.iter().enumerate() {
             for pixel in pixels {
