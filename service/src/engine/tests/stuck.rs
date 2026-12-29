@@ -21,8 +21,10 @@ const LATER: drives::Patience = drives::Patience { wait: drives::PATIENCE.wait, 
 struct Drive {
     engine: Arc<Engine>,
     gate: Arc<super::super::files::Gate>,
-    /// Lets the write go however the test ends.
-    _opens: Opens,
+    /// Holds a grant as it's about to write into a file.
+    grants: Arc<super::super::files::Gate>,
+    /// Lets both go however the test ends.
+    _opens: [Opens; 2],
     /// Keeps the drive's patience.
     _patience: drives::Silence,
     _seeder: Arc<librqbit::Session>,
@@ -43,9 +45,15 @@ async fn drive(dir: &Path, patience: drives::Patience) -> Drive {
         std::fs::write(seeded.join(name), bytes).unwrap();
     }
     let (seeder, torrent, hash, _) = seed(dir, &seeded, PIECE as u32).await;
-    let gate = Arc::new(super::super::files::Gate::default());
-    let opens = Opens(gate.clone());
-    let engine = engine_gated_at(dir, super::super::files::At::Writing, &gate).await;
+    let (gate, grants) = <(Arc<super::super::files::Gate>, Arc<super::super::files::Gate>)>::default();
+    let opens = [Opens(gate.clone()), Opens(grants.clone())];
+    let (writing, growing) = (gate.clone(), grants.clone());
+    let hook = Arc::new(move |at| match at {
+        super::super::files::At::Writing => writing.wait(),
+        super::super::files::At::Growing => growing.wait(),
+        _ => {}
+    });
+    let engine = engine_factory(dir, super::super::files::Factory::default().with_hook(hook)).await;
     let (downloads, other) = (dir.join("downloads"), dir.join("other"));
     let pack = add(&engine, &downloads, complete_torrent(dir).await, false).await.unwrap().id;
     wait_for(&engine, pack, Status::Seeding).await;
@@ -55,7 +63,20 @@ async fn drive(dir: &Path, patience: drives::Patience) -> Drive {
     wait_for(&engine, film, Status::Paused).await;
     let held = drives::silence(&downloads, patience);
     held.answers(true);
-    Drive { engine: Arc::new(engine), gate, _opens: opens, _patience: held, _seeder: seeder, downloads, film, hash, pack, elsewhere, whole }
+    Drive {
+        engine: Arc::new(engine),
+        gate,
+        grants,
+        _opens: opens,
+        _patience: held,
+        _seeder: seeder,
+        downloads,
+        film,
+        hash,
+        pack,
+        elsewhere,
+        whole,
+    }
 }
 
 impl Drive {
@@ -89,9 +110,10 @@ impl Drive {
         answer.unwrap_or_else(|_| panic!("not answered in {:?}", soon.elapsed()))
     }
 
-    /// `film`'s files in the folder `at` are whole, once it's downloaded.
+    /// `film`'s files in the folder `at` are whole, once it's downloaded and runs: it says Seeding before that, while
+    /// what was kept aside of them is still being written in (#1634).
     async fn downloads_whole(&self, engine: &Engine, at: &Path, names: [&str; 2]) {
-        until(engine, self.film, |s| *s == Status::Seeding).await;
+        wait_for(engine, self.film, Status::Seeding).await;
         for (name, bytes) in names.iter().zip(&self.whole) {
             assert!(std::fs::read(at.join(name)).unwrap() == *bytes, "{name} is whole");
         }
@@ -288,6 +310,59 @@ async fn a_move_to_trash_waits_for_a_stuck_write() {
     d.back().await;
     d.engine.undo().await.unwrap();
     d.downloads_whole(&d.engine, &d.downloads.join("film"), ["a.bin", "b.bin"]).await;
+    d.engine.stop().await;
+}
+
+/// Pieces of `a.bin` that came as it was in the Trash are kept aside, and ⌘Z's check counts them (#1634): it says
+/// Seeding from then on, but runs only once they're written into the file.
+#[tokio::test(flavor = "multi_thread")]
+async fn pieces_that_came_as_a_file_was_in_the_trash_are_in_it_before_its_torrent_runs() {
+    let dir = temp();
+    let d = drive(dir.path(), LATER).await;
+    d.sticks().await;
+    let (film, a) = (d.film, index_of(&d.engine, d.film, "a.bin").await);
+    let trashed = tokio::spawn(d.engine.command_later(film, TorrentCommand::TrashFiles { files: vec![a] }));
+    d.waits().await;
+    // Holds the actor, which would let go of the file, until all of both has come: later, it would take the seeder being
+    // connected to again.
+    let (begun, begins) = tokio::sync::oneshot::channel();
+    let (engine, hash) = (d.engine.clone(), d.hash.clone());
+    let came = tokio::spawn(async move {
+        let all_came = move |x: &mut super::super::actor::Actor| {
+            begun.send(()).unwrap();
+            let handle = x.torrents[&film].lib.torrent().unwrap();
+            let began = Instant::now();
+            tokio::task::block_in_place(|| {
+                while handle.stats().file_progress.iter().sum::<u64>() < 10 * PIECE as u64 {
+                    assert!(began.elapsed() < Duration::from_secs(20), "the rest doesn't come");
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+            });
+            x.factory.storage().torrent(&hash).slots.parts().bytes(a)
+        };
+        engine.inspect(all_came).await
+    });
+    begins.await.unwrap();
+    d.answers();
+    assert!(came.await.unwrap() > 0, "nothing came once a.bin was in the Trash");
+    trashed.await.unwrap().unwrap();
+    d.back().await;
+    // It runs again, for `b.bin` alone.
+    wait_for(&d.engine, film, Status::Seeding).await;
+    d.grants.hold(true);
+    let undone = tokio::spawn(d.engine.undo_later());
+    let grants = d.grants.clone();
+    assert!(eventually(20, move || grants.waiting()).await, "nothing is written in");
+    until(&d.engine, film, |s| *s == Status::Seeding).await;
+    let folder = d.downloads.join("film");
+    assert!(std::fs::read(folder.join("a.bin")).unwrap() != d.whole[0], "not written in yet");
+    assert!(!librqbit_live(&d.engine, film).await, "nothing is offered to peers yet");
+    let written_in = async {
+        polls(&d.engine, 1).await;
+        d.grants.hold(false);
+    };
+    tokio::join!(d.downloads_whole(&d.engine, &folder, ["a.bin", "b.bin"]), written_in);
+    undone.await.unwrap().unwrap();
     d.engine.stop().await;
 }
 
