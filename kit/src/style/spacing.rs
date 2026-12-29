@@ -49,21 +49,9 @@ pub struct Spacing {
     pub status_line: f32,
     /// The divider between the list and the pane, which the model lays the pane out with.
     pub divider: f32,
-    /// The pane's header: the name's line and the path's under it.
-    pub pane_name_line: f32,
-    pub pane_line: f32,
-    /// The pane's tab bar, Files · Info.
-    pub pane_tabs: f32,
-    /// What shows in place of the files before the info arrives.
-    pub no_files: f32,
-    /// The Info tab: a line each, and the padding around them.
-    pub info_line: f32,
-    pub info_pad: f32,
     /// A tab bar's gap between tabs, and between a tab's title and its mark.
     pub tabs_gap: f32,
     pub tab_mark_gap: f32,
-    /// The gap under a dialog's header and between its parts.
-    pub dialog_gap: f32,
     /// A palette row, its section's title row, and the room over the title.
     pub palette_row: f32,
     pub palette_section: f32,
@@ -88,8 +76,6 @@ pub struct Spacing {
     pub tail: f32,
     /// The widest the words of a tooltip or a refusal get before they wrap.
     pub note: f32,
-    /// A dialog's dismiss button: the side of its square.
-    pub dismiss: f32,
     /// What's between two of a card's rows (Settings).
     pub card_rows: CardRows,
     /// The rows under a card's head row ([`crate::Ui::headed_card`]) are joined, for a style that draws them as one:
@@ -144,15 +130,8 @@ impl Spacing {
             row_step: 0.0,
             status_line: 20.0,
             divider: 10.0,
-            pane_name_line: 22.0,
-            pane_line: 18.0,
-            pane_tabs: 30.0,
-            no_files: 64.0,
-            info_line: 26.0,
-            info_pad: 12.0,
             tabs_gap: 18.0,
             tab_mark_gap: 5.0,
-            dialog_gap: 14.0,
             palette_row: 28.0,
             palette_section: 24.0,
             palette_icon: 14.0,
@@ -178,7 +157,6 @@ impl Spacing {
             picker_apart: 8.0,
             tail: 6.0,
             note: 320.0,
-            dismiss: 20.0,
             card_rows: CardRows::Hairline,
             under_head: None,
             foot: 0.0,

@@ -23,13 +23,17 @@ const WIDTH: f32 = 520.0;
 /// Two lines of a dialog's title, and its row of buttons.
 const TITLE_LINE: f32 = 20.0;
 const BUTTONS: f32 = 28.0;
+/// The gap under a dialog's header and between its parts.
+const GAP: f32 = 14.0;
+/// A dialog's dismiss button (×): the side of its square.
+const DISMISS: f32 = 20.0;
 
 fn room(ui: &Ui, data: &SurfaceData) -> Room {
     let (s7, width) = (ui.spacing().s7, data.width.unwrap_or(WIDTH));
     Room {
         width: data.window.map_or(width, |(w, _)| width.min(w - 2.0 * s7)) - 2.0 * s7,
         // The margin and the padding, over and under; the title; the gaps round the body.
-        taken: 4.0 * s7 + 2.0 * TITLE_LINE + 2.0 * ui.spacing().dialog_gap + BUTTONS,
+        taken: 4.0 * s7 + 2.0 * TITLE_LINE + 2.0 * GAP + BUTTONS,
     }
 }
 
@@ -43,10 +47,10 @@ fn dialog(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiri
             .control_size(ControlSize::Regular)
             .label("Close")
             .build(k)
-            .size(ui.spacing().dismiss, ui.spacing().dismiss)
+            .size(DISMISS, DISMISS)
     });
     // Beside the ×, which hangs out by 2 points.
-    let title_room = room(ui, data).width - ui.spacing().s6 - (ui.spacing().dismiss - 2.0);
+    let title_room = room(ui, data).width - ui.spacing().s6 - (DISMISS - 2.0);
     let title = ui.text(Role::Title, data.title).cut(Cut::Wrap).room(title_room).line(TITLE_LINE).build().key(format!("{key}-title"));
     let head = row()
         .key("header")
@@ -59,7 +63,7 @@ fn dialog(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiri
         .w_full()
         .max_w(data.width.unwrap_or(WIDTH))
         .padding(ui.spacing().s7)
-        .gap(ui.spacing().dialog_gap)
+        .gap(GAP)
         .child(head)
         .child(parts.body)
         .child(parts.buttons);

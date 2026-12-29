@@ -28,12 +28,10 @@ mod tests {
         assert_eq!((t.row, t.table_header), (28.0, 30.0));
         assert_eq!((t.status_line, t.divider), (20.0, layout::DIVIDER));
         assert_eq!(t.s4 + t.s3, layout::HEADER_PAD, "the pane header's padding, over and under");
-        assert_eq!((t.pane_name_line, t.pane_line, t.pane_tabs), (layout::NAME_LINE, layout::LINE, layout::TABS));
-        assert_eq!((t.no_files, t.info_line, t.info_pad), (layout::NO_FILES, layout::INFO_LINE, layout::INFO_PAD));
-        assert_eq!((t.tabs_gap, t.tab_mark_gap, t.dialog_gap), (18.0, 5.0, 14.0));
+        assert_eq!((t.tabs_gap, t.tab_mark_gap), (18.0, 5.0));
         assert_eq!((t.palette_row, t.palette_section), (28.0, 24.0));
         assert_eq!((t.palette_icon, t.count_h, t.count_min_w, t.count_pad), (14.0, 16.0, 26.0, 9.0));
-        assert_eq!((t.dismiss, t.setting_row, t.halves_cell, t.join_cell, t.field_text), (20.0, 36.0, 44.0, 46.0, 8.0));
+        assert_eq!((t.setting_row, t.halves_cell, t.join_cell, t.field_text), (36.0, 44.0, 46.0, 8.0));
         assert_eq!((t.menu_pad, t.menu_bleed, t.menu_rule), (2.0, 0.0, [2.0, 0.0]));
         assert_eq!((t.under_toolbar, t.foot, t.page_top), (0.0, 0.0, 0.0));
         assert_eq!((t.field_margin, t.card_rows, t.under_head), (Sides::default(), CardRows::Hairline, None));
