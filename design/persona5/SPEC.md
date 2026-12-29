@@ -161,6 +161,12 @@ starburst, its cut window corners and the torn sheet round the list are gone. Co
 - **The details pane's name:** black ransom letters on a slanted off-white plate, which reaches past them and
   takes no room.
 
+### Motion
+
+A setting of the theme (#1514), the same as Phantom's own: **Follow Reduce Motion** (the default), **On** or **Off**.
+On moves although the system reduces motion, Off lands everything at once although it doesn't, and every *Reduce
+Motion* in this spec goes by it.
+
 ### Power saving
 
 A setting of the theme (the user, #1439): **On battery** (the default), **Always** or **Never**. It's separate from

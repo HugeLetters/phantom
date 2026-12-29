@@ -3,7 +3,8 @@
 //! and checkbox, its Highlight (rows, items, tabs, segments), its progress bars, its
 //! texts, the poster behind its windows with their panels and plates, what floats over them, and a band tall enough for the
 //! button to swell and tilt in. It draws dark in Light and in Dark, on the kit's neutral basis, and takes
-//! nothing from its parent: its settings are its primary color ([`palette::KEY`]) and [`POWER_SAVING`]. In every build,
+//! nothing from its parent: its settings are its primary color ([`palette::KEY`]), [`Motion::SETTING`] and
+//! [`POWER_SAVING`]. In every build,
 //! listed in Settings under its own name while it's begun, so the work shows as it goes (tests meet it
 //! only through `style::begun`).
 //!
@@ -81,8 +82,9 @@ const SLAM: RowMotion = RowMotion { far: 900.0, out_of_sight: true, enter: 0.38,
 /// When the stars, the bars' stripes and arrows and a button's drift stand still (#1439).
 pub const POWER_SAVING: &str = "power-saving";
 
-static SETTINGS: [Setting; 2] = [
+static SETTINGS: [Setting; 3] = [
     Setting::new(palette::KEY, "Primary color", Kind::Color { follows: None }).with_keywords(&["red", "accent", "color"]),
+    Motion::SETTING,
     Setting::new(
         POWER_SAVING,
         "Power saving",
@@ -220,7 +222,7 @@ impl Style for Thieves {
                 field_margin: field::MARGIN,
                 ..Spacing::neutral()
             },
-            motion: Motion::Follow,
+            motion: Motion::chosen(settings.get(Motion::KEY)),
             power_saving: power_saving(settings.get(POWER_SAVING)),
             pane_motion: SLAP,
             row_motion: Some(SLAM),

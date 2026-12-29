@@ -46,7 +46,7 @@ pub const TONE: &str = "tone";
 pub const CORNERS: &str = "corners";
 
 /// Whether things move: On, Off, or as the Mac's Reduce Motion says.
-pub const MOTION: &str = "motion";
+pub const MOTION: &str = Motion::KEY;
 
 /// Corners and Motion's section.
 static DETAILS: Section = Section { key: "look", title: "Details", folds: false };
@@ -79,21 +79,7 @@ static SETTINGS: LazyLock<Vec<Setting>> = LazyLock::new(|| {
         )
         .in_section(&DETAILS)
         .with_keywords(&["theme", "appearance", "radius", "rounded", "edges", "shape", "skin"]),
-        Setting::new(
-            MOTION,
-            "Motion",
-            Kind::Choice {
-                choices: &[
-                    Choice { id: "follow", label: "Follow Reduce Motion" },
-                    Choice { id: "on", label: "On" },
-                    Choice { id: "off", label: "Off" },
-                ],
-                default: "follow",
-                show: Show::Dropdown,
-            },
-        )
-        .in_section(&DETAILS)
-        .with_keywords(&["theme", "appearance", "animation", "animations", "reduce", "accessibility", "transitions"]),
+        Motion::SETTING.in_section(&DETAILS),
     ];
     settings.extend(colors::settings());
     settings
@@ -105,15 +91,6 @@ fn radius(corners: Option<Value>) -> rune_kit::Radius {
         Some(Value::Choice("square")) => rune_kit::Radius { xs: 0.0, sm: 0.0, md: 0.0, lg: 0.0, xl: 0.0 },
         Some(Value::Choice("round")) => rune_kit::Radius { xs: 4.0, sm: 7.0, md: 10.0, lg: 14.0, xl: 18.0 },
         _ => Kit::neutral(false).radius,
-    }
-}
-
-/// What [`MOTION`] says; Follow, the default, is what an unset or unknown value means.
-fn motion(value: Option<Value>) -> Motion {
-    match value {
-        Some(Value::Choice("on")) => Motion::On,
-        Some(Value::Choice("off")) => Motion::Off,
-        _ => Motion::Follow,
     }
 }
 
@@ -162,7 +139,7 @@ impl Style for Phantom {
                 picker: Rc::new(picker::picker),
                 notice: None,
             },
-            motion: motion(settings.get(MOTION)),
+            motion: Motion::chosen(settings.get(MOTION)),
             // It has nothing that never stops.
             power_saving: Default::default(),
             pane_motion: PANE_MOTION,
@@ -279,7 +256,7 @@ mod tests {
     /// The default is Follow, and the look it builds touches nothing of Rune's state: as before.
     #[test]
     fn the_default_is_follow_and_the_same_as_before() {
-        assert_eq!(motion(Values::defaults(&SETTINGS).get(MOTION)), Motion::Follow);
+        assert_eq!(Motion::chosen(Values::defaults(&SETTINGS).get(MOTION)), Motion::Follow);
         assert_eq!(Motion::default(), Motion::Follow);
         for system in [false, true] {
             assert_eq!(Motion::Follow.reduced(system), system);

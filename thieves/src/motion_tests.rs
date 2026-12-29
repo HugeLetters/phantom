@@ -1,10 +1,22 @@
 //! Reduce Motion, or the theme's Motion, in the controls: what moves on a spring is where it ends in the first
 //! frame.
 
+use kit::style::setting::{Value, Values};
+use kit::style::{Built, Motion, Style};
 use kit::{Locals, ToggleKind, Ui};
 use rune::{El, TextEdit};
 
-use super::built;
+use super::{THIEVES, built};
+
+/// Its look with Motion set to `motion`.
+fn set(motion: &'static str) -> Built {
+    fn none(_: bool) -> Built {
+        unreachable!("a whole style asked for its parent")
+    }
+    let mut values = Values::defaults(THIEVES.settings());
+    assert!(values.set(Motion::KEY, Value::Choice(motion)));
+    THIEVES.build(&values, none)
+}
 
 const KINDS: [&str; 6] = ["switch", "two values", "checkbox", "refused field", "button", "dropdown"];
 
@@ -32,9 +44,10 @@ fn one(s: &One, cx: &mut rune::Cx<One>) -> El {
     rune::el().key("all").w_full().h_full().center().child(control)
 }
 
-/// Whether `kind`, changed while the system does or doesn't reduce motion, is drawn in the first frame as it ends.
-fn lands_at_once(kind: &'static str, system: bool) -> bool {
-    let state = One { ui: Ui::of(built()), locals: Locals::default(), kind, edit: TextEdit::new("link"), changed: false };
+/// Whether `kind` in `look`, changed while the system does or doesn't reduce motion, is drawn in the first frame as
+/// it ends.
+fn lands_at_once(kind: &'static str, look: Built, system: bool) -> bool {
+    let state = One { ui: Ui::of(look), locals: Locals::default(), kind, edit: TextEdit::new("link"), changed: false };
     let mut rt = rune::Runtime::new(state, one, (200.0, 100.0), rune::Env { system_dark: true, scale: 2.0 });
     rt.poll = Some(|s, now, tx| s.locals.poll(now, tx));
     rt.state.locals.set_focused(true);
@@ -61,7 +74,16 @@ fn lands_at_once(kind: &'static str, system: bool) -> bool {
 #[test]
 fn each_control_moves_unless_motion_is_reduced() {
     for kind in KINDS {
-        assert!(!lands_at_once(kind, false), "{kind} moves");
-        assert!(lands_at_once(kind, true), "{kind} is there at once under Reduce Motion");
+        assert!(!lands_at_once(kind, built(), false), "{kind} moves");
+        assert!(lands_at_once(kind, built(), true), "{kind} is there at once under Reduce Motion");
+    }
+}
+
+#[test]
+fn the_themes_motion_overrides_reduce_motion_and_follows_it_by_default() {
+    assert_eq!(built().motion, Motion::Follow);
+    for kind in KINDS {
+        assert!(!lands_at_once(kind, set("on"), true), "{kind} moves with Motion On, though the system reduces");
+        assert!(lands_at_once(kind, set("off"), false), "{kind} stands with Motion Off, though the system doesn't");
     }
 }
