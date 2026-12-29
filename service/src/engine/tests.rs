@@ -372,7 +372,7 @@ async fn a_poll_that_finds_nothing_new_builds_no_snapshot() {
     let seeding = add(&engine, &downloads, complete_torrent(dir.path()).await, false).await.unwrap().id;
     let paused = add(&engine, &dir.path().join("elsewhere"), complete_torrent_in(dir.path(), "elsewhere", 9).await, true).await.unwrap().id;
     wait_for(&engine, seeding, Status::Seeding).await;
-    wait_for(&engine, paused, Status::Paused).await;
+    wait_for(&engine, paused, Status::Done { reached: None }).await;
     settled(&engine).await;
     // How many polls there were, and how many of them found something.
     let polled = async || engine.inspect(|a| (a.polls, a.polls - a.hooks.quiet_polls)).await;
