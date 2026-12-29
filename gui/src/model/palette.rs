@@ -948,8 +948,9 @@ pub fn in_tag(query: &str, tag: &str) -> Option<InTag> {
 /// 2, 3 and 4 by the whole of a word, its start, and anywhere inside one; a word of the query has to.
 /// Where only the tag matched, entries of one tag rank alike, and so keep their order.
 ///
-/// The rank, higher first: how many query words were of tier 1, then 2, 3, 4; then how many were
-/// whole words; then the name's letters score ([`score`]), then the shorter name. A typo adds
+/// The rank, higher first: how many query words were of tier 1, then 2, 3, 4; then how many begin
+/// the name (its first word starts with them); then how many were whole words; then the name's
+/// letters score ([`score`]), then the shorter name. A typo adds
 /// nothing: it never outranks a real match. `Some((0, false))` for no words. The bool says whether
 /// a word took a [`typo`].
 pub fn matched(query: &str, name: &str, keywords: &[&str], section: &str, tag: Option<&InTag>) -> Option<(i64, bool)> {
@@ -960,7 +961,7 @@ pub fn matched(query: &str, name: &str, keywords: &[&str], section: &str, tag: O
     };
     let (name_words, section_words) = (words(name), words(section));
     let others: Vec<String> = keywords.iter().flat_map(|k| words(k)).chain(section_words).collect();
-    let (mut tiers, mut whole, mut letters, mut typos) = ([0i64; 4], 0i64, 0i64, false);
+    let (mut tiers, mut begins, mut whole, mut letters, mut typos) = ([0i64; 4], 0i64, 0i64, 0i64, false);
     let mut by_name = 0;
     let (count, mut by_tag) = (query.split_whitespace().count(), 0);
     for (at, word) in query.split_whitespace().enumerate() {
@@ -985,6 +986,7 @@ pub fn matched(query: &str, name: &str, keywords: &[&str], section: &str, tag: O
             }
             Some(t) => {
                 tiers[t] += 1;
+                begins += name_words.first().is_some_and(|w| w.starts_with(&word)) as i64;
                 whole += (name_words.contains(&word) || others.contains(&word)) as i64;
                 if let (Some(sc), true) = (in_name, t == 0 || t == 3) {
                     by_name += 1;
@@ -1002,13 +1004,10 @@ pub fn matched(query: &str, name: &str, keywords: &[&str], section: &str, tag: O
     }
     // Under the same letters, the shorter name first.
     let shorter = if count > 0 && by_tag == count { 0 } else { 99 - name.chars().count().min(99) as i64 };
-    let rank = tiers[0] * 100_000_000_000_000
-        + tiers[1] * 1_000_000_000_000
-        + tiers[2] * 10_000_000_000
-        + tiers[3] * 100_000_000
-        + whole * 1_000_000
-        + letters.min(999) * 1_000
-        + shorter;
+    // Two digits for each count and three each for the letters and the length, so that no term
+    // reaches the one before it.
+    let counts = tiers.into_iter().chain([begins, whole]).fold(0, |all, n| all * 100 + n.min(99));
+    let rank = counts * 1_000_000 + letters.min(999) * 1_000 + shorter;
     Some((rank, typos))
 }
 
