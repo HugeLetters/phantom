@@ -765,6 +765,8 @@ impl Actor {
         let mut came = Vec::new();
         loop {
             let rounds_due = self.rounds_due;
+            // Whether clients may see something else after this turn: all but a poll that found nothing new.
+            let mut news = true;
             tokio::select! {
                 // What a Delete under way moved is recorded before anything else is handled.
                 message = inbox.recv() => match self.went_so_far(message) {
@@ -832,7 +834,7 @@ impl Actor {
                     }
                     self.run_steps().await;
                 }
-                _ = poll.tick(), if lands && self.polling() => self.poll_tick().await,
+                _ = poll.tick(), if lands && self.polling() => news = self.poll_tick().await,
                 () = async { tokio::time::sleep_until(rounds_due.expect("polled only then")).await }, if lands && rounds_due.is_some() => {
                     self.keep_rounds();
                 }
@@ -854,18 +856,28 @@ impl Actor {
             if self.work.starts_put_off() {
                 self.end_started();
                 self.run_steps().await;
+                news = true;
             }
             self.end_streams_over();
-            self.publish();
+            if news {
+                self.publish();
+                continue;
+            }
+            #[cfg(test)]
+            {
+                assert_eq!(self.published.borrow().snapshot, self.snapshot(), "a poll found nothing new, and there was");
+                self.hooks.quiet_polls += 1;
+            }
         }
     }
 
-    /// The poll's tick.
-    async fn poll_tick(&mut self) {
-        self.poll_librqbit().await;
+    /// The poll's tick: whether it found anything new, or did anything. If not, the snapshot is as it was, and none is built.
+    async fn poll_tick(&mut self) -> bool {
+        let found = self.poll_librqbit().await;
         // A torrent librqbit is done sampling: what was held for it goes on.
-        self.run_steps().await;
+        let went_on = self.run_steps().await;
         self.polls += 1;
+        found || went_on || self.work.holds_any()
     }
 
     /// The size checks' tick.
@@ -1939,15 +1951,18 @@ impl Actor {
         Ok(())
     }
 
-    /// Counts the torrent's seeding round from librqbit's `stats`, and tells its lifecycle when
-    /// that reached a seeding limit while it seeds.
-    /// librqbit's figures read now, after the poll's event (which may have started it again).
-    async fn meter(&mut self, id: TorrentId, handle: &Held) {
-        let Some(info) = self.listing_of(id, &BTreeMap::new(), None) else { return };
-        let uploaded = handle.stats().uploaded_bytes;
-        let torrent = self.torrents.get_mut(&id).expect("listed");
-        let size = info.content.map_or(0, |c| c.size_bytes);
-        let reached = torrent.meter.poll(uploaded, &info.status, size, &self.seeding, std::time::Instant::now());
+    /// Counts the torrent's seeding round, librqbit's live counter at `uploaded`, and tells its lifecycle when that reached a
+    /// seeding limit while it seeds: whether it did.
+    async fn meter(&mut self, id: TorrentId, uploaded: u64) -> bool {
+        let Some(torrent) = self.torrents.get(&id) else { return false };
+        let (shown, info) = (torrent.shown(), torrent.record.info.as_ref());
+        // As it's listed.
+        let finished = info.is_some() && torrent.polled.finished && !self.lacks_kept(torrent, &shown);
+        let Some(status) = shown.status(finished) else { return false };
+        let gets = info.into_iter().flat_map(|info| info.files.iter().enumerate());
+        let size = gets.filter(|(i, f)| !f.padding && torrent.record.priority(*i).gets()).map(|(_, f)| f.len).sum();
+        let torrent = self.torrents.get_mut(&id).expect("just found");
+        let reached = torrent.meter.poll(uploaded, &status, size, &self.seeding, std::time::Instant::now());
         if let Some(reached) = reached
             && let Err(e) = self.event(id, Event::Observed(Observation::LimitReached(reached))).await
         {
@@ -1957,6 +1972,7 @@ impl Actor {
         if self.torrents.get(&id).is_some_and(|t| t.meter.round != t.record.round) {
             self.rounds_due.get_or_insert_with(|| tokio::time::Instant::now() + ROUNDS_KEPT_WITHIN);
         }
+        reached.is_some()
     }
 
     /// Saves every torrent's round, once that's due.
@@ -2322,16 +2338,66 @@ impl Actor {
         Ok(())
     }
 
-    async fn poll_librqbit(&mut self) {
+    /// Polls each torrent: whether anything new was found of one.
+    async fn poll_librqbit(&mut self) -> bool {
         let ids: Vec<TorrentId> = self.torrents.keys().copied().collect();
+        let mut news = false;
         for id in ids {
             // A slice of its grant can be at one file for long: what it made by now is noted, or a crash would leave it a
             // person's.
             if self.torrents.get(&id).is_some_and(|t| t.granting.is_some()) {
                 self.note_made(id);
             }
-            self.poll_torrent(id).await;
+            news |= match self.nothing_new(id) {
+                Some(Quiet::Out) => false,
+                // Its time seeding goes on.
+                Some(Quiet::Same { uploaded_bytes }) => self.meter(id, uploaded_bytes).await,
+                None => {
+                    self.poll_torrent(id).await;
+                    true
+                }
+            };
         }
+        news
+    }
+
+    /// Whether [`Actor::poll_torrent`] of torrent `id` would change nothing now: librqbit, not checking it nor failing, says
+    /// what it said at the last poll, and is as it should be. Whatever is left to do or to find out makes it `None`: what
+    /// waits (a start for the gate, a silent drive, bytes kept aside) is tried again at every poll.
+    fn nothing_new(&self, id: TorrentId) -> Option<Quiet> {
+        let torrent = self.torrents.get(&id)?;
+        let handle = match &torrent.lib {
+            lib::Lib::In(handle) => handle,
+            lib::Lib::Adding(_) | lib::Lib::Opening(_) | lib::Lib::Out => return Some(Quiet::Out),
+            lib::Lib::Resuming(_) | lib::Lib::Rechecking(_) => return None,
+        };
+        let State { phase, .. } = &torrent.lifecycle;
+        // What each of these is for ends at a poll, or is followed by it.
+        let under_way = torrent.granting.is_some()
+            || torrent.noting.is_some()
+            || torrent.unnoted.is_some()
+            || torrent.asked
+            || torrent.before_check.is_some()
+            || !torrent.polled.uncounted.is_empty()
+            || self.full.contains(&id)
+            || matches!(phase, Phase::Moving { .. } | Phase::DeleteFailed { .. });
+        if under_way {
+            return None;
+        }
+        handle.baseline();
+        let stats = handle.stats();
+        let seen = librqbit_seen(&stats);
+        if !matches!(seen, Observation::Idle) {
+            return None;
+        }
+        let mut polled = Polled::of(&stats, &torrent.polled);
+        polled.finished &= torrent.has_all_not_handed(handle, &stats.file_progress);
+        let same = polled == torrent.polled
+            && lifecycle::decide(&torrent.lifecycle, &Event::Observed(seen)).is_ok_and(|next| next == torrent.lifecycle)
+            && torrent.record.phase.settle(phase) == torrent.record.phase
+            && self.kept_aside(torrent).is_empty()
+            && self.reconcile(id, torrent).is_none();
+        same.then_some(Quiet::Same { uploaded_bytes: stats.uploaded_bytes })
     }
 
     /// Tells the torrent's lifecycle what librqbit is doing, which makes librqbit match it.
@@ -2396,7 +2462,8 @@ impl Actor {
         if let Err(e) = followed {
             warn!(id, error = ?e, "failed to follow librqbit");
         }
-        self.meter(id, &handle).await;
+        // Read now, after the event, which may have started it again.
+        self.meter(id, handle.stats().uploaded_bytes).await;
     }
 
     /// Answers at once: with the torrent already in the list with its info hash, or with a new one
@@ -3855,8 +3922,16 @@ fn torrent_info(
     })
 }
 
+/// A torrent a poll finds nothing new of ([`Actor::nothing_new`]).
+enum Quiet {
+    /// librqbit doesn't have it, or not yet: there's nothing to poll.
+    Out,
+    /// librqbit says what it said at the last poll.
+    Same { uploaded_bytes: u64 },
+}
+
 /// What clients see of librqbit's stats of a torrent.
-#[derive(Default)]
+#[derive(Default, PartialEq)]
 struct Polled {
     finished: bool,
     /// While librqbit checks it, how much it has checked, or its edited files are checked again, how much of

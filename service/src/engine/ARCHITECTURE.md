@@ -38,7 +38,7 @@ One actor task owns every torrent: its record, its lifecycle, what's wanted plus
 
 ## Snapshots
 
-After every event it publishes a snapshot (the list and the torrents' details) when it changed, numbered within an epoch (each start of the engine is a later one), which the service pushes to each subscribed connection (`Subscribe { watching }`, at most every 100 ms, the latest only, on across an engine restart) with the details it watches, the list it was built for and the settings reset at start; clients keep the latest by `(epoch, version)`.
+After every event it publishes a snapshot (the list and the torrents' details) when it changed (none is built after a poll of librqbit that found nothing new and left nothing to do: `Actor::nothing_new`), numbered within an epoch (each start of the engine is a later one), which the service pushes to each subscribed connection (`Subscribe { watching }`, at most every 100 ms, the latest only, on across an engine restart) with the details it watches, the list it was built for and the settings reset at start; clients keep the latest by `(epoch, version)`.
 
 ## Watching the disk
 

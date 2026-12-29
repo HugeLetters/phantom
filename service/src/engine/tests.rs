@@ -362,6 +362,31 @@ async fn polls(engine: &Engine, n: u64) {
     panic!("the engine did no {n} polls of librqbit in 10 s");
 }
 
+/// A torrent seeding and one paused, neither with anything to do: no poll finds anything new, so no snapshot is built after
+/// one. A poll that finds librqbit saying something else is followed by one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_poll_that_finds_nothing_new_builds_no_snapshot() {
+    let dir = temp();
+    let engine = engine(dir.path()).await;
+    let downloads = dir.path().join("downloads");
+    let seeding = add(&engine, &downloads, complete_torrent(dir.path()).await, false).await.unwrap().id;
+    let paused = add(&engine, &dir.path().join("elsewhere"), complete_torrent_in(dir.path(), "elsewhere", 9).await, true).await.unwrap().id;
+    wait_for(&engine, seeding, Status::Seeding).await;
+    wait_for(&engine, paused, Status::Done { reached: None }).await;
+    settled(&engine).await;
+    // How many polls there were, and how many of them found something.
+    let polled = async || engine.inspect(|a| (a.polls, a.polls - a.hooks.quiet_polls)).await;
+    let before = polled().await;
+    polls(&engine, 5).await;
+    let after = polled().await;
+    assert!(after.0 >= before.0 + 5);
+    assert_eq!(after.1, before.1, "nothing new");
+    engine.inspect(move |a| a.fake_rates(seeding, 1000)).await;
+    polls(&engine, 2).await;
+    assert_eq!(polled().await.1, after.1 + 1, "the rates it was said to have aren't librqbit's");
+    engine.stop().await;
+}
+
 /// With no torrent listed the engine doesn't poll librqbit; with one, it does.
 #[tokio::test]
 async fn librqbit_is_polled_only_while_a_torrent_is_listed() {
