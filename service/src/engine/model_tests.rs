@@ -1806,7 +1806,7 @@ impl Model {
         // start, after rule 10's compare, so a file replaced by hand since its note gets a Check (#1275). One that
         // stays at Files don't match, not added back, forgets its saved pieces, so what frees it later checks it in
         // full (#1227, decided: the extra Check is accepted).
-        if (0..FILES).any(|f| clash[f] && replace(f) && self.refusing == Some((pack, Some(f)))) {
+        if (0..FILES).any(|f| clash[f] && replace(f) && self.refuses(pack, Item::File(f))) {
             self.relocate_as(id, Some([false; FILES]), None, false);
             return Answer::Err;
         }
@@ -1817,19 +1817,11 @@ impl Model {
         let left: Vec<usize> = (0..FILES)
             .filter(|&f| all[f] && !stubbed[f] && !own_old[f] && old[f] != OnDisk::Absent && !own_at_target(f) && !taken[f])
             .collect();
-        let folder = self.folder_ids[pack];
-        let trash = |model: &mut Self, f: usize, on_disk: OnDisk, inode: u32| {
-            let n = model.next_item;
-            model.next_item += 1;
-            model.in_trash.push(Trashed { n, pack, item: Item::File(f), files: vec![(f, on_disk)], litter: false });
-            model.went.insert(n, Went { pack, item: Item::File(f), files: vec![(f, inode)], folder });
-            n
-        };
         for f in (0..FILES).filter(|&f| all[f]) {
             // Replace: what's there goes to the Trash first. Use Existing: the torrent's own at the old
             // place does, once the one there is taken.
             let at_f = if clash[f] && replace(f) {
-                let n = trash(self, f, at[f], at_inodes[f]);
+                let n = self.to_trash(pack, Item::File(f), &[(f, at[f], at_inodes[f])], false).expect("refused above, if at all");
                 // Finder would put it back at its other path, which the model's `disk` doesn't follow.
                 if placing {
                     self.left_place.insert(n);
@@ -1839,8 +1831,10 @@ impl Model {
                 (at[f], at_inodes[f])
             };
             // The trash refusing the file leaves it at the old place, as a warning (`remove_old`).
-            let old_f = if taken[f] && own_old[f] && self.refusing != Some((pack, Some(f))) {
-                let n = trash(self, f, old[f], old_inodes[f]);
+            let old_f = if taken[f]
+                && own_old[f]
+                && let Some(n) = self.to_trash(pack, Item::File(f), &[(f, old[f], old_inodes[f])], false)
+            {
                 self.left_place.insert(n);
                 (OnDisk::Absent, 0)
             } else {
@@ -2118,30 +2112,45 @@ impl Model {
         self.finish(pending).0
     }
 
+    /// Whether the trash refuses `item` of pack `k`: a file or the pack's folder, never a stub.
+    fn refuses(&self, k: usize, item: Item) -> bool {
+        match (item, self.refusing) {
+            (Item::Folder, Some((r, None))) => r == k,
+            (Item::File(f), Some((r, Some(g)))) => r == k && g == f,
+            _ => false,
+        }
+    }
+
+    /// The one way into the trash: `item` of pack `k`, with each file it takes (its bytes and number),
+    /// is the trash's from now on, unless the trash refuses it (`None`, and nothing changes). What
+    /// leaving its path does is the caller's.
+    fn to_trash(&mut self, k: usize, item: Item, files: &[(usize, OnDisk, u32)], litter: bool) -> Option<usize> {
+        if self.refuses(k, item) {
+            return None;
+        }
+        let n = self.next_item;
+        self.next_item += 1;
+        self.in_trash.push(Trashed { n, pack: k, item, files: files.iter().map(|&(f, on_disk, _)| (f, on_disk)).collect(), litter });
+        let inodes = files.iter().map(|&(f, _, inode)| (f, inode)).collect();
+        self.went.insert(n, Went { pack: k, item, files: inodes, folder: self.folder_ids[k] });
+        Some(n)
+    }
+
     /// The trash takes the Delete's next item, or refuses it.
     fn take(&mut self, pending: &mut Pending) {
         let (pack, item) = (pending.pack, pending.items[pending.done]);
         pending.done += 1;
-        let refused = match (item, self.refusing) {
-            (Item::Folder, Some((k, None))) => k == pack,
-            (Item::File(f), Some((k, Some(r)))) => k == pack && r == f,
-            _ => false,
-        };
-        if refused {
-            pending.kept.push(item);
-            return;
-        }
         let files: Vec<usize> = match item {
             Item::Folder => (0..FILES).filter(|&f| self.disk[pack][f] != OnDisk::Absent).collect(),
             Item::File(f) => vec![f],
             Item::Stub(_) => Vec::new(),
         };
-        let n = self.next_item;
-        self.next_item += 1;
         let litter = item == Item::Folder && self.litter[pack];
-        self.in_trash.push(Trashed { n, pack, item, files: files.iter().map(|&f| (f, self.disk[pack][f])).collect(), litter });
-        let inodes = files.iter().map(|&f| (f, self.inodes[pack][f])).collect();
-        self.went.insert(n, Went { pack, item, files: inodes, folder: self.folder_ids[pack] });
+        let taking: Vec<_> = files.iter().map(|&f| (f, self.disk[pack][f], self.inodes[pack][f])).collect();
+        let Some(n) = self.to_trash(pack, item, &taking, litter) else {
+            pending.kept.push(item);
+            return;
+        };
         if let Some(Torrent::Pack(p)) = self.torrents.get_mut(&pending.id) {
             if let Deletion::Under { trashed, .. } | Deletion::Failed { trashed, .. } = &mut p.deletion {
                 trashed.push(n);
@@ -2355,14 +2364,10 @@ impl Model {
         if self.disk[pack][f] == OnDisk::Absent {
             return;
         }
-        if self.refusing == Some((pack, Some(f))) {
+        let Some(n) = self.to_trash(pack, Item::File(f), &[(f, self.disk[pack][f], self.inodes[pack][f])], false) else {
             run.kept += 1;
             return;
-        }
-        let n = self.next_item;
-        self.next_item += 1;
-        self.in_trash.push(Trashed { n, pack, item: Item::File(f), files: vec![(f, self.disk[pack][f])], litter: false });
-        self.went.insert(n, Went { pack, item: Item::File(f), files: vec![(f, self.inodes[pack][f])], folder: self.folder_ids[pack] });
+        };
         if let Some(Torrent::Pack(p)) = self.torrents.get(&id) {
             // One a check read earlier in the step (a replaced file's, as this one was set Off) names it.
             let inode = self.inodes[pack][f];
@@ -2656,22 +2661,22 @@ impl Model {
 
     /// A Move to Trash's undo of torrent `id`, item `n` in the Trash and its path taken by a file the
     /// torrent's note names (its new copy, #1032): that file goes to the Trash first, closed as it goes,
-    /// so the item goes back. The person's file there stays (rule 1).
+    /// so the item goes back. The person's file there stays (rule 1), as does one the Trash refuses.
     fn clear_for(&mut self, id: TorrentId, n: usize) -> bool {
         let went = &self.went[&n];
         let (k, Item::File(f)) = (went.pack, went.item) else { return false };
         if !self.in_trash.iter().any(|t| t.n == n) || self.disk[k][f] == OnDisk::Absent || self.at_its_path(n) {
             return false;
         }
-        let Some(Torrent::Pack(p)) = self.torrents.get_mut(&id) else { return false };
-        if !p.noted[f].names(self.inodes[k][f]) {
+        let Some(Torrent::Pack(p)) = self.torrents.get(&id) else { return false };
+        if !p.noted[f].names(self.inodes[k][f])
+            || self.to_trash(k, Item::File(f), &[(f, self.disk[k][f], self.inodes[k][f])], false).is_none()
+        {
             return false;
         }
-        p.open[f] = None;
-        let m = self.next_item;
-        self.next_item += 1;
-        self.in_trash.push(Trashed { n: m, pack: k, item: Item::File(f), files: vec![(f, self.disk[k][f])], litter: false });
-        self.went.insert(m, Went { pack: k, item: Item::File(f), files: vec![(f, self.inodes[k][f])], folder: self.folder_ids[k] });
+        if let Some(Torrent::Pack(p)) = self.torrents.get_mut(&id) {
+            p.open[f] = None;
+        }
         self.disk[k][f] = OnDisk::Absent;
         true
     }
@@ -11442,5 +11447,20 @@ fn a_delete_at_once_after_a_file_is_replaced_leaves_it_while_another_torrent_is_
         Undo,
         AtOnce(vec![PutBack { pack: 1, file: 0 }, Delete(1)]),
         ReleaseTrash,
+    ]);
+}
+
+/// #1704: ⌘Z of a Move to Trash sends the torrent's new copy at the path to the Trash first, and the
+/// Trash refusing it, the old one stays in the Trash (rule 9); the model had it back.
+#[test]
+fn a_new_copy_the_trash_refuses_keeps_the_old_one_in_the_trash() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        TrashFiles { id: 0, files: vec![2] },
+        SetPriority { id: 0, file: 2, priority: Priority::High },
+        Refuse(Some((0, Some(2)))),
+        Undo,
+        Undo,
     ]);
 }
