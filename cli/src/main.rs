@@ -322,7 +322,7 @@ fn main() -> Result<()> {
         // failure, as a Remove's is.
         Command::Undo => {
             let undone = client.undo()?;
-            println!("{}", display::undone(&undone.undo));
+            println!("{}", display::undone(&undone.undo, &undone.stayed));
             for item in &undone.stayed {
                 eprintln!("{}", display::undo::stayed(item));
             }

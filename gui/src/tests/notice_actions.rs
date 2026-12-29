@@ -677,7 +677,11 @@ fn every_notice_line() -> Vec<String> {
         for torrents in [1u64, 999] {
             lines.push(d::undo::happened(action, torrents as usize));
             let undo = proto::Undoable { seq: 1, action, torrents: named(torrents) };
-            lines.push(d::undo::undone_line(&undo));
+            let taken = proto::InTrash { path: proto::AbsolutePath::new("/d/a").unwrap(), why: proto::Stayed::Taken };
+            // None stayed, one did, and every one did (#1705).
+            for stayed in [0, 1, 999] {
+                lines.push(d::undo::undone_line(&undo, &vec![taken.clone(); stayed]));
+            }
             let why = proto::CantUndo::Failed { detail: "x".into() };
             lines.push(d::undo::cant_undo_line(&undo, &why).0);
         }

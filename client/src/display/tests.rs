@@ -227,13 +227,45 @@ fn a_move_to_trash_says_how_many_files_moved() {
     );
     assert_eq!(happened_listing(files(3), 3, &named[..1]).plain(), "Album\nTheir priority is now Off");
     let undo = |count| Undoable { seq: 1, action: files(count), torrents: vec![proto::Named { id: 3, name: "Album".into() }] };
-    assert_eq!(undone_line(&undo(1)), "A file is back from the Trash");
+    assert_eq!(undone_line(&undo(1), &[]), "A file is back from the Trash");
     assert_eq!(undone_listing(&undo(1), None).plain(), "Album");
     assert_eq!(undone_listing(&undo(1), Some(&named)).plain(), "Album\n01 Intro.flac", "the file is named too");
-    assert_eq!(undone_line(&undo(2)), "2 files are back from the Trash");
+    assert_eq!(undone_line(&undo(2), &[]), "2 files are back from the Trash");
     let (short, why) = cant_undo_line(&undo(2), &CantUndo::NotInTrash { path: AbsolutePath::new("/d/Album/a.flac").unwrap() });
     assert_eq!(short, "Couldn't undo the Move to Trash");
     assert_eq!(why.plain(), "Album\nNot in the Trash any more\n/d/Album/a.flac");
+}
+
+/// The line of an undo says what really came back (#1705): of a Move to Trash, how many of its
+/// files; of a Delete, that not all did, with no number, as an item may be a whole folder.
+/// Emptied from the Trash is as not come back as one that stayed there.
+#[test]
+fn an_undo_that_left_files_behind_says_so_in_the_app_and_the_cli() {
+    let torrent = |id| proto::Named { id, name: "Album".into() };
+    let undo = |action, torrents: u64| Undoable { seq: 1, action, torrents: (1..=torrents).map(torrent).collect() };
+    let stayed = |n: usize| {
+        let whys = [proto::Stayed::Taken, proto::Stayed::Emptied, proto::Stayed::Failed { detail: "no".into() }];
+        whys.iter().cycle().take(n).map(|why| proto::InTrash { path: at("/d/Album/a.flac"), why: why.clone() }).collect::<Vec<_>>()
+    };
+    let files = |count| UndoAction::TrashFiles { count };
+    let cases = [
+        (files(1), 1, "A file couldn't come back from the Trash", "A file of Album couldn't come back from the Trash"),
+        (files(3), 3, "3 files couldn't come back from the Trash", "3 files of Album couldn't come back from the Trash"),
+        (files(3), 1, "2 of 3 files are back from the Trash", "2 of 3 files of Album are back from the Trash"),
+        (files(3), 2, "1 of 3 files is back from the Trash", "1 of 3 files of Album is back from the Trash"),
+        (files(3), 0, "3 files are back from the Trash", "3 files of Album are back from the Trash"),
+        (UndoAction::Delete, 1, "Back in the list, but not all its files", "Album is back, but not all its files"),
+        (UndoAction::Delete, 0, "Back in the list, with its files", "Album is back, with its files"),
+    ];
+    for (action, n, app, cli) in cases {
+        let (undo, stayed) = (undo(action, 1), stayed(n));
+        assert_eq!(undone_line(&undo, &stayed), app);
+        assert_eq!(undone(&undo, &stayed), cli);
+    }
+    // Of several torrents the line says nothing of files, so it stays.
+    let several = undo(UndoAction::Delete, 3);
+    assert_eq!(undone_line(&several, &stayed(2)), "3 torrents are back");
+    assert_eq!(undone(&several, &stayed(2)), "3 torrents are back");
 }
 
 /// A priority change on the stack (#1032): Edit ▸ Undo names it, and its undo says the priorities are back.
@@ -245,9 +277,9 @@ fn a_priority_change_is_named_in_the_undo_menu_and_its_undo_says_what_came_back(
         torrents: vec![proto::Named { id: 3, name: "Album".into() }],
     };
     assert_eq!(undo_entry(&undo(1)), "Undo Priority Change");
-    assert_eq!(undone_line(&undo(1)), "A file's priority is back");
-    assert_eq!(undone_line(&undo(2)), "The priorities of 2 files are back");
-    assert_eq!(undone(&undo(1)), "The priority of a file of Album is back");
+    assert_eq!(undone_line(&undo(1), &[]), "A file's priority is back");
+    assert_eq!(undone_line(&undo(2), &[]), "The priorities of 2 files are back");
+    assert_eq!(undone(&undo(1), &[]), "The priority of a file of Album is back");
     let (short, why) = cant_undo_line(&undo(1), &CantUndo::Changed);
     assert_eq!((short.as_str(), why.plain().as_str()), ("Couldn't undo the Priority Change", "Album\nSomething changed since"));
 }
@@ -307,7 +339,7 @@ fn an_undo_of_a_torrent_in_the_list_again_says_so_as_the_app_does() {
 fn an_undo_of_several_says_how_many_are_back_and_which_one_isnt() {
     let named = |id: u64| proto::Named { id, name: format!("T{id}") };
     let undo = Undoable { seq: 1, action: UndoAction::Delete, torrents: (1..=3).map(named).collect() };
-    assert_eq!(undone(&undo), "3 torrents are back");
+    assert_eq!(undone(&undo, &[]), "3 torrents are back");
     assert_eq!(cant_undo(&undo, &CantUndo::NotKept).0, "Couldn't undo the Delete of 3 torrents");
     assert_eq!(
         cant_undo_line(&undo, &CantUndo::NotKept),
