@@ -220,6 +220,8 @@ struct Prepared {
 struct Probes {
     /// Each destination's disk and its files ([`space`]).
     disks: space::Probe,
+    /// What moves whenever something is mounted or unmounted ([`drive_watch`]).
+    mounts: Option<tokio::sync::watch::Receiver<()>>,
     /// How often disks are probed, if not as the engine does (tests that tell the periodic probe from
     /// the one asked for at once).
     #[cfg(test)]
@@ -239,6 +241,7 @@ impl Probes {
     fn real() -> Self {
         Self {
             disks: space::probe(),
+            mounts: crate::platform::mounts(),
             #[cfg(test)]
             space_every: None,
             #[cfg(test)]

@@ -596,7 +596,8 @@ async fn kept_bytes_slower_to_write_than_a_drive_may_be_silent_are_written_once(
     let piece = swarm.files[path.file_name().unwrap().to_str().unwrap()][..PIECE].to_vec();
     keeps(&engine, id, &piece, 1).await;
     let (writes, slow) = &super::super::parts::WRITTEN_IN;
-    slow.store(2500, SeqCst);
+    // Longer than the drive watch takes to ask (every 2 s), and the silence after that.
+    slow.store(5000, SeqCst);
     engine.command(id, TorrentCommand::Resume).await.unwrap();
     until(&engine, id, |s| matches!(s, Status::DestinationUnavailable { .. })).await;
     starts(&engine, id).await;

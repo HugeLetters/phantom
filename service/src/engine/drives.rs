@@ -49,7 +49,12 @@ pub struct Silent {
 impl Silent {
     /// Whether it has been silent long enough for its destination to be unavailable.
     pub fn unavailable(&self) -> bool {
-        self.since.elapsed() >= self.patience.unavailable_after
+        Instant::now() >= self.unavailable_at()
+    }
+
+    /// When it will have been.
+    pub fn unavailable_at(&self) -> Instant {
+        self.since + self.patience.unavailable_after
     }
 }
 

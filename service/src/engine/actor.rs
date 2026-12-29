@@ -610,7 +610,7 @@ impl Actor {
         let by_hand = probes.landing.is_some();
         #[cfg(not(test))]
         let by_hand = false;
-        let drive_watch = DriveWatch::start(poll_every, move |news| {
+        let drive_watch = DriveWatch::start(poll_every, probes.mounts, move |news| {
             // A full inbox takes none; it's told again at the next poll. Where a test lands results by hand, it tells the news.
             by_hand || news_inbox.upgrade().is_some_and(|inbox| inbox.try_send(Message::Drive(news)).is_ok())
         });

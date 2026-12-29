@@ -215,6 +215,58 @@ pub fn drive_at(path: &Path) -> Option<PathBuf> {
     }
 }
 
+/// Word of file systems mounted, unmounted, or changed as they are (a volume renamed moves its mount): a kernel queue with
+/// `EVFILT_FS` (`sys/event.h`), told once what's at the paths has changed (xnu's `vfs_event_signal`).
+pub(super) struct MountEvents(std::os::fd::OwnedFd);
+
+impl MountEvents {
+    /// `VQ_MOUNT`, `VQ_UNMOUNT` and `VQ_UPDATE` (`sys/mount.h`). Not the rest: free space that changed is one of them, and
+    /// would wake it all the time.
+    const HEARD: u32 = 0x8 | 0x10 | 0x100;
+
+    pub(super) fn new() -> std::io::Result<Self> {
+        use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+        // SAFETY: `kqueue` makes a descriptor nothing else has; `OwnedFd` closes it.
+        let queue = unsafe {
+            let queue = libc::kqueue();
+            if queue < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            OwnedFd::from_raw_fd(queue)
+        };
+        let events = libc::kevent {
+            ident: 0,
+            filter: libc::EVFILT_FS,
+            flags: libc::EV_ADD | libc::EV_CLEAR,
+            fflags: Self::HEARD,
+            data: 0,
+            udata: std::ptr::null_mut(),
+        };
+        // SAFETY: one change, and room for none.
+        match unsafe { libc::kevent(queue.as_raw_fd(), &events, 1, std::ptr::null_mut(), 0, std::ptr::null()) } {
+            0 => Ok(Self(queue)),
+            _ => Err(std::io::Error::last_os_error()),
+        }
+    }
+
+    /// Till there's word since it was last waited for, or since it's made.
+    pub(super) fn wait(&mut self) -> std::io::Result<()> {
+        use std::os::fd::AsRawFd;
+        loop {
+            // SAFETY: zeroes are a `kevent`; room for that one, no changes and no timeout.
+            let heard = unsafe {
+                let mut event: libc::kevent = std::mem::zeroed();
+                libc::kevent(self.0.as_raw_fd(), std::ptr::null(), 0, &mut event, 1, std::ptr::null())
+            };
+            match std::io::Error::last_os_error() {
+                _ if heard > 0 => return Ok(()),
+                e if heard < 0 && e.kind() != std::io::ErrorKind::Interrupted => return Err(e),
+                _ => {}
+            }
+        }
+    }
+}
+
 /// The drive `path` is on, if it's under `/Volumes`. It isn't connected when nothing is at
 /// `/Volumes/<name>`, or only a folder of the internal disk (a mounted drive is another device).
 /// `/Volumes/Macintosh HD` is a link to `/`, so it's always there.

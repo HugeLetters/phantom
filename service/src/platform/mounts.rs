@@ -228,6 +228,31 @@ fn look() -> Option<Arc<Table>> {
     }
     last.table.clone()
 }
+/// Word of anything mounted or unmounted in this process's view: a wait for `mountinfo` to change.
+pub(in crate::platform) struct MountEvents(File);
+
+impl MountEvents {
+    pub(in crate::platform) fn new() -> io::Result<Self> {
+        File::open("/proc/self/mountinfo").map(Self)
+    }
+
+    /// Till there's word since it was last waited for, or since it's made.
+    pub(in crate::platform) fn wait(&mut self) -> io::Result<()> {
+        loop {
+            let mut poll = libc::pollfd { fd: self.0.as_raw_fd(), events: libc::POLLPRI, revents: 0 };
+            // SAFETY: one `pollfd`, of a file open through the call.
+            let heard = unsafe { libc::poll(&mut poll, 1, -1) };
+            match io::Error::last_os_error() {
+                _ if heard > 0 && poll.revents & libc::POLLPRI != 0 => return Ok(()),
+                // Without that it would be so again at once, for good.
+                _ if heard > 0 => return Err(io::Error::other(format!("mountinfo says {:#x}", poll.revents))),
+                e if heard < 0 && e.kind() != io::ErrorKind::Interrupted => return Err(e),
+                _ => {}
+            }
+        }
+    }
+}
+
 /// Whether what's mounted changed since `mountinfo` was opened or last asked.
 fn changed(mountinfo: &File) -> bool {
     let mut poll = libc::pollfd { fd: mountinfo.as_raw_fd(), events: libc::POLLPRI, revents: 0 };
@@ -409,5 +434,41 @@ mod tests {
             let table = look().expect("read");
             assert!(table.mounted.contains(Path::new("/proc")), "{table:?}");
         }
+    }
+
+    /// A mount and an unmount are each heard of once they're done, and nothing between them. In a namespace of a child's own,
+    /// so nothing is mounted for anyone else. Skipped where this user may make none; on CI it has to.
+    #[test]
+    fn a_mount_and_an_unmount_are_heard_of() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::process::{Command, Stdio};
+        let script = "echo $$; read a; mount -t tmpfs none /mnt; echo; read a; umount /mnt; echo; read a";
+        let own = [&["unshare", "--user", "--map-root-user", "--mount"][..], &["sudo", "-n", "unshare", "--mount"]];
+        let began = own.into_iter().find_map(|with| {
+            let mut child = Command::new(with[0]);
+            child.args(&with[1..]).args(["sh", "-ec", script]).stdin(Stdio::piped()).stdout(Stdio::piped());
+            let mut child = child.spawn().ok()?;
+            let (tell, mut said) = (child.stdin.take()?, BufReader::new(child.stdout.take()?));
+            let mut pid = String::new();
+            said.read_line(&mut pid).ok()?;
+            let pid: u32 = pid.trim().parse().ok()?;
+            Some((child, tell, said, pid))
+        });
+        let Some((mut child, mut tell, mut said, pid)) = began else {
+            assert!(std::env::var_os("CI").is_none(), "no namespace of its own to mount in");
+            eprintln!("skipped: this user may not mount in a namespace of its own");
+            return;
+        };
+        let mut events = MountEvents(File::open(format!("/proc/{pid}/mountinfo")).unwrap());
+        for what in ["the mount", "the unmount"] {
+            assert!(!changed(&events.0), "before {what}");
+            tell.write_all(b"\n").unwrap();
+            said.read_line(&mut String::new()).unwrap();
+            // Done by now: it says so at once.
+            events.wait().unwrap();
+        }
+        assert!(!changed(&events.0), "said once");
+        drop(tell);
+        let _ = child.wait();
     }
 }

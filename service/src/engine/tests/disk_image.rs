@@ -170,6 +170,16 @@ impl SmallDisk {
         panic!("the drive kept its number");
     }
 
+    /// Ejects it. None where the test is to be skipped.
+    pub fn eject(&self) -> Option<()> {
+        or_skip(self.unplug(), runner().as_deref())
+    }
+
+    /// Mounts it again where it was. None where the test is to be skipped.
+    pub fn back(&self) -> Option<()> {
+        or_skip(self.plug(&[]), runner().as_deref())
+    }
+
     /// The same disk, attached again so that nothing can be written to it. None where the test is to be skipped.
     pub fn read_only(self) -> Option<Self> {
         or_skip(self.unplug().and_then(|()| self.plug(&["-readonly"])), runner().as_deref())?;

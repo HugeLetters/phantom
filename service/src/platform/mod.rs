@@ -11,6 +11,7 @@
 //! | [`FOLDED_EVENTS`]: whether the file watcher folds a removal into a write's flags (`engine/files.rs`) | yes: FSEvents | no: inotify is exact |
 //! | [`LOCAL_NETWORK_PRIVACY`]: whether the system refuses a local-network ask as "host unreachable" (`engine/reach.rs`) | yes | no |
 //! | [`drive_at`], [`drive`]: which drive a path is on, told without asking it, and whether it's connected (`engine/drives.rs`, `engine/files.rs`) | `/Volumes/<name>` | the mount point above it: mounted, or named by `fstab` or systemd, or a desktop's for what's plugged in ([`mounts`]) |
+//! | [`mounts()`]: word of anything mounted or unmounted (`engine/drive_watch.rs`) | a kernel queue's `EVFILT_FS` | waiting on `/proc/self/mountinfo` |
 //! | [`trash`]: moving to the Trash (`engine/trash.rs`) | `NSFileManager trashItemAtURL` | the FreeDesktop trash (`trash`), never one on another drive ([`freedesktop`]) |
 //! | [`untrashed`]: an item put back from the Trash | nothing to do | its `.trashinfo` deleted ([`freedesktop`]) |
 //! | [`rename_excl`]: a rename that never replaces, and how a drive says it can't do one (`NO_EXCLUSIVE`) | `renamex_np(RENAME_EXCL)`; ENOTSUP | `renameat2(RENAME_NOREPLACE)`; EINVAL, ENOSYS |
@@ -72,7 +73,10 @@ use macos as sys;
 #[cfg(windows)]
 use windows as sys;
 
+use std::sync::OnceLock;
+
 use proto::AbsolutePath;
+use tokio::sync::watch as signal;
 
 pub use file_key::{FileKey, Keys};
 #[cfg(target_os = "linux")]
@@ -200,6 +204,27 @@ pub fn disk(folder: &std::path::Path, fresh: Fresh) -> Option<Disk> {
         return Disk::from(figures);
     }
     Disk::from(sys::figures(folder, fresh)?)
+}
+
+/// Moves whenever something was mounted or unmounted, wherever; `None` where the system doesn't say, and its sender gone once
+/// it stops saying. One thread for the process hears of it, started at the first call, asleep in the kernel till then.
+pub fn mounts() -> Option<signal::Receiver<()>> {
+    static MOVES: OnceLock<Option<signal::Receiver<()>>> = OnceLock::new();
+    let hears = || -> std::io::Result<_> {
+        let mut events = MountEvents::new()?;
+        let (moves, moved) = signal::channel(());
+        std::thread::Builder::new().name("mounts".into()).spawn(move || {
+            loop {
+                if let Err(e) = events.wait() {
+                    return tracing::warn!(error = %e, "no longer told of mounts and unmounts");
+                }
+                moves.send_replace(());
+            }
+        })?;
+        Ok(moved)
+    };
+    let started = MOVES.get_or_init(|| hears().inspect_err(|e| tracing::warn!(error = %e, "not told of mounts and unmounts")).ok());
+    started.clone()
 }
 
 #[cfg(test)]
