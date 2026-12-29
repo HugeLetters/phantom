@@ -645,9 +645,14 @@ The square and the bar are Phantom's, the same size and colors (`thieves/src/pic
 - **Where it opens:** beside its swatch, clear of the whole card, its copies and tag included. In a window too narrow
   and too short to hold it beside, below or above, it takes the window's middle, over the swatch, as in Phantom.
 
+### The App icon on Follow theme
+
+Phantom Thieves' own icon is the designed pair *Phantom Thief* (decided 2026-12-29; #1702): deep reds in Dark,
+the brighter red in Light ([design/icons](../icons/README.md#pairs-and-theme-icons)).
+
 ### The Phantom ghost on Follow theme
 
-With the Phantom ghost as the App icon and its color on Follow theme, Phantom Thieves colors each half's icon
+With the Phantom ghost picked as the App icon and its color on Follow theme, Phantom Thieves colors each half's icon
 (decided 2026-12-27; #1484), though its look is the same in both. Every tile has the gradient Phantom's icon
 gives a dark tile.
 

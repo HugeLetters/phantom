@@ -308,9 +308,10 @@ impl Looks {
         }
     }
 
-    /// The App icon "Follow theme" shows: each Appearance's look's, one icon when they agree.
+    /// The App icon "Follow theme" shows: the current theme's in each Appearance, one icon when they agree.
     pub fn app_icons(&self) -> Icons {
-        match (self.light.app_icon, self.dark.app_icon) {
+        let [light, dark] = Appearance::BOTH.map(|half| self.theme.get(half).app_icon(half));
+        match (light, dark) {
             (light, dark) if light == dark => Icons::One { icon: light.to_owned() },
             (light, dark) => Icons::Pair { dark: dark.to_owned(), light: light.to_owned() },
         }

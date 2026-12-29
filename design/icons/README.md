@@ -30,15 +30,15 @@ new number instead. Numbers stay design history only; the app sees ids and names
 | 80 | Sea of Souls (Dark Hour) | `sea-of-souls-dark-hour` | Persona 3 Reload | `round11/80-water-dark-hour.svg`, `src/r11_p3.ts` | 55 at the Dark Hour: green-black water with lime caustics |
 | 55 | Sea of Souls | `sea-of-souls` | Persona 3 Reload | `round7/55-shadow-dark-water.svg`, `src/r7_p3.ts` | The Shadow under water, with caustic light at the surface |
 | 46 | Phantom Thief | `phantom-thief` | Persona 5 | `round7/46-mid-mask-stars.svg`, `src/r7_mask.ts` | The white ghost in the black `MASK7` domino mask over a black starburst on the tonal red star pattern |
-| 82 | Phantom Thief (Alt) | `phantom-thief-alt` | Persona 5 | `round11/82-mask-stars-deep-red.svg`, `src/r11_p5.ts` | 46 in deep reds, black burst |
-| 87 | Phantom Thief (Alt 2) | `phantom-thief-alt-2` | Persona 5 | `round11/87-mask-stars-black-mid-burst.svg`, `src/r11_p5.ts` | 46 on near-black stars with a mid-red burst |
+| 82 | Phantom Thief (Dark) | `phantom-thief-alt` | Persona 5 | `round11/82-mask-stars-deep-red.svg`, `src/r11_p5.ts` | 46 in deep reds, black burst |
+| 87 | Phantom Thief (Dark 2) | `phantom-thief-alt-2` | Persona 5 | `round11/87-mask-stars-black-mid-burst.svg`, `src/r11_p5.ts` | 46 on near-black stars with a mid-red burst |
 | 51 | Calling Card | `calling-card` | Persona 5 | `round7/51-card-mid-mask-stars.svg`, `src/r7_mask.ts` | A red card printed with the star pattern, the masked white ghost breaking out of it, on black |
 | 50 | Calling Card (Alt) | `calling-card-alt` | Persona 5 | `round7/50-card-mid-mask.svg`, `src/r7_mask.ts` | 51 without the star print |
 | 84 | Calling Card (Alt 2) | `calling-card-alt-2` | Persona 5 | `round11/84-card-deep-red.svg`, `src/r11_p5.ts` | 51 with a deep-red card and darker print |
-| 85 | Black Mask | `black-mask` | Persona 5 | `round11/85-card-black-on-red.svg`, `src/r11_p5.ts` | 51's colors swapped: a black card with a white edge on red |
+| 85 | Calling Card (Light) | `black-mask` | Persona 5 | `round11/85-card-black-on-red.svg`, `src/r11_p5.ts` | 51's colors swapped: a black card with a white edge on red |
 
-The ghost is never red in the Persona 5 icons. The one red ghost is not one of them: the Phantom ghost on
-Follow theme takes it in Phantom Thieves' Dark half (the user's choice, 2026-12-27;
+The ghost is never red in the Persona 5 icons. The one red ghost is not one of them: the Phantom ghost with its
+Tile on Follow theme takes it in Phantom Thieves' Dark half (the user's choice, 2026-12-27;
 [SPEC](../persona5/SPEC.md#the-phantom-ghost-on-follow-theme)).
 
 **The drawing is a full square.** Every `picks/<id>.svg` is drawn to the edges of its 1024 canvas. The round corners and
@@ -50,35 +50,33 @@ the others do (a test checks both).
 ## Pairs and theme icons
 
 A **designed pair** is a dark icon and a light icon that swap with the system Appearance; the
-picker shows it as one choice under a short name of its own (the first column below; the
-names of its two icons are in its hover). It's stored exactly like a custom pair the user makes: just its two ids.
+picker shows it as one choice under a short name of its own (the names of its two icons are in
+its hover). It's stored exactly like a custom pair the user makes: just its two ids.
 
-| Pair (dark / light) | # |
-|---|---|
-| Dark Hour / Full Moon | 36 / 37 |
-| Memento Mori (Dark Hour) / Memento Mori | 79 / 40 |
-| Sea of Souls (Dark Hour) / Sea of Souls | 80 / 55 |
-| Phantom Thief (Alt) / Phantom Thief | 82 / 46 |
-| Phantom Thief (Alt 2) / Phantom Thief | 87 / 46 |
-| Calling Card / Black Mask | 51 / 85 |
+| Pair | Dark / light icons | # |
+|---|---|---|
+| Dark Hour | Dark Hour / Full Moon | 36 / 37 |
+| Memento Mori | Memento Mori (Dark Hour) / Memento Mori | 79 / 40 |
+| Sea of Souls | Sea of Souls (Dark Hour) / Sea of Souls | 80 / 55 |
+| Phantom Thief | Phantom Thief (Dark) / Phantom Thief | 82 / 46 |
+| Phantom Thief (Alt) | Phantom Thief (Dark 2) / Phantom Thief | 87 / 46 |
+| Calling Card | Calling Card / Calling Card (Light) | 51 / 85 |
 
-Each theme's own icon, which "Follow theme" uses:
+Each theme's own icon, which "Follow theme" uses, is the style's to say (`AppStyle::app_icon`
+in `gui/src/style/`):
 
 | Theme | Icon |
 |---|---|
 | Phantom (`phantom`) | Phantom |
-| Persona 3 Reload (`persona-3-reload`) | Dark Hour / Full Moon |
-| Persona 5 (`persona-5`) | Calling Card / Black Mask |
+| Persona 5: Phantom Thieves (`phantom-thieves`) | the pair Phantom Thief (82 / 46) |
 
 Phantom (74) is the only icon compiled into the bundle, so it's the only one macOS 26 restyles
-for its dark and tinted looks; it ships as one icon with no light partner. Whether Persona themes
-should follow the Appearance through their palettes (and then the icon with them) is open in
-[#34](https://github.com/HugeLetters/phantom/issues/34).
+for its dark and tinted looks; it ships as one icon with no light partner.
 
 ## App icons (`app/`)
 
 What the app ships, all generated by `bun src/app_icons.ts` from the table at its top (ids,
-names, themes, pairs, theme icons):
+names, themes, pairs):
 
 - `app/<id>.icns`, one per pick: every iconset size (16, 32, 128, 256 and 512 px, each also at
   @2x, so up to 1024 px) rendered from `picks/<id>.svg`, packed with `iconutil -c icns`.
@@ -94,18 +92,12 @@ names, themes, pairs, theme icons):
   "pairs": [
     { "name": "Dark Hour", "dark": "dark-hour", "light": "full-moon" },
     …
-  ],
-  "themes": {
-    "phantom": { "icon": "phantom" },
-    "persona-3-reload": { "dark": "dark-hour", "light": "full-moon" },
-    "persona-5": { "dark": "calling-card", "light": "black-mask" }
-  }
+  ]
 }
 ```
 
   `default` is the bundle's own icon (the app touches nothing when it's chosen). `icons` is in
-  picker order; `file` is relative to `app/`. A theme maps to one `icon` or a `dark`/`light`
-  pair.
+  picker order; `file` is relative to `app/`.
 - `src/iter/app-check.png` (not committed) unpacks each `.icns` again and shows its 16 and 32 px
   images on light and dark, so the check is of what ships. All fourteen hold at 32 px; at 16 px
   the Persona 3 masks shrink to a teal dot and 84's dark card nearly vanishes, but the figure and

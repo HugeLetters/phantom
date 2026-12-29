@@ -48,6 +48,14 @@ impl Style for Thieves {
 }
 
 impl AppStyle for Thieves {
+    /// The Phantom Thief pair: in deep reds in Dark, on the brighter red in Light.
+    fn app_icon(&self, _: &Values, half: Appearance) -> &'static str {
+        match half {
+            Appearance::Light => "phantom-thief",
+            Appearance::Dark => "phantom-thief-alt",
+        }
+    }
+
     /// In Light an off-white ghost with black eyes on a red tile, in Dark a red ghost with off-white
     /// eyes on a black one.
     fn icon_ghost(&self, resolved: &Resolved, half: Appearance) -> Option<GhostColors> {

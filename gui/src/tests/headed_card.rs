@@ -306,7 +306,7 @@ fn the_app_icons_name_is_on_hover_only_while_its_cut() {
         (one("theme"), wide, None),
         (one("memento-mori-dark-hour"), wide, None),
         (one(long), narrow, Some("A moon over the sea of a very long night")),
-        (pair("phantom-thief-alt-2", "sea-of-souls-dark-hour"), narrow, Some("Sea of Souls (Dark Hour) · Phantom Thief (Alt 2)")),
+        (pair("phantom-thief-alt-2", "sea-of-souls-dark-hour"), narrow, Some("Sea of Souls (Dark Hour) · Phantom Thief (Dark 2)")),
         (pair(long, "phantom"), wide, Some("Phantom · A moon over the sea of a very long night")),
     ];
     for style in [&PHANTOM as &'static dyn AppStyle, &THIEVES] {

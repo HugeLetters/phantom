@@ -34,8 +34,9 @@ use theme::Appearance;
 
 /// What only this app asks of a style, beside what the kit does ([`Style`]): each has an answer that does for most.
 pub trait AppStyle: Style {
-    /// The id of its App icon in the icons' manifest with `settings`, which "Follow theme" shows.
-    fn app_icon(&self, _settings: &Values) -> &'static str {
+    /// The id of its App icon in the icons' manifest with `settings` in the `half` it's shown in, which "Follow theme"
+    /// shows.
+    fn app_icon(&self, _settings: &Values, _half: Appearance) -> &'static str {
         "phantom"
     }
     /// The App icons it draws from settings of their own (#417); most draw none.
@@ -69,7 +70,7 @@ impl AppStyle for phantom::Phantom {
 
 #[cfg(all(debug_assertions, not(test)))]
 impl AppStyle for standin::StandIn {
-    fn app_icon(&self, _: &Values) -> &'static str {
+    fn app_icon(&self, _: &Values, _: Appearance) -> &'static str {
         "dark-hour"
     }
 }
@@ -132,6 +133,11 @@ impl ThemeHalf {
         self.style.build(&self.settings, phantom::built)
     }
 
+    /// As [`AppStyle::app_icon`], shown as `half`.
+    pub fn app_icon(&self, half: Appearance) -> &'static str {
+        self.style.app_icon(&self.settings, half)
+    }
+
     /// What its style works its settings out to be, for Settings: each color, and the warnings.
     pub fn resolved(&self) -> Resolved {
         self.build().resolved
@@ -155,8 +161,6 @@ pub struct Look {
     pub style: &'static str,
     pub ui: Ui,
     pub screens: Screens,
-    /// As [`AppStyle::app_icon`].
-    pub app_icon: &'static str,
     /// As [`Built::resolved`].
     pub resolved: Resolved,
 }
@@ -166,8 +170,8 @@ impl Look {
     pub fn build(look: &ThemeHalf) -> Look {
         let mut built = look.build();
         let resolved = std::mem::take(&mut built.resolved);
-        let (screens, app_icon) = (look.style.screens(&look.settings), look.style.app_icon(&look.settings));
-        Look { style: look.style.id(), ui: Ui::of(built), screens, app_icon, resolved }
+        let screens = look.style.screens(&look.settings);
+        Look { style: look.style.id(), ui: Ui::of(built), screens, resolved }
     }
 
     /// [`ThemeHalf::phantom`], resolved.

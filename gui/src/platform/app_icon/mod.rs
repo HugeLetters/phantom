@@ -15,8 +15,8 @@
 //! unreadable means Follow style; a half naming an unknown icon follows it. An id starting `file:` is an image file a person added as an icon (#87),
 //! `file:/Users/me/Pictures/moon.png`: read where it is, it shows while it can be read; those added
 //! are kept in order under `app_icon_images`.
-//! The manifest's `styles` table is the design's record of which icon suits which
-//! style; the app reads each style's own from the style.
+//! Which icon is a style's own is the style's to say
+//! ([`AppStyle::app_icon`](crate::style::AppStyle::app_icon)).
 
 #[cfg(target_os = "macos")]
 pub mod appkit;

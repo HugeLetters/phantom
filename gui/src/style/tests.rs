@@ -29,7 +29,7 @@ pub fn sample_bar_key(motion: bool) -> &'static str {
 }
 
 impl AppStyle for Sample {
-    fn app_icon(&self, settings: &Values) -> &'static str {
+    fn app_icon(&self, settings: &Values, _: Appearance) -> &'static str {
         if settings.get("shape") == Some(Value::Choice("round")) { "full-moon" } else { "dark-hour" }
     }
 }
@@ -228,8 +228,10 @@ proptest! {
     #[test]
     fn every_styles_app_icon_ships(look in theme_half()) {
         let m = crate::platform::app_icon::Manifest::load(&crate::platform::app_icon::manifest_dir()).expect("the shipped icons");
-        let icon = Look::build(&look).app_icon;
-        prop_assert!(m.icon(icon).is_some(), "{}'s App icon {} doesn't ship", look.style.id(), icon);
+        for half in Appearance::BOTH {
+            let icon = look.app_icon(half);
+            prop_assert!(m.icon(icon).is_some(), "{}'s App icon {} doesn't ship", look.style.id(), icon);
+        }
     }
 }
 
@@ -450,7 +452,6 @@ proptest! {
                 let (shown, built) = (looks.shown(a), Look::build(looks.theme().get(a)));
                 prop_assert_eq!(shown.ui.tokens().c.page, built.ui.tokens().c.page, "{:?} drawn from what the preset holds", a);
                 prop_assert_eq!(shown.ui.tokens().dark, built.ui.tokens().dark);
-                prop_assert_eq!(shown.app_icon, built.app_icon);
             }
             prop_assert_eq!(kept.borrow().len(), kept_before + usize::from(changed));
             if changed {

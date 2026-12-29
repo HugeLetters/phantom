@@ -691,7 +691,7 @@ impl Model {
 
     /// What following the style shows: each half's style's App icon.
     fn style_icons(&self) -> Icons {
-        let [light, dark] = Appearance::BOTH.map(|a| Look::build(self.theme.get(a)).app_icon.to_owned());
+        let [light, dark] = Appearance::BOTH.map(|a| self.theme.get(a).app_icon(a).to_owned());
         if light == dark { Icons::One { icon: light } } else { Icons::Pair { dark, light } }
     }
 
@@ -5591,10 +5591,10 @@ fn a_visit_to_the_app_icons_sheet_is_one_undo_step() {
     assert_eq!(choice(&d), Some(pairs[1].icons()), "on the pick before");
     press(&mut d, "icons-done");
     let title = crate::changes::menu_title(&d.main.state);
-    assert_eq!(title, "Undo App icon: Phantom Thief (Alt) → Memento Mori");
+    assert_eq!(title, "Undo App icon: Phantom Thief → Memento Mori");
     d.key(cmd('z'));
     d.settle();
-    assert_eq!(choice(&d), Some(pairs[3].icons()), "the whole visit undone: Phantom Thief (Alt) again");
+    assert_eq!(choice(&d), Some(pairs[3].icons()), "the whole visit undone: Phantom Thief again");
     let told = d.main.state.bar.entries().iter().map(|e| e.notice.short.to_string()).collect::<Vec<_>>();
     assert!(told.iter().any(|t| t == "App icon undone"), "no icon's name in the line: {told:?}");
     d.key(cmd('z'));

@@ -519,6 +519,51 @@ fn phantom_thieves_colors_each_halfs_icon() {
     }
 }
 
+/// Follow theme shows Phantom Thieves' own icon, the pair Phantom Thief: in each half the icon of the style that half
+/// shows, in the row, the sheet's tile and what the Dock gets. It has no settings, so no Edit… while both halves show
+/// it; an icon picked by hand stays.
+#[test]
+fn follow_theme_shows_phantom_thieves_own_icon_in_the_halves_it_shows() {
+    use crate::platform::dock_icon::Shown;
+    crate::style::BEGUN_LISTED.set(true);
+    let (mut d, _) = tab(960.0);
+    let thieves = || crate::style::ThemeHalf::defaults(&crate::style::thieves::THIEVES);
+    let phantom = |dark| crate::style::ThemeHalf::phantom(dark);
+    let (deep, red) = ("phantom-thief-alt", "phantom-thief");
+    // Light's style and Dark's, what Dark and Light then show, and whether an icon shown has settings to Edit….
+    let cases = [
+        (thieves(), thieves(), [deep, red], false),
+        (thieves(), phantom(true), ["phantom", red], true),
+        (phantom(false), thieves(), [deep, "phantom"], true),
+        (phantom(false), phantom(true), ["phantom", "phantom"], true),
+    ];
+    for (light, dark, shows, edit) in cases {
+        for (half, look) in [(Appearance::Light, light), (Appearance::Dark, dark)] {
+            d.main.state.looks.borrow_mut().set(half, look);
+        }
+        let icons = d.main.state.looks.borrow().app_icons();
+        d.settings.state.app_icon.follow(icons);
+        d.settle();
+        let icon = &d.settings.state.app_icon;
+        assert_eq!(icon.sides(), Some(shows.map(str::to_owned)));
+        assert_eq!([true, false].map(|dark| icon.style_icon(dark).expect("the style's")), shows, "Follow theme's tile");
+        let dock = icon.shown().expect("read").map(|half| match half {
+            Shown::Image(image) => image.id.clone(),
+            _ => "phantom".to_owned(),
+        });
+        assert_eq!(dock, [shows[1], shows[0]], "the Dock's Light, then Dark");
+        assert_eq!(d.settings.find("app-icon-edit").is_some(), edit, "Edit… with {shows:?}");
+    }
+
+    for half in Appearance::BOTH {
+        d.main.state.looks.borrow_mut().set(half, thieves());
+    }
+    let pair = manifest().pairs().iter().find(|p| p.name == "Phantom Thief").expect("shipped").icons();
+    assert_eq!(d.main.state.looks.borrow().app_icons(), pair);
+    d.settings.state.app_icon.choice = Some(Icons::One { icon: "phantom".into() });
+    assert_eq!(d.settings.state.app_icon.sides(), Some(["phantom", "phantom"].map(str::to_owned)), "picked by hand");
+}
+
 /// With the Dark look a style's that gives the icon no colors, Dark's Follow the look is off and says why on hover;
 /// Light's stays on. A Follow kept for that half draws the icon's own colors.
 #[test]
@@ -725,6 +770,8 @@ fn thieves_sheet(width: f32, height: f32) -> Desk {
     for half in Appearance::BOTH {
         d.main.state.looks.borrow_mut().set(half, crate::style::ThemeHalf::defaults(thieves));
     }
+    // Its own icon has no settings: the ghost's, picked by hand.
+    d.settings.state.app_icon.choice = Some(Icons::One { icon: "phantom".into() });
     d.settings.set_viewport((width, height), 2.0);
     d.settle();
     press(&mut d, "app-icon-edit");
