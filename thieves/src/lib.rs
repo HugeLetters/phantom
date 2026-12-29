@@ -3,7 +3,7 @@
 //! and checkbox, its Highlight (rows, items, tabs, segments), its progress bars, its
 //! texts, the poster behind its windows with their panels and plates, what floats over them, and a band tall enough for the
 //! button to swell and tilt in. It draws dark in Light and in Dark, on the kit's neutral basis, and takes
-//! nothing from its parent: its one setting is [`POWER_SAVING`]. In every build,
+//! nothing from its parent: its settings are its primary color ([`palette::KEY`]) and [`POWER_SAVING`]. In every build,
 //! listed in Settings under its own name while it's begun, so the work shows as it goes (tests meet it
 //! only through `style::begun`).
 //!
@@ -56,7 +56,7 @@ use std::rc::Rc;
 
 use palette::Palette;
 
-use kit::style::setting::{Choice, Kind, Resolved, Setting, Show, Value, Values};
+use kit::style::setting::{Choice, Kind, Resolved, Rgb, Setting, Show, Value, Values};
 use kit::style::{Built, CardRows, Motion, PaneMotion, Parent, PowerSaving, RowMotion, Spacing, Style};
 use kit::{Backdrop, Blocks, DrawnNotice, Ground, Grounds, Pace, Spring, Tokens};
 
@@ -79,20 +79,23 @@ const SLAM: RowMotion = RowMotion { far: 900.0, out_of_sight: true, enter: 0.38,
 /// When the stars, the bars' stripes and arrows and a button's drift stand still (#1439).
 pub const POWER_SAVING: &str = "power-saving";
 
-static SETTINGS: [Setting; 1] = [Setting::new(
-    POWER_SAVING,
-    "Power saving",
-    Kind::Choice {
-        choices: &[
-            Choice { id: "on-battery", label: "On battery" },
-            Choice { id: "always", label: "Always" },
-            Choice { id: "never", label: "Never" },
-        ],
-        default: "on-battery",
-        show: Show::Dropdown,
-    },
-)
-.with_keywords(&["battery", "low power", "motion", "animation"])];
+static SETTINGS: [Setting; 2] = [
+    Setting::new(palette::KEY, "Primary color", Kind::Color { follows: None }).with_keywords(&["red", "accent", "color"]),
+    Setting::new(
+        POWER_SAVING,
+        "Power saving",
+        Kind::Choice {
+            choices: &[
+                Choice { id: "on-battery", label: "On battery" },
+                Choice { id: "always", label: "Always" },
+                Choice { id: "never", label: "Never" },
+            ],
+            default: "on-battery",
+            show: Show::Dropdown,
+        },
+    )
+    .with_keywords(&["battery", "low power", "motion", "animation"]),
+];
 
 /// What [`POWER_SAVING`] says; On battery, the default, is what an unset or unknown value means.
 fn power_saving(value: Option<Value>) -> PowerSaving {
@@ -135,7 +138,9 @@ impl Style for Thieves {
 
     /// It's whole by itself, and builds on nothing.
     fn build(&self, settings: &Values, _: Parent) -> Built {
-        let pal = Palette::default();
+        let pal = Palette::from_settings(settings);
+        let mut resolved = Resolved::default();
+        resolved.set_color(palette::KEY, palette::chosen(settings).unwrap_or(Rgb::of(pal.primary)));
         let on = || surface::signed(pal, Tokens::neutral(true));
         let window = on();
         Built {
@@ -179,7 +184,9 @@ impl Style for Thieves {
                 slip: Some(float::slip(pal, on())),
                 // What sits on the red band reads in paper, as the design's selected rows and tabs do; in a
                 // dialog's list or the palette's, whose own text is paper, in white.
-                chosen: Rc::new(move |list| Some(if matches!(list, Ground::Secondary | Ground::Raised) { pal.white } else { pal.paper })),
+                chosen: Rc::new(move |list| {
+                    Some(if matches!(list, Ground::Secondary | Ground::Raised) { pal.bright_on_primary } else { pal.on_primary })
+                }),
             },
             // Room for a hovered button, swollen and tilted, below the window's top and over the list's
             // panel, and at the end of a theme's lines for Split; its field's text 12 points into its slab; and the poster
@@ -215,7 +222,7 @@ impl Style for Thieves {
             power_saving: power_saving(settings.get(POWER_SAVING)),
             pane_motion: SLAP,
             row_motion: Some(SLAM),
-            resolved: Resolved::default(),
+            resolved,
         }
     }
 }

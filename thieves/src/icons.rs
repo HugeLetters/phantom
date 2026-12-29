@@ -164,7 +164,7 @@ cut_out!(
     "thieves-info",
     "M0.24 21.4L20.3 22L23.16 1.2L2.62 3.2ZM10.42 4.6L14.14 4.3L13.71 7.6L10.29 7.8ZM9.95 9.8L13.98 9.4L12.74 18.6L9.72 18.8Z"
 );
-/// The star in the color it's given, which is the primary on every ground ([`super::surface::signed`]), its "!" in one of its own.
+/// The star in the color it's given, which is the default's red on every ground ([`super::surface::signed`]), its "!" white.
 static ERROR: Drawing = Drawing {
     name: "thieves-error",
     view: 24.0,

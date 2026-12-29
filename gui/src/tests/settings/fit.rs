@@ -280,7 +280,8 @@ fn drawn_to(d: &mut Desk, [x, y, w, h]: [f32; 4]) -> f32 {
 /// nothing covers its slab's right end, at rest, under the pointer and with its list open.
 #[test]
 fn phantom_thieves_joined_dropdowns_are_whole_at_640() {
-    let Kind::Choice { choices, .. } = crate::style::begun()[0].settings()[0].kind else { panic!("Power saving is a choice") };
+    let saving = crate::style::begun()[0].settings().iter().find(|s| s.key == crate::style::thieves::POWER_SAVING).expect("its setting");
+    let Kind::Choice { choices, .. } = saving.kind else { panic!("Power saving is a choice") };
     let cases = choices.iter().map(|c| ("edit-power-saving-both-trigger", c.id, c.label));
     for (key, saving, shows) in cases.chain([("edit-theme-both-trigger", "never", "Persona 5: Phantom Thieves")]) {
         let mut d = thieves_sheet(640.0, saving);

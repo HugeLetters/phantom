@@ -44,30 +44,30 @@ pub fn backdrop(pal: Palette, ui: &Ui, d: &BackdropData, el: El) -> El {
         // Where the pane lands between two pixels, as in a resize, it's drawn there: rounded, its top and its
         // height would go apart, and its bends tremble.
         Backing::Panel(place) => {
-            let sheet = kept(ui, d.key, move |w, h| sheet(pal, &pane(place, w, h).outline()));
-            let foot = kept(ui, &format!("{}\u{0}foot", d.key), move |w, h| over_rows(pal, &pane(place, w, h).outline()));
+            let sheet = kept(pal, ui, d.key, move |w, h| sheet(pal, &pane(place, w, h).outline()));
+            let foot = kept(pal, ui, &format!("{}\u{0}foot", d.key), move |w, h| over_rows(pal, &pane(place, w, h).outline()));
             let covers = covers(ui, d.key, TORN);
             el.child(covers).child(sheet.pixel_snap(false)).child(foot.pixel_snap(false).paint_order(1))
         }
-        Backing::StatusBar => el.child(covers(ui, d.key, [FOOT, 0.0])).child(kept(ui, d.key, move |w, h| foot(pal, w, h))),
-        Backing::Header => el.child(kept(ui, d.key, move |w, h| header(pal, w, h))),
+        Backing::StatusBar => el.child(covers(ui, d.key, [FOOT, 0.0])).child(kept(pal, ui, d.key, move |w, h| foot(pal, w, h))),
+        Backing::Header => el.child(kept(pal, ui, d.key, move |w, h| header(pal, w, h))),
         // Its rows have plates of their own.
         Backing::Card => el,
         Backing::Rule => el.fill(ui.tokens().c.border_muted).rotate(super::float::MENU_RULE_TURN),
         Backing::Cut { top } => {
             let (seed, ground) = (key_seed(d.key), if ui.ground() == Ground::Secondary { pal.surface } else { pal.black });
-            el.child(kept(ui, d.key, move |w, h| cut(pal, w, h, top, seed, ground)))
+            el.child(kept(pal, ui, d.key, move |w, h| cut(pal, w, h, top, seed, ground)))
         }
-        Backing::ScrollThumb => el.child(kept(ui, d.key, move |w, h| scroll_thumb(pal, w, h))),
+        Backing::ScrollThumb => el.child(kept(pal, ui, d.key, move |w, h| scroll_thumb(pal, w, h))),
         Backing::Float(kind) => super::float::float(pal, ui, d, kind, el),
         Backing::Search => super::float::search(pal, ui, d, el),
         Backing::Row => {
             let seed = key_seed(d.key);
-            el.child(kept(ui, d.key, move |w, h| plated(pal, Shape::new(), &row(w, h, seed), pal.black)))
+            el.child(kept(pal, ui, d.key, move |w, h| plated(pal, Shape::new(), &row(w, h, seed), pal.black)))
         }
         // Its place is in the key: a theme saved or deleted changes which row is the last.
         Backing::UnderHead { first, last } => {
-            el.child(kept(ui, &format!("{}\u{0}{first} {last}", d.key), move |w, h| tooth(pal, w, h, first, last)))
+            el.child(kept(pal, ui, &format!("{}\u{0}{first} {last}", d.key), move |w, h| tooth(pal, w, h, first, last)))
         }
     }
 }
@@ -83,12 +83,16 @@ fn scroll_thumb(pal: Palette, w: f32, h: f32) -> Shape {
 
 /// A drawing behind the element it's put in, as large as it, that takes no pointer. The same element
 /// each time the view is built, so Rune sees it hasn't changed and cuts its shape again only for another
-/// size: `draw` may depend on nothing but `key`.
-pub(super) fn kept(ui: &Ui, key: &str, draw: impl Fn(f32, f32) -> Shape + 'static) -> El {
-    let kept = ui.local::<Option<El>>(&format!("{key}\u{0}backdrop"));
+/// size, or once the palette is another: `draw` may depend on nothing but `key` and `pal`.
+pub(super) fn kept(pal: Palette, ui: &Ui, key: &str, draw: impl Fn(f32, f32) -> Shape + 'static) -> El {
+    let kept = ui.local::<Option<(Palette, El)>>(&format!("{key}\u{0}backdrop"));
     let mut kept = kept.borrow_mut();
-    let make = || behind(canvas_with(move |[w, h], _| draw(w, h)).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)));
-    kept.get_or_insert_with(make).clone()
+    if let Some((_, drawing)) = kept.as_ref().filter(|(was, _)| *was == pal) {
+        return drawing.clone();
+    }
+    let drawing = behind(canvas_with(move |[w, h], _| draw(w, h)).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)));
+    *kept = Some((pal, drawing.clone()));
+    drawing
 }
 
 /// `drawing` under what else is in its parent, taking no pointer and unheard.
@@ -114,9 +118,9 @@ const SHARD: [f32; 2] = [0.655, 0.335];
 /// down the middle, and a thin strip of it to its left.
 fn poster(pal: Palette, ui: &Ui, key: &str) -> El {
     let (w, h) = ui.window_size().unwrap_or((960.0, 600.0));
-    let kept = ui.local::<Option<(f32, f32, El)>>(&format!("{key}\u{0}poster"));
+    let kept = ui.local::<Option<(Palette, [f32; 2], El)>>(&format!("{key}\u{0}poster"));
     let mut kept = kept.borrow_mut();
-    if let Some((_, _, poster)) = kept.as_ref().filter(|(was_w, was_h, _)| (*was_w, *was_h) == (w, h)) {
+    if let Some((_, _, poster)) = kept.as_ref().filter(|(was, size, _)| (*was, *size) == (pal, [w, h])) {
         return poster.clone();
     }
     let shards = [
@@ -129,7 +133,7 @@ fn poster(pal: Palette, ui: &Ui, key: &str) -> El {
     let shards = shards.map(|(points, color)| (points.map(|[x, y]| [x * w, y * h]), color));
     let draw = |shape, between| shards.iter().fold(shape, |shape: Shape, (points, color)| shape.fill(part(points, between), *color));
     let poster = behind(rune::el().size(w, h).pin(Some(0.0), Some(0.0), None, None).children(strips([w, h], 64.0, draw)));
-    *kept = Some((w, h, poster.clone()));
+    *kept = Some((pal, [w, h], poster.clone()));
     poster
 }
 
@@ -488,7 +492,7 @@ mod tests {
                 cuts.set(cuts.get() + 1);
                 sheet(Palette::default(), &pane(PanelPlace::Above, w, h).outline())
             };
-            el().key("root").w_full().h_full().child(kept(&ui, "panel", draw))
+            el().key("root").w_full().h_full().child(kept(Palette::default(), &ui, "panel", draw))
         };
         let cuts = Rc::new(Cell::new(0));
         let ui = Ui::of(super::super::built());

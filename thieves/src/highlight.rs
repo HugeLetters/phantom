@@ -266,8 +266,8 @@ fn draw(pal: Palette, c: Cut, a: Shown, t: f32, w: f32, h: f32) -> Drawing {
             if a.hover > 0.001 {
                 // A red shard points at the row or the item, and a zigzag runs under it, fading with
                 // the hover.
-                d = d.fill(shard(h, c.hover_seed), pal.primary.alpha(a.hover));
-                d = Zigzag { x0: c.wave, x1: w, y: h - 4.0, pitch: 8.0, amp: 3.0 }.draw(d, 2.2, pal.primary.alpha(a.hover));
+                d = d.fill(shard(h, c.hover_seed), pal.primary_on_black.alpha(a.hover));
+                d = Zigzag { x0: c.wave, x1: w, y: h - 4.0, pitch: 8.0, amp: 3.0 }.draw(d, 2.2, pal.primary_on_black.alpha(a.hover));
             }
         }
         Shape::Tab | Shape::Segment => {
@@ -281,7 +281,7 @@ fn draw(pal: Palette, c: Cut, a: Shown, t: f32, w: f32, h: f32) -> Drawing {
             }
             if a.hover > 0.001 {
                 // A short red zigzag under the label.
-                d = Zigzag { x0, x1, y: h - 6.0, pitch: 6.0, amp: 2.5 }.draw(d, 2.0, pal.primary.alpha(a.hover));
+                d = Zigzag { x0, x1, y: h - 6.0, pitch: 6.0, amp: 2.5 }.draw(d, 2.0, pal.primary_on_black.alpha(a.hover));
             }
             // The keyboard focus: a thin cyan sliver along the foot, from a little past its left
             // end to short of its right, thinning to the right.
@@ -305,7 +305,7 @@ fn on_plate(pal: Palette, a: Shown, q: &[[f32; 2]; 4], w: f32, h: f32) -> Drawin
         }
     }
     if a.hover > 0.001 {
-        d = Zigzag { x0: 13.5, x1: w - 13.5, y: h - 6.5, pitch: 6.0, amp: 2.5 }.draw(d, 2.0, pal.primary.alpha(a.hover));
+        d = Zigzag { x0: 13.5, x1: w - 13.5, y: h - 6.5, pitch: 6.0, amp: 2.5 }.draw(d, 2.0, pal.primary_on_black.alpha(a.hover));
     }
     if a.focus > 0.001 {
         d = d.fill(vec![[5.0, h - 5.0], [w - 7.0, h - 5.5], [w - 8.0, h - 3.0], [4.5, h - 1.5]], pal.cyan.alpha(a.focus));

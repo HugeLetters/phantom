@@ -80,7 +80,7 @@ fn plate(pal: Palette, a: Amounts, sh: Shape) -> Shape {
     let q = [[4.0, 0.0], [W + 1.0, 0.6], [W - 4.0, H], [-1.0, H - 0.6]];
     let [rim, edge] = RIM;
     let face = pal.black.mix(pal.primary, a.held);
-    let ink = |ends: f32| pal.paper.mix(face, 0.78 * ends);
+    let ink = |ends: f32| pal.paper.mix(pal.on_primary, a.held).mix(face, 0.78 * ends);
     let (left, right, mid) = (W / 2.0 - 8.0, W / 2.0 + 8.0, H / 2.0);
     sh.fill(grown(&moved(&q, -4.5 * a.shown, -2.0 * a.shown)), pal.cyan)
         .fill(grown(&moved(&q, 5.0 * a.shown, 2.0 * a.shown)), pal.primary)

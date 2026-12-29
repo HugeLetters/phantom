@@ -195,7 +195,7 @@ fn checkbox(pal: Palette, ui: &Ui, t: &ToggleData, a: &Amounts, wiring: &ToggleW
     for s in [stroke([3.5, 7.5], [6.8, 11.0], 2.6), stroke([5.8, 11.5], [13.0, 3.0], 2.6)] {
         let part = clip_convex(&s, &side);
         if part.len() >= 3 {
-            face = face.fill(part, pal.paper);
+            face = face.fill(part, pal.on_primary.mix(pal.paper, d));
         }
     }
     let k = ui.tokens();

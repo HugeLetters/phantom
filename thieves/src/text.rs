@@ -94,7 +94,7 @@ fn ink(pal: Palette, ui: &Ui, d: &TextData) -> Paint {
             _ => pal.off_text,
         },
         _ if d.role == Role::Column => pal.black,
-        _ if ground == Ground::Chosen => pal.white,
+        _ if ground == Ground::Chosen => pal.bright_on_primary,
         Tone::Normal if ground == Ground::Slip => pal.black,
         Tone::Normal => pal.paper,
         Tone::Error if ground == Ground::Secondary => pal.error_on_surface,
@@ -233,12 +233,12 @@ fn draw(pal: Palette, ui: &Ui, d: &TextData, shown: &str) -> El {
     if d.role == Role::Heading && ui.ground() == Ground::Raised {
         let ([x, y], seed) = (STRIP, key_seed(d.text));
         let strip = move |w: f32, h: f32| rune::Shape::new().fill(loose(w, h, 11.0, seed), pal.paper);
-        let strip = backdrop::kept(ui, &format!("{}\u{0}strip", d.text), strip).pin(Some(-x), Some(-y), Some(-x), Some(-y));
+        let strip = backdrop::kept(pal, ui, &format!("{}\u{0}strip", d.text), strip).pin(Some(-x), Some(-y), Some(-x), Some(-y));
         return row().min_w(0.0).shrink().child(strip).child(words(ui, d, shown, pal.black, pal.paper).min_w(0.0));
     }
     if titles_a_panel(ui, d) {
         let [x, y] = NAME_PLATE;
-        let tag = backdrop::kept(ui, &format!("{}\u{0}plate", d.text), move |w, h| backdrop::tag(pal, w, h)).pin(
+        let tag = backdrop::kept(pal, ui, &format!("{}\u{0}plate", d.text), move |w, h| backdrop::tag(pal, w, h)).pin(
             Some(-x),
             Some(-y),
             Some(-x),
@@ -251,7 +251,7 @@ fn draw(pal: Palette, ui: &Ui, d: &TextData, shown: &str) -> El {
         None => words(ui, d, shown, ink, behind),
         Some(([x, y], draws)) => {
             // By its words, as a text has no key.
-            let kept = backdrop::kept(ui, &format!("{}\u{0}{:?}", d.text, d.role), move |w, h| draws(pal, w, h));
+            let kept = backdrop::kept(pal, ui, &format!("{}\u{0}{:?}", d.text, d.role), move |w, h| draws(pal, w, h));
             let (ink, behind) = if d.role == Role::Heading { (pal.black, pal.paper) } else { (ink, behind) };
             let plate = row().self_start().min_w(0.0).shrink().px(x).py(y).child(kept).child(words(ui, d, shown, ink, behind).min_w(0.0));
             // A text that wraps fills its room, up to its words in one line: its plate has to as well.
