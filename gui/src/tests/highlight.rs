@@ -12,7 +12,7 @@ use super::FRAME;
 use crate::style::{AppStyle, Look, ThemeHalf, begun, styles};
 use crate::ui::highlight::HIGHLIGHTS;
 use crate::ui::wiring::BUILT;
-use crate::ui::{Ground, HighlightFlags, Locals, Shape, Tab, Ui};
+use crate::ui::{Ground, HighlightFlags, Locals, Shape, Ui};
 
 /// Every shape, on what it sits, with its place in its list: a grid's row has none.
 type Case = (Shape, Ground, Option<usize>);
@@ -201,9 +201,13 @@ struct Tabs {
 fn tabs_view(s: &Tabs, _: &mut rune::Cx<Tabs>) -> El {
     s.locals.begin();
     let ui = s.ui.in_window(&s.locals);
-    let tabs = ["Files", "Info", "Peers"].map(|l| Tab { key: format!("tab-{}", l.to_lowercase()), label: l.to_owned() }).into();
+    let words = ["Files", "Info", "Peers"];
     let ui = ui.on(s.on);
-    let bar = ui.tab_bar("bar", "Details", tabs, s.selected, None, |s: &mut Tabs, i| s.selected = i);
+    let bar = ui
+        .segments("bar", "Details", &words, s.selected)
+        .tabs()
+        .keys(words.map(|w| format!("tab-{}", w.to_lowercase())))
+        .on_pick(|s: &mut Tabs, i| s.selected = i);
     el().key("root").w_full().h_full().child(bar.absolute(20.0, 20.0).w(400.0).h(30.0))
 }
 
@@ -246,7 +250,7 @@ fn in_every_style_a_tab_bar_picks_on_a_click_and_on_the_arrows() {
 
 /// Whether `style` draws the tab bar itself, or leaves it to Phantom's.
 fn draws_its_own_tabs(style: &'static dyn AppStyle) -> bool {
-    crate::style::tests::draws_its_own(style, |blocks| &blocks.tab_bar)
+    crate::style::tests::draws_its_own(style, |blocks| &blocks.segments.draw)
 }
 
 /// In a style that draws its own tab bar, the tab shown draws no hover: the pointer on it changes
@@ -285,7 +289,7 @@ struct Choice {
 fn choice_view(s: &Choice, _: &mut rune::Cx<Choice>) -> El {
     s.locals.begin();
     let ui = s.ui.in_window(&s.locals);
-    let choice = ui.choice("tone".to_owned(), "Tone", &["Light", "Dark"], s.selected, false, |s: &mut Choice, i| s.selected = i);
+    let choice = ui.segments("tone", "Tone", &["Light", "Dark"], s.selected).on_pick(|s: &mut Choice, i| s.selected = i);
     el().key("root").w_full().h_full().child(choice.absolute(AT.0, AT.1))
 }
 

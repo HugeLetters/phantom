@@ -1,5 +1,5 @@
 //! A choice of exactly two short values (the hex's `sRGB | P3`), for a style that draws it as one
-//! control. Phantom's look draws it as its other segmented choices; a style that fills the `either`
+//! control. Where no slot is filled it's drawn as [`Ui::segments`] draws any choice; a style that fills the `either`
 //! slot ([`EitherSlot`]) draws it itself ([ADR 0016]), as Phantom Thieves does with its switch.
 //!
 //! It's a choice, not a toggle: a screen reader hears a group of two named options, Tab reaches the
@@ -70,6 +70,11 @@ pub struct Either {
 }
 
 impl Either {
+    /// The two radios' keys and words, `selected` (0 or 1) chosen.
+    pub(super) fn new(options: [(String, String); 2], selected: usize) -> Either {
+        Either { options, chosen: if selected == 0 { Which::First } else { Which::Second } }
+    }
+
     fn of(&self, which: Which) -> &(String, String) {
         &self.options[which as usize]
     }

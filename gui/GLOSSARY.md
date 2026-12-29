@@ -28,8 +28,8 @@ any of it and do that part itself. Focus isn't drawn by
 the wiring: each style shows it its own way from the focused flag. One per kit part (a button's,
 a toggle's, a field's, a highlight's): the same core in each, plus what's the part's alone. A
 highlight's adds whether it's chosen, the press that picks it, Open and its menu; a list's
-selection rules and keys stay the list's. A tab bar's puts each tab's key, focus and pick on what
-the slot draws for it, which makes the tab bar headless: the slot draws the whole bar.
+selection rules and keys stay the list's. Segments' wiring puts each one's key, focus and pick on
+what the slot draws for it, which makes them headless: the slot draws the whole row.
 _Avoid_: behaviour, handlers, hit area
 
 **Toggle**:
@@ -38,6 +38,11 @@ press asks Phantom to flip the value; the slot never flips it
 ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md)). A switch sets a setting at once; a
 checkbox is a choice a dialog applies with its answer.
 _Avoid_: check, toggle button
+
+**Segments**:
+Several in a row, one of them chosen: tabs, or a segmented choice of a value. One kit part and one
+slot for both ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md)).
+_Avoid_: tab bar (for a choice), button group
 
 **Choice of two**:
 A segmented choice of exactly two values (the hex's `sRGB | P3`), which a style may draw as one

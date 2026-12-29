@@ -23,9 +23,9 @@
 //! pointer, and draws in and around it; its [`HighlightWiring`] puts the press that picks it, its
 //! menu and the handlers that keep its flags on it.
 //!
-//! The tab bar is headless too ([`TabBar`]): the slot gets the tabs and the one shown, and a
-//! [`TabsWiring`] that puts each tab's behaviour on what the slot draws for it, or hands the picks
-//! to rune-kit's segmented control.
+//! Segments ([`SegmentsSlot`]), tabs or a choice, are headless too: the slot gets them and the one chosen, and a
+//! [`SegmentsWiring`] that puts each one's behaviour on what the slot draws for it, hands the picks to
+//! rune-kit's segmented control, or wires a choice of two as one control.
 //!
 //! The progress bar, a kit part too ([`ProgressBar`]), takes no input: the slot gets the status and the
 //! value, and no wiring.
@@ -79,8 +79,8 @@ use super::table::ColumnGrip;
 use super::text_field::{Editor, FieldData};
 use super::warning::DrawWarningSign;
 use super::{
-    ButtonData, ButtonWiring, EitherSlot, FieldWiring, HighlightData, HighlightWiring, Icon, ProgressData, Surface, TabsData, TabsWiring,
-    TextSlot, ToggleData, ToggleWiring, Ui,
+    ButtonData, ButtonWiring, EitherSlot, FieldWiring, HighlightData, HighlightWiring, Icon, ProgressData, SegmentsSlot, Surface, TextSlot,
+    ToggleData, ToggleWiring, Ui,
 };
 
 /// Draws a button of its own size and shape from its data and what it's doing now
@@ -104,10 +104,6 @@ pub type Field = Rc<dyn Fn(&Ui, &FieldData, Editor, &FieldWiring) -> El>;
 /// Draws a progress bar and its number from a status and a value, or why there's none
 /// ([`ProgressData`]).
 pub type ProgressBar = Rc<dyn Fn(&Ui, &ProgressData) -> El>;
-/// Draws a tab bar, the kit's Segments in its tabs use: the tabs and the one shown ([`TabsData`]),
-/// after `lead`, what the screen puts in the bar before them, drawn as is. Phantom's behaviour
-/// comes with it in the [`TabsWiring`]: each tab's key, role and pick, and the bar's keys.
-pub type TabBar = Rc<dyn Fn(&Ui, &TabsData, Option<El>, &TabsWiring) -> El>;
 /// How each icon is drawn.
 pub type Icons = Rc<dyn Fn(Icon) -> &'static rune::Icon>;
 
@@ -117,8 +113,8 @@ pub struct Blocks {
     pub icons: Icons,
     pub button: Button,
     pub toggle: Toggle,
-    /// A choice of two short values drawn as one control; `None`: as every other segmented choice,
-    /// Phantom's way, from highlights ([`Ui::either`]).
+    /// A choice of two short values drawn as one control; `None`: as the caller draws it without
+    /// ([`Ui::either`]).
     pub either: Option<EitherSlot>,
     pub highlight: Highlight,
     pub field: Field,
@@ -126,7 +122,7 @@ pub struct Blocks {
     pub speed: DrawSpeed,
     pub status_dot: StatusDot,
     pub warning_sign: DrawWarningSign,
-    pub tab_bar: TabBar,
+    pub segments: SegmentsSlot,
     pub surface: Surface,
     pub text: TextSlot,
     pub backdrop: Backdrop,

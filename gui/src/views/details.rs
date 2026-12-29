@@ -31,7 +31,7 @@ use crate::commands::OnTorrents;
 use crate::model::layout::{Header, HeaderRoom, INFO_LINE, INFO_PAD, LINE, NAME_LINE, NO_FILES, PaneContent, PaneTab, TABS};
 use crate::model::{Phantom, copy_magnet, cycle_priority, placing, renaming, reveal_target, size_label, sort_files};
 use crate::shortcuts;
-use crate::ui::{Cut, Ground, PanelPlace, Role, TABLE_ROOM, Tab, Table, TableColumn, Text, Tone, Ui};
+use crate::ui::{Cut, Ground, PanelPlace, Role, TABLE_ROOM, Table, TableColumn, Text, Tone, Ui};
 
 /// How the pane is drawn: its header's shape and its width, for fitting the header's sides.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -137,13 +137,14 @@ fn pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
     // The pane's tabs, after `lead`: what's before them in the bar (the one-line header), which
     // holds it alone while the pane is collapsed (no tabs).
     let tab_bar = |key: &str, lead: Option<El>, tabs: bool| {
-        let tabs = PaneTab::ALL
-            .into_iter()
-            .filter(|_| tabs)
-            .map(|each| Tab { key: format!("tab-{}", each.id()), label: each.title().to_owned() })
-            .collect();
+        let shown: Vec<PaneTab> = PaneTab::ALL.into_iter().filter(|_| tabs).collect();
+        let words: Vec<&str> = shown.iter().map(|each| each.title()).collect();
         let selected = PaneTab::ALL.into_iter().position(|each| each == tab).unwrap_or(0);
-        ui.tab_bar(key, "Details", tabs, selected, lead, |s: &mut Phantom, i| s.prefs.set_tab(PaneTab::ALL[i]))
+        ui.segments(key, "Details", &words, selected)
+            .tabs()
+            .keys(shown.iter().map(|each| format!("tab-{}", each.id())))
+            .lead(lead)
+            .on_pick(|s: &mut Phantom, i| s.prefs.set_tab(PaneTab::ALL[i]))
     };
     // Another torrent's name is a new title, not this one resizing: the sides land at once
     // instead of sliding over a longer name.

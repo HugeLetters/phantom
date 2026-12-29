@@ -30,7 +30,6 @@ pub fn titlebar(band: f32, zoom: f32) -> rune::Titlebar {
 use std::rc::Rc;
 
 use super::chip::{CHIP, CHIPS_APART};
-use super::either::{EitherOf, EitherOption};
 use super::ground::{Ground, marked};
 use super::page_cut::{BODY, PageRoom};
 use super::surface::{Acts, Level, SurfaceData, SurfaceParts};
@@ -118,100 +117,9 @@ impl Ui {
         window(page.modal(false, on_close))
     }
 
-    /// One of a few values, side by side, `selected` showing; picking one calls `on_pick` with its
-    /// index. Each segment is keyed `<key>/#0/segment<index>`. Tab reaches the selected segment, the
-    /// left and right arrows pick the previous and the next (wrapping), taking effect as a click
-    /// does, and it shows the look's focus ring. `first_focus`: the selected segment is first in
-    /// the Tab order, so the page focuses it as it opens. It's a radio group named `label`, its
-    /// segments radios. Tab reaches it with Full Keyboard Access off too. The kit's
-    /// `SegmentedControl` is drawn the same, but takes no Tab order.
-    pub fn choice<S: 'static>(
-        &self,
-        key: String,
-        label: &str,
-        labels: &[&str],
-        selected: usize,
-        first_focus: bool,
-        on_pick: impl Fn(&mut S, usize) + Clone + 'static,
-    ) -> El {
-        if let &[first, second] = labels {
-            let option = |word, value| EitherOption { key: format!("{key}-{value}"), word, value };
-            let options = [option(first, 0), option(second, 1)];
-            let either = EitherOf { key: key.clone(), label, options, chosen: selected, first_focus, disabled: false };
-            if let Some(drawn) = self.either(either, on_pick.clone()) {
-                return row().h(self.spacing.row).center_y().child(drawn);
-            }
-        }
-        let k = &self.k;
-        let c = &k.c;
-        let n = labels.len().max(1);
-        let font = rune::TextStyle { line_height: 13.0, ..k.ty.ui };
-        // The selection: an indicator sliding between the segments, drawn as the selected
-        // segment's highlight.
-        let indicator = self
-            .highlight(format!("{key}\u{0}indicator"), super::Shape::Segment)
-            .selected(true)
-            .slides()
-            .indicator()
-            .build(|_| el().key("indicator").h(self.spacing.row).a11y_hidden().grid_cell(selected));
-        let mut group = row()
-            .role("radiogroup")
-            .focus_group()
-            .label(label.to_owned())
-            .h(self.spacing.row)
-            .center_y()
-            .radius(k.radius.md)
-            .fill(c.layer_01)
-            .box_shadow(rune::Shadow { spread: 0.5, color: c.border_base, ..Default::default() })
-            .equal_columns(n)
-            .child(indicator);
-        for (i, name) in labels.iter().enumerate() {
-            let on = i == selected;
-            let ink = if on { c.text_base } else { c.text_muted };
-            let mut label = text((*name).to_owned()).key("label").font(font).color(ink).a11y_hidden();
-            if !on {
-                label = label.group_color(c.text_base);
-            }
-            let on_pick = on_pick.clone();
-            let segment = row()
-                .key(format!("segment{i}"))
-                .role("radio")
-                .focusable(true)
-                .focus_selected(on)
-                .label((*name).to_owned())
-                .position_in_set(i + 1, n)
-                .grow(1.0)
-                .shrink()
-                .h(self.spacing.row)
-                .px(self.spacing.s4)
-                .center()
-                .grid_cell(i)
-                .child(label);
-            let segment = self
-                .highlight(format!("{key}\u{0}segment{i}"), super::Shape::Segment)
-                .index(i)
-                .selected(on)
-                .slides()
-                .takes_focus()
-                .on_select(rune::TxHandler::new(move |s: &mut S, _: &mut rune::Tx| on_pick(s, i)))
-                .build(|_| super::tab_stop(segment));
-            group = group.child(if on && first_focus { segment.tab_index(1) } else { segment });
-        }
-        // As narrow as the cell it's in (an editor's half): the row shows it only where its labels
-        // fit whole ([`Ui::choice_width`]), else a dropdown.
-        el().key(key).min_w(0.0).shrink().child(group.min_w(0.0).shrink())
-    }
-
-    /// How wide [`Ui::choice`]'s segments of `labels` are with every label whole: equal columns,
-    /// each the widest label and its padding.
+    /// How wide [`Ui::segments`] draws a choice of `labels` with every label whole.
     pub fn choice_width(&self, labels: &[&str]) -> f32 {
-        if let &[first, second] = labels
-            && let Some(width) = self.either_width([first, second])
-        {
-            return width;
-        }
-        let font = rune::TextStyle { line_height: 13.0, ..self.k.ty.ui };
-        labels.len() as f32 * (widest(labels, font) + 2.0 * self.spacing.s4)
+        (self.blocks.segments.width)(self, labels)
     }
 
     /// How wide [`Ui::dropdown`]'s button is showing the longest of `options` whole: the

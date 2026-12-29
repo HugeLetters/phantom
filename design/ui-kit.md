@@ -49,7 +49,7 @@ Phantom's drawing is the file of the part's name in `style/phantom/` (a text fie
 | Divider (list / details) | slot `Blocks::divider` (`kit/src/divider.rs`) | a grip |
 | Details pane | `kit/src/lib.rs` `panel`; `views/details.rs` | |
 | Name, renamed in place | `kit/src/text.rs` `Ui::text` (Title); slot `Blocks::field` (`kit/src/text_field.rs`) | a file's folder is the field's `prefix`; Phantom's in a row: accent line under the text |
-| Files · Info tabs | slots `Blocks::tab`, `Blocks::tab_bar` (`kit/src/tabs.rs`) | underline in the accent |
+| Files · Info tabs | slot `Blocks::segments`, tabs (`kit/src/segments.rs`) | underline in the accent |
 | Files list | `kit/src/table.rs` `table` | as the torrent list |
 | Info lines, paths | `kit/src/text.rs` (Detail, Value); `views/paths.rs` `path` | |
 | Empty list, unavailable | `kit/src/empty.rs` `empty_state`, `unavailable_state` | |
@@ -82,13 +82,13 @@ Phantom's drawing is the file of the part's name in `style/phantom/` (a text fie
 | Element | Drawn by | Notes |
 |---|---|---|
 | Window page | `kit/src/sheet.rs` `window_page`; its end under the tabs: slot `Blocks::page_cut` (`kit/src/page_cut.rs`) | `layer_01`; ends in a straight line |
-| Tabs (General, Appearance…) | `kit/src/sheet.rs` `tabs`: rune-kit `SegmentedControl` | not the details pane's tabs |
+| Tabs (General, Appearance…) | slot `Blocks::segments`, tabs (`kit/src/segments.rs`) | Phantom: rune-kit `SegmentedControl` |
 | Cards of rows | `kit/src/sheet.rs` `card`, `headed_card`, `card_with_headers` | hairlines between rows, or a look's own (`Spacing::card_rows`) |
 | Setting row and its notes | `kit/src/sheet.rs` `setting_row(_in, _under)`, `setting_note` | refused note in `danger.fg` |
 | Section title (folds) | `kit/src/sheet.rs` `section_title` | its chevrons are the style's icons (`Folded`, `Unfolded`) |
 | Group header | `kit/src/sheet.rs` `group_header` | |
 | Switch | `kit/src/sheet.rs` `switch`, `sheet_switch` (rune-kit `Switch`) | |
-| Segmented choice | `kit/src/sheet.rs` `choice`: drawn by hand | indicator slides on `motion.control` |
+| Segmented choice | slot `Blocks::segments` (`kit/src/segments.rs`, `choice`) | indicator slides on `motion.control` |
 | Dropdown | `kit/src/sheet.rs` `dropdown`: the Button with `opens` (Phantom: rune-kit `Select`'s trigger) | its list is a menu |
 | Color swatch | `kit/src/color_picker.rs` `color_swatch`: the Button's wiring on the Picture | Phantom rings one set by hand in the accent |
 | Color popup | `kit/src/color_picker.rs`; its square and bar: slot `Blocks::picker` | sliders, hex field |
@@ -130,7 +130,7 @@ reads the variant.
 | 4 | **Button** | emphasis: primary, secondary, quiet, destructive · content: label, icon, picture (with its chip's side) · size: regular, small, in-row (its box; no Tab stop), inline (text in a line; no Tab stop) · width: fit, fill · hint (a key) · default | hovered, pressed, focused, off (with why), selected (a picture in use) | Add, Add file…, dialogs' and sheets' buttons, notice actions, Undo, Join/Split, ☰, ×, ‹, ›, the row toggle, the newest notice's line, section titles that fold, look chips, icon chips, color swatches (drawn by the Picture) | #1304 `button` |
 | 5 | **Field** | frame: boxed, in place, bare · width · type: body, heading | focused, refused, empty (placeholder), off | link field, Rename in place (name), Rename… in a clash, New Folder, Move's name, palette search, settings' text and port fields, hex field, Save as… | #1321 `field` |
 | 6 | **Toggle** | kind: switch, checkbox | on, hovered, pressed, focused, off | settings' switches, sheet switches, clash's checkbox | #1322 `toggle` |
-| 7 | **Segments** | use: tabs, choice · fit: fit, fill | (per segment, through Highlight) focused | details tabs, settings tabs, segmented choices, Hex/OKLCH | tabs: #1320 `tab_bar`, headless ([mapping](#segments-tabs-mapped-1320)) |
+| 7 | **Segments** | use: tabs, choice · fit: fit, fill | (per segment, through Highlight) focused | details tabs, settings tabs, segmented choices, Hex/OKLCH | `segments`, headless ([mapping](#segments-mapped-1320-1552)) |
 | 8 | **Progress bar** | doing: running, moving, checking, sharing, queued, waiting, paused, done, unknown, failed · value: a fraction, no telling, nothing to measure yet | changing status (by its word) | torrent list, files list, details | `progress_bar` |
 | 9 | **Mark** | shape: dot, glyph (✓ ⚠ ⛔ ⓘ), count · tone · size | hovered (says why) | status dot, notice marks, ⚠ in the list, a refusal's error icon, setting notes, the notices' count | `status_dot`; every ⚠ (after a status, before a line, beside a notice): `warning_sign`, from what it's the sign of and its size |
 | 10 | **Rule** | kind: hairline, grip · on: ground, card, float | grip: hovered, dragging | tab bar's rule, card hairlines, popover and palette rules, a menu's separators, the divider, column grips | the divider: `divider` ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-divider)); column grips: `column_grip`; a menu's separators: `backdrop` (`Backing::Rule`); the line that cuts what scrolls: `backdrop` (`Backing::Cut`) |
@@ -293,8 +293,8 @@ one screen doesn't reach the others.
 | Menus | rune-kit `Menu` | `surface_raised_hover` |
 | Dropdown list | rune-kit `Select` | rune-kit's own |
 | App icon list | `kit/src/sheet.rs` `list_row` | `tile_fill`, `tile_hover`, accent "lit" |
-| Segmented choices | `kit/src/sheet.rs:183`, `kit/src/color_picker.rs:153`, rune-kit `SegmentedControl` | an indicator; `hover` + `pressed_over_hover` |
-| Details tabs | `kit/src/tabs.rs` | accent underline |
+| Segmented choices | `kit/src/segments.rs`, `kit/src/color_picker.rs`, rune-kit `SegmentedControl` | an indicator; `hover` + `pressed_over_hover` |
+| Details tabs | `gui/src/style/phantom/segments.rs` | accent underline |
 
 "In use" is outlined two ways: `border_focus` on a look chip (`kit/src/chip.rs`), `bg_accent` on a
 swatch (`kit/src/color_picker.rs:105`).
@@ -313,10 +313,10 @@ swatch (`kit/src/color_picker.rs:105`).
 
 ### Controls
 
-- **Three segmented controls:** rune-kit `SegmentedControl` (settings tabs), `ui.choice`, and
-  `space_switch`. `choice`'s comment says the rune-kit one "is drawn the same, but takes no Tab
-  order".
-- **Two kinds of tabs:** the details pane's underline (a slot) and Settings' segmented control.
+- **Three segmented controls** in Phantom: rune-kit `SegmentedControl` (Settings' tabs, which takes no
+  Tab order), the kit's `segments::choice`, and `space_switch`.
+- **Two kinds of tabs** in Phantom: the details pane's underline and Settings' segmented control, one
+  slot (`segments`).
 - **`ghost()` and `borderless()`** set the same rune-kit variant (`kit/src/button.rs`).
 - **Two ×:** a dialog's is its Surface's: in Phantom a rune-kit `IconButton` with `k.glyph.close`, regular
   size, in Phantom Thieves the rim's white corner; the notices'
@@ -392,7 +392,7 @@ item go through it. Tooltips and the system's menus take letters only.
 ### Motion
 
 Only modal surfaces share a timing (`motion.overlay`). Menus, popovers, dropdown lists, the switch and
-rune-kit's segmented control move as rune-kit moves them; `choice`'s indicator alone uses
+rune-kit's segmented control move as rune-kit moves them; a segmented choice's indicator alone uses
 `motion.control`. A row added is there at once; one removed
 fades out where it was, then its gap closes, as Rune has it. A style can have both come from the right and go
 back there instead (`Built::row_motion`), as Phantom Thieves does.
@@ -409,7 +409,7 @@ back there instead (`Built::row_motion`), as Phantom Thieves does.
 | Button | #1304 `button`; #1319 rune-kit hand-out | `2287c94d`, `762e3d0a` (focus 1a–1f, text buttons 3a–3f), `5b287655` |
 | Field | #1321 `field` | `e02e41f2`; off: `36ef2689`, `45bca106` |
 | Toggle | #1322 `toggle` | `d24f21ad` |
-| Segments | `tab_bar` slot; `either` slot, for a choice of two | tabs `b77e16b5`; a choice of two in Phantom Thieves is its switch: `a8162383` |
+| Segments | `segments` slot; `either` slot, for the hex's switch | tabs `b77e16b5`; a choice of two in Phantom Thieves is its switch: `a8162383` |
 | Progress bar | `progress_bar` slot | `03bc628c`, `3af0ae86`, `746a62a8`; SPEC |
 | Mark | `status_dot` slot | ⚠ `2f682739`; SPEC (status bar, footer) |
 | Rule, Bar | — | SPEC (toolbar, status bar) |
@@ -420,7 +420,7 @@ back there instead (`Built::row_motion`), as Phantom Thieves does.
 
 What ADR 0016 brings becomes the kit's shared machinery, not a part: slots, flags, wiring, local
 state, `reach`, the rune-kit hand-out (#1319). Of `blocks.rs`: `progress_bar` and `status_dot` are
-parts 8 and 9; `tab` became Highlight's `tab` shape (#1320); `tab_bar` becomes Segments; `band` and `keys`
+parts 8 and 9; `tab` became Highlight's `tab` shape (#1320); `tab_bar` became `segments` (#1552); `band` and `keys`
 are gone (#1552); `field_focus` folded into Field (#1413), which draws a row's frame on `Ground::Chosen`; `icons` stays.
 
 ### Highlight, mapped (#1320)
@@ -443,11 +443,11 @@ each use as before the kit, with the unifications the user chose (`742bb9fb`):
 | App icon list | `kit/src/sheet.rs` `list_row` | row · Secondary, in a grid, in use; its last, vacant |
 | Command palette | `kit/src/palette.rs` | item · Raised |
 | Menus, a dropdown's list | `kit/src/menu.rs` | item · Raised, lit by the focus, in use |
-| Details tabs | `kit/src/tabs.rs` `Ui::tab` (was the `tab` slot) | tab · Panel |
-| Segmented choice | `kit/src/sheet.rs` `choice`, its indicator too | segment · Panel, slides |
+| Details tabs | `gui/src/style/phantom/segments.rs` (was the `tab` slot) | tab · Panel |
+| Segmented choice | `kit/src/segments.rs` `choice`, its indicator too | segment · Panel, slides |
 | Hex's sRGB / P3 | `kit/src/color_picker.rs` `space_switch`, its indicator too | segment · Raised, slides |
 
-Settings' tabs are the tab bar's (below).
+Settings' tabs are the segments slot's (below).
 
 A highlight shows **no press** in any style: the `pressed` flag is gone (`b78475dc`). What sits on a
 chosen highlight takes the style's ink there ([`Chosen`](#grounds-what-a-part-sits-on)): Phantom
@@ -474,24 +474,24 @@ Phantom Thieves' keyboard mark is a cyan shard pointing at the row or the item (
 `61155e8c`); on a tab or a segment, a thin cyan sliver along its foot (the user, `4db16bef` for tabs,
 `2f6e5a27` for both).
 
-### Segments, tabs, mapped (#1320)
+### Segments, mapped (#1320, #1552)
 
-A tab bar is headless in Phantom (the user's design, `131fadb7`; ADR 0016, *The tab bar*): the
-screen gives `ui.tab_bar(key, label, tabs, selected, lead, on_pick)`, the `TabsWiring` puts
-each tab's key, role, focus and pick on what the style draws, and the look's `tab_bar` slot draws
-the whole bar, so a style can slide one slab between the tabs.
+Tabs and a choice of a value are one headless part with one slot (ADR 0016, *Segments*): the screen
+gives `ui.segments(key, label, words, selected)`, `.tabs()` for tabs, and `.on_pick`; the
+`SegmentsWiring` puts each segment's key, role, focus and pick on what the style draws, and the
+look's `segments` slot draws the whole row, so a style can slide one slab between the segments.
 
 | Use | Code | On, and drawn in Phantom |
 |---|---|---|
-| Settings' pages | `views/settings.rs` | the window: rune-kit's `SegmentedControl`, handed the picks |
-| Details pane's Files, Info | `views/details.rs` | a panel: each a Highlight's tab, an accent line, a hairline |
+| Settings' pages, tabs | `views/settings.rs` | the window: rune-kit's `SegmentedControl`, handed the picks |
+| Details pane's Files and Info, tabs | `views/details.rs` | a panel: each a Highlight's tab, an accent line, a hairline |
+| Settings' choices | `views/settings.rs` | the kit's `segments::choice`: each a Highlight's segment, the pick an indicator |
 
 Phantom Thieves draws each tab as a Highlight's tab: the tab picked wipes its red slab in from the
 left as the one left wipes its own out, its label in paper (the user chose the wipe over one sliding
-slab, `fc196a2b`). The Tone choice and the Hex switch are the
-part's choice use: radio groups, each segment a Highlight's, the pick an indicator; they don't go
-through this slot. A choice of exactly two goes through the `either` slot where a style fills it
-(ADR 0016, *A choice of two*): Phantom Thieves draws it as its switch.
+slab, `fc196a2b`). A choice of exactly two is its switch, one control (`SegmentsWiring::one`); of
+three or more, the kit's drawing, lit by its Highlight. The Hex switch doesn't go through this slot
+yet: it goes through `either` where a style fills it.
 
 ### Where the designs disagree on one part
 

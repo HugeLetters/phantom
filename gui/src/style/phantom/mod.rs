@@ -15,9 +15,9 @@ mod icons;
 mod picker;
 mod picture;
 mod progress;
+mod segments;
 mod spacing;
 mod surface;
-mod tabs;
 mod text;
 mod toggle;
 
@@ -152,7 +152,7 @@ impl Style for Phantom {
                 speed: Rc::new(kit::speed::plain),
                 status_dot: kit::status::plain(),
                 warning_sign: Rc::new(kit::warning::plain),
-                tab_bar: Rc::new(tabs::tab_bar),
+                segments: segments::slot(),
                 surface: surface::block(),
                 text: text::block(),
                 backdrop: backdrop::block(),
