@@ -59,6 +59,8 @@ pub struct AppIcon {
     tints_kept: IconSettings,
     /// The icons drawn from their settings, for the look each half shows ([`Self::redraw`]).
     drawn: Vec<Drawn>,
+    /// A color is being dragged: only the icons the halves show are rendered, the others once it's let go.
+    pub dragging: bool,
     /// The SVGs of the icons drawn from the tints last kept, by id and half: what the Dock shows
     /// ([`Self::shown`]), while a sheet shows picks not kept yet.
     drawn_kept: Vec<(&'static str, Appearance, String)>,
@@ -179,7 +181,7 @@ impl kit::Drawing for Square {
     }
 }
 /// How many icons are rendered at once: the one each half shows. A family's icons share their settings, so a color dragged
-/// draws them all; those not shown wait for the drag to end.
+/// draws them all; those not shown wait for the drag to end ([`AppIcon::dragging`]).
 const RENDERS: usize = 2;
 
 /// How big a drawn icon is rendered: 128 pt at 2× (256 px), twice what the biggest tile of one
@@ -246,6 +248,7 @@ impl AppIcon {
             tints_held: 0,
             tints_kept: IconSettings::new(),
             drawn: Vec::new(),
+            dragging: false,
             drawn_kept: Vec::new(),
             #[cfg(test)]
             started: std::cell::Cell::new(0),
@@ -363,13 +366,14 @@ impl AppIcon {
         };
     }
 
-    /// Starts the renders waiting, [`RENDERS`] at a time, the icons the halves show first.
+    /// Starts the renders waiting, [`RENDERS`] at a time, the icons the halves show first, and alone while
+    /// a color is dragged.
     fn start_renders(&mut self) {
         let sides = self.sides();
         let shown = |d: &Drawn| sides.as_ref().is_some_and(|[dark, light]| d.id == if d.half == Appearance::Dark { dark } else { light });
         let mut room = RENDERS.saturating_sub(self.drawn.iter().filter(|d| d.rendering.is_some()).count());
         for first in [true, false] {
-            for d in self.drawn.iter_mut().filter(|d| shown(d) == first) {
+            for d in self.drawn.iter_mut().filter(|d| shown(d) == first && (first || !self.dragging)) {
                 if room == 0 {
                     return;
                 }
@@ -682,6 +686,12 @@ fn named(icon: &AppIcon, choice: Option<&Icons>, chars: usize) -> String {
             display::settings::icon_pair(&short(light), &short(dark))
         }
     }
+}
+
+/// Takes the App icons that have been drawn, once per frame ([`AppIcon::poll_drawn`]). Whether an image shown changed.
+pub fn poll_drawn_icons(s: &mut SettingsWindow) -> bool {
+    s.app_icon.dragging = editor::dragging(s) || customize::dragging(s);
+    s.app_icon.poll_drawn()
 }
 
 /// The App icon's Choose…: its sheet over Settings, unless it's open already.

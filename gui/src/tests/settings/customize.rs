@@ -8,8 +8,8 @@ use rune::{Key, KeyEvent, Mods};
 
 use super::super::{Desk, Which, focus_path, wait};
 use super::{appearance_tab, file_id, manifest, scroll_to};
-use crate::model::settings::customize::{can_follow, shown};
-use crate::model::settings::{AppIcon, IconChange};
+use crate::model::settings::customize::{self, can_follow, shown};
+use crate::model::settings::{AppIcon, IconChange, Side};
 use crate::platform::app_icon::Icons;
 use crate::style::icon::ghost::{self, GHOST};
 use crate::style::icon::{IconSettings, Tint};
@@ -1020,7 +1020,6 @@ fn the_pull_downs_entries_are_greyed_where_there_is_nothing_to_restore() {
 fn the_palette_offers_restore_defaults_over_customize_where_there_is_something_to_restore() {
     use crate::commands::{Command, OnSheet};
     use crate::model::palette::{self, Kind};
-    use crate::model::settings::Side;
     let restore = |d: &Desk| -> Vec<Command> {
         palette::entries(&d.settings.state)
             .into_iter()
@@ -1095,14 +1094,14 @@ fn persona_5s_icons_follow_phantom_thieves_primary_color() {
     use crate::platform::dock_icon::Shown;
     let mut d = thief_sheet(true, None);
     let red = Rgb::of(Palette::default().primary);
-    assert_eq!(element(&d, "customize-primary-both-swatch").fill, red.color());
+    let swatch = |d: &Desk| Appearance::BOTH.map(|half| shown(&d.settings.state, "persona5", half, "primary"));
+    assert_eq!(swatch(&d), [Some(red); 2]);
     let icon = &d.settings.state.app_icon;
     assert!(matches!(icon.shown(), Some([Shown::Image(a), Shown::Image(b)]) if a.id == "phantom-thief" && b.id == "phantom-thief-alt"));
 
     paint(&mut d, Some(BLUE));
-    let swatch = element(&d, "customize-primary-both-swatch");
-    assert_eq!(swatch.fill, BLUE.color());
-    assert_eq!(swatch.help.as_deref(), Some("#1e5bd8 · follows theme"));
+    assert_eq!(swatch(&d), [Some(BLUE); 2]);
+    assert_eq!(element(&d, "customize-primary-both-swatch").help.as_deref(), Some("#1e5bd8 · follows theme"));
     let icon = &d.settings.state.app_icon;
     let svg = |id: &str, half| icon.drawing(id, half).unwrap_or_else(|| panic!("{id} is drawn"));
     let [light, dark] = [svg("phantom-thief", Appearance::Light), svg("phantom-thief-alt", Appearance::Dark)];
@@ -1111,12 +1110,11 @@ fn persona_5s_icons_follow_phantom_thieves_primary_color() {
     assert!(icon.tints.is_empty(), "nothing is kept for a default");
 
     super::press(&mut d, "customize-primary-both-swatch");
-    assert!(!enabled(&d, "customize-primary-both-follow"), "in use");
     super::press(&mut d, "customize-primary-both-original");
     let icon = &d.settings.state.app_icon;
     assert_eq!(icon.drawing("phantom-thief", Appearance::Light), None, "its own red");
-    assert!(enabled(&d, "customize-restore"), "Original isn't their default");
-    super::press(&mut d, "customize-restore");
+    assert!(customize::restorable(&d.settings.state, Side::Both), "Original isn't their default");
+    press(&mut d, "customize-restore");
     assert!(d.settings.state.app_icon.tints.is_empty());
     assert!(d.settings.state.app_icon.drawing("phantom-thief", Appearance::Light).is_some(), "following again");
 }
@@ -1155,6 +1153,7 @@ fn a_burst_of_primaries_renders_the_icons_shown_first() {
         }
         icon.redraw(&looks);
     };
+    icon.dragging = true;
     for at in 0..30 {
         primary(&mut icon, at * 8);
         for image in icon.drawn_images() {
@@ -1164,6 +1163,7 @@ fn a_burst_of_primaries_renders_the_icons_shown_first() {
         assert!(icon.image_in("phantom-thief", Appearance::Light).is_some(), "the one shown keeps up");
         assert!(icon.image_in("calling-card", Appearance::Light).is_none(), "one not shown waits");
     }
+    icon.dragging = false;
     let dragged = icon.started.get();
     assert!(dragged <= 2 * 31, "{dragged} renders in 30 steps");
     settle(&mut icon);

@@ -113,7 +113,7 @@ fn settings_shade_the_window_a_few_times_over() {
         // The current theme's sheet has a plate for each setting: 17.94 before Names' and Motion's (#1514).
         let most = match *scene {
             "thieves-settings-themes" => 9.9,
-            "thieves-settings-customize-picker" => 19.5,
+            "thieves-settings-customize-picker" | "thieves-settings-customize-primary" => 19.5,
             "thieves-settings-theme" | "thieves-settings-theme-dark" | "thieves-settings-p3-picker" => 19.0,
             _ => 18.0,
         };

@@ -376,6 +376,11 @@ pub(super) fn to_screen(s: &mut SettingsWindow, gamut: Gamut) {
     }
 }
 
+/// Whether a drag goes in the open picker.
+pub(super) fn dragging(s: &SettingsWindow) -> bool {
+    s.sheet.as_ref().and_then(|sheet| sheet.customize()?.picker.as_ref()).is_some_and(|picker| picker.drag.is_some())
+}
+
 /// Whether a picker is open.
 pub(super) fn picking(s: &SettingsWindow) -> bool {
     picker(s).is_some()

@@ -39,7 +39,7 @@ const ORIGINAL: Rgb = Rgb::Srgb([0x2a, 0x2a, 0x2c]);
 
 /// The ghost on a tile set by hand where the style says nothing: a fresh install's Surface in Light, its Text in Dark.
 const ON_LIGHT: Rgb = Rgb::Srgb([0xff, 0xff, 0xff]);
-const ON_DARK: Rgb = Rgb::Srgb([0xed, 0xed, 0xed]);
+const ON_DARK: Rgb = Rgb::Srgb([0xef, 0xf0, 0xf2]);
 
 /// The colors of a `tile` set by hand.
 fn by_hand(tile: Rgb, chosen: &Chosen<Colors>) -> Colors {

@@ -189,7 +189,7 @@ fn settings_poll(s: &mut SettingsWindow, now: f64, tx: &mut Tx) -> bool {
     // An image file added as an icon that's been read.
     let loaded = model::settings::poll_icons(s);
     // A tile color rendered: it replaces the one shown.
-    let drawn = s.app_icon.poll_drawn();
+    let drawn = model::settings::poll_drawn_icons(s);
     platform::dock_icon::follow(&s.app_icon);
     s.size.settle(tx.clock());
     let moving = s.locals.poll(now, tx);
