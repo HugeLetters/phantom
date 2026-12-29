@@ -39,7 +39,7 @@ pub enum Backing {
         top: bool,
     },
     /// The thumb of a scroll bar ([`Ui::scroll_bar`]), in a look that draws its own ([`Backdrop::scroll_thumb`]), at the
-    /// size it's to be. It takes no pointer: the bar under it does.
+    /// size it's to be. It lies under what scrolls, and takes no pointer: the bar, unseen, does.
     ScrollThumb,
     /// Something over the window's page ([`Ui::floats`]).
     Float(Float),

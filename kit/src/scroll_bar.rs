@@ -1,5 +1,6 @@
 //! The scroll bar of what scrolls in a box: rune-kit's, or in a look that draws the thumb itself
-//! ([`Backdrop::scroll_thumb`](crate::Backdrop::scroll_thumb)), that thumb inside the box's right side. Either way Rune
+//! ([`Backdrop::scroll_thumb`](crate::Backdrop::scroll_thumb)), that thumb inside the box's right side, under what
+//! scrolls, so a lit row covers it. Either way Rune
 //! scrolls, takes the drag and the track's paging, and sizes and places the thumb. A menu taller than its window has one.
 
 use std::cell::Cell;
@@ -55,7 +56,7 @@ impl Ui {
                 locals.keep_drawing();
             }
         });
-        // Rune's bar, in nothing: it takes the pointer where the look's thumb is drawn over it.
+        // Rune's bar, in nothing: it lies over what scrolls and takes the pointer where the look's thumb shows.
         let unseen = ScrollBarStyle::from_kit(&self.k)
             .thumb(Color::TRANSPARENT)
             .thumb_hover(Color::TRANSPARENT)
@@ -67,14 +68,15 @@ impl Ui {
         let drawn = thumb.at.get().map(|[left, top, len]| {
             let el = el().key("look-thumb").absolute(left, top).size(width, len).live_offset(&thumb.down);
             let el = self.backdrop(&format!("{area}-thumb"), Backing::ScrollThumb, false, el);
-            el.paint_order(1).instant_changes().inert().a11y_hidden()
+            el.instant_changes().inert().a11y_hidden()
         });
         // Rune's wrapper takes the viewport's margins, so it reaches `past` the column too, and it listens for the
         // pointer to show a bar that hides, which this one never does: a press beside a menu would be on it.
         let bar = viewport.scroll_bar_styled(unseen).bind_path(|_, wrapper| {
             (wrapper.on_pointer_move, wrapper.on_hover_change) = (None, None);
         });
-        col().key(area).child(bar).children(drawn)
+        // The thumb first: what scrolls, a row's highlight too, is painted over it.
+        col().key(area).children(drawn).child(bar)
     }
 
     /// What the look's thumb takes of the right side of the [`Ui::scroll_bar`] keyed `area`: 0 while all fits, and in a

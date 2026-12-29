@@ -835,6 +835,14 @@ fn a_menus_scroll_bar_lies_inside_it_and_drags() {
         let ends = keyed(&d, key).into_iter().map(|[x, _, w, _]| x + w).fold(0.0, f32::max);
         assert!(ends > 0.0 && ends <= x, "{key} ends at {ends}, the thumb starts at {x}");
     }
+    // A lit row's band is painted over it, the menu's own paper under it.
+    d.key(Key::Home);
+    d.rest();
+    let lit = d.0.elements().into_iter().find(|e| e.focused).expect("lit").rect;
+    let across = x + w / 2.0;
+    let seen = painted(&mut d.0, &[(across, lit[1] + lit[3] / 2.0), (across, y + h - 8.0)]);
+    let paper = |[r, g, b, _]: [u8; 4]| r > 200 && g > 200 && b > 190;
+    assert!(is_red(seen[0]) && paper(seen[1]), "{seen:?}");
     // By the thumb, and by the strip's far side from the edge.
     for from in [x + w / 2.0, mx + mw - 13.0] {
         let top = |d: &Desk| (keyed(d, "look-thumb")[0][1], d.item("Item 0").expect("built").rect[1]);
