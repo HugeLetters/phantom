@@ -5,7 +5,7 @@
 use proto::{TorrentCommand, TorrentId};
 use rune::{Key, KeyEvent, Mods};
 
-use super::palette::{drawn_groups, headings, select};
+use super::palette::{drawn_groups, headings, place_in_list, select};
 use super::*;
 use crate::commands::{InApp, OnTorrents};
 use crate::model::palette::{Kind, MATCHED, highlighted, listed};
@@ -259,5 +259,101 @@ fn each_command_of_a_group_is_sent_for_its_torrent_alone() {
     {
         keys(&mut rt, &format!("⌘{typed}⏎"));
         assert_eq!(probe.commands().last(), Some(&(vec![4], sent)), "{typed}");
+    }
+}
+
+/// The open palette's list box, and its headings and rows as drawn, top to bottom: `(is a heading, label, rect)`.
+fn drawn_list(rt: &Runtime<Phantom>) -> ([f32; 4], Vec<(bool, String, [f32; 4])>) {
+    let elements = rt.elements();
+    let list = elements.iter().find(|e| !e.exiting && e.key.as_deref() == Some("scroll")).expect("the list");
+    let inside = format!("{}/", list.path);
+    let mut shown: Vec<_> =
+        elements.iter().filter(|e| !e.exiting && e.path.starts_with(&inside) && (e.role == "heading" || e.role == "option")).collect();
+    shown.sort_by_key(|e| place_in_list(e));
+    (list.rect, shown.into_iter().map(|e| (e.role == "heading", e.key.clone().expect("keyed"), e.rect)).collect())
+}
+
+/// The highlighted row shows whole, and so does its section's heading, over it.
+fn assert_selected_in_sight(rt: &Runtime<Phantom>, at: &str) {
+    let (list, shown) = drawn_list(rt);
+    let row = format!("palette-row-{}", highlighted(&rt.state));
+    let i = shown.iter().position(|(_, key, _)| *key == row).expect("the highlighted row is drawn");
+    let [_, y, _, h] = shown[i].2;
+    let heading = shown[..i].iter().rev().find(|(heading, ..)| *heading).expect("a heading over it").2;
+    assert!(y + h <= list[1] + list[3] + 0.5, "{at}: {row} ends under the list: {y} in {list:?}");
+    assert!(heading[1] + heading[3] <= y + 0.5, "{at}: {row} is under its heading: {heading:?}, the row at {y}");
+    assert!(heading[1] + heading[3] > list[1] + 10.0, "{at}: the heading of {row} is out of sight: {heading:?}, list {list:?}");
+}
+
+/// Three torrents of one word, so two sections can reach the list's top.
+fn three_movies(style: &'static dyn crate::style::AppStyle) -> Runtime<Phantom> {
+    let mut rt = window(many(12), None);
+    super::progress::in_style(&mut rt, style);
+    settle(&mut rt);
+    keys(&mut rt, "⌘movie");
+    assert_eq!(tagged(&rt).len(), 3);
+    rt
+}
+
+fn looks() -> [&'static dyn crate::style::AppStyle; 2] {
+    [&crate::style::phantom::PHANTOM, &crate::style::thieves::THIEVES]
+}
+
+/// ↓ and ↑ through every row and round both ends: the highlighted row never goes under the heading that stays at
+/// the list's top, and that heading is its own section's.
+#[test]
+fn the_highlighted_row_and_its_heading_stay_in_sight() {
+    for style in looks() {
+        let mut rt = three_movies(style);
+        let rows = listed(&rt.state).len();
+        assert!(rows > 15, "longer than the list: {rows}");
+        for (key, name) in [(Key::Down, "down"), (Key::Up, "up")] {
+            for step in 0..rows + 3 {
+                rt.key(KeyEvent { key: key.clone(), mods: Mods::default() });
+                settle(&mut rt);
+                assert_selected_in_sight(&rt, &format!("{name} {step}"));
+            }
+        }
+    }
+}
+
+/// Scrolled, a section's heading stays at the list's top while its rows go under it, and the next heading pushes it
+/// out. A row under it takes no hover and no press.
+#[test]
+fn a_heading_stays_until_the_next_pushes_it_out_and_covers_its_rows() {
+    for style in looks() {
+        let mut rt = three_movies(style);
+        let (list, shown) = drawn_list(&rt);
+        let first = shown[0].2;
+        let next = shown.iter().filter(|(heading, ..)| *heading).nth(1).expect("a second section").2;
+        let [x, y, w, h] = list;
+        let scroll = |rt: &mut Runtime<Phantom>, by: f32| {
+            rt.wheel(x + w / 2.0, y + h / 2.0, -by);
+            settle(rt);
+            let (_, shown) = drawn_list(rt);
+            let headings: Vec<[f32; 4]> = shown.iter().filter(|(heading, ..)| *heading).map(|(.., r)| *r).collect();
+            (headings[0], headings[1])
+        };
+        // Well into the first section: its heading is at the top, over rows.
+        let (stuck, _) = scroll(&mut rt, 100.0);
+        assert!((stuck[1] - y).abs() < 0.5, "stuck at {y}: {stuck:?} (was {first:?})");
+        let (_, shown) = drawn_list(&rt);
+        // A point of the heading with a row under it.
+        let (px, py) = (x + w / 2.0, y + 6.0);
+        let under = shown.iter().any(|(heading, _, r)| !heading && r[1] <= py && r[1] + r[3] > py);
+        assert!(under, "a row lies under it: {shown:?}");
+        let before = (highlighted(&rt.state), status(&rt, 1), status(&rt, 5));
+        rt.pointer_move(px, py);
+        settle(&mut rt);
+        rt.pointer_down(px, py);
+        rt.frame(FRAME);
+        rt.pointer_up(px, py);
+        settle(&mut rt);
+        assert!(rt.state.palette.is_open(), "the press reached no row");
+        assert_eq!((highlighted(&rt.state), status(&rt, 1), status(&rt, 5)), before);
+        // The second heading reaches the first and pushes it, edge to edge.
+        let (pushed, pushing) = scroll(&mut rt, next[1] - y - stuck[3] / 2.0 - 100.0);
+        assert!(pushed[1] < y - 1.0, "pushed up: {pushed:?}");
+        assert!((pushed[1] + pushed[3] - pushing[1]).abs() < 0.5, "edge to edge: {pushed:?}, {pushing:?}");
     }
 }

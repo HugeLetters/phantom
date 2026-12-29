@@ -40,11 +40,12 @@ fn drawn_rows(rt: &Runtime<Phantom>, only_commands: bool) -> Vec<(String, Option
     let inside = format!("{}/", panel.path);
     let rows: Vec<&rune::ElementInfo> =
         elements.iter().filter(|e| !e.exiting && e.role == "option" && e.path.starts_with(&inside)).collect();
-    // Settings' own entries (its places and settings) come last, under their heading.
+    // Settings' own entries (its places and settings) come last, in the box under their heading.
     let heading = |e: &&rune::ElementInfo| e.role == "heading" && e.label.as_deref() == Some("Settings") && e.path.starts_with(&inside);
-    let settings_at = elements.iter().find(heading).map(|h| h.rect[1]);
+    let settings = elements.iter().find(heading).map(|h| h.path[..h.path.rfind('/').expect("in a box") + 1].to_owned());
+    let settings = |row: &rune::ElementInfo| settings.as_deref().is_some_and(|s| row.path.starts_with(s));
     rows.iter()
-        .filter(|row| !only_commands || settings_at.is_none_or(|y| row.rect[1] < y))
+        .filter(|row| !only_commands || !settings(row))
         .map(|row| {
             let below = format!("{}/", row.path);
             let hint =
@@ -57,7 +58,7 @@ fn drawn_rows(rt: &Runtime<Phantom>, only_commands: bool) -> Vec<(String, Option
             let setting = elements.iter().any(|c| c.path.starts_with(&below) && c.key.as_deref() == Some("place"));
             // Nor has Sort by…, a row that opens the columns.
             let opens = row.label.as_deref().is_some_and(|l| l.ends_with("has choices"));
-            if !setting && !opens && rt.state.palette.sub.is_none() && settings_at.is_none_or(|y| row.rect[1] < y) {
+            if !setting && !opens && rt.state.palette.sub.is_none() && !settings(row) {
                 assert_eq!(icon, !priority, "{:?} has its icon, a priority has none", row.label);
             }
             (row.label.clone().expect("a row has its label"), hint)
@@ -631,14 +632,22 @@ fn the_palette_asks_before_opening_eleven_torrents() {
     assert_eq!(shown.calls().len(), 11, "Open opens each");
 }
 
-/// The headings the open palette draws, top to bottom, with the labels of the commands under each.
+/// Where an open palette's heading or row is in its list: a stuck heading isn't drawn where it lies, so where
+/// things are drawn doesn't tell.
+pub(super) fn place_in_list(e: &rune::ElementInfo) -> (usize, bool) {
+    let key = e.key.as_deref().expect("keyed");
+    let n = key.rsplit('-').next().and_then(|n| n.parse().ok()).expect("numbered");
+    (n, e.role != "heading")
+}
+
+/// The headings the open palette draws, in order, with the labels of the commands under each.
 pub(super) fn drawn_groups(rt: &Runtime<Phantom>) -> Vec<(String, Vec<String>)> {
     let elements = rt.elements();
     let Some(panel) = elements.iter().find(|e| !e.exiting && e.key.as_deref() == Some("palette-panel")) else { return Vec::new() };
     let inside = format!("{}/", panel.path);
     let mut shown: Vec<&rune::ElementInfo> =
         elements.iter().filter(|e| !e.exiting && e.path.starts_with(&inside) && (e.role == "option" || e.role == "heading")).collect();
-    shown.sort_by(|a, b| a.rect[1].total_cmp(&b.rect[1]));
+    shown.sort_by_key(|e| place_in_list(e));
     let mut groups: Vec<(String, Vec<String>)> = Vec::new();
     for e in shown {
         if e.role == "heading" {

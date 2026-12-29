@@ -174,23 +174,16 @@ impl Ui {
                     .child(text(empty.to_owned()).font(self.palette_label("").font()).color(small_ink)),
             );
         }
+        // A heading and the rows under it, as one box: the heading stays at the list's top while any of the box
+        // shows, and the box's end pushes it out.
+        let mut section: Option<El> = None;
+        let mut sections = 0;
         for (i, r) in rows.into_iter().enumerate() {
             if let Some(heading) = r.heading {
-                let (pad, over) = (room.heading, if i > 0 { room.heading_over } else { 0.0 });
-                list = list.child(
-                    row()
-                        .key(format!("heading-{i}"))
-                        .role("heading")
-                        .label(heading.clone())
-                        .w_full()
-                        .h(self.spacing.palette_section + over)
-                        .pl(pad.left)
-                        .pr(pad.right)
-                        .pt(pad.top + over)
-                        .pb(pad.bottom)
-                        .center_y()
-                        .child(self.text(Role::Heading, &heading).cut(Cut::Middle).whole_on_hover().build().grow(1.0).shrink()),
-                );
+                list = list.children(section.take());
+                let under = col().key(format!("section-{sections}")).w_full().items_stretch();
+                sections += 1;
+                section = Some(under.child(self.palette_heading::<S>(i, &heading)));
             }
             let pick = on_pick.clone();
             let hovered = on_hover.clone();
@@ -239,8 +232,12 @@ impl Ui {
                 .on_select(TxHandler::new(move |s: &mut S, tx: &mut Tx| pick(s, i, tx)))
                 .on_hover(BoolHandler::new(move |s: &mut S, on: bool, _: &mut Tx| hovered(s, i, on)))
                 .build(content);
-            list = list.child(item);
+            match section.take() {
+                Some(under) => section = Some(under.child(item)),
+                None => list = list.child(item),
+            }
         }
+        list = list.children(section);
         // Where the look leaves room past a list's edges, the list reaches into it past the panel's.
         let rows = self.list_room(col().key("scroll"), 0.0);
         let rows = rows
@@ -264,6 +261,32 @@ impl Ui {
             None => rows,
         };
         col().key(format!("{key}-panel")).role("dialog").label("Commands").w(width).shrink().min_h(0.0).child(search).child(rows)
+    }
+
+    /// The heading over row `i`. Stuck, it lies on the panel's own ground, past its box each side so
+    /// nothing under it shows beside it. That ground is drawn only while it's stuck.
+    fn palette_heading<S: 'static>(&self, i: usize, heading: &str) -> El {
+        let room = self.spacing.palette;
+        let (pad, over) = (room.heading, if i > 0 { room.heading_over } else { 0.0 });
+        let past = -room.rows.left / 2.0;
+        let ground = el().pin(Some(past), Some(0.0), Some(past), Some(0.0)).fill(self.k.c.layer_01).stuck_reveal(0.5).a11y_hidden();
+        row()
+            .key(format!("heading-{i}"))
+            .role("heading")
+            .label(heading.to_owned())
+            .w_full()
+            .h(self.spacing.palette_section + over)
+            .pl(pad.left)
+            .pr(pad.right)
+            .pt(pad.top + over)
+            .pb(pad.bottom)
+            .center_y()
+            // The room over its words scrolls away, so every heading's words stick at one place.
+            .sticky_top(-over)
+            // What's under it takes no press and no hover.
+            .on_hover(|_: &mut S| {})
+            .child(ground)
+            .child(self.text(Role::Heading, heading).cut(Cut::Middle).whole_on_hover().build().grow(1.0).shrink())
     }
 
     /// A row's name, as a [`Role::Text`].
