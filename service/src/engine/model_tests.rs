@@ -4734,7 +4734,7 @@ impl Model {
     /// Not where `preconditions` lets no check be held, or released: a Move to Trash that waits at the gate.
     fn holds_checks_for(&self, step: &Step) -> bool {
         let waits = self.held && matches!(step, Step::AtOnce(steps) if matches!(steps.last(), Some(Step::TrashFiles { .. })));
-        step.asks_behind_a_read() && !waits && !self.checks_held && !self.pending.iter().any(|p| p.aborted)
+        step.asks_behind_a_read() && !waits && !self.checks_held
     }
 
     /// Another file is at the path of `file`.
@@ -11363,5 +11363,23 @@ fn a_file_missing_before_a_cancelled_check_is_still_missing_after_an_undo() {
         Delete(1),
         Undo,
         LastFirst(Box::new(Restart)),
+    ]);
+}
+
+/// #773 (`cc d69c06b5…`): a file replaced by hand and its torrent deleted at once, while another torrent's undone
+/// Delete waits to put its files back. The Delete is decided while the check of the replaced file runs, as with
+/// nothing waiting: the file isn't noted yet, so it's the person's and stays (rules 1 and 8). The model had the check
+/// over first, and the file in the Trash with the rest.
+#[test]
+fn a_delete_at_once_after_a_file_is_replaced_leaves_it_while_another_torrent_is_put_back() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        Add { pack: Some(1), paused: false },
+        HoldTrash,
+        Delete(0),
+        Undo,
+        AtOnce(vec![PutBack { pack: 1, file: 0 }, Delete(1)]),
+        ReleaseTrash,
     ]);
 }
