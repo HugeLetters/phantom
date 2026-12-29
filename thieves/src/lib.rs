@@ -1,4 +1,4 @@
-//! Persona 5: Phantom Thieves ([design/persona5/SPEC.md](../../../../design/persona5/SPEC.md)),
+//! Persona 5: Phantom Thieves ([design/persona5/SPEC.md](../../design/persona5/SPEC.md)),
 //! begun: its button, the first block a style builds itself ([ADR 0016]), its text field, its switch
 //! and checkbox, its Highlight (rows, items, tabs, segments), its progress bars, its
 //! texts, the poster behind its windows with their panels and plates, what floats over them, and a band tall enough for the
@@ -7,7 +7,7 @@
 //! listed in Settings under its own name while it's begun, so the work shows as it goes (tests meet it
 //! only through `style::begun`).
 //!
-//! [ADR 0016]: ../../../../docs/adr/0016-styles-build-input-blocks.md
+//! [ADR 0016]: ../../docs/adr/0016-styles-build-input-blocks.md
 
 mod backdrop;
 mod button;

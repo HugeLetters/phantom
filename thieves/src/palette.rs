@@ -225,7 +225,7 @@ mod tests {
 
     #[test]
     fn colours_are_written_here_alone() {
-        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/style/thieves");
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         for entry in std::fs::read_dir(folder).expect("the style's folder") {
             let path = entry.expect("an entry").path();
             if path.extension().is_none_or(|e| e != "rs") || path.ends_with("palette.rs") {

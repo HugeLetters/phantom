@@ -1,18 +1,22 @@
-//! Phantom Thieves as this app has it: the look (`thieves/`, which knows nothing of the app), with what's Phantom's own
+//! Phantom Thieves as this app has it: the look (the crate `thieves`, which knows nothing of the app), with what's Phantom's own
 //! in it ([ADR 0016]): the ghost for its status mark, and the colors it gives the ghost's App icon.
 //!
-//! [ADR 0016]: ../../../docs/adr/0016-styles-build-input-blocks.md
+//! [ADR 0016]: ../../../../docs/adr/0016-styles-build-input-blocks.md
 
 use kit::style::setting::{Resolved, Rgb, Setting, Values};
 use kit::style::{Built, Parent, Style};
 
+use ::thieves as look;
+
 use super::AppStyle;
 use super::icon::GhostColors;
 use super::theme::Appearance;
-use super::thieves_ghost as ghost;
-use super::thieves_look as look;
 
-pub use super::thieves_look::*;
+// The look's own items, by the paths this app's tests have for them.
+#[cfg(test)]
+pub use ::thieves::*;
+
+mod ghost;
 
 pub struct Thieves;
 

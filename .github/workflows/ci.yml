@@ -1,6 +1,6 @@
 # GitHub-hosted CI (free on a public repo): the checks of docs/agent-workflow.md step 4, run in
 # the background. Rendering tests need a Vulkan adapter: mesa-vulkan-drivers gives Linux a software one (lavapipe). Hosted runners only, never self-hosted (the repo is public).
-# A PR that touches only gui/, kit/, design/, docs/ or *.md runs their tests alone, or none (scripts/ci-scope.sh);
+# A PR that touches only gui/, kit/, thieves/, design/, docs/ or *.md runs their tests alone, or none (scripts/ci-scope.sh);
 # master runs everything. A PR with only interface or docs changes and no code for the Mac skips the macOS tests.
 # The long runs also run on a PR that touches the engine, lifecycle, undo, settings, the GUI model or the generated tests (the "Long runs" job).
 # scripts/windows-check.sh stays for local use: it type-checks with a stubbed C compiler.
@@ -79,7 +79,7 @@ jobs:
       - name: Tests
         if: steps.scope.outputs.scope != 'none'
         env:
-          FILTER: ${{ steps.scope.outputs.scope == 'gui' && 'package(gui) or package(kit)' || 'all()' }}
+          FILTER: ${{ steps.scope.outputs.scope == 'gui' && 'package(gui) or package(kit) or package(thieves)' || 'all()' }}
         run: cargo nextest run --profile ci --workspace --no-fail-fast -E "$FILTER"
       # The gate's proofs (#617, docs/research/formal-checks.md): Verus cached on its version; the Rust it
       # pins is the project's (rust-toolchain.toml). A lemma that fails fails the job; it runs even when a test failed, so one run shows both.
@@ -159,7 +159,7 @@ jobs:
       - name: Tests (all but the FSEvents watcher and disk-image tests)
         if: steps.scope.outputs.scope != 'none'
         env:
-          PACKAGES: ${{ steps.scope.outputs.scope == 'gui' && 'package(gui) or package(kit)' || 'all()' }}
+          PACKAGES: ${{ steps.scope.outputs.scope == 'gui' && 'package(gui) or package(kit) or package(thieves)' || 'all()' }}
         run: >
           cargo nextest run --profile ci --workspace --no-fail-fast
           -E "($PACKAGES) and not group(=disk-image) and not test(the_watcher_sees_a_torrent_folder_go_without_waiting_for_the_regular_size_check)"

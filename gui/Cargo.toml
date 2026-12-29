@@ -28,10 +28,6 @@ default = ["headless"]
 # `scripts/package-*.sh` and `install-linux.sh`), where those flags say "not in this build" and exit.
 headless = ["dep:lifecycle", "dep:undo", "dep:settings_changes", "rune/keys-overlay"]
 
-# What tests look at in Phantom Thieves, as `kit`'s feature of the same name. Its tests are still built as this
-# crate's own (`cfg(test)`); once it's a crate of its own, gui's tests turn this on.
-harness = ["kit/harness"]
-
 [dependencies]
 proto.workspace = true
 # The shared rules, for the fake service only (feature `headless`).
@@ -44,6 +40,7 @@ anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 kit.workspace = true
+thieves.workspace = true
 rune = { workspace = true, features = ["native-file-dialog"] }
 rune-kit.workspace = true
 
@@ -69,6 +66,7 @@ objc2-app-kit = { version = "0.3", default-features = false, features = ["std", 
 
 [dev-dependencies]
 kit = { workspace = true, features = ["harness"] }
+thieves = { workspace = true, features = ["harness"] }
 lifecycle = { workspace = true, features = ["harness"] }
 machine = { workspace = true, features = ["harness"] }
 proptest = "1.12"

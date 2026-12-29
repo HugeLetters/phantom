@@ -102,7 +102,7 @@ switches when the new bar shows. Neither has an effect of its own.
 - **A torrent added** slides its row in while the rows below make room (0.25 s).
 - **A torrent removed** slides its row out (0.3 s), then the rows below close the gap (0.25 s).
 - **Scrolling:** in Phantom Thieves no fade: its panels (2026-12-25 and 26) cut the rows along their uneven rim.
-  So does what scrolls in a dialog, a sheet or the notices (2026-12-28, `cut` in `gui/src/style/thieves/backdrop.rs`): it
+  So does what scrolls in a dialog, a sheet or the notices (2026-12-28, `cut` in `thieves/src/backdrop.rs`): it
   ends at an off-white line that climbs to the right, 1.6 thick at one end and 3.8 at the other, a little past the rows on both
   sides. It's there only while 7 points or more are hidden past it, at once as the tabs' line is. A menu's rows are cut by the panel's own rim, and it has a [scroll bar](#floating).
   Jose's shop still has the first design's, over the last 30 points at the list's top and bottom.
@@ -116,14 +116,14 @@ switches when the new bar shows. Neither has an effect of its own.
 
 ### Ground and window
 
-Settled on the desk (2026-12-25) and drawn by the app (`gui/src/style/thieves/backdrop.rs`); the sketch's
+Settled on the desk (2026-12-25) and drawn by the app (`thieves/src/backdrop.rs`); the sketch's
 starburst, its cut window corners and the torn sheet round the list are gone. Colours are in
 [Colors](#colors).
 
 - **Poster:** behind each window: a dark red wall with two broad cuts a shade deeper, an off-white shard
   down the middle with a thin strip of it to its left, and a black shard at the right, covered in
   dark stars, the only part that moves.
-- **Stars** (`gui/src/style/thieves/stars.rs`): many, overlapping, each a small solid star inside nested outlines
+- **Stars** (`thieves/src/stars.rs`): many, overlapping, each a small solid star inside nested outlines
   that end at its neighbours' edges.
   - **Brightness:** four greys hard to tell apart; next to no neighbours share one.
   - **Motion:** the outlines travel out from the star's middle, in half of the stars in to it, for ever. One takes
@@ -152,7 +152,7 @@ starburst, its cut window corners and the torn sheet round the list are gone. Co
 - **Settings' tabs:** a black plate each, stepping up and down in one off-white edge, with no line between two.
   The one shown is red. On a panel (Files and Info) tabs have no plate and no line under them.
 - **Settings scrolled:** rows go under the tabs and are cut along a slanted edge that comes out of the tabs to both sides
-  of the window (`gui/src/style/thieves/page_cut.rs`). It falls away on the left (0.022, 8 points at most) and
+  of the window (`thieves/src/page_cut.rs`). It falls away on the left (0.022, 8 points at most) and
   climbs on the right (0.072, 25 at most). Above it the rows are erased, at every scroll position, and the window's
   own poster shows, its stars with it: at rest nothing reaches it, so it isn't seen.
 - **The line along it:** off-white, 3.2 thick, with a hard black shadow 2 to the right and 3.4 below. At the top of the page
@@ -179,7 +179,7 @@ Motion: what either says stands still, stands still.
 ### Paper
 
 One sheet for the panes, the command palette and the notices (the user's pick, 2026-12-25;
-`gui/src/style/thieves/paper.rs`). Dialogs and Settings' sheets aren't paper:
+`thieves/src/paper.rs`). Dialogs and Settings' sheets aren't paper:
 they're [slabs](#dialog).
 
 - **Edge:** straight sides that wander, a bend about every 36 points, in an even off-white rim of 3 points.
@@ -190,7 +190,7 @@ they're [slabs](#dialog).
 
 ### Floating
 
-What floats over the page (`gui/src/style/thieves/float.rs`; numbers from the approved sketch).
+What floats over the page (`thieves/src/float.rs`; numbers from the approved sketch).
 
 - **Menu** (`abdb5816` option 1), a submenu and a dropdown's list too: a straight black panel, its top left and
   bottom right corners cut by 10 points, in a 2.5-point off-white rim, over a black shadow at 70%, 7 right and 6 down.
@@ -225,7 +225,7 @@ What floats over the page (`gui/src/style/thieves/float.rs`; numbers from the ap
 ### Command palette
 
 The [paper](#paper) at raggedness 1.6, under a tilted search bar (the user's pick, `488f6fb8`, option 2 of round 3;
-`gui/src/style/thieves/float.rs`):
+`thieves/src/float.rs`):
 
 - **Search bar:** the [text field's](#text-field) slab, 36 points tall and 17 wider than the sheet each side, tilted
   0.012 rad up to the right with its text, over the focused field's cyan copy. It has no field in it: the slab is the
@@ -241,7 +241,7 @@ The [paper](#paper) at raggedness 1.6, under a tilted search bar (the user's pic
 
 ### Divider
 
-The gap between the list and the details pane (the user's pick, 2026-12-25; `gui/src/style/thieves/divider.rs`):
+The gap between the list and the details pane (the user's pick, 2026-12-25; `thieves/src/divider.rs`):
 
 - **At rest** it shows the poster, nothing else.
 - **Under the pointer,** anywhere a press would start the drag: a slanted black plate in the gap's middle, in an
@@ -291,7 +291,7 @@ and the list's foot rides on them.
 - **Status:** slanted heavy capitals (Jost). An error is red.
 - **Figures:** slanted heavy Jost, tabular, with a small upright unit.
 - **Colour:** full off-white, and white on the red selected row. Grey means Off only.
-- **Faces:** the three the app bundles (`gui/src/style/thieves/fonts`): Besley Black, Nunito Bold
+- **Faces:** the three the app bundles (`thieves/src/fonts`): Besley Black, Nunito Bold
   and Jost Heavy.
 
 ### Buttons
@@ -348,8 +348,8 @@ and the list's foot rides on them.
 
 ### Switch and checkbox
 
-`gui/src/style/thieves/toggle.rs`; the switch's drawing is in
-[`two_words.rs`](../../gui/src/style/thieves/two_words.rs). Both are cut on the slant over a black shadow.
+`thieves/src/toggle.rs`; the switch's drawing is in
+[`two_words.rs`](../../thieves/src/two_words.rs). Both are cut on the slant over a black shadow.
 
 - **Switch,** the one on the game's settings screen: a bar 76 × 14 in a black and paper rim. The chosen word, ON at
   the left end or OFF at the right, is big (24 points), black, in heavy narrow Jost, askew and breaking out of the
@@ -373,7 +373,7 @@ and the list's foot rides on them.
 ### Dropdown
 
 A button that opens a list (the user's picks, 2026-12-24 and 26;
-[`dropdown.rs`](../../gui/src/style/thieves/dropdown.rs)). Its list is a [menu](#floating).
+[`dropdown.rs`](../../thieves/src/dropdown.rs)). Its list is a [menu](#floating).
 
 - **Rest:** the secondary button's black slab, 26 points tall, with the value in the slanted figures' face and a
   chevron torn in two after it. A value with no room is cut with "…".
@@ -411,7 +411,7 @@ parallel, strokes thicker at one end, one sign an icon, cut through so the groun
 error's alone is painted: the style's red, its "!" white, the same wherever it is.
 Warning and Error are the notices' star, and the sun, moon and half disc are the approved chips'.
 An icon takes the colour the screen gives it: off, muted and toned ones too. The app draws them in
-`gui/src/style/thieves/icons.rs`.
+`thieves/src/icons.rs`.
 
 A sign among words is an icon too (#1434), at the text's size and in its ink: ↓ ↑ → as heavy as the
 figures, one small wedge for › and ▸, and the chips' ☀ ☾ ◐. Punctuation (· … –) and the letters of a key
@@ -466,7 +466,7 @@ figures, one small wedge for › and ▸, and the chips' ☀ ☾ ◐. Punctuatio
   titles: up for the smallest first, down for the largest. A column is as wide as its title
   and that mark at least. A title at its column's end moves over the padding before it for the mark,
   so there the mark takes nearly no room. What wider titles add comes out of Name. A cell has 8 points either side.
-- **A title under the pointer and dragged** (`gui/src/style/thieves/column_grip.rs`, the torrent list's, whose
+- **A title under the pointer and dragged** (`thieves/src/column_grip.rs`, the torrent list's, whose
   columns move; the user, 2026-12-28):
   - **Under the pointer,** a red zigzag under the title's words, 1.9 points thick, 3 while pressed.
   - **Dragged,** the title is a red slab cut on the slant, over its column, with off-white letters and its sort
@@ -482,7 +482,7 @@ figures, one small wedge for › and ▸, and the chips' ☀ ☾ ◐. Punctuatio
 - **Off:** a file that isn't downloaded is grey all along its row: the name, the size, the word, the bar as Paused
   draws it (its shadow `#9a9792`, its blocks `#646464`) and the number's pill, on the red band too. What's wrong
   with it stays red. So is "38.0 MiB Off" beside the torrent's size.
-- **Short of disk space** (`gui/src/style/thieves/warning.rs`, #1511): the status word is yellow (`#ffd400`), white on the red
+- **Short of disk space** (`thieves/src/warning.rs`, #1511): the status word is yellow (`#ffd400`), white on the red
   band as every word there. After it, the notices' star in the same yellow, on the red band too, about 20 points across, with
   a black "!".
   - **Motion:** the star turns, once in 7.85 s, 30 pictures a second, and the "!" stands upright. It stands still as what
@@ -505,7 +505,7 @@ figures, one small wedge for › and ▸, and the chips' ☀ ☾ ◐. Punctuatio
 
 ### Tabs and segments
 
-The list's highlight in another shape (`gui/src/style/thieves/highlight.rs`). How tabs lie on their ground is in
+The list's highlight in another shape (`thieves/src/highlight.rs`). How tabs lie on their ground is in
 [Ground and window](#ground-and-window).
 
 - **Picked:** a red slanted slab wipes in from the tab's left end with an overshoot, and the one left wipes out to
@@ -576,7 +576,7 @@ Settled on the desk over rounds 1–10 (#1012). Scene `phantom-thieves-dialog-34
 
 ### App icon pictures
 
-Photo cards (desk, rounds 4 and 5 of the texts; `gui/src/style/thieves/picture.rs`):
+Photo cards (desk, rounds 4 and 5 of the texts; `thieves/src/picture.rs`):
 
 - **Card:** the icon in an uneven off-white frame, about 41 by 45, over a black shadow 3.2 down and right. It's
   turned 2 to 6.5 degrees either way, always the same for an icon. A shipped icon fills the frame, so its own round
@@ -597,7 +597,7 @@ Photo cards (desk, rounds 4 and 5 of the texts; `gui/src/style/thieves/picture.r
 ### Color swatches
 
 A color setting's swatch is a photo card too, drawn by the same part as the icons (the user, 2026-12-28;
-`gui/src/style/thieves/picture.rs`):
+`thieves/src/picture.rs`):
 
 - **Card:** 0.68 of an icon's, its window about as big as Phantom's swatch, the color flat in it inside a thin black
   line, so white and the paper's off-white show too. It leans as the icon over it does, the light one's right and the
@@ -609,7 +609,7 @@ A color setting's swatch is a photo card too, drawn by the same part as the icon
 
 ### Color picker
 
-The square and the bar are Phantom's, the same size and colors (`gui/src/style/thieves/picker.rs`, the user,
+The square and the bar are Phantom's, the same size and colors (`thieves/src/picker.rs`, the user,
 2026-12-28):
 
 - **Frames:** each field in an uneven off-white paper frame with a black line inside.
@@ -634,11 +634,11 @@ gives a dark tile.
 
 The ghost mask sits by "Connected" on a black strip, with the totals on the right.
 
-In the app the ghost says the state too (`gui/src/style/thieves_ghost.rs`): whole while connected, leaning away from a
+In the app the ghost says the state too (`gui/src/style/thieves/ghost.rs`): whole while connected, leaning away from a
 yellow star it holds while peers can't connect, only its outline while connecting or starting, red with its sheet torn
 once the service is lost. A change takes about half a second; then it stands still.
 
-**The notice** (the user, 2026-12-28; `gui/src/style/thieves/notice.rs`) is one button: the mark, the words and a
+**The notice** (the user, 2026-12-28; `thieves/src/notice.rs`) is one button: the mark, the words and a
 small plate at their end, which leans at rest.
 
 - **The plate** holds ›, and from two notices up how many there are. One alone: white with a black ›. A count takes the

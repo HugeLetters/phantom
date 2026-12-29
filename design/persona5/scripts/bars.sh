@@ -3,7 +3,7 @@
 # status at rest (and again with every row selected), its progress column close up, the status-change board as a clip at 60 fps and 4×
 # slow, and the frames from the middle of each change side by side. Run on Linux, never on the Mac.
 #
-# P5_FONT_DIR holds Phantom Thieves' three faces (gui/src/style/thieves/fonts/*.ttf) and, for
+# P5_FONT_DIR holds Phantom Thieves' three faces (thieves/src/fonts/*.ttf) and, for
 # Jose's shop, a stand-in for SF Compact Rounded renamed to that family.
 #
 #   P5_FONT_DIR=... BIN=... OUT=... WORK=... scripts/bars.sh [phantom-thieves|jose-shop]...

@@ -35,10 +35,10 @@ run pending red 'pending\tLint\tIN_PROGRESS\n'
 # scripts/without-mac.sh, on a small repo of its own.
 git init -q -b master "$tmp/repo" && cd "$tmp/repo" || exit 1
 git config user.name t && git config user.email t@example.com
-mkdir -p gui/src/platform gui/src/tests gui/tests kit/src service/src docs scripts
+mkdir -p gui/src/platform gui/src/tests gui/tests kit/src thieves/src service/src docs scripts
 echo '// As on macOS.' >gui/src/view.rs
-echo '#[cfg(target_os = "macos")] fn dock() {}' | tee gui/src/mac.rs >kit/src/mac.rs
-touch gui/src/tests/a.rs gui/src/tests.rs gui/src/platform/x.rs gui/tests/appkit.rs kit/src/a.rs service/src/a.rs docs/a.md scripts/a.sh gui/Cargo.toml
+echo '#[cfg(target_os = "macos")] fn dock() {}' | tee gui/src/mac.rs kit/src/mac.rs >thieves/src/mac.rs
+touch gui/src/tests/a.rs gui/src/tests.rs gui/src/platform/x.rs gui/tests/appkit.rs kit/src/a.rs thieves/src/a.rs service/src/a.rs docs/a.md scripts/a.sh gui/Cargo.toml
 git add -A && git commit -qm base && git tag base
 may() { # name expected(yes|no) line path...
     local name=$1 expected=$2 line=$3
@@ -52,6 +52,8 @@ may() { # name expected(yes|no) line path...
 may a-view yes 'fn a() {}' gui/src/view.rs docs/a.md
 may a-shared-part yes 'fn a() {}' kit/src/a.rs gui/src/view.rs
 may mac-code-in-a-shared-part no 'fn a() {}' kit/src/mac.rs
+may a-style-crate yes 'fn a() {}' thieves/src/a.rs
+may mac-code-in-a-style-crate no 'fn a() {}' thieves/src/mac.rs
 may a-test-naming-the-mac yes 'if cfg!(target_os = "macos") {}' gui/src/tests/a.rs gui/src/tests.rs
 may mac-code-in-the-file no 'fn a() {}' gui/src/mac.rs
 may mac-code-added no '#[cfg(target_os = "macos")] fn a() {}' gui/src/view.rs

@@ -41,7 +41,7 @@ pub fn block() -> PageCut {
 
 /// The edge in a window this wide with the tabs from `l` to `r`, which it meets `meets` down the window.
 #[derive(Clone, Copy)]
-pub(crate) struct Edge {
+pub struct Edge {
     w: f32,
     l: f32,
     r: f32,
@@ -52,7 +52,7 @@ pub(crate) struct Edge {
 }
 
 impl Edge {
-    pub(crate) fn new(w: f32, [l, top, wide, high]: [f32; 4], rests: f32) -> Edge {
+    pub fn new(w: f32, [l, top, wide, high]: [f32; 4], rests: f32) -> Edge {
         let (r, meets) = (l + wide, MEETS.map(|down| top + high + down));
         let furthest = [rests - CLEAR[0] - meets[0], meets[1] - CLEAR[1]];
         let slope = |i: usize, run: f32| SLOPE[i].min(furthest[i].max(0.0) / run.max(1.0));
@@ -75,7 +75,7 @@ impl Edge {
 
     /// How far down it is at `x`.
     #[cfg(any(test, feature = "harness"))]
-    pub(crate) fn at(&self, x: f32) -> f32 {
+    pub fn at(&self, x: f32) -> f32 {
         let c = self.corners();
         let [a, b] = c.windows(2).map(|p| [p[0], p[1]]).find(|p| x <= p[1][0]).unwrap_or([c[2], c[3]]);
         a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0])

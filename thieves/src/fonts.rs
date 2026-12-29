@@ -1,5 +1,5 @@
 //! Phantom Thieves' faces, bundled ([fonts/README.md](fonts/README.md)): Besley Black, Jost* Heavy
-//! and Nunito Bold, built into Phantom and handed to Rune's text engine at startup ([`add_fonts`](crate::style::add_fonts)), never installed
+//! and Nunito Bold, built into the app, which hands them to Rune's text engine at startup, never installed
 //! on the system. Each name list asks for the bundled face first, then the system's, so a face
 //! that fails to load falls back to what's installed.
 

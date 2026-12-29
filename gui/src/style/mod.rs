@@ -16,13 +16,7 @@ pub mod saved;
 #[cfg(all(debug_assertions, not(test)))]
 pub mod standin;
 pub mod theme;
-// Phantom Thieves: the look, in the folder that's to be a crate of its own, and the app's adapter for it, which is
-// what the app calls `thieves`.
-#[path = "thieves_app.rs"]
 pub mod thieves;
-mod thieves_ghost;
-#[path = "thieves/mod.rs"]
-pub mod thieves_look;
 
 use std::fmt;
 use std::rc::Rc;

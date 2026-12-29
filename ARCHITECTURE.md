@@ -16,6 +16,7 @@ Words follow [GLOSSARY.md](GLOSSARY.md) and the glossary of the domain you touch
 flowchart TD
   gui["gui<br/><i>the app</i>"]
   kit["kit<br/><i>the shared UI parts</i>"]
+  thieves["thieves<br/><i>the Phantom Thieves style</i>"]
   cli["cli<br/><i>phantom</i>"]
   client["client<br/><i>what every client shares</i>"]
   service["service<br/><i>the background process</i>"]
@@ -29,6 +30,8 @@ flowchart TD
 
   gui --> client
   gui --> kit
+  gui --> thieves
+  thieves --> kit
   gui --> docktile
   cli --> client
   gui -. headless .-> lifecycle
@@ -49,7 +52,7 @@ flowchart TD
 ```
 
 An arrow means "imports". A dotted arrow is a dev-dependency (only tests use it) or, marked headless, an optional one: only `gui`'s feature `headless` (its fake service, demo scenes and headless runs; on by default, off in what users install) imports it. Every crate but
-`machine`, `kit`, `cases` and `docktile` imports `proto`, so those arrows aren't drawn (`scripts/check-crate-map.sh`, run by CI's Lint job, fails when this diagram and the Cargo.toml files disagree). Clients never import
+`machine`, `kit`, `thieves`, `cases` and `docktile` imports `proto`, so those arrows aren't drawn (`scripts/check-crate-map.sh`, run by CI's Lint job, fails when this diagram and the Cargo.toml files disagree). Clients never import
 `service`. Only `service` uses librqbit (our fork: [docs/research/librqbit.md](docs/research/librqbit.md)).
 
 | Crate | Owns | Read next |
@@ -64,6 +67,7 @@ An arrow means "imports". A dotted arrow is a dev-dependency (only tests use it)
 | `service` | The background process: the socket, its lifetime, the settings, keeping awake, and the engine, which runs the torrents on librqbit. | [service/ARCHITECTURE.md](service/ARCHITECTURE.md) |
 | `gui` | The app: windows, model, views, styles, themes, commands, Undo's list, and an in-memory fake service for tests and headless runs (feature `headless`, off in what users install). | [gui/ARCHITECTURE.md](gui/ARCHITECTURE.md) |
 | `kit` | The shared UI parts: buttons, lists, menus, dialogs and the rest, with what they do, and what a style is, which draws them, with the neutral basis (tokens, lengths, plain drawings) a whole style starts from. Nothing of Phantom's in it, so another app can use it. | [`kit/src/lib.rs`](kit/src/lib.rs) |
+| `thieves` | Persona 5: Phantom Thieves, a whole style: its blocks, fonts, palette, shapes and shader. It draws with `kit` and Rune alone, so another app can use it; `gui` puts Phantom's ghost into it. | [`thieves/src/lib.rs`](thieves/src/lib.rs) |
 | `docktile` | macOS only (empty elsewhere): the Dock tile plugin in the bundle's `Contents/PlugIns/`, which shows the App icon the user chose on a pinned tile while Phantom isn't running, the Dark or Light half by the system's Appearance, which it watches (#71); the keys the app keeps the pictures under. | [`docktile/src/lib.rs`](docktile/src/lib.rs) |
 | `cases` | Test-only: proptest's macros, with cases run side by side, for property tests that wait on an engine. | [`cases/src/lib.rs`](cases/src/lib.rs) |
 
@@ -110,7 +114,7 @@ rules, so the GUI's tests prove the engine's rules.
 ## Rules
 
 - What depends on the system (a `cfg` on `target_os`/`unix`/`windows`, `std::os::`, `libc::`) lives in a `platform` module (`client`, `gui`, `service`, `proto`), one per system behind a small interface; `scripts/check-platform-seam.sh` (CI's Lint job) fails on any outside one that isn't in its allowlist, each entry with its reason.
-- The shared UI parts (`kit`) know nothing of Phantom, and a style (`gui/src/style/<name>/`) draws with them and Rune alone, so that it can become a package another app uses, as `kit` is (#1552); `scripts/check-style-seam.sh` (CI's Lint job) fails on any use past that.
+- The shared UI parts (`kit`) know nothing of Phantom, and a style (`gui/src/style/<name>/`, or a crate of its own, `thieves`) draws with them and Rune alone, so that it can become a package another app uses, as `kit` is (#1552); `scripts/check-style-seam.sh` (CI's Lint job) fails on any use past that.
 - Each module gets the narrowest input it needs: a helper takes the table state, not the app.
 - Tests go through interfaces: GUI behaviour through `model` and the views against the fake
   service, the engine against a real session in a temp dir, the protocol end to end through
