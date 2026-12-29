@@ -120,7 +120,6 @@ fn chevron(ink: Color, up: bool) -> Shape {
 mod tests {
     use rune::{El, Env, Runtime, el};
 
-    use crate::style::{Look, ThemeHalf, thieves::THIEVES};
     use kit::{Locals, Ui};
 
     struct Window {
@@ -141,7 +140,7 @@ mod tests {
     /// and a screen reader still hears all of it.
     #[test]
     fn a_long_value_is_cut_inside_the_slab() {
-        let state = Window { ui: Look::build(&ThemeHalf::defaults(&THIEVES)).ui, locals: Locals::default() };
+        let state = Window { ui: Ui::of(crate::style::thieves::built()), locals: Locals::default() };
         let mut rt = Runtime::new(state, view, (400.0, 100.0), Env { system_dark: true, scale: 1.0 });
         rt.frame(0.0);
         let elements = rt.elements();

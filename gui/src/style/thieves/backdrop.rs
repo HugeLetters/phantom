@@ -329,7 +329,6 @@ mod tests {
     use rune::{Env, Runtime, el};
 
     use super::*;
-    use crate::style::{Look, ThemeHalf};
     use kit::Locals;
 
     const PLACES: [PanelPlace; 2] = [PanelPlace::Above, PanelPlace::Below];
@@ -492,7 +491,7 @@ mod tests {
             el().key("root").w_full().h_full().child(kept(&ui, "panel", draw))
         };
         let cuts = Rc::new(Cell::new(0));
-        let ui = Look::build(&ThemeHalf::defaults(&crate::style::thieves::THIEVES)).ui;
+        let ui = Ui::of(crate::style::thieves::built());
         let window = Window { ui, locals: Locals::default(), cuts: cuts.clone() };
         let mut rt = Runtime::new(window, view, (400.0, 300.0), Env { system_dark: true, scale: 1.0 });
         rt.frame(0.0);

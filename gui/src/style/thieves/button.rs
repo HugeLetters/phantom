@@ -738,8 +738,7 @@ mod tests {
 
     #[test]
     fn a_quiet_button_reads_on_the_styles_red() {
-        use crate::style::{Look, ThemeHalf, thieves::THIEVES};
-        let ui = Look::build(&ThemeHalf::defaults(&THIEVES)).ui;
+        let ui = Ui::of(crate::style::thieves::built());
         for muted in [false, true] {
             // Elsewhere hovering turns the letters red, as the zigzag is.
             let hovered = QuietColors::of(&ui, muted, 1.0, 0.0);
@@ -804,9 +803,8 @@ mod tests {
     /// Hovered, and pressed, every kind of button is painted otherwise on each frame, and the view isn't built for it.
     #[test]
     fn a_hovered_button_drifts_without_building_the_view() {
-        use crate::style::{Look, ThemeHalf, thieves::THIEVES};
         for kind in KINDS {
-            let ui = Look::build(&ThemeHalf::defaults(&THIEVES)).ui;
+            let ui = Ui::of(crate::style::thieves::built());
             let state = One { ui, locals: Locals::default(), kind };
             let mut rt = rune::Runtime::new(state, one, (200.0, 100.0), rune::Env { system_dark: true, scale: 2.0 });
             rt.poll = Some(|s, now, tx| s.locals.poll(now, tx));

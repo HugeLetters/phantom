@@ -254,30 +254,3 @@ pub fn icon(icon: Icon) -> &'static Drawing {
         Icon::Submenu | Icon::Folded => &CHEVRON_RIGHT,
     }
 }
-
-#[cfg(test)]
-mod tests {
-
-    use super::*;
-    use crate::style::ThemeHalf;
-    use crate::style::thieves::THIEVES;
-
-    /// The paths' numbers, x and y in turn.
-    fn numbers(drawing: &Drawing) -> Vec<f32> {
-        let paths = drawing.body.split(r#" d=""#).skip(1);
-        let d: String = paths.map(|path| path.split_once('"').expect("a path's end").0).collect();
-        d.split(['M', 'L', 'Z', ' ']).filter(|n| !n.is_empty()).map(|n| n.parse().expect("a number")).collect()
-    }
-
-    #[test]
-    fn every_icon_is_cut_out_inside_its_box() {
-        let (drawn, parents) = (ThemeHalf::defaults(&THIEVES).build().blocks, crate::style::Look::phantom(true).ui);
-        for &i in Icon::ALL {
-            let drawing = drawn.icon(i);
-            assert!(!std::ptr::eq(drawing, parents.icon(i)), "{i:?} is its parent's");
-            let at = numbers(drawing);
-            assert!(!at.is_empty() && at.len().is_multiple_of(2), "{i:?}");
-            assert!(at.iter().all(|v| (0.0..=drawing.view).contains(v)), "{i:?} leaves its box: {at:?}");
-        }
-    }
-}

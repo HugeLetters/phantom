@@ -56,7 +56,7 @@ pub fn star_lines() -> [[u8; 3]; 4] {
 /// The black shard where nothing runs the stars' shader. The tests run none, and see it as the stars' brightest
 /// line: what reads on that reads on the stars.
 pub fn bare_shard() -> Color {
-    if cfg!(test) { hex("#44403f") } else { black() }
+    if cfg!(any(test, feature = "harness")) { hex("#44403f") } else { black() }
 }
 pub fn cyan() -> Color {
     hex("#3fe0f0")

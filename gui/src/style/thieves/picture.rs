@@ -459,7 +459,7 @@ fn covered(poly: &[[f32; 2]], p: [f32; 2]) -> f32 {
     (sides.fold(f32::INFINITY, f32::min) * FINE + 0.5).clamp(0.0, 1.0)
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "harness"))]
 thread_local! {
     /// How many pictures were cut out.
     pub static CUTS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
@@ -467,7 +467,7 @@ thread_local! {
 
 /// `sources` cut to the card's window and turned with it, as an image in the card's box.
 fn cut_out(card: &Card, sources: &[Source], half: Option<bool>) -> El {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "harness"))]
     CUTS.with(|cuts| cuts.set(cuts.get() + 1));
     let window = half.map_or_else(|| card.window.clone(), |dark| card.half(&card.window, dark));
     let ends = |i: usize| window.iter().fold((f32::MAX, f32::MIN), |(lo, hi), p| (lo.min(p[i]), hi.max(p[i])));

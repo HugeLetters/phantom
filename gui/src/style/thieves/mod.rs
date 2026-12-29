@@ -16,7 +16,7 @@ mod column_grip;
 mod cut;
 mod divider;
 mod dropdown;
-pub(crate) mod field;
+pub mod field;
 mod float;
 pub mod fonts;
 mod ghost;
@@ -25,13 +25,13 @@ mod icon_button;
 mod icons;
 mod lettering;
 mod notice;
-pub(crate) mod page_cut;
-pub(crate) mod palette;
+pub mod page_cut;
+pub mod palette;
 mod paper;
 mod picker;
 mod picture;
 mod progress;
-mod shapes;
+pub mod shapes;
 mod slabs;
 mod speed;
 mod stars;
@@ -42,13 +42,13 @@ mod toggle;
 mod two_words;
 mod warning;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "harness"))]
 pub use button::idle;
-#[cfg(test)]
+#[cfg(any(test, feature = "harness"))]
 pub use picture::CUTS as PICTURES_CUT;
-#[cfg(test)]
+#[cfg(any(test, feature = "harness"))]
 pub use progress::{FINISH, SHUTTER};
-#[cfg(test)]
+#[cfg(any(test, feature = "harness"))]
 pub use shapes::{Leaned, inflate};
 
 use std::rc::Rc;
@@ -98,6 +98,15 @@ fn power_saving(value: Option<Value>) -> PowerSaving {
         Some(Value::Choice("never")) => PowerSaving::Never,
         _ => PowerSaving::OnBattery,
     }
+}
+
+/// Its look at its defaults, for its own tests, which have no app to hand it a parent.
+#[cfg(test)]
+fn built() -> Built {
+    fn none(_: bool) -> Built {
+        unreachable!("a whole style asked for its parent")
+    }
+    THIEVES.build(&Values::defaults(THIEVES.settings()), none)
 }
 
 pub struct Thieves;

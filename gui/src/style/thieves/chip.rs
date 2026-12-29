@@ -167,20 +167,28 @@ fn half_disc(color: Color, s: f32) -> Shape {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::style::ThemeHalf;
-    use crate::style::theme::{Appearance, Theme};
-    use crate::style::thieves::THIEVES;
-    use kit::{CHIP, CHIPS_APART};
+    use crate::style::thieves::built;
+    use kit::{CHIP, CHIPS_APART, Tokens};
+    use rune_kit::Palette;
 
-    fn picture(theme: &Theme, half: Option<Appearance>) -> HalfPicture {
+    /// A theme's two halves' colors, the Light one's first.
+    type Halves = [Palette; 2];
+    const LIGHT: usize = 0;
+    const DARK: usize = 1;
+
+    /// A theme that's light in Light and dark in Dark, and this look's, dark in both.
+    fn themes() -> [Halves; 2] {
+        [[false, true].map(|dark| Tokens::neutral(dark).kit.c), [(); 2].map(|_| built().tokens.c)]
+    }
+
+    fn picture(theme: &Halves, half: Option<usize>) -> HalfPicture {
         let glyph = match half {
             None => Icon::Both,
-            Some(Appearance::Light) => Icon::Light,
-            Some(Appearance::Dark) => Icon::Dark,
+            Some(LIGHT) => Icon::Light,
+            Some(_) => Icon::Dark,
         };
-        let halves = half.map_or(Appearance::BOTH.to_vec(), |h| vec![h]);
-        let colors = halves.iter().map(|h| theme.get(*h)).map(|h| h.build().tokens.c);
-        let (pages, texts) = colors.map(|c| (c.page, c.text_base)).unzip();
+        let colors = half.map_or(theme.iter().collect(), |h| vec![&theme[h]]);
+        let (pages, texts) = colors.into_iter().map(|c| (c.page, c.text_base)).unzip();
         HalfPicture { side: CHIP, glyph, of: PictureOf::Theme, pages, texts, accent: red() }
     }
 
@@ -191,11 +199,9 @@ mod tests {
 
     #[test]
     fn a_themes_chip_says_whether_each_half_is_light_or_dark() {
-        let fresh = Theme::fresh();
-        let thieves = ThemeHalf::defaults(&THIEVES);
-        let night = Theme { light: thieves.clone(), dark: thieves };
+        let [fresh, night] = themes();
         for (theme, light_half) in [(&fresh, true), (&night, false)] {
-            let [both, sun, moon] = [None, Some(Appearance::Light), Some(Appearance::Dark)].map(|h| Face::of(&picture(theme, h)));
+            let [both, sun, moon] = [None, Some(LIGHT), Some(DARK)].map(|h| Face::of(&picture(theme, h)));
             assert_eq!([light(both), light(sun), light(moon)], [light_half, light_half, false]);
             // ◐'s filled half is the Dark half's own page, unless that would be lost on the card.
             assert_eq!(both.half, light_half.then_some(moon.page));
@@ -207,10 +213,9 @@ mod tests {
 
     #[test]
     fn an_appearances_chip_is_light_for_light_and_dark_for_dark_whatever_the_theme() {
-        let thieves = ThemeHalf::defaults(&THIEVES);
-        let night = Theme { light: thieves.clone(), dark: thieves };
+        let [_, night] = themes();
         let face = |half| Face::of(&HalfPicture { of: PictureOf::Appearance, ..picture(&night, half) });
-        assert_eq!([None, Some(Appearance::Light), Some(Appearance::Dark)].map(|h| light(face(h))), [true, true, false]);
+        assert_eq!([None, Some(LIGHT), Some(DARK)].map(|h| light(face(h))), [true, true, false]);
     }
 
     /// Where `shape` crosses the height `y`, from and to.
@@ -235,7 +240,7 @@ mod tests {
     /// Edit… stands right after the ☾ of a theme's row: the look's gap, then the room round a button's slab.
     #[test]
     fn a_card_never_reaches_the_button_beside_it() {
-        let gap = ThemeHalf::defaults(&THIEVES).build().spacing.s3;
+        let gap = built().spacing.s3;
         let mut nearest = (f32::MAX, String::new());
         for i in 0..200 {
             let slab = inflate(&button::idle(&format!("preset-{i}-edit"), 60.0, 26.0).0, button::RIM);
