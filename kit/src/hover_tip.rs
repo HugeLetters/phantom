@@ -5,12 +5,12 @@
 //! look leaves the drawing to Rune.
 //!
 //! Rune says a tooltip's words as one text, its keys among them. One that lists keys is given here
-//! ([`Ui::help_lines`], [`Ui::help_keyed`]), which keeps what it lists by those words, for the look to draw the keys.
+//! ([`Ui::help_lines`], [`Ui::help_keyed`]), which keeps what it lists by those words: each key is then a text of its own
+//! ([`Role::Key`]).
 //! So is one whose signs are icons ([`Ui::tip_signs`]): the signs of any other stay letters, a person's names among them.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
 
 use rune::{El, col, row};
 
@@ -33,9 +33,6 @@ impl KeyLine {
     }
 }
 
-/// Draws the keys of one [`KeyLine`], pressed together, on the ground a tooltip is on: no taller than a line of its words
-/// and no wider than the keys as words, whose box Rune places.
-pub type DrawKeys = Rc<dyn Fn(&Ui, &[String]) -> El>;
 /// How far a line's keys are from its words.
 const KEYS_AFTER: f32 = 6.0;
 
@@ -88,7 +85,7 @@ impl Locals {
 
 impl Ui {
     /// `el` with a tooltip that lists what keys do, a line each. Rune draws the keys in boxes; a look that draws its own
-    /// tooltips, as its [`DrawKeys`] says. Screen readers hear every line, its keys after its words.
+    /// tooltips, its text block draws each as a [`Role::Key`]. Screen readers hear every line, its keys after its words.
     pub fn help_lines(&self, mut el: El, lines: Vec<KeyLine>) -> El {
         let mut read = Vec::new();
         for (i, line) in lines.iter().enumerate() {
@@ -99,7 +96,7 @@ impl Ui {
         el
     }
 
-    /// `el` with the tooltip `help`, a line of words that names a key. A look with a [`DrawKeys`] shows `line` for it.
+    /// `el` with the tooltip `help`, a line of words that names a key. A look that draws its own tooltips shows `line` for it.
     pub fn help_keyed(&self, el: El, help: String, line: KeyLine) -> El {
         self.locals.hover().keyed.borrow_mut().insert(help.clone(), vec![line]);
         el.help(help)
@@ -119,9 +116,10 @@ impl Ui {
             let face = self.text(Role::Text, words);
             return self.signed(words, face.font(), face.ink()).wrap();
         }
-        let Some((lines, draw)) = lines.zip(self.blocks.keys.as_ref()) else { return text(words) };
+        let Some(lines) = lines else { return text(words) };
         let line = |line: &KeyLine| {
-            let keys = draw(self, &line.keys).key("keys");
+            let keys = line.keys.iter().enumerate().map(|(i, key)| self.text(Role::Key, key).index(i).build());
+            let keys = row().key("keys").center_y().children(keys.collect::<Vec<_>>());
             row().gap(KEYS_AFTER).center_y().child(text(&line.does).min_w(0.0).shrink()).child(keys)
         };
         col().items_start().children(lines.iter().map(line).collect::<Vec<_>>())

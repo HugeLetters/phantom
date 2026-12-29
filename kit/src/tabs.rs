@@ -1,5 +1,5 @@
 //! The tab bar, a kit part's use ([design/ui-kit.md](../../design/ui-kit.md) §2, part 7,
-//! Segments: tabs), and what a style puts in the titlebar band's free room (a logo).
+//! Segments: tabs).
 //!
 //! The tab bar is headless in Phantom: the screen gives its tabs, the one shown and what a pick
 //! does; the [`TabsWiring`] carries the behaviour (each tab's key, role, name and press, Tab
@@ -16,17 +16,6 @@ use rune::{BoolHandler, El, Tx, TxHandler};
 use rune_kit::SegmentedControl;
 
 use super::{Ui, keyed};
-
-/// Which free room of the band, either side of the link field.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BandSide {
-    /// Between the field and what's at the band's left end: the traffic lights on the Mac; off it,
-    /// the window buttons or the ☰ (whichever sits at the left).
-    Left,
-    /// Between Add file… and what's at the band's right end: on the Mac, Resume; off it, the ☰ or
-    /// the window buttons (whichever sits at the right).
-    Right,
-}
 
 /// One tab: what it's found by and its label.
 pub struct Tab {
@@ -173,11 +162,5 @@ impl Ui {
         };
         let data = TabsData { key, label, tabs: &tabs, selected };
         (self.blocks.tab_bar)(self, &data, lead, &wiring)
-    }
-
-    /// What the look draws in the band's free room on `side` (a style's logo); the screen
-    /// keeps the room a place to drag the window by.
-    pub fn band(&self, side: BandSide) -> El {
-        (self.blocks.band)(self, side)
     }
 }

@@ -96,7 +96,6 @@ pub use status::{StatusData, StatusDot, Tone};
 pub use surface::Level;
 pub use surface::{Room, ScrimData, Surface, SurfaceData, SurfaceParts, SurfaceWiring};
 pub use table::{Cell, ColumnGrip, GripData, TABLE_ROOM, Table, TableColumn};
-pub use tabs::BandSide;
 pub use tabs::{Tab, TabsData, TabsWiring};
 pub use text::{Cut, Role, Text, TextSlot, shorten_middle, shorten_path, tip};
 pub use text::{Figures, Plain, TextData, TextSize};

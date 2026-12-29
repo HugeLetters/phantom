@@ -51,7 +51,7 @@ use super::lettering::MIXED;
 use super::palette::{black, cyan, destructive, destructive_hatch, grey, off_on_red, off_strike, paper, red, white};
 use super::shapes::{Leaned, Zigzag, activation_seed, clip_convex, cover, inflate, key_seed, living, loose, moved, noise, tilt};
 use kit::style::oklab::contrast;
-use kit::{ButtonData, ButtonWiring, Emphasis, Ground, Size, Spring, Ui};
+use kit::{ButtonData, ButtonWiring, Emphasis, Ground, Plain, Size, Spring, Ui};
 
 /// The springs of the spec's table: hover in with a slight overshoot, hover out, press, disabled.
 const HOVER_IN: Spring = Spring { omega: 17.0, zeta: 0.62 };
@@ -699,23 +699,53 @@ fn shortcut(hint: &str, keys: Keys, k: f32) -> El {
     chips(&parts, keys, k)
 }
 
-/// The keys a tooltip lists ([`kit::blocks::Blocks::keys`]): a hint's chips, as on a button's paper.
-pub(super) fn key_chips(_: &Ui, parts: &[String]) -> El {
-    chips(parts, Keys { chip: red(), ink: white() }, 1.25)
+/// A key a tooltip lists ([`kit::Role::Key`]) is a hint's chip as on a button's paper, this much larger.
+const TIP_KEY: f32 = 1.25;
+/// How far a chip's edges are from its letter, and from the chip before it.
+const CHIP_PAD: f32 = 2.5;
+const CHIP_GAP: f32 = 2.0;
+
+/// The face of the key at place `i` in its row: one of three, in turn. `s` scales it.
+fn chip_face(i: usize, s: f32) -> TextStyle {
+    const FACES: [(&str, f32, f32); 3] = [(fonts::SERIF, 11.5, 900.0), (fonts::GEOMETRIC, 10.5, 800.0), (fonts::ROUNDED, 11.0, 700.0)];
+    let (name, size, weight) = FACES[i % FACES.len()];
+    TextStyle::new(size * s, weight).family(Family::Named(name))
 }
 
-/// Each key on its own chip, in another of the three faces, turned a little either way.
+/// Each key on its own chip.
 fn chips(parts: &[String], keys: Keys, k: f32) -> El {
-    const FACES: [(&str, f32, f32); 3] = [(fonts::SERIF, 11.5, 900.0), (fonts::GEOMETRIC, 10.5, 800.0), (fonts::ROUNDED, 11.0, 700.0)];
-    let s = k * HINT;
-    let mut r = row().items_center().gap(2.0 * s);
+    let mut r = row().items_center().gap(CHIP_GAP * k * HINT);
     for (i, key) in parts.iter().enumerate() {
-        let (name, size, weight) = FACES[i % FACES.len()];
-        let t = text(key.clone()).font(TextStyle::new(size * s, weight).family(Family::Named(name))).color(keys.ink);
-        let turn = if i % 2 == 0 { -0.065 } else { 0.078 };
-        r = r.child(el().fill(keys.chip).px(2.5 * s).child(t).rotate(turn));
+        r = r.child(chip(i, key, keys, k));
     }
     r
+}
+
+/// The chip of the key at place `i`, turned a little either way. `k` scales it.
+fn chip(i: usize, key: &str, keys: Keys, k: f32) -> El {
+    let s = k * HINT;
+    let t = text(key.to_owned()).font(chip_face(i, s)).color(keys.ink);
+    let turn = if i.is_multiple_of(2) { -0.065 } else { 0.078 };
+    el().fill(keys.chip).px(CHIP_PAD * s).child(t).rotate(turn)
+}
+
+/// The face and ink of a tooltip's key.
+pub(super) fn key_plain(i: usize) -> Plain {
+    Plain { font: chip_face(i, TIP_KEY * HINT), ink: white() }
+}
+
+/// A tooltip's key at place `i`, a chip apart from the one before it.
+pub(super) fn key_chip(i: usize, key: &str) -> El {
+    let chip = chip(i, key, Keys { chip: red(), ink: white() }, TIP_KEY);
+    if i == 0 { chip } else { chip.ml(CHIP_GAP * TIP_KEY * HINT) }
+}
+
+/// How large [`key_chip`] is, with the room before it.
+pub(super) fn key_size(i: usize, key: &str) -> (f32, f32) {
+    let s = TIP_KEY * HINT;
+    let (w, h) = rune::text::measure(key, &[], key_plain(i).font, None);
+    let before = if i == 0 { 0.0 } else { CHIP_GAP * s };
+    (before + w + 2.0 * CHIP_PAD * s, h)
 }
 
 #[cfg(test)]
