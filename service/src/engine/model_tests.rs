@@ -5534,20 +5534,12 @@ impl Sut {
         (tick, gate)
     }
 
-    /// The drive watch tells the engine of the pack's destination, if it's due ([`Step::Told`]): that asks for a look
-    /// at most, whose result lands later, so no torrent is started or stopped by it (ADR 0017).
+    /// The drive watch tells the engine of the pack's destination, if it's due ([`Step::Told`]). That it starts nothing by
+    /// itself, the actor holds in every test (`Actor::away_as_told`).
     async fn tell_due(&self) {
         let Some((_, pack, unavailable)) = self.told.borrow_mut().take_if(|(at, ..)| *at == 0) else { return };
-        let of = |actor: &mut super::actor::Actor| {
-            // One whose Move goes on, which it asks both drives for itself, may start as any size check has it.
-            let still = |t: &super::actor::Torrent| t.record.phase.moving().is_none();
-            let torrents = actor.torrents.iter().filter(|(_, t)| still(t));
-            torrents.map(|(id, t)| (*id, (t.lifecycle.clone(), t.started))).collect::<BTreeMap<_, _>>()
-        };
-        let before = or_stuck(self.engine().inspect(of)).await;
         let folder = AbsolutePath::new(self.here(pack)).unwrap();
-        or_stuck(self.engine().tell(super::drive_watch::News { folder, unavailable: unavailable.clone() })).await;
-        assert_eq!(or_stuck(self.engine().inspect(of)).await, before, "news of a drive ({unavailable:?}) decided something itself");
+        or_stuck(self.engine().tell(super::drive_watch::News { folder, unavailable })).await;
     }
 
     /// Lands what a job came to, after [`Step::Ticked`]'s tick or [`Step::Told`]'s news if it's due; with none left, the

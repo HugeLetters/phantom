@@ -1118,8 +1118,10 @@ impl Actor {
             Message::DefaultFolder(folder, reply) => self.default_folder(folder, reply),
             Message::Drive(news) => {
                 #[cfg(test)]
-                self.hooks.news.push(news.clone());
+                let away = self.away_as_told(&news);
                 self.drive_news(news).await;
+                #[cfg(test)]
+                self.still_away(&away);
                 self.probes_reported += 1;
             }
             // Applied at the next poll.
