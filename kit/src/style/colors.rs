@@ -5,8 +5,6 @@
 use rune::Color;
 use rune_kit::Kit;
 
-use crate::Tone;
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct Colors {
     /// A hairline over the page, made opaque so it doesn't tint the fill under it (popovers, the
@@ -24,8 +22,6 @@ pub struct Colors {
     pub dialog_wash: Option<Color>,
     /// A dialog's edge, over the scrim on the card behind.
     pub dialog_edge: Color,
-    /// A notice count's oval, by tone.
-    pub count_fill: [Color; 5],
     /// A column grip while it's dragged or hovered, over a table header.
     pub grip_active: Color,
     /// A quiet tile's fill in a sheet.
@@ -61,7 +57,6 @@ impl Colors {
         let raised_edge = raised_edge_at(if k.dark { 0.6 } else { 0.4 });
         let behind = opaque_over(c.scrim, c.bg_base);
         let dialog_edge = if k.dark { k.alpha(c.text_base, 0.18) } else { k.alpha(c.std_border, 0.5) };
-        let count = |ink: Color, a: f32| k.alpha(ink, a);
         let row_hover = if k.dark { k.alpha(c.text_base, Self::DARK_ROW_HOVER) } else { c.hover };
         let row_pressed = if k.dark { k.alpha(c.text_base, Self::DARK_ROW_HOVER * c.pressed.a / c.hover.a.max(1e-3)) } else { c.pressed };
         Self {
@@ -72,13 +67,6 @@ impl Colors {
             dialog_fill: (!k.dark).then_some(c.layer_01),
             dialog_wash: k.dark.then(|| k.alpha(c.text_base, 0.06)),
             dialog_edge: opaque_over(dialog_edge, behind),
-            count_fill: [
-                count(c.text_base, 0.12),
-                count(c.text_muted, 0.18),
-                count(c.success.icon, 0.18),
-                count(c.warning.icon, 0.18),
-                count(c.danger.icon, 0.18),
-            ],
             grip_active: k.alpha(c.text_accent, 0.16),
             tile_fill: k.alpha(c.text_base, 0.04),
             row_hover,
@@ -88,17 +76,6 @@ impl Colors {
             field_sheen: (k.light(0.06), k.light(0.02)),
             menu_marks: None,
         }
-    }
-
-    /// A notice count's fill for `tone`.
-    pub fn count_fill(&self, tone: Tone) -> Color {
-        self.count_fill[match tone {
-            Tone::Normal => 0,
-            Tone::Muted => 1,
-            Tone::Good => 2,
-            Tone::Warning => 3,
-            Tone::Error => 4,
-        }]
     }
 }
 
@@ -153,15 +130,6 @@ mod tests {
             assert_eq!(t.dialog_wash, if dark { Some(k.alpha(c.text_base, 0.06)) } else { None });
             let dialog = if dark { k.alpha(c.text_base, 0.18) } else { k.alpha(c.std_border, 0.5) };
             assert_eq!(t.dialog_edge, opaque_over(dialog, opaque_over(c.scrim, c.bg_base)));
-            for (tone, ink) in [
-                (Tone::Normal, c.text_base),
-                (Tone::Muted, c.text_muted),
-                (Tone::Good, c.success.icon),
-                (Tone::Warning, c.warning.icon),
-                (Tone::Error, c.danger.icon),
-            ] {
-                assert_eq!(t.count_fill(tone), k.alpha(ink, if tone == Tone::Normal { 0.12 } else { 0.18 }));
-            }
             assert_eq!(t.grip_active, k.alpha(c.text_accent, 0.16));
             assert_eq!(t.tile_fill, k.alpha(c.text_base, 0.04));
             assert!(t.tile_hover.a > t.tile_fill.a && t.tile_hover.a > t.row_hover.a, "a hovered tile reads over a plain one");

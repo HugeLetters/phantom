@@ -72,6 +72,8 @@ struct Window {
     default: bool,
     /// Its press turns it off, as Add's does, taking the link from the field.
     off_once_pressed: bool,
+    /// The button is in a label, words at its left.
+    labelled: bool,
 }
 
 fn slot(place: Place) -> crate::ui::blocks::Button {
@@ -198,7 +200,13 @@ fn view(s: &Window, _: &mut rune::Cx<Window>) -> El {
     if s.shown {
         let button = ui.button("b", "Go").on_press(|s: &mut Window| s.presses += 1);
         let button = button.disabled(s.disabled || (s.off_once_pressed && s.presses > 0));
-        let button = if s.default { button.default_button() } else { button }.build();
+        let button = if s.default { button.default_button() } else { button };
+        let button = if s.labelled {
+            let words = el().w(DECOR).child(rune::text("Words"));
+            button.build_in_label(|button| rune::row().center_y().child(words).child(button))
+        } else {
+            button.build()
+        };
         root = root.child(button.absolute(AT.0 - DECOR, AT.1));
     }
     if let Some(target) = s.target {
@@ -228,6 +236,7 @@ fn window(place: Place) -> Runtime<Window> {
         disabled: false,
         default: false,
         off_once_pressed: false,
+        labelled: false,
     };
     let mut rt = Runtime::new(state, view, (400.0, 200.0), Env { system_dark: true, scale: 1.0 });
     rt.poll = Some(poll);
@@ -283,6 +292,50 @@ fn on_an_inner_part_the_wiring_leaves_what_overflows_it_to_the_pointer_beneath()
     assert_eq!(rt.state.presses, 1, "the slab does");
     let keyed = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("b")).expect("its key").rect;
     assert_eq!((keyed[0], keyed[2]), (AT.0, SLAB.0), "the key is the slab's");
+}
+
+/// The words at the left of the button in a label, and the button's own slab.
+const WORDS_AT: (f32, f32) = (AT.0 - DECOR + 10.0, SLAB_AT.1);
+const LABELLED_AT: (f32, f32) = (AT.0 + DECOR + 10.0, SLAB_AT.1);
+
+/// In a label the words are the button too, wherever its slot puts the wiring: pointing at them hovers it, and so all the way
+/// across to its own part; a press on them holds it pressed, presses it once and leaves the focus on it. It's one Tab stop, and
+/// a screen reader finds one control, which says the words and its label.
+#[test]
+fn in_a_label_the_words_hover_and_press_the_button() {
+    for place in [Place::Default, Place::Inner, Place::Reach] {
+        let mut rt = window(place);
+        rt.state.labelled = true;
+        rt.frame(FRAME);
+        rt.frame(FRAME);
+        assert!(!last_seen().hovered);
+        rt.pointer_move(WORDS_AT.0, WORDS_AT.1);
+        rt.frame(FRAME);
+        rt.frame(FRAME);
+        let from = SEEN.with(|s| s.borrow().len());
+        for x in (WORDS_AT.0 as i32..=LABELLED_AT.0 as i32).step_by(3) {
+            rt.pointer_move(x as f32, WORDS_AT.1);
+            rt.frame(FRAME);
+        }
+        assert!(SEEN.with(|s| s.borrow()[from..].iter().all(|f| f.hovered)) && last_seen().hovered, "hovered from the words to it");
+        rt.pointer_move(WORDS_AT.0, WORDS_AT.1);
+        rt.pointer_down(WORDS_AT.0, WORDS_AT.1);
+        assert!(steady(&mut rt, 10, |f| f.pressed), "a press on the words shows on it");
+        rt.pointer_up(WORDS_AT.0, WORDS_AT.1);
+        rt.frame(FRAME);
+        assert_eq!(rt.state.presses, 1);
+        click(&mut rt, LABELLED_AT.0, LABELLED_AT.1);
+        assert_eq!(rt.state.presses, 2, "and one on it is one press");
+        let focusable = rt.elements().into_iter().filter(|e| e.focused).map(|e| e.test_id).collect::<Vec<_>>();
+        assert_eq!(focusable, [Some(WIRED.to_owned())]);
+
+        let tree = rt.accessibility_tree();
+        let role = |role: &str| tree.nodes.iter().filter(|(_, n)| format!("{:?}", n.role()) == role).count();
+        assert_eq!(role("Button"), 1);
+        let said: Vec<_> =
+            tree.nodes.iter().filter_map(|(_, n)| n.label().or(n.value())).filter(|said| ["Words", "Go"].contains(said)).collect();
+        assert_eq!(said, ["Words", "Go"]);
+    }
 }
 
 #[test]

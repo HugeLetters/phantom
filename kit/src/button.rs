@@ -12,7 +12,7 @@ use std::rc::Rc;
 use rune::{El, Tx, TxHandler};
 
 use super::wiring::{ButtonWiring, Flags, Handler, OnPart, Parts, Press, Tracked, handler};
-use super::{HalfPicture, Icon, Ui};
+use super::{HalfPicture, Icon, Tone, Ui};
 
 pub struct Button<'a> {
     ui: &'a Ui,
@@ -20,6 +20,7 @@ pub struct Button<'a> {
     label: String,
     kind: Kind,
     small: bool,
+    tiny: bool,
     inline: bool,
     press: Option<TxHandler>,
     /// The same press as written, for a kit component ([`super::ButtonWiring::on_press`]).
@@ -45,6 +46,8 @@ pub struct Button<'a> {
     in_row: bool,
     on_part: Option<OnPart>,
     opens: Option<bool>,
+    tone: Option<ButtonTone>,
+    more: bool,
     drawn_by: Option<DrawnBy>,
 }
 
@@ -77,12 +80,31 @@ pub enum Emphasis {
     Destructive,
 }
 
+/// What a button is about, once that needs a look: the count of what went wrong.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ButtonTone {
+    Warning,
+    Error,
+}
+
+impl From<ButtonTone> for Tone {
+    fn from(tone: ButtonTone) -> Tone {
+        match tone {
+            ButtonTone::Warning => Tone::Warning,
+            ButtonTone::Error => Tone::Error,
+        }
+    }
+}
+
 /// How big a button is: the kit Button's size.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Size {
     Regular,
     /// As AppKit's small controls: inside a notice, a popover or the status bar.
     Small,
+    /// The smallest, lower than the line of words it stands by: a count, say. Its tone alone says how it stands out,
+    /// whatever its emphasis, and it has room for its label and ›.
+    Tiny,
     /// A table row's own button (its Pause or Resume): a little under the row's height. It's no Tab stop, as the row has
     /// the keys, and has a little room round it: the kit sees to both. What the slot returns is this wide and high.
     InRow([f32; 2]),
@@ -115,6 +137,10 @@ pub struct ButtonData<'a> {
     pub flags: Flags,
     /// It opens a list (a dropdown, its `label` the value shown), and whether that's open.
     pub opens: Option<bool>,
+    /// Its colors say so. A quiet button has none.
+    pub tone: Option<ButtonTone>,
+    /// There's more behind it: › ([`Icon::Into`]) after the label, or alone.
+    pub more: bool,
 }
 
 /// How big a table row's own button is, and the room round it: compact, so a row keeps its height.
@@ -129,6 +155,7 @@ impl Ui {
             label: label.to_owned(),
             kind: Kind::Plain,
             small: false,
+            tiny: false,
             inline: false,
             press: None,
             kit_press: None,
@@ -148,6 +175,8 @@ impl Ui {
             in_row: false,
             on_part: None,
             opens: None,
+            tone: None,
+            more: false,
             drawn_by: None,
         }
     }
@@ -284,6 +313,12 @@ impl Button<'_> {
         self
     }
 
+    /// The smallest, for a count beside a line of words ([`Size::Tiny`]).
+    pub fn tiny(mut self) -> Self {
+        self.tiny = true;
+        self
+    }
+
     /// A press in a line of small text ([`Size::Inline`]).
     pub fn inline(mut self) -> Self {
         self.inline = true;
@@ -308,15 +343,45 @@ impl Button<'_> {
         self
     }
 
+    /// What it's about, once that needs a look ([`ButtonData::tone`]).
+    pub fn tone(mut self, tone: Option<ButtonTone>) -> Self {
+        self.tone = tone;
+        self
+    }
+
+    /// There's more behind it, a popover say: › after its label ([`ButtonData::more`]).
+    pub fn more(mut self) -> Self {
+        self.more = true;
+        self
+    }
+
+    /// How wide it is as the look's style draws it, where nothing holds it narrower.
+    pub fn width(self) -> f32 {
+        super::sheet::natural_width(&self.build())
+    }
+
     /// The button as the look's style draws it, with Phantom's behaviour attached: to the part
     /// the slot picked, or to all it drew.
     pub fn build(self) -> El {
+        self.placed(None)
+    }
+
+    /// [`Self::build`] inside `label`, which puts words round it, as an HTML `<label>` does: all of that is the
+    /// button. Pointing at the words hovers it, a press on them presses it, it's one Tab stop, and a screen reader
+    /// reads the words and its own label as one. The style draws the button as it draws any, and isn't told: it lights
+    /// for the words where the style draws its hover from [`ButtonData::flags`], as every style does a tiny one's.
+    pub fn build_in_label(self, label: impl FnOnce(El) -> El) -> El {
+        self.placed(Some(Box::new(label)))
+    }
+
+    fn placed(self, label: Option<Box<dyn FnOnce(El) -> El + '_>>) -> El {
         let ui = self.ui;
-        let size = match (self.inline, self.in_row, self.small) {
-            (true, ..) => Size::Inline,
-            (false, true, _) => Size::InRow(IN_ROW),
-            (false, false, true) => Size::Small,
-            (false, false, false) => Size::Regular,
+        let size = match () {
+            () if self.inline => Size::Inline,
+            () if self.in_row => Size::InRow(IN_ROW),
+            () if self.tiny => Size::Tiny,
+            () if self.small => Size::Small,
+            () => Size::Regular,
         };
         let parts = Parts {
             key: self.key.clone(),
@@ -331,7 +396,8 @@ impl Button<'_> {
             on_part: self.on_part,
         };
         let press = Press::new(self.kit_press, self.opens.map(|open| (open, self.label.clone())));
-        let wiring = ButtonWiring::new(press, parts, ui.local::<Tracked>(&self.key), ui.locals.clone());
+        let mut wiring = ButtonWiring::new(press, parts, ui.local::<Tracked>(&self.key), ui.locals.clone());
+        wiring.labelled = label.is_some();
         let data = ButtonData {
             key: &self.key,
             label: &self.label,
@@ -351,6 +417,8 @@ impl Button<'_> {
             hint: self.hint.as_deref(),
             flags: wiring.flags(),
             opens: self.opens,
+            tone: self.tone,
+            more: self.more,
         };
         #[cfg(feature = "harness")]
         super::wiring::BUILT.with(|b| b.borrow_mut().push((self.key.clone(), data.flags)));
@@ -364,6 +432,10 @@ impl Button<'_> {
             self.key
         );
         let button = if wiring.claimed() { drawn } else { wiring.attach(drawn) };
+        let button = match label {
+            Some(label) => wiring.attach_label(label(button)),
+            None => button,
+        };
         if size == Size::InRow(IN_ROW) { button.mx(IN_ROW_ROOM).my(IN_ROW_ROOM) } else { button }
     }
 }

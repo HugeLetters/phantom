@@ -1,5 +1,5 @@
 //! Phantom's button: rune-kit's, its focus ring 2.5 points out ([`ringed`]). A dropdown is rune-kit's `Select` trigger, and
-//! one whose content is a picture is [`super::chip`]'s.
+//! one whose content is a picture is [`super::chip`]'s. A tiny one is a pill of its own ([`pill`]).
 
 use rune::{El, el, icon, row, text};
 use rune_kit::{ButtonVariant, IconButton, IconButtonVariant, Kit, Select, State};
@@ -10,6 +10,12 @@ use kit::{ButtonData, ButtonWiring, Emphasis, Icon, Size, Ui, marked};
 
 /// How opaque a table row's button is while it's off.
 const DISABLED: f32 = 0.5;
+
+/// How strong a toned button's fill is, in its tone's color.
+const TINT: f32 = 0.18;
+
+/// A tiny button's height.
+const PILL: f32 = 16.0;
 
 /// It leaves the wiring to be attached to all of it, but for a dropdown's.
 pub fn button(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
@@ -32,6 +38,9 @@ pub fn button(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
     if let Some(icon) = b.icon.filter(|_| b.label.is_empty()) {
         return icon_only(ui, b, icon);
     }
+    if b.size == Size::Tiny {
+        return pill(ui, b);
+    }
     let disabled = b.flags.disabled;
     let mut inner = rune_kit::Button::new(b.label).disabled(disabled);
     if matches!(b.emphasis, Emphasis::Quiet { .. }) {
@@ -42,6 +51,17 @@ pub fn button(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
     }
     if b.emphasis == Emphasis::Primary && !disabled {
         inner = inner.variant(ButtonVariant::Contrast);
+    }
+    if let Some(tone) = b.tone {
+        let ink = ui.tone_color(tone.into());
+        inner = inner.skin_with(move |skin| skin.fill(ink.alpha(TINT)).ink(ink).icon(ink));
+    }
+    if b.more {
+        let (label, ui) = (b.label.to_owned(), ui.clone());
+        inner = inner.label_with(move |font, ink| {
+            let label = (!label.is_empty()).then(|| text(label).key("label").font(font).color(ink));
+            row().gap(ui.spacing().s2).center_y().children(label).child(ui.mark_of(Icon::Into, font, ink).key("more"))
+        });
     }
     if let Some(hint) = b.hint {
         let (label, hint) = (b.label.to_owned(), hint.to_owned());
@@ -62,6 +82,27 @@ pub fn button(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
     }
     let built = ringed(inner.build(k), k);
     if b.fill { built.w_full() } else { built }
+}
+
+/// A tiny button: a pill, tinted by its tone, which deepens under the pointer and more while it's held. Its tint is drawn
+/// from its flags, as the pointer may be on the words that label it, where Rune doesn't light it.
+fn pill(ui: &Ui, b: &ButtonData) -> El {
+    let k = ui.tokens();
+    let (ink, rest) = b.tone.map_or((k.c.text_base, 0.12), |tone| (ui.tone_color(tone.into()), TINT));
+    let deeper = match (b.flags.hovered, b.flags.pressed) {
+        _ if b.flags.disabled => 0.0,
+        (true, true) => 0.16,
+        (true, false) => 0.08,
+        _ => 0.0,
+    };
+    let font = k.ty.text_xsmall_medium.features("'tnum' 1");
+    // The wiring says the label to a screen reader.
+    let label = (!b.label.is_empty()).then(|| text(b.label.to_owned()).key("label").font(font).color(ink).a11y_hidden());
+    let more = b.more.then(|| ui.mark_of(Icon::Into, font, ink).key("more"));
+    let pill = row().h(PILL).min_w(26.0).px(9.0).gap(ui.spacing().s2).center().radius(PILL / 2.0).fill(ink.alpha(rest + deeper));
+    let pill = pill.focus_ring(2.0, 2.0, k.c.border_focus).children(label).children(more);
+    let pill = if b.fill { pill.w_full() } else { pill };
+    if b.flags.disabled { pill.opacity(DISABLED) } else { pill }
 }
 
 /// A dropdown: rune-kit's `Select` trigger, which draws its own hover, press and
@@ -87,7 +128,7 @@ fn icon_only(ui: &Ui, b: &ButtonData, glyph: Icon) -> El {
     }
     let k = ui.tokens();
     let (variant, size) = match b.size {
-        Size::Small => (IconButtonVariant::GhostMuted, rune_kit::ControlSize::Small),
+        Size::Small | Size::Tiny => (IconButtonVariant::GhostMuted, rune_kit::ControlSize::Small),
         _ => (IconButtonVariant::Ghost, rune_kit::ControlSize::Regular),
     };
     // Rune lights a muted button's icon under the pointer, toward `icon_base`; these stay muted.

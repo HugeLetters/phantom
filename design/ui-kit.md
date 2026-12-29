@@ -54,8 +54,7 @@ Phantom's drawing is the file of the part's name in `style/phantom/` (a text fie
 | Info lines, paths | `kit/src/text.rs` (Detail, Value); `views/paths.rs` `path` | |
 | Empty list, unavailable | `kit/src/empty.rs` `empty_state`, `unavailable_state` | |
 | Status bar | `views/status_bar.rs`: `mark` slot, Text (Name, Value) | |
-| Newest notice's line | `kit/src/notice.rs` `notice_button`; a look's own: slot `Blocks::notice`, its wiring a button's | Phantom: drawn by hand, `k.interactive`; holds the count pill and › |
-| Count pill | `kit/src/notice.rs` `notice_pill` | Phantom: `count_fill` per tone. Phantom Thieves: a plate drawn as its buttons' slab |
+| Newest notice | `views/status_bar.rs` `notices`: `notice_mark`, a sentence and a button, the words its label (`Button::build_in_label`) | the button: `.tiny().tone(…).more()`, the count its label. Phantom: a pill. Phantom Thieves: a plate |
 | Notices popover | `kit/src/notice.rs` `notice_panel`: raised, tail, scrolls | |
 | Notice mark, line, list | `kit/src/notice.rs` `notice_mark`; `views/notices.rs` `title`, `listing` | |
 | ×, ‹, › | `ui.button` with an icon, muted, small (`views/status_bar.rs`) | Phantom: rune-kit `IconButton` |
@@ -127,12 +126,12 @@ reads the variant.
 | 1 | **Ground** | window: main, settings · panel: list, details · status bar · card · row: a card's, under a head (first, last) · list header | — | both windows' backgrounds, under the band too · panel: the list, the details pane · status bar · card, row: Settings' · list header: under both lists' column titles | `backdrop` ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-backdrop)); where Settings' page ends under its tabs: `page_cut` ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-page-cut)) |
 | 2 | **Surface** | level: float, modal, tip · tail: none, anchored (how far in) · size: small, regular, wide | opening, open, closing | float: menus, notices popover, dropdown lists · modal (over the window's one scrim): dialogs, sheets, palette · tip: help, explained and refusal tooltips | `surface`: dialogs and sheets ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-surface)); what floats is a `backdrop` (`Backing::Float`): the notices, the color picker, the menus, Phantom's own tooltips and refusals |
 | 3 | **Highlight** | shape: row, item, tab, segment · several (the list selects several) · in a grid, or its place for one more · lit by the focus | hovered, selected, focused (the cursor), in use, off (no pressed: a highlight shows no press) | row: torrent list, files list, folder browser, App icon list · item: menus, palette, dropdown lists · tab: details tabs, settings tabs · segment: segmented choices | #1320 `highlight` ([mapping](#highlight-mapped-1320)) |
-| 4 | **Button** | emphasis: primary, secondary, quiet, destructive · content: label, icon, picture (with its chip's side) · size: regular, small, in-row (its box; no Tab stop), inline (text in a line; no Tab stop) · width: fit, fill · hint (a key) · default | hovered, pressed, focused, off (with why), selected (a picture in use) | Add, Add file…, dialogs' and sheets' buttons, notice actions, Undo, Join/Split, ☰, ×, ‹, ›, the row toggle, the newest notice's line, section titles that fold, look chips, icon chips, color swatches (drawn by the Picture) | #1304 `button` |
+| 4 | **Button** | emphasis: primary, secondary, quiet, destructive · content: label, icon, picture (with its chip's side) · size: regular, small, tiny (a count), in-row (its box; no Tab stop), inline (text in a line; no Tab stop) · width: fit, fill · hint (a key) · tone: none, warning, error · more behind it (›) · default · in a label: words beside it that hover and press it, which its slot isn't told | hovered, pressed, focused, off (with why), selected (a picture in use) | Add, Add file…, dialogs' and sheets' buttons, notice actions, Undo, Join/Split, ☰, ×, ‹, ›, the row toggle, the newest notice's count and ›, section titles that fold, look chips, icon chips, color swatches (drawn by the Picture) | #1304 `button` |
 | 5 | **Field** | frame: boxed, in place, bare · width · type: body, heading | focused, refused, empty (placeholder), off | link field, Rename in place (name), Rename… in a clash, New Folder, Move's name, palette search, settings' text and port fields, hex field, Save as… | #1321 `field` |
 | 6 | **Toggle** | kind: switch, checkbox | on, hovered, pressed, focused, off | settings' switches, sheet switches, clash's checkbox | #1322 `toggle` |
 | 7 | **Segments** | use: tabs, choice · fit: fit, fill | (per segment, through Highlight) focused | details tabs, settings tabs, segmented choices, Hex/OKLCH | `segments`, headless ([mapping](#segments-mapped-1320-1552)) |
 | 8 | **Progress bar** | doing: running, moving, checking, sharing, queued, waiting, paused, done, unknown, failed · value: a fraction, no telling, nothing to measure yet | changing status (by its word) | torrent list, files list, details | `progress_bar` |
-| 9 | **Mark** | shape: dot, glyph (✓ ⚠ ⛔ ⓘ), count · tone · size | hovered (says why) | status dot, notice marks, ⚠ in the list, a refusal's error icon, setting notes, the notices' count | `mark`: the status dot, ⚠ after a status or before a line, and notice marks, from its shape, tone and whether it's live |
+| 9 | **Mark** | shape: dot, glyph (✓ ⚠ ⛔ ⓘ) · tone · size | hovered (says why) | status dot, notice marks, ⚠ in the list, a refusal's error icon, setting notes | `mark`: the status dot, ⚠ after a status or before a line, and notice marks, from its shape, tone and whether it's live |
 | 10 | **Rule** | kind: hairline, grip · on: ground, card, float | grip: hovered, dragging | tab bar's rule, card hairlines, popover and palette rules, a menu's separators, the divider, column grips | the divider: `divider` ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-divider)); column grips: `column_grip`; a menu's separators: `backdrop` (`Backing::Rule`); the line that cuts what scrolls: `backdrop` (`Backing::Cut`) |
 | 11 | **Bar** | place: band (top), status bar (bottom), sheet header · side (free room) | — | toolbar band, status bar, settings' tab band | — |
 | 12 | **Focus mark** | shape: the control's box, or a shape the slot hands it | focused | every control that takes Tab: buttons, fields, toggles, segments, chips, rows' cursor where a list selects several | — (focus is each slot's in ADR 0016) |
@@ -233,7 +232,7 @@ These are built from kit parts and need no slot of their own:
 | Dialog | Surface (modal) + Text (title) + Button (× quiet icon; the choices) |
 | Folder browser | Dialog + Highlight (row) + Field |
 | Notices popover | Surface (float, anchored tail) + Mark + Text + Button |
-| Newest notice in the status bar | Button (quiet, label is the line) + Mark (count) |
+| Newest notice in the status bar | Mark + Text + Button (tiny, toned, more behind it), all in its label |
 | Tooltip, note, refusal | Surface (tip) + Text + Mark (refusal: error) |
 | Setting row | Text (text, detail) + a control + Mark for its note |
 | Path | Text (detail) + Icons (folder, drive) |
@@ -250,12 +249,12 @@ screen reader with `accessible`; its emphasis says how strong it rests. A sign a
 ### Merged by variant
 
 - **Buttons:** primary, secondary, text (`ghost`, `borderless`, `muted`), small, icon (☰, ×, ‹, ›),
-  the row toggle, the notice line and the chips are one Button: emphasis, content, size.
+  the row toggle, the notices' count and the chips are one Button: emphasis, content, size.
 - **Surfaces:** menu, notices popover, dropdown list, dialog, sheet, palette and tooltip are one Surface: level, tail, size. The scrim under modal
   surfaces is the window's, one for all of them ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-layer-of-modals)).
 - **Highlights:** list row, file row, folder row, App icon row, menu item, palette row, dropdown
   item, tab and segment are one Highlight: its shape.
-- **Marks:** status dot, ✓ ⚠ ⛔ ⓘ, the refusal's icon and the count pill are one Mark: shape and tone.
+- **Marks:** status dot, ✓ ⚠ ⛔ ⓘ and the refusal's icon are one Mark: shape and tone.
 - **Fields:** link, rename in place, port, hex, New Folder, search are one Field: frame and width.
 - **Tabs and segmented controls** are one Segments part: use (tabs or a choice). Settings' tabs are
   already a segmented control.
@@ -304,7 +303,7 @@ swatch (`kit/src/color_picker.rs:105`).
 | Ring | Where |
 |---|---|
 | 2 pt, 2.5 out | buttons, glyph buttons (`kit/src/lib.rs` `ringed`) |
-| 2 pt, 2 out | the notice line (`kit/src/notice.rs:47`), + Add image… |
+| 2 pt, 2 out | + Add image… |
 | 2 pt, 1 out | segments, chips, swatches, sliders, section titles, App icon rows |
 | 1 pt inside the edge | text fields (`kit/src/text_field.rs:114`) |
 | an accent line under the text | a field in a row (`kit/src/text_field.rs` `in_row`) |
@@ -321,8 +320,7 @@ swatch (`kit/src/color_picker.rs:105`).
 - **Two ×:** a dialog's is its Surface's: in Phantom a rune-kit `IconButton` with `k.glyph.close`, regular
   size, in Phantom Thieves the rim's white corner; the notices'
   is the Button with `Icon::Close`, small. A style's `Icon::Close` never reaches the dialog.
-- **Buttons drawn by hand** with their own hover and press: the notice line (`k.interactive`),
-  tiles (`hover`, `pressed_over_hover`), App icon rows (`tile_hover`). Phantom's in-row Button
+- **Buttons drawn by hand** with their own hover and press: tiles (`hover`, `pressed_over_hover`), App icon rows (`tile_hover`). Phantom's in-row Button
   has a fourth recipe (`c.hover`, `c.pressed`).
 
 ### Surfaces
@@ -363,7 +361,7 @@ The [Text part](#text-what-it-is-not-how-it-looks)'s eight kinds cover what scre
 | The theme editor's group headers ("Text", "Surfaces") | medium and muted: no kind looks so |
 | A refusal under a theme editor's row | the danger foreground ink; the part's error tone is the danger icon's |
 | A [`Sentence`](../gui/src/views/sentences.rs): notices' lines, the unavailable list's hint, an unreachable path's line | the names and paths in it are cut apart |
-| The notices' count | a Mark |
+| The notices' count | a Button's label |
 | The title Phantom Thieves' own Surface draws | the style's own |
 
 A shortcut's face differs by part: `small_medium` dimmed in menus, `small_medium` in `text_faint` in the
@@ -535,7 +533,7 @@ dialog and popover renders draw Cancel and Show in Files as full slabs.
 Decided (the user, 2026-12-27, [#1552](https://github.com/HugeLetters/phantom/issues/1552)): the kit
 is a package of its own, the workspace's crate [`kit`](../kit/src/lib.rs), and Phantom Thieves is another, `thieves`, on
 top, so that an app other than Phantom can use them. So the kit must not know Phantom: none of its crates, screens, paths or sentences, and no
-style's name. What it needs, Phantom hands in as plain data: a tooltip's words short and whole (`Said`), a notice's line as
+style's name. What it needs, Phantom hands in as plain data: a tooltip's words short and whole (`Said`), a button's words as
 an element, and, as a window is set up, how to tell whether the app is in front and how the system is powered
 (`Locals::follow_front`, `follow_power`). A style draws with the kit and Rune alone; what a style is, is the kit's
 too (`kit::style`). What only Phantom asks of one (its App icon, a screen laid out anew) isn't: it's

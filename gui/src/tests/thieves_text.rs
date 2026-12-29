@@ -489,9 +489,8 @@ fn phantoms<S: 'static>(rt: &mut Runtime<S>) -> Vec<String> {
     let k = ui.tokens();
     let greys = [k.c.text_weak, k.c.text_muted, k.c.text_faint];
     let elements = rt.elements();
-    let shown = elements.iter().filter(|e| !e.exiting && e.text.as_deref().is_some_and(|t| !t.trim().is_empty()));
-    // The status bar's count, which has no look of the style yet.
-    let shown = shown.filter(|e| e.key.as_deref() != Some("notice-count-text"));
+    // What's only read out has no style.
+    let shown = elements.iter().filter(|e| !e.exiting && e.text_style.is_some() && e.text.as_deref().is_some_and(|t| !t.trim().is_empty()));
     let own = |e: &&rune::ElementInfo| {
         let style = e.text_style.as_ref().expect("a text's style");
         // Rune names the face of a text's first letter. A Mac key's sign is Inter's whatever it's set in, as the style's

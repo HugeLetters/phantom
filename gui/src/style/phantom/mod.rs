@@ -135,7 +135,6 @@ impl Style for Phantom {
                 page_cut: None,
                 picture: Rc::new(picture::picture),
                 picker: Rc::new(picker::picker),
-                notice: None,
             },
             motion: Motion::chosen(settings.get(MOTION)),
             // It has nothing that never stops.

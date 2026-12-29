@@ -125,7 +125,7 @@ impl Ui {
     /// How wide [`Ui::dropdown`]'s button is showing the longest of `options` whole: the
     /// button the look's style draws for each, measured.
     pub fn dropdown_width(&self, options: &[&str]) -> f32 {
-        let width = |value: &&str| natural_width(&self.button("dropdown-width", value).opens(false).build());
+        let width = |value: &&str| self.button("dropdown-width", value).opens(false).width();
         options.iter().map(width).fold(0.0, f32::max).ceil()
     }
 

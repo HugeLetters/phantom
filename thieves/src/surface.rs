@@ -20,7 +20,7 @@ use super::shapes::{cover, inflate, moved, noise, turned};
 use super::slabs::{Content, Quad, ROOM, Recipe, slabs};
 use super::{button, fonts};
 use kit::wiring::Flags;
-use kit::{Room, ScrimData, Spring, Surface, SurfaceData, SurfaceParts, SurfaceWiring, Tokens, Tone, Ui};
+use kit::{Room, ScrimData, Spring, Surface, SurfaceData, SurfaceParts, SurfaceWiring, Tokens, Ui};
 
 /// The block, whole.
 pub fn block(pal: Palette) -> Surface {
@@ -32,12 +32,10 @@ pub fn block(pal: Palette) -> Surface {
     }
 }
 
-/// `t` with every warning in the style's one yellow (its text, its sign, and a count of notices), and the error's sign in the
-/// primary.
+/// `t` with every warning in the style's one yellow (its text and its sign), and the error's sign in the primary.
 pub fn signed(pal: Palette, mut t: Tokens) -> Tokens {
     (t.kit.c.warning.icon, t.kit.c.warning.fg) = (pal.yellow, pal.yellow);
     t.kit.c.danger.icon = pal.wrong;
-    t.colors.count_fill[Tone::Warning as usize] = pal.yellow.alpha(0.18);
     t
 }
 

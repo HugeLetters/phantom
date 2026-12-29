@@ -58,10 +58,6 @@ pub struct Spacing {
     /// The palette row's icon, and the empty slot that stands in for one.
     pub palette_icon: f32,
     pub palette: PaletteRoom,
-    /// The status bar's notice count: its height, its least width, and the room either side of its number.
-    pub count_h: f32,
-    pub count_min_w: f32,
-    pub count_pad: f32,
     /// A menu's room over its first row and under its last.
     pub menu_pad: f32,
     /// The room past a menu's rows, each side, for what a style's Highlight draws there, over the menu's edge and
@@ -148,9 +144,6 @@ impl Spacing {
                 none: 0.0,
                 under: 16.0,
             },
-            count_h: 16.0,
-            count_min_w: 26.0,
-            count_pad: 9.0,
             menu_pad: 2.0,
             menu_bleed: 0.0,
             menu_rule: [2.0, 0.0],
