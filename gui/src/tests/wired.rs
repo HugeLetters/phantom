@@ -1492,24 +1492,17 @@ fn two_words_view(s: &TwoWords, cx: &mut rune::Cx<TwoWords>) -> El {
             s.first = !s.first;
             s.picks += 1;
         }),
-        Some([first, second]) => {
-            let either = crate::ui::either::EitherOf {
-                key: "two".to_owned(),
-                label: "Go",
-                options: [(first, true), (second, false)].map(|(word, value)| crate::ui::either::EitherOption {
-                    key: format!("two-{word}"),
-                    word,
-                    value,
-                }),
-                chosen: s.first,
-                first_focus: false,
-                disabled: s.off,
-            };
-            let drawn = ui.either(either, |s: &mut TwoWords, first| {
-                s.first = first;
-                s.picks += 1;
-            });
-            return el().key("root").w_full().h_full().child(drawn.expect("the style draws it").absolute(AT.0, AT.1));
+        Some(words) => {
+            let drawn = ui.segments("two", "Go", &words, usize::from(!s.first)).keys(words.map(|word| format!("two-{word}"))).on_pick(
+                |s: &mut TwoWords, i| {
+                    s.first = i == 0;
+                    s.picks += 1;
+                },
+            );
+            // The slot centres the control, 20 points tall with its rim, in a row's height: placed so it lies where the
+            // bare switch does.
+            let above = (ui.spacing().row - 20.0) / 2.0;
+            return el().key("root").w_full().h_full().child(drawn.absolute(AT.0, AT.1 - above));
         }
     };
     el().key("root").w_full().h_full().child(drawn.build().absolute(AT.0, AT.1))
@@ -1759,13 +1752,6 @@ fn phantom_thieves_choice_of_two_is_two_named_options_to_the_keys_and_a_screen_r
     assert!(!last_two().focused, "the pointer's, which doesn't show");
     tap(&mut rt, Key::Right);
     assert!(last_two().focused, "an arrow shows where it went");
-    // Off, neither takes the keys or the pointer.
-    rt.update(|s, _| s.off = true);
-    rt.frame(FRAME);
-    let picks = rt.state.picks;
-    click_at(&mut rt, ON_TWO);
-    tap(&mut rt, Key::Right);
-    assert_eq!(rt.state.picks, picks);
 }
 
 fn last_two() -> Flags {

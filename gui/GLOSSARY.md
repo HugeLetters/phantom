@@ -45,7 +45,7 @@ slot for both ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md)).
 _Avoid_: tab bar (for a choice), button group
 
 **Choice of two**:
-A segmented choice of exactly two values (the hex's `sRGB | P3`), which a style may draw as one
+Segments that are a choice of exactly two values (the hex's `sRGB | P3`), which a style may draw as one
 control (Phantom Thieves: its switch with other words). It's no toggle: neither value is off, and a
 screen reader hears two named options ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md)).
 _Avoid_: binary toggle, switch (for the choice)

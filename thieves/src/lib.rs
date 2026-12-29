@@ -146,7 +146,6 @@ impl Style for Thieves {
                 button: Rc::new(move |ui, b, wiring| button::slab(pal, ui, b, wiring)),
                 field: Rc::new(move |ui, d, editor, wiring| field::slab(pal, ui, d, editor, wiring)),
                 toggle: Rc::new(move |ui, t, wiring| toggle::toggle(pal, ui, t, wiring)),
-                either: Some(two_words::either(pal)),
                 highlight: Rc::new(move |ui, h, content, wiring| highlight::highlight(pal, ui, h, content, wiring)),
                 progress_bar: Rc::new(move |ui, d| progress::bar(pal, ui, d)),
                 speed: speed::block(pal, Rc::new(kit::speed::plain)),

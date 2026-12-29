@@ -310,13 +310,14 @@ fn in_every_style_the_segment_tab_reaches_is_the_focused_one() {
         }
         rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
         let from = HIGHLIGHTS.with(|b| b.borrow().len());
+        let built = BUILT.with(|b| b.borrow().len());
         for _ in 0..3 {
             rt.frame(FRAME);
         }
         // A style that draws a choice of two as one control hears it of the whole.
-        if rt.state.ui.blocks().either.is_some() {
-            let last = BUILT.with(|b| b.borrow().iter().rev().find(|e| e.0 == "tone").map(|e| e.1.focused));
-            assert_eq!(last, Some(true), "{at}: the choice has the focus");
+        let one = BUILT.with(|b| b.borrow()[built..].iter().rev().find(|e| e.0 == "tone").map(|e| e.1.focused));
+        if let Some(focused) = one {
+            assert!(focused, "{at}: the choice has the focus");
             assert!(rt.elements().iter().any(|e| e.focused && e.label.as_deref() == Some("Dark")), "{at}: on Dark, picked");
             continue;
         }

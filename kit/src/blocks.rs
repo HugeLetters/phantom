@@ -79,8 +79,8 @@ use super::table::ColumnGrip;
 use super::text_field::{Editor, FieldData};
 use super::warning::DrawWarningSign;
 use super::{
-    ButtonData, ButtonWiring, EitherSlot, FieldWiring, HighlightData, HighlightWiring, Icon, ProgressData, SegmentsSlot, Surface, TextSlot,
-    ToggleData, ToggleWiring, Ui,
+    ButtonData, ButtonWiring, FieldWiring, HighlightData, HighlightWiring, Icon, ProgressData, SegmentsSlot, Surface, TextSlot, ToggleData,
+    ToggleWiring, Ui,
 };
 
 /// Draws a button of its own size and shape from its data and what it's doing now
@@ -113,9 +113,6 @@ pub struct Blocks {
     pub icons: Icons,
     pub button: Button,
     pub toggle: Toggle,
-    /// A choice of two short values drawn as one control; `None`: as the caller draws it without
-    /// ([`Ui::either`]).
-    pub either: Option<EitherSlot>,
     pub highlight: Highlight,
     pub field: Field,
     pub progress_bar: ProgressBar,

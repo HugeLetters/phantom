@@ -2,7 +2,7 @@
 //! slanted bar in a black and paper rim, the chosen word big in Jost*, breaking out of the bar askew
 //! at its own end, the other small in paper on a black wedge at the bar's other end. Each word
 //! stands for a value. The [`switch`] is it with ON and OFF, for true and false; a choice of two
-//! ([`choice`], [`either`]) is it with its own.
+//! ([`choice`]: the hex's sRGB and P3) is it with its own.
 //!
 //! The choice changing swaps the words, each at its own end: the new one grows big there (landing
 //! with the choice's overshoot on the first word), the old one shrinks away (into its wedge,
@@ -17,8 +17,6 @@
 //! enough apart to stay lettered) and a fat deep red strike runs through the bar and the word,
 //! rising to the right, past both ends.
 
-use std::rc::Rc;
-
 use rune::{Color, El, Family, Shape, TextStyle, el, row, text};
 
 use super::fonts;
@@ -26,7 +24,7 @@ use super::palette::Palette;
 use super::shapes::{clip_convex, cut, inflate, key_seed, noise, tilt};
 use super::toggle::{amounts, layer, posed};
 use kit::wiring::{Flags, Part, Wiring};
-use kit::{EitherData, EitherSlot, EitherWiring, SegmentsData, ToggleData, ToggleWiring, Ui, Which};
+use kit::{OneWiring, SegmentsData, ToggleData, ToggleWiring, Ui};
 
 /// One of the two words.
 struct Word<'a, T> {
@@ -47,27 +45,19 @@ pub(super) fn switch(pal: Palette, ui: &Ui, t: &ToggleData, wiring: &ToggleWirin
     two_words(pal, ui, t.key, t.flags, [on, off], t.checked, wiring)
 }
 
-/// A choice of two drawn as one control ([`kit::SegmentsWiring::one`]).
-pub(super) fn choice(pal: Palette, ui: &Ui, s: &SegmentsData, wiring: &EitherWiring) -> El {
-    let chosen = if s.selected == 0 { Which::First } else { Which::Second };
-    of_words(pal, ui, s.key, [&s.segments[0].label, &s.segments[1].label], chosen, wiring.flags(), wiring)
-}
-
-/// A choice of two ([`kit::blocks::Blocks::either`]).
-pub(super) fn either(pal: Palette) -> EitherSlot {
-    let draw = move |ui: &Ui, e: &EitherData, wiring: &EitherWiring| of_words(pal, ui, e.key, e.words, e.chosen, e.flags, wiring);
-    EitherSlot { draw: Rc::new(draw), width: Rc::new(width) }
+/// A choice of two drawn as one control ([`kit::SegmentsWiring::one`]). Neither value is off, so
+/// both words are in ON's colors.
+pub(super) fn choice(pal: Palette, ui: &Ui, s: &SegmentsData, wiring: &OneWiring) -> El {
+    let word = |i: usize| {
+        let word: &str = &s.segments[i].label;
+        Word { word, value: i, wide: measured(word), pale: pal.paper }
+    };
+    two_words(pal, ui, s.key, wiring.flags(), [word(0), word(1)], s.selected, wiring)
 }
 
 /// How wide a choice of these two words is.
 pub(super) fn width(words: [&str; 2]) -> f32 {
     bar(words.map(measured)) + 2.0 * BAR_RIM
-}
-
-/// Neither value of a choice is off, so both words are in ON's colors.
-fn of_words(pal: Palette, ui: &Ui, key: &str, [first, second]: [&str; 2], chosen: Which, flags: Flags, wiring: &EitherWiring) -> El {
-    let word = |word, value| Word { word, value, wide: measured(word), pale: pal.paper };
-    two_words(pal, ui, key, flags, [word(first, Which::First), word(second, Which::Second)], chosen, wiring)
 }
 
 /// How tall the bar is, and how wide, at least: the switch's.

@@ -92,7 +92,7 @@ Phantom's drawing is the file of the part's name in `style/phantom/` (a text fie
 | Dropdown | `kit/src/sheet.rs` `dropdown`: the Button with `opens` (Phantom: rune-kit `Select`'s trigger) | its list is a menu |
 | Color swatch | `kit/src/color_picker.rs` `color_swatch`: the Button's wiring on the Picture | Phantom rings one set by hand in the accent |
 | Color popup | `kit/src/color_picker.rs`; its square and bar: slot `Blocks::picker` | sliders, hex field |
-| Hex / OKLCH switch | `kit/src/color_picker.rs` `space_switch`: drawn by hand | a third segmented control |
+| Hex / OKLCH switch | `kit/src/color_picker.rs` `space_switch`: slot `Blocks::segments`, small | Phantom Thieves: its switch |
 | Path (default folder) | `views/paths.rs` | folder or drive glyph |
 | Look Preset rows, half chips | `kit/src/sheet.rs` `theme_row`, `kit/src/chip.rs` `half_chip`: the Button with a `picture` | in use (`selected`): Phantom outlines it in the accent |
 | Editor sheet, App icon sheet | `kit/src/sheet.rs` `over_sheet` | the Surface's panel, the window's scrim |
@@ -293,7 +293,7 @@ one screen doesn't reach the others.
 | Menus | rune-kit `Menu` | `surface_raised_hover` |
 | Dropdown list | rune-kit `Select` | rune-kit's own |
 | App icon list | `kit/src/sheet.rs` `list_row` | `tile_fill`, `tile_hover`, accent "lit" |
-| Segmented choices | `kit/src/segments.rs`, `kit/src/color_picker.rs`, rune-kit `SegmentedControl` | an indicator; `hover` + `pressed_over_hover` |
+| Segmented choices | `kit/src/segments.rs`, rune-kit `SegmentedControl` | an indicator; `hover` + `pressed_over_hover` |
 | Details tabs | `gui/src/style/phantom/segments.rs` | accent underline |
 
 "In use" is outlined two ways: `border_focus` on a look chip (`kit/src/chip.rs`), `bg_accent` on a
@@ -313,8 +313,8 @@ swatch (`kit/src/color_picker.rs:105`).
 
 ### Controls
 
-- **Three segmented controls** in Phantom: rune-kit `SegmentedControl` (Settings' tabs, which takes no
-  Tab order), the kit's `segments::choice`, and `space_switch`.
+- **Two segmented controls** in Phantom: rune-kit `SegmentedControl` (Settings' tabs, which takes no
+  Tab order) and the kit's `segments::choice`.
 - **Two kinds of tabs** in Phantom: the details pane's underline and Settings' segmented control, one
   slot (`segments`).
 - **`ghost()` and `borderless()`** set the same rune-kit variant (`kit/src/button.rs`).
@@ -409,7 +409,7 @@ back there instead (`Built::row_motion`), as Phantom Thieves does.
 | Button | #1304 `button`; #1319 rune-kit hand-out | `2287c94d`, `762e3d0a` (focus 1a–1f, text buttons 3a–3f), `5b287655` |
 | Field | #1321 `field` | `e02e41f2`; off: `36ef2689`, `45bca106` |
 | Toggle | #1322 `toggle` | `d24f21ad` |
-| Segments | `segments` slot; `either` slot, for the hex's switch | tabs `b77e16b5`; a choice of two in Phantom Thieves is its switch: `a8162383` |
+| Segments | `segments` slot | tabs `b77e16b5`; a choice of two in Phantom Thieves is its switch: `a8162383` |
 | Progress bar | `progress_bar` slot | `03bc628c`, `3af0ae86`, `746a62a8`; SPEC |
 | Mark | `status_dot` slot | ⚠ `2f682739`; SPEC (status bar, footer) |
 | Rule, Bar | — | SPEC (toolbar, status bar) |
@@ -445,7 +445,7 @@ each use as before the kit, with the unifications the user chose (`742bb9fb`):
 | Menus, a dropdown's list | `kit/src/menu.rs` | item · Raised, lit by the focus, in use |
 | Details tabs | `gui/src/style/phantom/segments.rs` (was the `tab` slot) | tab · Panel |
 | Segmented choice | `kit/src/segments.rs` `choice`, its indicator too | segment · Panel, slides |
-| Hex's sRGB / P3 | `kit/src/color_picker.rs` `space_switch`, its indicator too | segment · Raised, slides |
+| Hex's sRGB / P3 | `kit/src/segments.rs` `choice`, small | segment · Raised, slides |
 
 Settings' tabs are the segments slot's (below).
 
@@ -486,12 +486,12 @@ look's `segments` slot draws the whole row, so a style can slide one slab betwee
 | Settings' pages, tabs | `views/settings.rs` | the window: rune-kit's `SegmentedControl`, handed the picks |
 | Details pane's Files and Info, tabs | `views/details.rs` | a panel: each a Highlight's tab, an accent line, a hairline |
 | Settings' choices | `views/settings.rs` | the kit's `segments::choice`: each a Highlight's segment, the pick an indicator |
+| The color popup's sRGB and P3 | `kit/src/color_picker.rs` | the same, small: as tall as the field |
 
 Phantom Thieves draws each tab as a Highlight's tab: the tab picked wipes its red slab in from the
 left as the one left wipes its own out, its label in paper (the user chose the wipe over one sliding
 slab, `fc196a2b`). A choice of exactly two is its switch, one control (`SegmentsWiring::one`); of
-three or more, the kit's drawing, lit by its Highlight. The Hex switch doesn't go through this slot
-yet: it goes through `either` where a style fills it.
+three or more, the kit's drawing, lit by its Highlight.
 
 ### Where the designs disagree on one part
 

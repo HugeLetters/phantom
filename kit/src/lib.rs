@@ -15,7 +15,6 @@ mod chip;
 mod color_picker;
 mod dialog;
 pub mod divider;
-pub mod either;
 mod empty;
 mod exit;
 mod float;
@@ -65,7 +64,6 @@ pub use chip::{HalfChip, HalfPicture, PictureOf};
 pub use color_picker::{FIELD_HEIGHT, Pick, Picker, PickerData, PickerField, PopupParts};
 pub use dialog::{Asks, DialogButtons};
 pub use divider::DividerData;
-pub use either::{EitherData, EitherSlot, Which};
 pub use float::Float;
 #[cfg(feature = "harness")]
 pub use ground::inked;
@@ -85,7 +83,7 @@ pub use palette::{PaletteParts, PaletteRow};
 pub use picture::{Art, PictureData, Pictured, Swatch};
 pub use popover::Said;
 pub use progress::{Bar, Doing, ProgressData, percent};
-pub use segments::{Segment, Segments, SegmentsData, SegmentsSlot, SegmentsWiring};
+pub use segments::{OneWiring, Segment, Segments, SegmentsData, SegmentsSlot, SegmentsWiring};
 pub use sheet::{Fit, HEADER, Halves, HalvesOn, IMAGES, ListRowParts, titlebar};
 #[cfg(feature = "harness")]
 pub use sheet::{NAME_LH, ROW_PAD, ROW_PIC};
@@ -104,7 +102,7 @@ pub use text_field::{BUILT as FIELDS_BUILT, FieldFlags, TYPING};
 pub use text_field::{Editor, FieldData, PLACEHOLDER_INSET};
 pub use toggle::{ToggleData, ToggleKind};
 pub use warning::Warns;
-pub use wiring::{ButtonWiring, EitherWiring, FieldWiring, ToggleWiring};
+pub use wiring::{ButtonWiring, FieldWiring, ToggleWiring};
 
 #[derive(Clone)]
 pub struct Ui {
