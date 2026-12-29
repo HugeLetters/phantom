@@ -1,7 +1,7 @@
 //! What tests hold and read in the actor, apart from what it works with: every field here is a
 //! test's gate, fault, crash point or counter, and none ships (`Actor::hooks` is `#[cfg(test)]`).
 
-use super::{Hook, files, landing, letgo, moving};
+use super::{Actor, Hook, News, Phase, files, landing, letgo, moving};
 use proto::TorrentId;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -26,6 +26,8 @@ pub(in crate::engine) struct Hooks {
     pub(in crate::engine) stop_gate: Arc<files::Gate>,
     /// Every path the watcher (or a refused add) reported, for tests to look at.
     pub(in crate::engine) changed: Vec<PathBuf>,
+    /// What the drive watch told, for tests to look at.
+    pub(in crate::engine) news: Vec<News>,
     /// Set as a stop begins, for tests to wait on: the actor answers nothing then.
     pub(in crate::engine) stopping: Arc<std::sync::atomic::AtomicBool>,
     /// How many of the next grants find a file busy, as on a loaded machine, for tests.
@@ -96,6 +98,27 @@ pub(in crate::engine) struct Hooks {
     /// The files each torrent's last Move or Rename planned to carry nothing of (rule 7: missing,
     /// the person's, or its own at the new path already). The oracle's to read.
     pub(in crate::engine) planned_leaves: BTreeMap<TorrentId, BTreeSet<usize>>,
+}
+
+impl Actor {
+    /// The torrents whose destination is unavailable as the drive watch tells `news`, and how often each was started. Not
+    /// one with a Move under way: that goes on as at any size check, and asks both drives itself.
+    pub(super) fn away_as_told(&mut self, news: &News) -> BTreeMap<TorrentId, u32> {
+        self.hooks.news.push(news.clone());
+        let away =
+            |t: &super::Torrent| matches!(t.lifecycle.phase, Phase::DestinationUnavailable { .. }) && t.record.phase.moving().is_none();
+        self.torrents.iter().filter(|(_, t)| away(t)).map(|(id, t)| (*id, t.started)).collect()
+    }
+
+    /// News starts nothing (ADR 0017): once it's handled each of them is `away` still, whatever it said. Only a look, which
+    /// lands later, may find otherwise.
+    pub(super) fn still_away(&self, away: &BTreeMap<TorrentId, u32>) {
+        for (id, started) in away {
+            let torrent = &self.torrents[id];
+            let still = matches!(torrent.lifecycle.phase, Phase::DestinationUnavailable { .. }) && torrent.started == *started;
+            assert!(still, "news of a drive started torrent {id} by itself: {:?}", torrent.lifecycle);
+        }
+    }
 }
 
 impl Hooks {

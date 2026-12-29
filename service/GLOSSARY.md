@@ -122,6 +122,12 @@ A timed read of a disk (its free space, a file's size or allocation) made off th
 never blocks it; one that takes too long is stalled, and its answer is unknown.
 _Avoid_: look
 
+**Drive watch**:
+The one place that asks over and over whether the destinations, and the default destination, can be reached
+(`drive_watch.rs`, [ADR 0017](../docs/adr/0017-drive-news-is-never-leave-to-act.md)). It tells the engine when an answer
+changes. Its news asks for a size check and decides nothing.
+_Avoid_: watcher (the file watcher), disk probe (free space)
+
 **Silent drive**:
 A drive (what's mounted where a destination is, or on the system's own disk the destination itself) that hasn't answered a stat or read
 within 2 s (#835). Each drive's stats and reads run on a thread of its own, and the actor waits at
@@ -131,7 +137,7 @@ its torrents' destination is unavailable (*Can't open the folder*). Nothing is w
 started on it while it's silent. The start looks at each destination for only an eighth of that wait
 (`Patience::glance`) and doesn't wait for more: a torrent whose drive hasn't answered by then is
 **Waiting for drive** (`Unavailable::WaitingForDrive`, held as Destination unavailable is, shown as `Status::WaitingForDrive`)
-until the drive answers (it tells the actor then, so the torrent doesn't wait for the next size check) or it has been
+until the drive answers (the drive watch tells the actor then, so the torrent doesn't wait for the next size check) or it has been
 silent for 10 s (#1267). A command to a running drive in its first 10 s of silence is refused with the same reason.
 _Avoid_: hung, stalled (a disk probe's)
 

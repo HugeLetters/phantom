@@ -499,6 +499,9 @@ enum Step {
     /// From here to the next restart, every slice of a grant answers late, as a message: its drive is slower than
     /// the actor waits.
     LateSlices,
+    /// From here on, across restarts, the drive watch's news comes all the time and says anything of any destination
+    /// (ADR 0017): it asks for looks, and nothing else comes of it.
+    Lies,
 }
 
 /// What's there as the torrent is added.
@@ -759,6 +762,8 @@ struct World {
     open: Arc<AtomicBool>,
     /// Dropped with the case: ends its trackers.
     _ends: tokio::sync::watch::Sender<()>,
+    /// Whether the drive watch's news lies ([`Step::Lies`]), and how often it said that a folder that was away is there.
+    lies: Option<Arc<AtomicU64>>,
     id: Option<u64>,
     /// Where the torrent's folder is, or last was: in `downloads` as it's there.
     folder: PathBuf,
@@ -838,6 +843,7 @@ impl World {
             other: peers.torrent(1, Arc::downgrade(&open), over, sent.clone()).await,
             open,
             _ends: ends,
+            lies: None,
             id: None,
             folder: dir.join("downloads/pack"),
             away: false,
@@ -902,6 +908,9 @@ impl World {
             world.judge(&format!("{step:?}"));
         }
         world.end().await;
+        world.power.reached.extend(world.lies.as_ref().map(|_| "lies told of drives"));
+        let back = world.lies.as_ref().is_some_and(|back| back.load(Ordering::SeqCst) > 0);
+        world.power.reached.extend(back.then_some("a lie that a drive that's away is back"));
         world.engine().stop().await;
         world.power
     }
@@ -927,6 +936,34 @@ impl World {
         let factory =
             super::super::files::Factory::default().with_gate(At::Read, self.gate.clone()).with_gate(At::Made, self.making.clone());
         self.engine = Some(Engine::start_with(config, add_into, factory, super::super::Probes::real()).await.unwrap());
+        self.lie();
+    }
+
+    /// Tells the engine lies of its destinations till it ends, if they're told ([`Step::Lies`]).
+    fn lie(&self) {
+        let Some(back) = self.lies.clone() else { return };
+        let home = self.dir().canonicalize().unwrap();
+        let folders = [home.join("downloads"), home.join("elsewhere")].map(|at| AbsolutePath::new(at).unwrap());
+        let engine = self.engine().actor.downgrade();
+        tokio::spawn(async move {
+            for n in 0usize.. {
+                let folder = folders[n % 2].clone();
+                let unavailable = match n / 2 % 4 {
+                    0 | 2 => None,
+                    1 => Some(proto::Unavailable::FolderMissing { path: folder.clone() }),
+                    _ => Some(proto::Unavailable::DriveNotConnected { name: "Disk".into() }),
+                };
+                let away = unavailable.is_none() && !folder.exists();
+                let news = super::super::drive_watch::News { folder, unavailable };
+                let Some(engine) = engine.upgrade() else { return };
+                if engine.send(super::super::actor::Message::Drive(news)).await.is_err() {
+                    return;
+                }
+                drop(engine);
+                back.fetch_add(u64::from(away), Ordering::SeqCst);
+                tokio::time::sleep(Duration::from_millis(3 + n as u64 % 11)).await;
+            }
+        });
     }
 
     async fn stop(&mut self, crash: bool) {
@@ -1784,6 +1821,10 @@ impl World {
             Step::Late(by) => self.late(by).await,
             Step::OneASlice => self.engine().inspect(|a| a.hooks.slice = Some(Duration::ZERO)).await,
             Step::LateSlices => self.engine().inspect(|a| a.hooks.late_grants = true).await,
+            Step::Lies => {
+                self.lies = Some(Arc::default());
+                self.lie();
+            }
             Step::PeerOpens => self.open.store(true, Ordering::SeqCst),
             Step::Settle => self.settle().await,
         }
@@ -2286,14 +2327,17 @@ fn case() -> impl Strategy<Value = Case> {
     // `sending` twice as often as the rest of its kind: a slow machine reaches fewer of them (#1509).
     let case = prop_oneof![4 => mixed(), 1 => partly(), 2 => sending(), 1 => asked_first(), 1 => late(), 1 => aside()];
     // Its three files fit in one slice: some go one at a time.
-    // And on some its drive answers every slice late.
+    // And on some its drive answers every slice late, or the drive watch lies.
     let quarter = || prop::bool::weighted(0.25);
-    (case, quarter(), quarter(), quarter()).prop_map(|(mut case, slices, late, alone)| {
+    (case, quarter(), quarter(), quarter(), quarter()).prop_map(|(mut case, slices, late, alone, lies)| {
         if slices {
             case.steps.insert(0, Step::OneASlice);
         }
         if late {
             case.steps.insert(0, Step::LateSlices);
+        }
+        if lies {
+            case.steps.insert(0, Step::Lies);
         }
         if alone { case.alone() } else { case }
     })

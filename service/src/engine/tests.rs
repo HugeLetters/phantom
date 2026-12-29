@@ -6374,26 +6374,6 @@ async fn the_undo_of_a_move_to_trash_leaves_a_persons_file_at_its_path() {
     engine.stop().await;
 }
 
-/// An engine whose default folder is probed with `probe`.
-async fn engine_probing_the_default_folder(dir: &Path, probe: super::default_folder::Probe) -> Engine {
-    let config = Config {
-        data_dir: dir.join("data"),
-        download_dir: dir.join("downloads"),
-        listen_port: 0,
-        upnp: false,
-        offline: true,
-        size_check_every: SIZE_CHECK_EVERY,
-        poll_every: Duration::from_millis(100),
-        trash: super::trash::into(dir.join("trash"), Default::default(), Default::default()),
-        speed_limits: Default::default(),
-        seeding: Default::default(),
-    };
-    let add_into: super::actor::AddInto =
-        Arc::new(|session, id, add, destination, factory| Box::pin(super::actor::add_into(session, id, add, destination, factory)));
-    let probes = super::Probes { default_folder: probe, ..super::Probes::real() };
-    Engine::start_with(config, add_into, super::files::Factory::default(), probes).await.unwrap()
-}
-
 fn default_unavailable(engine: &Engine) -> Option<proto::Unavailable> {
     // What a client gets, which is what the protocol carries.
     engine.snapshot.borrow().for_client(&[], Default::default()).default_destination_unavailable
@@ -6425,7 +6405,7 @@ async fn the_default_folder_going_away_and_coming_back_shows_in_the_snapshots() 
     let folder = dir.path().join("films");
     std::fs::create_dir_all(&folder).unwrap();
     let path = AbsolutePath::new(&folder).unwrap();
-    let engine = engine_probing_the_default_folder(dir.path(), super::default_folder::probe()).await;
+    let engine = engine(dir.path()).await;
     assert_eq!(default_unavailable(&engine), None, "no default destination, nothing to reach");
 
     let before = engine.inspect(|a| a.probes_reported).await;
@@ -6452,96 +6432,59 @@ async fn the_default_folder_going_away_and_coming_back_shows_in_the_snapshots() 
     engine.stop().await;
 }
 
-/// A default folder on a disk that doesn't answer (a network volume, which can't be generated):
-/// the snapshots say it can't be opened once the probe has taken `STALLED_AFTER`, the engine goes
-/// on answering, and once the disk answers they say what it found.
+/// A default folder on a drive that doesn't answer: the snapshots say it can't be opened once the drive has been silent
+/// for as long as makes a torrent's destination unavailable, not before, and the torrent there says so too. The engine
+/// goes on answering, and once the drive answers both say what it found.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_default_folder_that_doesnt_answer_is_unreachable_without_holding_up_the_engine() {
+async fn a_default_folder_whose_drive_doesnt_answer_is_unreachable_as_the_torrents_there_are() {
     let dir = temp();
-    let folder = AbsolutePath::new(dir.path().join("nas")).unwrap();
-    let held = Arc::new((Mutex::new(true), std::sync::Condvar::new()));
-    let probe: super::default_folder::Probe = {
-        let held = held.clone();
-        Arc::new(move |_| {
-            let (on, changed) = &*held;
-            let mut on = on.lock().unwrap();
-            while *on {
-                on = changed.wait(on).unwrap();
-            }
-            None
-        })
-    };
-    let engine = engine_probing_the_default_folder(dir.path(), probe).await;
+    let (engine, stalls, there, _) = on_two_drives(dir.path()).await;
+    let folder = AbsolutePath::new(&stalls).unwrap();
     engine.set_default_destination(Some(folder.clone())).await;
-    let started = std::time::Instant::now();
-    let cant_open = Some(proto::Unavailable::CantOpen { path: folder });
-    while default_unavailable(&engine) != cant_open {
-        assert_eq!(default_unavailable(&engine), None, "a probe that's only taken {:?} isn't stalled", started.elapsed());
-        assert!(started.elapsed() < super::space::STALLED_AFTER + Duration::from_secs(5), "never said it can't be opened");
+    let before = shown(&engine, there).await;
+    let patience = super::drives::Patience { wait: Duration::from_millis(200), unavailable_after: Duration::from_secs(2) };
+    let began = std::time::Instant::now();
+    let silence = silenced(&stalls, patience).await;
+    let reason = proto::Unavailable::CantOpen { path: folder };
+    while default_unavailable(&engine).is_none() {
+        assert!(began.elapsed() < Duration::from_secs(20), "never said it can't be opened");
         let answer = tokio::time::timeout(Duration::from_secs(1), engine.listing()).await;
-        assert!(answer.is_ok(), "the engine answers while the disk is stalled");
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(answer.is_ok(), "the engine answers while the drive doesn't");
+        tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    // Not before the probe has taken `STALLED_AFTER` (a slow disk isn't a stalled one), give or take a poll.
-    let said = started.elapsed();
-    assert!(said >= super::space::STALLED_AFTER - Duration::from_millis(500), "a probe that's only taken {said:?} isn't stalled");
+    assert!(began.elapsed() >= patience.unavailable_after, "silent for only {:?}", began.elapsed());
+    assert_eq!(default_unavailable(&engine), Some(reason.clone()));
+    wait_for(&engine, there, Status::DestinationUnavailable { reason }).await;
+    assert_eq!(silence.outside(), 0, "every question to the drive on its own thread");
 
-    *held.0.lock().unwrap() = false;
-    held.1.notify_all();
-    assert!(eventually(10, || default_unavailable(&engine).is_none()).await, "once the disk answers, what it found");
+    silence.answers(true);
+    assert!(eventually(10, || default_unavailable(&engine).is_none()).await, "once the drive answers, what it found");
+    until(&engine, there, |s| *s == before.0).await;
     engine.stop().await;
 }
 
-/// A probe that finishes after the folder has changed says nothing: folder A's probe is stuck, B is
-/// made the default and answers at once, and when A's probe ends (finding it missing) the snapshots
-/// still say B is fine. Deterministic, where the same race in a real run is a matter of timing.
+/// An answer that comes after the default folder has changed says nothing: folder A's drive is stuck, B is made the
+/// default and answers at once, and when A answers (it's missing) the snapshots still say B is fine.
 #[tokio::test(flavor = "multi_thread")]
 async fn what_a_look_finds_of_a_folder_that_is_no_longer_the_default_is_not_said() {
     let dir = temp();
     let (a, b) = (AbsolutePath::new(dir.path().join("a")).unwrap(), AbsolutePath::new(dir.path().join("b")).unwrap());
-    // A's probe is stuck until `held` is released, then finds the folder missing. B's answers at once,
-    // once; its later probes (a tick each) are stuck too, so none comes to correct a wrong answer.
-    let held = Arc::new((Mutex::new(true), std::sync::Condvar::new()));
-    let held_b = Arc::new((Mutex::new(true), std::sync::Condvar::new()));
-    let (a_probes, b_probes) = (Arc::new(std::sync::atomic::AtomicUsize::new(0)), Arc::new(std::sync::atomic::AtomicUsize::new(0)));
-    let wait = |gate: &Arc<(Mutex<bool>, std::sync::Condvar)>| {
-        let (on, changed) = &**gate;
-        let mut on = on.lock().unwrap();
-        while *on {
-            on = changed.wait(on).unwrap();
-        }
-    };
-    let probe: super::default_folder::Probe = {
-        let (held, held_b, a, a_probes, b_probes) = (held.clone(), held_b.clone(), a.clone(), a_probes.clone(), b_probes.clone());
-        Arc::new(move |folder| {
-            if *folder == a {
-                a_probes.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                wait(&held);
-                return Some(proto::Unavailable::FolderMissing { path: folder.clone() });
-            }
-            if b_probes.fetch_add(1, std::sync::atomic::Ordering::SeqCst) > 0 {
-                wait(&held_b);
-            }
-            None
-        })
-    };
-    let engine = engine_probing_the_default_folder(dir.path(), probe).await;
-    let seen = |probes: &Arc<std::sync::atomic::AtomicUsize>| probes.load(std::sync::atomic::Ordering::SeqCst) > 0;
-    engine.set_default_destination(Some(a)).await;
-    assert!(eventually(10, || seen(&a_probes)).await, "A is probed");
+    std::fs::create_dir(&b).unwrap();
+    let engine = engine(dir.path()).await;
+    let silence = super::drives::silence(&a, super::drives::PATIENCE);
+    engine.set_default_destination(Some(a.clone())).await;
+    assert!(eventually(10, || silence.waiting()).await, "A is asked of");
     let before = engine.inspect(|a| a.probes_reported).await;
     engine.set_default_destination(Some(b)).await;
-    // B's answer, the one report until A's probe ends.
     probes_since(&engine, before, 1).await;
-    assert!(seen(&b_probes));
-    let before = engine.inspect(|a| a.probes_reported).await;
-    *held.0.lock().unwrap() = false;
-    held.1.notify_all();
-    // A's probe's end, reported.
-    probes_since(&engine, before, 1).await;
-    assert_eq!(default_unavailable(&engine), None, "what A's probe found isn't B's");
-    *held_b.0.lock().unwrap() = false;
-    held_b.1.notify_all();
+    silence.answers(true);
+    // Asked after it, on the same thread.
+    let at = a.clone();
+    tokio::task::spawn_blocking(move || super::drives::ask(&at, || ())).await.unwrap().unwrap();
+    // One already on its way as the folder changed.
+    let missing = Some(proto::Unavailable::FolderMissing { path: a.clone() });
+    engine.tell(super::drive_watch::News { folder: a, unavailable: missing }).await;
+    assert_eq!(default_unavailable(&engine), None, "what was found of A isn't B's");
     engine.stop().await;
 }
 
@@ -6656,6 +6599,7 @@ mod delete_cut_short;
 mod deny;
 #[cfg(target_os = "macos")]
 pub(super) mod disk_image;
+mod drive_news;
 mod edited;
 mod file_order;
 mod folder_of_one;

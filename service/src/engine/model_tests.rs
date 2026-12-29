@@ -65,7 +65,8 @@
 //! When the engine looks, and hears what its jobs came to, is a case's too (#1097): a tick may come within
 //! any step (`Step::Ticked`), the last result may land first (`Step::LastFirst`), and steps may come before
 //! what they lead to lands, a crash among them (`Step::AtOnce`). Each must leave the engine where the model
-//! says, as if it came at the step's end.
+//! says, as if it came at the step's end. So must the drive watch's news of a destination, which may come at any moment
+//! and say anything (`Step::Told`, ADR 0017): it asks for a look at most.
 //!
 //! 16 cases per `cargo test`; `PROPTEST_CASES=256 cargo test -p service model` runs more.
 //! Failing sequences, shrunk, are saved to `service/proptest-regressions/` and run first after.
@@ -309,6 +310,15 @@ enum Step {
     },
     /// `step`, what the engine's jobs come to in it landing the last first (#1097).
     LastFirst(Box<Step>),
+    /// `step`, the drive watch telling of the pack's destination within it (ADR 0017), true or not: that it can be
+    /// reached, or why it can't. Before anything of the step if `at` is 0, else once so many results less one have landed,
+    /// if as many do.
+    Told {
+        at: usize,
+        pack: usize,
+        unavailable: Option<Unavailable>,
+        step: Box<Step>,
+    },
     /// A burst whose steps come at once: what each leads to lands only with the last (#1097). Before a Kill
     /// as the last, one regular tick: what that starts is over, and the engine never heard. A command that
     /// waits for the read of a changed file comes while the check it leads to runs (`Model::holds_checks_for`).
@@ -452,13 +462,13 @@ impl Step {
         }
     }
 
-    /// This step, as the first of `hows` says: ticked within it, the last result landing first, or both. A
-    /// burst's, each as its own says.
-    fn timed(self, hows: &[(Option<usize>, bool)]) -> Step {
-        let (tick, last_first) = hows.first().copied().unwrap_or_default();
+    /// This step, as the first of `hows` says: ticked within it, the last result landing first, told of a drive, or
+    /// several of them. A burst's, each as its own says.
+    fn timed(self, hows: &[How]) -> Step {
+        let How { tick, last_first, told } = hows.first().cloned().unwrap_or_default();
         match self {
             Step::Burst(steps) => {
-                let hows = hows.iter().copied().chain(std::iter::repeat((None, false)));
+                let hows = hows.iter().cloned().chain(std::iter::repeat(How::default()));
                 Step::Burst(steps.into_iter().zip(hows).map(|(step, how)| step.timed(&[how])).collect())
             }
             // The service ends in it, or nothing is asked of the engine nor lands.
@@ -469,10 +479,35 @@ impl Step {
                     let at = if step.by_hand() { at } else { at % 3 };
                     step = Step::Ticked { at, step: Box::new(step) };
                 }
-                if last_first { Step::LastFirst(Box::new(step)) } else { step }
+                if last_first {
+                    step = Step::LastFirst(Box::new(step));
+                }
+                match told {
+                    Some((at, pack, unavailable)) => Step::Told { at, pack, unavailable, step: Box::new(step) },
+                    None => step,
+                }
             }
         }
     }
+}
+
+/// How a step comes ([`Step::timed`]): a tick within it, its last result landing first, and news of a drive.
+#[derive(Debug, Clone, Default)]
+struct How {
+    tick: Option<usize>,
+    last_first: bool,
+    told: Option<(usize, usize, Option<Unavailable>)>,
+}
+
+/// What the drive watch may tell of a folder, whatever is there.
+fn told() -> impl Strategy<Value = (usize, usize, Option<Unavailable>)> {
+    let folder = || AbsolutePath::new("/told/of").unwrap();
+    let why = vec![
+        Unavailable::FolderMissing { path: folder() },
+        Unavailable::CantOpen { path: folder() },
+        Unavailable::DriveNotConnected { name: "Disk".into() },
+    ];
+    (0..4usize, 0..PACKS, proptest::option::of(proptest::sample::select(why)))
 }
 
 #[derive(Debug, Clone)]
@@ -3877,7 +3912,9 @@ impl ReferenceStateMachine for EngineModel {
             steps.push((6, edited_off.boxed()));
         }
         // The engine's tick within a step, at any point of it (#1097).
-        let hows = proptest::collection::vec((proptest::option::weighted(0.3, 0..LOOKS), proptest::bool::weighted(0.3)), 5);
+        let how = (proptest::option::weighted(0.3, 0..LOOKS), proptest::bool::weighted(0.3), proptest::option::weighted(0.3, told()))
+            .prop_map(|(tick, last_first, told)| How { tick, last_first, told });
+        let hows = proptest::collection::vec(how, 5);
         let model = model.clone();
         (proptest::strategy::Union::new_weighted(steps), hows).prop_map(move |(step, hows)| model.within(step).timed(&hows)).boxed()
     }
@@ -3896,7 +3933,7 @@ impl ReferenceStateMachine for EngineModel {
         if let Step::Ticked { step, .. } = step {
             return <Self as ReferenceStateMachine>::preconditions(model, step);
         }
-        if let Step::LastFirst(step) = step {
+        if let Step::LastFirst(step) | Step::Told { step, .. } = step {
             return <Self as ReferenceStateMachine>::preconditions(model, step);
         }
         // Of one file changed twice at once the engine sees only the last, unless its tick comes between.
@@ -4142,8 +4179,8 @@ impl ReferenceStateMachine for EngineModel {
         if let Step::Ticked { step, .. } = step {
             return <Self as ReferenceStateMachine>::apply(model, step);
         }
-        // Whichever lands first, it comes to the same.
-        if let Step::LastFirst(step) = step {
+        // Whichever lands first, and whatever is told of a drive, it comes to the same.
+        if let Step::LastFirst(step) | Step::Told { step, .. } = step {
             return <Self as ReferenceStateMachine>::apply(model, step);
         }
         let disk_before = model.disk;
@@ -4432,7 +4469,7 @@ impl ReferenceStateMachine for EngineModel {
                     Answer::None
                 }
                 Step::ReleaseTrash => model.release(),
-                Step::Burst(_) | Step::Ticked { .. } | Step::LastFirst(_) | Step::AtOnce(_) => {
+                Step::Burst(_) | Step::Ticked { .. } | Step::LastFirst(_) | Step::Told { .. } | Step::AtOnce(_) => {
                     unreachable!("applied step by step above")
                 }
                 Step::Kill => {
@@ -4701,6 +4738,7 @@ impl Model {
             Step::AtOnce(steps) => Step::AtOnce(steps.into_iter().map(|step| self.within(step)).collect()),
             Step::Ticked { at, step } => Step::Ticked { at, step: Box::new(self.within(*step)) },
             Step::LastFirst(step) => Step::LastFirst(Box::new(self.within(*step))),
+            Step::Told { at, pack, unavailable, step } => Step::Told { at, pack, unavailable, step: Box::new(self.within(*step)) },
             Step::Add { .. }
             | Step::AddRefused { .. }
             | Step::Pause(_)
@@ -5194,6 +5232,8 @@ struct Sut {
     tick: std::cell::Cell<Option<usize>>,
     /// Within [`Step::LastFirst`].
     last_first: std::cell::Cell<bool>,
+    /// The news to come in this step, and how many results land before it ([`Step::Told`]).
+    told: std::cell::RefCell<Option<(usize, usize, Option<Unavailable>)>>,
     /// Within [`Step::AtOnce`], before its last step, or at its Kill.
     unheard: bool,
     /// Whether each check is over before the engine does anything else, from its next start on.
@@ -5494,8 +5534,18 @@ impl Sut {
         (tick, gate)
     }
 
-    /// Lands what a job came to, after [`Step::Ticked`]'s tick if it's due; with none left, the landing ticks.
+    /// The drive watch tells the engine of the pack's destination, if it's due ([`Step::Told`]). That it starts nothing by
+    /// itself, the actor holds in every test (`Actor::away_as_told`).
+    async fn tell_due(&self) {
+        let Some((_, pack, unavailable)) = self.told.borrow_mut().take_if(|(at, ..)| *at == 0) else { return };
+        let folder = AbsolutePath::new(self.here(pack)).unwrap();
+        or_stuck(self.engine().tell(super::drive_watch::News { folder, unavailable })).await;
+    }
+
+    /// Lands what a job came to, after [`Step::Ticked`]'s tick or [`Step::Told`]'s news if it's due; with none left, the
+    /// landing ticks.
     async fn land(&self) -> Result<Landed, Failure> {
+        self.tell_due().await;
         let due = self.tick.take();
         if due == Some(0) {
             self.engine().tick(None).await;
@@ -5504,6 +5554,9 @@ impl Sut {
         if let Landed::One(what) = landed {
             self.landed.borrow_mut().push(what);
             self.tick.set(due.and_then(|n| n.checked_sub(1)));
+            if let Some((at, ..)) = &mut *self.told.borrow_mut() {
+                *at -= 1;
+            }
         }
         Ok(landed)
     }
@@ -5843,6 +5896,7 @@ impl StateMachineTest for EngineModel {
             skips: Default::default(),
             tick: Default::default(),
             last_first: Default::default(),
+            told: Default::default(),
             unheard: false,
             checks_end_at_once: Default::default(),
         };
@@ -5855,6 +5909,13 @@ impl StateMachineTest for EngineModel {
             sut.last_first.set(true);
             sut = <Self as StateMachineTest>::apply(sut, model, *step);
             sut.last_first.set(false);
+            return sut;
+        }
+        if let Step::Told { at, pack, unavailable, step } = step {
+            sut.told.replace(Some((at, pack, unavailable)));
+            sut.rt.block_on(sut.tell_due());
+            sut = <Self as StateMachineTest>::apply(sut, model, *step);
+            sut.told.replace(None);
             return sut;
         }
         if let Step::Ticked { at, step } = step {
@@ -6162,7 +6223,7 @@ impl StateMachineTest for EngineModel {
                 super::trash::hold(&sut.gate, true);
                 Answer::None
             }
-            Step::Burst(_) | Step::Ticked { .. } | Step::LastFirst(_) | Step::AtOnce(_) => {
+            Step::Burst(_) | Step::Ticked { .. } | Step::LastFirst(_) | Step::Told { .. } | Step::AtOnce(_) => {
                 unreachable!("carried out step by step above")
             }
             Step::ReleaseTrash => {

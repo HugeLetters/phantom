@@ -1,7 +1,5 @@
 //! Looking at what lives on a disk without ever waiting for one (`statfs`, `read_dir` and `stat`
-//! can hang on a network volume that stops answering): one watcher for every kind of probe
-//! ([`super::space`] for each destination's disk, [`super::default_folder`] for the default
-//! folder, `actor::letgo` for the missing files deleted by hand that librqbit has open).
+//! can hang on a network volume that stops answering), for [`super::space`]: each destination's disk.
 //!
 //! [`watch`] probes each key it's asked about every `every`, and at once when the keys change, at
 //! most one probe at a time per key, and tells `report` what it found if that's not what it last said of

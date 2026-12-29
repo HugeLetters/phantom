@@ -21,6 +21,7 @@ before changing its area.
 | [0014](0014-surprises-stop-check-decides.md) | Surprises stop; Check decides | Current; amended by 0015 |
 | [0015](0015-one-model-for-files.md) | One model for files: three kinds of piece, file-by-file Move, one rule at start | Current; its plan is being built |
 | [0016](0016-styles-build-input-blocks.md) | A style builds its input blocks whole; Phantom's wiring is attached to them | Current |
+| [0017](0017-drive-news-is-never-leave-to-act.md) | What the drive watch says is news, never leave to act | Current |
 
 **A new ADR** is titled with its decision as a sentence. It says what was decided and why, then
 lists the options rejected, one line each with the reason: that list is what stops the question

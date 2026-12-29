@@ -231,7 +231,7 @@ impl Actor {
         let mut queued = Vec::new();
         for _ in 0..inbox.len() {
             let Ok(message) = inbox.try_recv() else { break };
-            if !matches!(message, Message::Space(_) | Message::DefaultFolderProbe(_)) {
+            if !matches!(message, Message::Space(_)) {
                 queued.push(kind(&message));
             }
             if let Some(message) = self.parked(message) {
@@ -262,7 +262,7 @@ fn kind(message: &Message) -> &'static str {
         Message::Initialized(_) => "Initialized",
         Message::Space(_) => "Space",
         Message::DefaultFolder(..) => "DefaultFolder",
-        Message::DefaultFolderProbe(_) => "DefaultFolderProbe",
+        Message::Drive(_) => "Drive",
         Message::Stop(..) => "Stop",
         Message::Resume(..) => "Resume",
         Message::Seeding(_) => "Seeding",
@@ -294,7 +294,7 @@ mod tests {
 
     use tokio::sync::mpsc;
 
-    use super::super::{AddInto, default_folder};
+    use super::super::AddInto;
     use super::*;
     use crate::engine::{Config, Engine, Probes, files, space};
 
@@ -306,9 +306,8 @@ mod tests {
         let folder = || proto::AbsolutePath::new("/nowhere").unwrap();
         // Sent each time the actor counts what's under way: before the tick, and after it.
         let twice: &[&str] = &["FilesChanged", "FilesChanged"];
-        let cases: [(Say, &[&str]); 3] = [
+        let cases: [(Say, &[&str]); 2] = [
             (|destination| Message::Space(space::Report { destination, found: space::Found::Stalled }), &[]),
-            (|folder| Message::DefaultFolderProbe(default_folder::Report { folder, unavailable: None }), &[]),
             (|path| Message::FilesChanged(vec![path.to_path_buf()]), twice),
         ];
         for (message, queued) in cases {
