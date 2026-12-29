@@ -12,8 +12,8 @@ use rune::{El, Path, Shape, canvas, el};
 use super::icons;
 use super::palette::Palette;
 use super::shapes::turned;
-use kit::Ui;
-use kit::warning::{DrawWarningSign, WarningData, Warns};
+use kit::mark::DrawMark;
+use kit::{Icon, Mark, Ui};
 
 /// Seconds once round, and from one picture to the next.
 const ROUND: f64 = 7.85;
@@ -26,21 +26,21 @@ const ASIDE: f32 = 3.0 / 14.0;
 const MIDDLE: f32 = 12.0;
 const REACH: f32 = 11.0;
 
-/// The sign's slot, over the `plain` sign.
-pub fn block(pal: Palette, plain: DrawWarningSign) -> DrawWarningSign {
-    Rc::new(move |ui, d| match d.warns {
-        Warns::Status => star(pal, ui, d),
-        Warns::Line | Warns::Notice => plain(ui, d),
+/// The mark's slot, over the `plain` mark.
+pub fn block(pal: Palette, plain: DrawMark) -> DrawMark {
+    Rc::new(move |ui, d| match d.mark {
+        Mark::Icon { icon: Icon::Warning, size } if d.live => star(pal, ui, d.key, size),
+        Mark::Icon { .. } | Mark::Dot => plain(ui, d),
     })
 }
 
-fn star(pal: Palette, ui: &Ui, d: &WarningData) -> El {
+fn star(pal: Palette, ui: &Ui, key: &str, size: f32) -> El {
     // Room for its longest point, whichever way that points.
-    let side = d.size * ACROSS * 1.1;
-    let [left, top] = [ASIDE * d.size, 0.0].map(|aside| (d.size - side) / 2.0 + aside);
-    let scale = d.size * ACROSS / (2.0 * REACH);
-    let host = el().key(d.key.to_owned()).size(d.size, d.size).instant_changes().inert().a11y_hidden();
-    ui.turning(d.key, host, [ROUND, PICTURE], move |at, _| {
+    let side = size * ACROSS * 1.1;
+    let [left, top] = [ASIDE * size, 0.0].map(|aside| (size - side) / 2.0 + aside);
+    let scale = size * ACROSS / (2.0 * REACH);
+    let host = el().key(key.to_owned()).size(size, size).instant_changes().inert().a11y_hidden();
+    ui.turning(key, host, [ROUND, PICTURE], move |at, _| {
         canvas(draw(pal, at, side / 2.0, scale)).size(side, side).absolute(left, top).instant_changes()
     })
 }

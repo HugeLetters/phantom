@@ -54,7 +54,7 @@
 //! The status bar's notice ([`DrawnNotice`]) is a button: a look that draws its own gets the line, the mark, the count and a
 //! button's data and wiring. With none, it's Phantom's ([`Ui::notice_button`]).
 //!
-//! The warning sign ([`DrawWarningSign`]) takes no input: the slot gets what it's the sign of and its size.
+//! The mark ([`DrawMark`]) takes no input: the slot gets its shape, its tone and whether it's what's going on now.
 //!
 //! Still to come with Persona 5's other blocks: the cells themselves.
 //!
@@ -68,13 +68,12 @@ use rune::El;
 use super::backdrop::Backdrop;
 use super::color_picker::Picker;
 use super::divider::Divider;
+use super::mark::DrawMark;
 use super::notice::DrawnNotice;
 use super::page_cut::PageCut;
 use super::picture::Picture;
-use super::status::StatusDot;
 use super::table::ColumnGrip;
 use super::text_field::{Editor, FieldData};
-use super::warning::DrawWarningSign;
 use super::{
     ButtonData, ButtonWiring, FieldWiring, HighlightData, HighlightWiring, Icon, ProgressData, SegmentsSlot, Surface, TextSlot, ToggleData,
     ToggleWiring, Ui,
@@ -113,8 +112,7 @@ pub struct Blocks {
     pub highlight: Highlight,
     pub field: Field,
     pub progress_bar: ProgressBar,
-    pub status_dot: StatusDot,
-    pub warning_sign: DrawWarningSign,
+    pub mark: DrawMark,
     pub segments: SegmentsSlot,
     pub surface: Surface,
     pub text: TextSlot,

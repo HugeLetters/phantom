@@ -10,8 +10,7 @@ pub use rune_kit::{Cell, Table, TableColumn};
 use rune_kit::{SortDir, TableState, TableStyle};
 
 use super::backdrop::Backing;
-use super::warning::Warns;
-use super::{Button, Cut, Icon, Role, Said, Text, Tone, Ui};
+use super::{Button, Cut, Icon, Mark, MarkData, Role, Said, Text, Tone, Ui};
 
 /// The ids of the empty columns at a table's left and right ends ([`Ui::table`]): a screen's cell there is empty.
 pub const TABLE_ROOM: [&str; 2] = ["room-left", "room-right"];
@@ -188,7 +187,8 @@ impl Ui {
     /// whole thing explaining itself on hover with `why`. `key` names the sign.
     pub fn warned_text(&self, word: &str, why: impl Into<String>, key: impl Into<String>) -> El {
         let why = why.into();
-        let sign = self.warning_sign(&key.into(), Warns::Status, 14.0);
+        let mark = Mark::Icon { icon: Icon::Warning, size: 14.0 };
+        let sign = self.mark(MarkData { key: &key.into(), mark, tone: Tone::Warning, live: true });
         row()
             .gap(self.spacing.s2)
             .center_y()

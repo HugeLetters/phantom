@@ -24,6 +24,7 @@ mod hover_tip;
 mod icon;
 pub mod layer;
 mod local;
+pub mod mark;
 mod menu;
 mod notice;
 mod page_cut;
@@ -43,7 +44,6 @@ mod table;
 mod text;
 mod text_field;
 mod toggle;
-pub mod warning;
 pub mod wiring;
 
 use std::rc::Rc;
@@ -72,6 +72,7 @@ pub use highlight::{HighlightBuilder, HighlightData, HighlightFlags, HighlightWi
 pub use hover_tip::KeyLine;
 pub use icon::Icon;
 pub use local::{Glide, Locals, Moves, Moving, Pace, Spring};
+pub use mark::{Mark, MarkData};
 #[cfg(feature = "harness")]
 pub use menu::off_key;
 pub use menu::{At, Entry, WhyOff};
@@ -83,13 +84,13 @@ pub use picture::{Art, Drawing, PictureData, Pictured, Swatch};
 pub use popover::Said;
 pub use progress::{Bar, Doing, ProgressData, percent};
 pub use segments::{OneWiring, Segment, Segments, SegmentsData, SegmentsSlot, SegmentsWiring};
-pub use sheet::{Fit, HEADER, Halves, HalvesOn, IMAGES, ListRowParts, titlebar};
+pub use sheet::{Fit, HEADER, Halves, HalvesOn, IMAGES, ListRowParts, natural_width, titlebar};
 #[cfg(feature = "harness")]
 pub use sheet::{NAME_LH, ROW_PAD, ROW_PIC};
 #[cfg(feature = "harness")]
 pub use signs::has_sign;
 pub use signs::signed_size;
-pub use status::{StatusData, StatusDot, Tone};
+pub use status::Tone;
 pub use surface::Level;
 pub use surface::{Room, ScrimData, Surface, SurfaceData, SurfaceParts, SurfaceWiring};
 pub use table::{Cell, ColumnGrip, GripData, TABLE_ROOM, Table, TableColumn};
@@ -99,7 +100,6 @@ pub use text::{Figures, Plain, TextData, TextSize, Tint};
 pub use text_field::{BUILT as FIELDS_BUILT, FieldFlags, TYPING};
 pub use text_field::{Editor, FieldData, PLACEHOLDER_INSET};
 pub use toggle::{ToggleData, ToggleKind};
-pub use warning::Warns;
 pub use wiring::{ButtonWiring, FieldWiring, ToggleWiring};
 
 #[derive(Clone)]

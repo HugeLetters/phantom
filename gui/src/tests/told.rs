@@ -15,8 +15,8 @@ use crate::style::thieves::THIEVES;
 use crate::style::{AppStyle, Built, Style, ThemeHalf};
 use crate::ui::wiring::WIRED;
 use crate::ui::{
-    Backdrop, BackdropData, Backing, ButtonData, ButtonWiring, Float, HighlightData, HighlightWiring, PaletteParts, PictureData, ScrimData,
-    Shape, Size, StatusData, StatusDot, Surface, Ui,
+    Backdrop, BackdropData, Backing, ButtonData, ButtonWiring, Float, HighlightData, HighlightWiring, Mark, MarkData, PaletteParts,
+    PictureData, ScrimData, Shape, Size, Surface, Ui,
 };
 
 /// A table row's own button and one in a line of text are no Tab stops, and a row's has a little room round it,
@@ -120,15 +120,18 @@ thread_local!(static DOTS: RefCell<Vec<String>> = const { RefCell::new(Vec::new(
 /// The status bar keeps the room the look's mark says it takes, and tells the mark its key.
 #[test]
 fn the_bar_makes_room_for_the_mark_a_style_draws() {
-    fn wide(width: f32) -> StatusDot {
-        let draw = move |_: &Ui, d: &StatusData| {
-            DOTS.with(|dots| dots.borrow_mut().push(d.key.to_owned()));
-            el().size(width, 7.0)
-        };
-        StatusDot { draw: Rc::new(draw), width }
+    fn wide(b: &mut Built, width: f32) {
+        let rest = b.blocks.mark.clone();
+        b.blocks.mark = Rc::new(move |ui: &Ui, d: &MarkData| match d.mark {
+            Mark::Dot => {
+                DOTS.with(|dots| dots.borrow_mut().push(d.key.to_owned()));
+                el().size(width, 7.0)
+            }
+            Mark::Icon { .. } => rest(ui, d),
+        });
     }
-    static NARROW: Altered = Altered(|b| b.blocks.status_dot = wide(7.0));
-    static WIDE: Altered = Altered(|b| b.blocks.status_dot = wide(67.0));
+    static NARROW: Altered = Altered(|b| wide(b, 7.0));
+    static WIDE: Altered = Altered(|b| wide(b, 67.0));
     // The narrowest bar that shows the totals beside its notice.
     let least = |style| {
         let mut rt = shown(main_window(scene(MAIN, "clashes"), style));

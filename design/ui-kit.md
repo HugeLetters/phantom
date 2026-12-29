@@ -41,7 +41,7 @@ Phantom's drawing is the file of the part's name in `style/phantom/` (a text fie
 | Torrent list | `kit/src/table.rs` `table` (rune-kit `Table`, `TableStyle`) | rows' hover and selection are rune-kit's |
 | Column header, sort mark | rune-kit `Table`, the mark an icon of the style's; grip: slot `Blocks::column_grip` (`kit/src/table.rs`) | Phantom: the grip tinted on hover, `grip_active` while moved |
 | Cells: text, figures | `kit/src/text.rs` `Text` (Status, Value), `in_cell` | `Tone` picks the ink |
-| Status with ⚠ | `kit/src/table.rs` `warned_text`; its sign: slot `Blocks::warning_sign` (`kit/src/warning.rs`), 14 pt | short of space |
+| Status with ⚠ | `kit/src/table.rs` `warned_text`; its sign: slot `Blocks::mark` (`kit/src/mark.rs`), 14 pt | short of space |
 | Status with a reason | `views/table.rs` `explained` | Rune's help tooltip |
 | Progress bar | slot `Blocks::progress_bar` (`kit/src/progress.rs`), from `views/progress.rs` | each status is one of the kit's ten (`Doing`) |
 | Row toggle (▶ / ❚❚) | `kit/src/table.rs` `row_toggle`: the Button, `in_row` | Phantom: own hover and press colors |
@@ -53,7 +53,7 @@ Phantom's drawing is the file of the part's name in `style/phantom/` (a text fie
 | Files list | `kit/src/table.rs` `table` | as the torrent list |
 | Info lines, paths | `kit/src/text.rs` (Detail, Value); `views/paths.rs` `path` | |
 | Empty list, unavailable | `kit/src/empty.rs` `empty_state`, `unavailable_state` | |
-| Status bar | `views/status_bar.rs`: `status_dot` slot, Text (Name, Value) | |
+| Status bar | `views/status_bar.rs`: `mark` slot, Text (Name, Value) | |
 | Newest notice's line | `kit/src/notice.rs` `notice_button`; a look's own: slot `Blocks::notice`, its wiring a button's | Phantom: drawn by hand, `k.interactive`; holds the count pill and › |
 | Count pill | `kit/src/notice.rs` `notice_pill` | Phantom: `count_fill` per tone. Phantom Thieves: a plate drawn as its buttons' slab |
 | Notices popover | `kit/src/notice.rs` `notice_panel`: raised, tail, scrolls | |
@@ -132,7 +132,7 @@ reads the variant.
 | 6 | **Toggle** | kind: switch, checkbox | on, hovered, pressed, focused, off | settings' switches, sheet switches, clash's checkbox | #1322 `toggle` |
 | 7 | **Segments** | use: tabs, choice · fit: fit, fill | (per segment, through Highlight) focused | details tabs, settings tabs, segmented choices, Hex/OKLCH | `segments`, headless ([mapping](#segments-mapped-1320-1552)) |
 | 8 | **Progress bar** | doing: running, moving, checking, sharing, queued, waiting, paused, done, unknown, failed · value: a fraction, no telling, nothing to measure yet | changing status (by its word) | torrent list, files list, details | `progress_bar` |
-| 9 | **Mark** | shape: dot, glyph (✓ ⚠ ⛔ ⓘ), count · tone · size | hovered (says why) | status dot, notice marks, ⚠ in the list, a refusal's error icon, setting notes, the notices' count | `status_dot`; every ⚠ (after a status, before a line, beside a notice): `warning_sign`, from what it's the sign of and its size |
+| 9 | **Mark** | shape: dot, glyph (✓ ⚠ ⛔ ⓘ), count · tone · size | hovered (says why) | status dot, notice marks, ⚠ in the list, a refusal's error icon, setting notes, the notices' count | `mark`: the status dot, ⚠ after a status or before a line, and notice marks, from its shape, tone and whether it's live |
 | 10 | **Rule** | kind: hairline, grip · on: ground, card, float | grip: hovered, dragging | tab bar's rule, card hairlines, popover and palette rules, a menu's separators, the divider, column grips | the divider: `divider` ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-divider)); column grips: `column_grip`; a menu's separators: `backdrop` (`Backing::Rule`); the line that cuts what scrolls: `backdrop` (`Backing::Cut`) |
 | 11 | **Bar** | place: band (top), status bar (bottom), sheet header · side (free room) | — | toolbar band, status bar, settings' tab band | — |
 | 12 | **Focus mark** | shape: the control's box, or a shape the slot hands it | focused | every control that takes Tab: buttons, fields, toggles, segments, chips, rows' cursor where a list selects several | — (focus is each slot's in ADR 0016) |
@@ -411,7 +411,7 @@ back there instead (`Built::row_motion`), as Phantom Thieves does.
 | Toggle | #1322 `toggle` | `d24f21ad` |
 | Segments | `segments` slot | tabs `b77e16b5`; a choice of two in Phantom Thieves is its switch: `a8162383` |
 | Progress bar | `progress_bar` slot | `03bc628c`, `3af0ae86`, `746a62a8`; SPEC |
-| Mark | `status_dot` slot | ⚠ `2f682739`; SPEC (status bar, footer) |
+| Mark | `mark` slot | ⚠ `2f682739`; SPEC (status bar, footer) |
 | Rule, Bar | — | SPEC (toolbar, status bar) |
 | Focus mark | each slot draws its own (ADR 0016) | button 1a–1f, field, toggle, tabs, row's cyan shard |
 | Text | `text` slot: nine kinds | SPEC: type, per style |
@@ -419,7 +419,7 @@ back there instead (`Built::row_motion`), as Phantom Thieves does.
 | Motion | `ui.local`, `ui.spring`, `ui.clock` (#1304), `ui.turning` (a background's loop); ADR 0010 | each entry's own open, close and hover motion |
 
 What ADR 0016 brings becomes the kit's shared machinery, not a part: slots, flags, wiring, local
-state, `reach`, the rune-kit hand-out (#1319). Of `blocks.rs`: `progress_bar` and `status_dot` are
+state, `reach`, the rune-kit hand-out (#1319). Of `blocks.rs`: `progress_bar` and `mark` are
 parts 8 and 9; `tab` became Highlight's `tab` shape (#1320); `tab_bar` became `segments` (#1552); `band` and `keys`
 are gone (#1552); `field_focus` folded into Field (#1413), which draws a row's frame on `Ground::Chosen`; `icons` stays.
 
@@ -546,7 +546,7 @@ The compiler holds the kit to it, and `scripts/check-style-seam.sh` the styles a
 ### How a style implements the kit
 
 1. **One slot per kit part**, the style's or its parent's as a whole. A whole style builds on kit's neutral basis
-   (tokens, lengths, and the plain warning sign) and takes nothing from the parent it's handed; the parent,
+   (tokens, lengths, and the plain mark) and takes nothing from the parent it's handed; the parent,
    the app's own look, is for a style that is only partly drawn, whose slot may draw some of its cases as the parent
    does. A style in a crate of its own must be whole, and depends on `kit` and Rune only. What belongs to the app and
    not the look (a mascot as the status mark, the App icon's colors) the app's adapter for that style puts in its slot

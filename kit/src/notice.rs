@@ -2,7 +2,7 @@
 //! how many there are and ›; a notice's mark; and the popover it opens in,
 //! attached to the bar by a tail.
 
-use rune::{El, ScrollSpec, col, el, icon, row, text};
+use rune::{El, ScrollSpec, col, el, row, text};
 use rune_kit::Placement;
 
 use std::ops::Add;
@@ -10,9 +10,8 @@ use std::rc::Rc;
 
 use super::button::ButtonData;
 use super::float::{At, Beside, Close, Floating};
-use super::warning::Warns;
 use super::wiring::ButtonWiring;
-use super::{Float, Icon, Role, Tone, Ui};
+use super::{Float, Icon, Mark, MarkData, Role, Tone, Ui};
 use crate::style::Sides;
 
 /// Of the popover's padding (the look's `s5`), what's inside the scrolling body, so a focused
@@ -121,10 +120,8 @@ impl Ui {
 
     /// A notice's mark, as the style draws its icon: ✓ done, ⚠ a warning, ⛔ an error, in `tone`.
     pub fn notice_mark(&self, mark: Icon, tone: Tone) -> El {
-        match mark {
-            Icon::Warning => self.warning_sign("notice-mark", Warns::Notice, 16.0),
-            _ => icon(self.icon(mark), 16.0).key("notice-mark").color(self.tone_color(tone)),
-        }
+        let mark = Mark::Icon { icon: mark, size: 16.0 };
+        self.mark(MarkData { key: "notice-mark", mark, tone, live: false })
     }
 
     /// How wide the popover is for a list of notices: as the widest of them needs, within

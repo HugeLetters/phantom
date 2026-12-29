@@ -911,7 +911,7 @@ fn whole_in_view(key: String, row: El) -> El {
 }
 
 /// How wide `el` is where nothing holds it narrower.
-pub(super) fn natural_width(el: &El) -> f32 {
+pub fn natural_width(el: &El) -> f32 {
     rune::el::layout::intrinsic_width_with(el, &mut |t, spans, font| rune::text::measure(t, spans, font, None).0)
 }
 

@@ -42,7 +42,7 @@ impl Style for Thieves {
 
     fn build(&self, settings: &Values, parent: Parent) -> Built {
         let mut built = look::THIEVES.build(settings, parent);
-        built.blocks.status_dot = ghost::block(Palette::from_settings(settings));
+        built.blocks.mark = ghost::block(Palette::from_settings(settings), built.blocks.mark);
         built
     }
 }

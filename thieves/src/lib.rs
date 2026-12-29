@@ -173,8 +173,7 @@ impl Style for Thieves {
                     draw: Rc::new(move |ui, d, b, wiring| notice::draw(pal, ui, d, b, wiring)),
                     room: notice::ROOM,
                 }),
-                status_dot: kit::status::plain(),
-                warning_sign: warning::block(pal, Rc::new(kit::warning::plain)),
+                mark: warning::block(pal, Rc::new(kit::mark::plain)),
             },
             grounds: Grounds {
                 panel: Some(surface::plated(pal, on())),

@@ -39,11 +39,11 @@ the kit's as well.
 **A place says how big it is.** Where the screen keeps a place of a fixed size, the slot is told it, and no style
 repeats the number: a row's button (`Size::InRow([w, h])`), a chip (`HalfPicture::side`), a list's picture
 (`PictureData::side`), how far in a popover's tail is (`Float::Popover { tail }`). The other way round, where the size is
-the style's and the screen lays out round it, the style says it beside what it draws (`StatusDot::width`).
+the style's and the screen lays out round it, the screen measures what the style drew (the status bar's mark).
 
-**What an element is found by is the kit's.** The kit keys what a slot returns (the scrim, the status dot, a picture)
+**What an element is found by is the kit's.** The kit keys what a slot returns (the scrim, a mark, a picture)
 and hides it from screen readers where it says nothing. A slot that keeps state between frames is given a key for it
-(`ScrimData::key`, `StatusData::key`, `PictureData::key`).
+(`ScrimData::key`, `MarkData::key`, `PictureData::key`).
 
 **What goes on is in the kit's words.** A progress bar's slot is told one of ten things any app's progress does
 (`Doing`: running, moving, checking, sharing, queued, waiting, paused, done, unknown, failed) and how far it is
@@ -196,7 +196,7 @@ The kit never decides how a thing looks: it says what the thing is, and the styl
 
 ## What a style builds on
 
-A whole style builds on kit's neutral basis (tokens, lengths, and the plain warning sign) and takes nothing from the parent it's handed. The parent, the app's own look, is for a style that is only partly drawn. A style in a crate of its own must be whole, and depends on `kit` and Rune only.
+A whole style builds on kit's neutral basis (tokens, lengths, and the plain mark) and takes nothing from the parent it's handed. The parent, the app's own look, is for a style that is only partly drawn. A style in a crate of its own must be whole, and depends on `kit` and Rune only.
 
 What belongs to the app and not the look, such as a mascot as the status mark or the App icon's colors, the app's adapter for that style puts in its slot.
 
@@ -209,7 +209,7 @@ fn build(&self, settings: &Values, parent: Parent) -> Built {
     Built {
         blocks: Blocks {
             button: Rc::new(button::slab),                        // its own
-            warning_sign: warning::block(pal, parent.blocks.warning_sign.clone()), // its own, some cases its parent's
+            mark: warning::block(pal, parent.blocks.mark.clone()), // its own, some cases its parent's
             ..parent.blocks                                       // the rest its parent's
         },
         ..parent
