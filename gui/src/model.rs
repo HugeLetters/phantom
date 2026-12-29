@@ -1052,11 +1052,12 @@ pub fn undo_notices(undone: &Result<proto::Undone, client::Failure>, undos: &Und
     let did = |undo: &proto::Undoable| undos.did(undo.seq);
     match undone {
         // What didn't come back the snapshot told already, as it comes first (`Leave::Undone`).
-        // What stayed in the Trash (rule 9) is listed after, a path a line; then it stays till read.
+        // What stayed in the Trash (rule 9) is listed after, a path a line; then it's a warning, and stays till read.
         Ok(undone) => {
             let list = display::undo::undone_listing(&undone.undo, did(&undone.undo)).then(display::undo::stayed_lines(&undone.stayed));
-            let notice = Notice::new(display::undo::undone_line(&undone.undo, &undone.stayed)).with_listing(list);
-            vec![if undone.stayed.is_empty() { notice.brief() } else { notice }]
+            let line = display::undo::undone_line(&undone.undo, &undone.stayed);
+            let notice = if undone.stayed.is_empty() { Notice::new(line).brief() } else { Notice::warning(line) };
+            vec![notice.with_listing(list)]
         }
         Err(client::Failure::Refused(proto::Refusal::NothingToUndo)) => Vec::new(),
         // None came back. The reason is the first torrent's, so it alone is named, and the others are
