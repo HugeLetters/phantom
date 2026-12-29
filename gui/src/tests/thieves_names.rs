@@ -40,12 +40,14 @@ fn shown(names: &'static str) -> Runtime<Phantom> {
     rt
 }
 
-/// The runs of letters of each place a screen reader hears [`LONG`] from.
+/// The runs of letters of [`LONG`] as the torrent's name: in the list and in the pane.
 fn runs(rt: &Runtime<Phantom>) -> Vec<Vec<String>> {
     let elements = rt.elements();
     let under = |i: usize, at: usize| std::iter::successors(Some(i), |&p| elements[p].parent).any(|p| p == at);
     let mut all = Vec::new();
-    for (at, _) in elements.iter().enumerate().filter(|(_, e)| !e.exiting && e.label.as_deref() == Some(LONG)) {
+    // Its one file is named as it is, and is a file's name, not a torrent's.
+    let named = |e: &rune::ElementInfo| !e.exiting && e.label.as_deref() == Some(LONG) && !e.path.contains("/files/");
+    for (at, _) in elements.iter().enumerate().filter(|(_, e)| named(e)) {
         let inside = elements.iter().enumerate().filter(|&(i, _)| under(i, at));
         let runs: Vec<String> = inside.filter_map(|(_, e)| e.text.clone()).collect();
         if !runs.is_empty() {
@@ -59,7 +61,7 @@ fn each_choice_sets_names_in_its_letters() {
     let [ransom, inverted, plain] = CHOICES.map(|names| {
         let rt = shown(names);
         let runs = runs(&rt);
-        assert!(runs.len() >= 2, "{names}: in the list and in the pane: {runs:?}");
+        assert!(runs.len() == 2, "{names}: in the list and in the pane: {runs:?}");
         runs
     });
     // Both cut out one letter, on the same place, with a run before it and one after.

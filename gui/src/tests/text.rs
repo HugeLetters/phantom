@@ -234,6 +234,7 @@ fn a_styles_own_lettering_fits_the_main_window() {
         ("Name", "Chosen"),
         ("Name", "Panel"),
         ("Name", "Secondary"),
+        ("State", "Panel"),
         ("Status", "Chosen"),
         ("Status", "Panel"),
         ("Text", "Chosen"),
