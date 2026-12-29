@@ -62,7 +62,7 @@ fn plain(ui: &Ui, d: &TextData) -> Plain {
             Figures::Equal => ty.text_small.features("'tnum' 1"),
             Figures::Column => ui.table_style().mono,
         },
-        (Role::Name | Role::Text | Role::Detail | Role::Status | Role::Key, _) => ty.text_small,
+        (Role::Name | Role::State | Role::Text | Role::Detail | Role::Status | Role::Key, _) => ty.text_small,
     };
     let ink = match d.tone {
         // The grey of what's off for quiet too. A `Detail` is quiet beside what it's the place of; the one a list is

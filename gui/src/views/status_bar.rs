@@ -36,14 +36,14 @@ pub fn status_bar(s: &Phantom, ui: &Ui, width: f32, room: f32, layer: &mut Vec<E
             let line = display::hard_to_reach();
             // What to do names the port, which the app has with the service's settings.
             let port = s.service_settings.as_ref().map(|settings| settings.listening_on);
-            let words = ui.text(Role::Name, line);
+            let words = ui.text(Role::State, line);
             let width = words.width();
             let why = display::hover(cause, port);
             ui.tip_signs(&why);
             (words.build().key("reach").help(why), width)
         }
         None => {
-            let words = ui.text(Role::Name, said).tone(if tone == Tone::Error { Tone::Error } else { Tone::Normal });
+            let words = ui.text(Role::State, said).tone(if tone == Tone::Error { Tone::Error } else { Tone::Normal });
             let width = words.width();
             let words = words.build().key("connection");
             let why = client::display::connection::connection_why(&s.connection);
@@ -70,7 +70,7 @@ pub fn status_bar(s: &Phantom, ui: &Ui, width: f32, room: f32, layer: &mut Vec<E
     if let Some(newest) = s.bar.newest() {
         // Its button is taller than the bar's words: past them, it takes no room, so a notice that comes (a
         // rename done) doesn't move what's over the bar.
-        let past = (ui.spacing().status_line - ui.text(Role::Name, said).height()).max(0.0) / 2.0;
+        let past = (ui.spacing().status_line - ui.text(Role::State, said).height()).max(0.0) / 2.0;
         bar = bar.child(notices(s, newest, ui, width, line_room, room, layer).mt(-past).mb(-past));
     }
     bar.child(el().grow(1.0)).child(ui.text(Role::Value, &totals).figures().build().key("totals"))

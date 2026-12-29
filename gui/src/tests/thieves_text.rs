@@ -166,7 +166,7 @@ fn tail(path: &str) -> &str {
 
 /// What `rt` shows cut wrongly: a path or a text already cut that its box cuts again, inside a folder's
 /// name or its "…"; and a text that runs out of its cell, or out of the element it's in.
-fn miscut<S: 'static>(rt: &Runtime<S>) -> Vec<String> {
+pub(super) fn miscut<S: 'static>(rt: &Runtime<S>) -> Vec<String> {
     let elements = rt.elements();
     let texts = elements.iter().filter(|e| !e.exiting && e.opacity > 0.0 && e.text.as_deref().is_some_and(|t| !t.trim().is_empty()));
     let mut wrong = Vec::new();

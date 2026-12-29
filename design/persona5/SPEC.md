@@ -161,6 +161,18 @@ starburst, its cut window corners and the torn sheet round the list are gone. Co
 - **The details pane's name:** black ransom letters on a slanted off-white plate, which reaches past them and
   takes no room.
 
+### Names
+
+A setting of the theme (the user, #1514): how a torrent's name, the details pane's name, the App icon's name and the
+folder's in the folder browser are set.
+
+- **Ransom** (the default): [ransom letters](#type).
+- **Inverted only:** the plain face, with the one inverted letter ransom letters have, so switching doesn't move it.
+- **Plain:** the plain face, with no cut-out letter.
+
+Widths, cuts and "…" go by what's drawn. Titles, column headings, buttons and the status bar's "Connected" keep their
+letters whatever it says.
+
 ### Motion
 
 A setting of the theme (#1514), the same as Phantom's own: **Follow Reduce Motion** (the default), **On** or **Off**.
@@ -309,7 +321,7 @@ whatever the primary (the user, #1690): a green Delete warns of nothing.
 ### Type
 
 - **Ransom lettering** for dialog titles, buttons, column and section headings, and names (torrents,
-  App icons, the folder shown, the connection state). The first letter is large in Besley, some vowels
+  App icons, the folder shown: as [Names](#names) says) and the connection state. The first letter is large in Besley, some vowels
   are small in Besley, a few letters take another face, and one letter (never the first) is set
   inverted in a box. The rest is Nunito Bold in names and Jost Heavy in titles and headings. The
   letters are picked from the whole text, so a name looks the same cut or whole, on every launch.
