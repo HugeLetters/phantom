@@ -62,6 +62,7 @@ use tokio::task::JoinHandle;
 use tracing::{debug, warn};
 
 use super::bitv;
+use super::drive_watch::{DriveWatch, News};
 use super::drives;
 use super::files::{self, Expected, Factory, Watcher};
 use super::found::{self, FoundFiles};
@@ -78,7 +79,7 @@ use super::space;
 use super::store::{Gets, Info, Record, RecordPhase, Store};
 use super::trash::{self, Trash, Trashed};
 use super::undo::{self, Stash};
-use super::{Failure, Prepared, default_folder};
+use super::{Failure, Prepared};
 use crate::platform::Names;
 use lifecycle::{Broke, Event, Observation, Phase, Refusal, State, Wants, seeding};
 use lifecycle::{counting, gate};
@@ -223,8 +224,8 @@ pub(super) enum Message {
     /// The default destination is this folder now, or there's none (the settings); answered once
     /// what was found of the last one is no longer said.
     DefaultFolder(Option<AbsolutePath>, oneshot::Sender<()>),
-    /// What a probe of the default folder found (`default_folder.rs`).
-    DefaultFolderProbe(default_folder::Report),
+    /// Whether a folder can be reached, as that changed (`drive_watch.rs`).
+    Drive(News),
     /// Record what's missing, pause what runs, stop the session, answer and end: with the pieces
     /// each torrent has, and (a restart for new settings) the Moves it didn't start.
     Stop(Ending, oneshot::Sender<steps::WaitingMoves>),
@@ -272,7 +273,7 @@ pub(super) struct Setup {
     /// For add tasks and the watcher to report back.
     pub inbox: mpsc::WeakSender<Message>,
     pub add_into: AddInto,
-    /// How a destination's disk and the default folder are probed.
+    /// How a destination's disk is probed.
     pub probes: super::Probes,
     /// When a finished torrent stops seeding.
     pub seeding: seeding::Limits,
@@ -321,7 +322,7 @@ pub(super) struct Actor {
     pub(super) looked: std::sync::atomic::AtomicU64,
     /// Reports of the watcher (or of a refused add) handled so far, for tests to wait on one.
     pub(super) changes_seen: u64,
-    /// Reports of the probes of disks and of the default folder handled so far, for tests to wait on.
+    /// Reports of the probes of disks and the drive watch's news handled so far, for tests to wait on.
     pub(super) probes_reported: u64,
     /// Probes of the disks asked for at once so far ([`Actor::probe_space_now`]), for tests.
     #[cfg(test)]
@@ -337,11 +338,11 @@ pub(super) struct Actor {
     full: BTreeSet<TorrentId>,
     /// The destinations and files to probe, for `space::watch`.
     space: watch::Sender<space::Wanted>,
-    /// The default destination, for `default_folder::watch`.
-    default_folder: watch::Sender<default_folder::Folder>,
-    /// Why it can't be reached, as the last probe found it. Unknown (so none) until the first probe
-    /// answers or stalls, a few seconds after start for a folder on a disk that doesn't answer.
-    default_unavailable: Option<Unavailable>,
+    drive_watch: DriveWatch,
+    /// Why each folder it watches can't be reached, as it last told: for what's said of the default one, and nothing else.
+    told_unavailable: BTreeMap<AbsolutePath, Unavailable>,
+    /// The default destination.
+    default_folder: Option<AbsolutePath>,
     hard_to_reach: Option<proto::HardToReach>,
     /// The files saved under other names in this run, torrent by torrent.
     saved_as: Vec<proto::SavedAs>,
@@ -604,10 +605,14 @@ impl Actor {
             // A full inbox takes no reading; the next probe is soon.
             space_inbox.upgrade().is_some_and(|inbox| inbox.try_send(Message::Space(report)).is_ok())
         });
-        let (default_folder, folder) = watch::channel(default_folder::Folder::new());
-        let folder_inbox = inbox.clone();
-        default_folder::watch(probes.default_folder, folder, poll_every, move |report| {
-            folder_inbox.upgrade().is_some_and(|inbox| inbox.try_send(Message::DefaultFolderProbe(report)).is_ok())
+        let news_inbox = inbox.clone();
+        #[cfg(test)]
+        let by_hand = probes.landing.is_some();
+        #[cfg(not(test))]
+        let by_hand = false;
+        let drive_watch = DriveWatch::start(poll_every, move |news| {
+            // A full inbox takes none; it's told again at the next poll. Where a test lands results by hand, it tells the news.
+            by_hand || news_inbox.upgrade().is_some_and(|inbox| inbox.try_send(Message::Drive(news)).is_ok())
         });
         let work = Work::new();
         #[cfg(test)]
@@ -646,8 +651,9 @@ impl Actor {
             allocated: HashMap::new(),
             space,
             full: BTreeSet::new(),
-            default_folder,
-            default_unavailable: None,
+            drive_watch,
+            told_unavailable: BTreeMap::new(),
+            default_folder: None,
             hard_to_reach: None,
             saved_as: Vec::new(),
             seeding,
@@ -684,10 +690,6 @@ impl Actor {
                 warn!(id, error = ?e, "failed to add a torrent to librqbit at start");
             }
         }
-        // A torrent whose drive hasn't answered yet (#1267) goes on as the drive does, not at the next size check.
-        for &id in &ids {
-            actor.check_when_drive_answers(id);
-        }
         // Each resumes, listed as its record says: nothing waits for librqbit's sampling.
         for id in ids {
             actor.poll_torrent(id).await;
@@ -697,24 +699,9 @@ impl Actor {
     }
 
     /// Ends the file watcher, so a test sees only what the other ways of noticing do.
-    #[cfg(all(test, target_os = "linux"))]
+    #[cfg(test)]
     pub(super) fn stop_watching(&mut self) {
         self.watcher = None;
-    }
-
-    /// If torrent `id` is Waiting for drive, has its drive tell the actor as it answers, in turn after the question
-    /// it's stuck on, so its files are size-checked then (as the watcher's news is).
-    fn check_when_drive_answers(&self, id: TorrentId) {
-        let Some(torrent) = self.torrents.get(&id) else { return };
-        if !matches!(torrent.lifecycle.phase, Phase::DestinationUnavailable { reason: Unavailable::WaitingForDrive, .. }) {
-            return;
-        }
-        let (at, inbox) = (torrent.record.destination.clone(), self.inbox.clone());
-        drives::tell(&at.clone(), move || {
-            if let Some(inbox) = inbox.upgrade() {
-                let _ = inbox.try_send(Message::FilesChanged(vec![at.to_path_buf()]));
-            }
-        });
     }
 
     /// Torrent `id`'s Delete, if a crash cut one short: what the torrent was before is what its files say
@@ -914,8 +901,9 @@ impl Actor {
     }
 
     /// Publishes the snapshot the state makes now, if it isn't the last one, and tells
-    /// `space::watch` what to probe now.
+    /// `space::watch` what to probe now, and the drive watch which folders to ask of.
     fn publish(&self) {
+        self.drive_watch.want(self.folders_to_reach());
         let counted = self.counted();
         let next = self.snapshot_of(&counted);
         let mut wanted = space::Wanted::new();
@@ -968,7 +956,7 @@ impl Actor {
             volumes,
             undo: self.steps.machine().stacked(),
             left: self.steps.machine().why_left().cloned().collect(),
-            default_unavailable: self.default_unavailable.clone(),
+            default_unavailable: self.default_folder.as_ref().and_then(|folder| self.told_unavailable.get(folder)).cloned(),
             hard_to_reach: self.hard_to_reach,
             saved_as: self.saved_as.clone(),
         }
@@ -990,22 +978,36 @@ impl Actor {
             .collect()
     }
 
+    /// The folders the drive watch asks of: each torrent's destination, and the default one.
+    fn folders_to_reach(&self) -> BTreeSet<AbsolutePath> {
+        let destinations = self.torrents.values().filter(|t| t.record.info.is_some()).map(|t| &t.record.destination);
+        let folders: BTreeSet<&AbsolutePath> = destinations.chain(&self.default_folder).collect();
+        folders.into_iter().cloned().collect()
+    }
+
     /// The default destination is `folder` now: what was found of the last one is no longer said,
     /// in the snapshot the answer waits for.
     fn default_folder(&mut self, folder: Option<AbsolutePath>, reply: oneshot::Sender<()>) {
-        let now: default_folder::Folder = folder.into_iter().map(|f| (f, ())).collect();
-        if *self.default_folder.borrow() != now {
-            self.default_unavailable = None;
-            self.default_folder.send_replace(now);
-        }
+        // Of a folder not watched till now, whatever was told once is old: it's told anew.
+        let watched = self.folders_to_reach();
+        self.told_unavailable.retain(|folder, _| watched.contains(folder));
+        self.default_folder = folder;
         self.answer(reply, ());
     }
 
-    /// What a probe of the default folder found; one of a folder that's no longer it says nothing.
-    fn default_folder_found(&mut self, report: default_folder::Report) {
-        if self.default_folder.borrow().contains_key(&report.folder) {
-            self.default_unavailable = report.unavailable;
-        }
+    /// The drive watch's news (ADR 0017). It's kept for Settings to show, and the torrents there whose status says something
+    /// else are looked at: the look asks the drive for itself, and decides.
+    async fn drive_news(&mut self, News { folder, unavailable }: News) {
+        let says = |t: &Torrent| {
+            if let Phase::DestinationUnavailable { reason, .. } = &t.lifecycle.phase { Some(reason.clone()) } else { None }
+        };
+        let there = self.torrents.iter().filter(|(_, t)| t.record.destination == folder);
+        let ids: Vec<TorrentId> = there.filter(|(_, t)| says(t) != unavailable).map(|(id, _)| *id).collect();
+        match unavailable.filter(|_| self.folders_to_reach().contains(&folder)) {
+            Some(reason) => self.told_unavailable.insert(folder, reason),
+            None => self.told_unavailable.remove(&folder),
+        };
+        self.look_for_news(ids).await;
     }
 
     /// What a probe of a destination found: its disk, or that it stalled (what's free there is
@@ -1063,7 +1065,7 @@ impl Actor {
             | Message::Initialized(_)
             | Message::Space(_)
             | Message::DefaultFolder(..)
-            | Message::DefaultFolderProbe(_)
+            | Message::Drive(_)
             | Message::Stop(..)
             | Message::Resume(..)
             | Message::Seeding(_)
@@ -1114,8 +1116,10 @@ impl Actor {
                 self.probes_reported += 1;
             }
             Message::DefaultFolder(folder, reply) => self.default_folder(folder, reply),
-            Message::DefaultFolderProbe(report) => {
-                self.default_folder_found(report);
+            Message::Drive(news) => {
+                #[cfg(test)]
+                self.hooks.news.push(news.clone());
+                self.drive_news(news).await;
                 self.probes_reported += 1;
             }
             // Applied at the next poll.
@@ -2075,6 +2079,11 @@ impl Actor {
             .filter(|(_, t)| t.record.location().is_some_and(|l| changed.iter().any(|c| files::touches(c, &l))))
             .map(|(id, _)| *id)
             .collect();
+        self.look_for_news(ids).await;
+    }
+
+    /// Has the files of torrents `ids` looked at, as there's news of them.
+    async fn look_for_news(&mut self, ids: Vec<TorrentId>) {
         for id in ids {
             // While its files are granted, those just made come back here too: the grant's end looks (#1407).
             if let Some(grant) = self.torrents.get_mut(&id).and_then(|t| t.granting.as_mut()).filter(|grant| grant.at_files()) {
@@ -2312,7 +2321,6 @@ impl Actor {
     }
 
     async fn poll_librqbit(&mut self) {
-        self.feel_drives();
         let ids: Vec<TorrentId> = self.torrents.keys().copied().collect();
         for id in ids {
             // A slice of its grant can be at one file for long: what it made by now is noted, or a crash would leave it a
@@ -2321,18 +2329,6 @@ impl Actor {
                 self.note_made(id);
             }
             self.poll_torrent(id).await;
-        }
-    }
-
-    /// Asks each destination's drive one question at every poll, whether the folder can be reached: a drive that
-    /// stops answering is found silent, and its 10 s begin ([`drives`]), within a poll, as they did
-    /// when each poll size-checked every torrent (#835). The size checks of every 5 s decide what's seen
-    /// of it. Waited for by nobody.
-    fn feel_drives(&self) {
-        let destinations: BTreeSet<_> =
-            self.torrents.values().filter(|t| t.record.info.is_some()).map(|t| t.record.destination.clone()).collect();
-        for destination in destinations {
-            drives::feel(&destination, |_| {});
         }
     }
 

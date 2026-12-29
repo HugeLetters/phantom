@@ -70,7 +70,7 @@ pub(super) struct Snapshot {
     pub left: Vec<proto::Left>,
     /// The files saved under other names in this run.
     pub saved_as: Vec<proto::SavedAs>,
-    /// Why the default destination can't be reached, if it can't ([`super::default_folder`]).
+    /// Why the default destination can't be reached, if it can't ([`super::drive_watch`]).
     pub default_unavailable: Option<proto::Unavailable>,
     /// Why peers on the internet likely can't connect ([`super::reach`]).
     pub hard_to_reach: Option<proto::HardToReach>,

@@ -22,7 +22,7 @@
 mod actor;
 mod bencoded;
 mod bitv;
-mod default_folder;
+mod drive_watch;
 mod drives;
 mod files;
 mod folders;
@@ -215,13 +215,11 @@ struct Prepared {
     destination: AbsolutePath,
 }
 
-/// How the engine probes the disk and the folders it watches: the real ones, or a test's.
+/// How the engine probes the disks: as they are, or as a test says.
 #[derive(Clone)]
 struct Probes {
     /// Each destination's disk and its files ([`space`]).
     disks: space::Probe,
-    /// The default destination ([`default_folder`]).
-    default_folder: default_folder::Probe,
     /// How often disks are probed, if not as the engine does (tests that tell the periodic probe from
     /// the one asked for at once).
     #[cfg(test)]
@@ -241,7 +239,6 @@ impl Probes {
     fn real() -> Self {
         Self {
             disks: space::probe(),
-            default_folder: default_folder::probe(),
             #[cfg(test)]
             space_every: None,
             #[cfg(test)]
@@ -590,6 +587,13 @@ impl Engine {
             assert!(actor.send(Message::Tick(at_size_check, reply)).await.is_ok(), "the engine runs");
             answer.await.expect("the engine ticks");
         }
+    }
+
+    /// Tells the actor `news` as the drive watch does, true or not: once it's handled.
+    #[cfg(test)]
+    async fn tell(&self, news: drive_watch::News) {
+        assert!(self.actor.send(Message::Drive(news)).await.is_ok(), "the engine runs");
+        self.inspect(|_| ()).await;
     }
 
     /// Ends the actor as a crash would; the engine is dropped next. Answers once the actor is gone,

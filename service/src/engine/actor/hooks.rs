@@ -26,6 +26,8 @@ pub(in crate::engine) struct Hooks {
     pub(in crate::engine) stop_gate: Arc<files::Gate>,
     /// Every path the watcher (or a refused add) reported, for tests to look at.
     pub(in crate::engine) changed: Vec<PathBuf>,
+    /// What the drive watch told, for tests to look at.
+    pub(in crate::engine) news: Vec<super::News>,
     /// Set as a stop begins, for tests to wait on: the actor answers nothing then.
     pub(in crate::engine) stopping: Arc<std::sync::atomic::AtomicBool>,
     /// How many of the next grants find a file busy, as on a loaded machine, for tests.
