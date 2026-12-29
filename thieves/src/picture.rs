@@ -13,7 +13,7 @@
 
 use rune::{Color, El, Live, Pixels, Shape, canvas, el, icon, row};
 
-use super::palette::{black, cyan, paper, red, surface};
+use super::palette::Palette;
 use super::shapes::{clip_convex, inflate, key_seed, moved, noise, turned};
 use kit::{Art, Glide, Icon, Moves, PictureData, Pictured, Spring, Swatch, Ui};
 
@@ -49,13 +49,13 @@ const TAG: [f32; 2] = [44.5, 44.0];
 const TAG_K: f32 = 0.66;
 
 /// The Picture's slot ([`kit::picture::Picture`]).
-pub fn picture(ui: &Ui, d: &PictureData) -> El {
+pub fn picture(pal: Palette, ui: &Ui, d: &PictureData) -> El {
     let small = |art: &Art, half: Option<bool>| {
         let seed = key_seed(art.id);
         let angle = half.map_or_else(|| lean(seed), |dark| LEANS[usize::from(dark)].to_radians());
         let card = Card::new(seed, SMALL, angle);
-        let drawn = whole(ui, &format!("{}\u{0}{half:?}", d.key), &card, &[*art]);
-        let tag = half.map(|dark| tag(ui, dark, seed));
+        let drawn = whole(pal, ui, &format!("{}\u{0}{half:?}", d.key), &card, &[*art]);
+        let tag = half.map(|dark| tag(pal, ui, dark, seed));
         // The one icon and either of two are other cards, not one that changes.
         el().key(half.map_or("one", |dark| if dark { "dark" } else { "light" }))
             .size(CARD, SMALL_H)
@@ -68,16 +68,16 @@ pub fn picture(ui: &Ui, d: &PictureData) -> El {
         None => card,
     };
     match &d.shows {
-        Pictured::Color(swatch) => color(ui, d, swatch),
+        Pictured::Color(swatch) => color(pal, ui, d, swatch),
         Pictured::Vacant => {
             let seed = key_seed(d.key);
-            placed(vacant(ui, d, &Card::new(seed, 1.0, lean(seed))))
+            placed(vacant(pal, ui, d, &Card::new(seed, 1.0, lean(seed))))
         }
         Pictured::One(art) if d.side.is_none() => row().child(small(art, None)),
         Pictured::Sides { light, dark, .. } => row().gap(GAP).child(small(light, Some(false))).child(small(dark, Some(true))),
         Pictured::One(art) => {
             let seed = key_seed(art.id);
-            placed(whole(ui, d.key, &Card::new(seed, 1.0, lean(seed)), &[*art]))
+            placed(whole(pal, ui, d.key, &Card::new(seed, 1.0, lean(seed)), &[*art]))
         }
         // Where it's edited: as beside a setting, but as large as its place has room for, and with no tag, as the heading
         // over it says which it is. Its paper starts where what's under it does.
@@ -85,11 +85,11 @@ pub fn picture(ui: &Ui, d: &PictureData) -> El {
             let side = d.side.unwrap_or(CARD);
             let card = Card::new(key_seed(art.id), side / CARD, LEANS[usize::from(*dark)].to_radians());
             let left = card.paper.iter().fold(f32::MAX, |left, p| left.min(p[0]));
-            el().size(side, side).child(at(whole(ui, d.key, &card, &[*art]), -left, 0.0))
+            el().size(side, side).child(at(whole(pal, ui, d.key, &card, &[*art]), -left, 0.0))
         }
         Pictured::Pair { light, dark } => {
             let seed = key_seed(light.id) ^ key_seed(dark.id).rotate_left(7);
-            placed(pair(ui, d, &Card::new(seed, 1.0, lean(seed)), [*light, *dark]))
+            placed(pair(pal, ui, d, &Card::new(seed, 1.0, lean(seed)), [*light, *dark]))
         }
     }
 }
@@ -166,18 +166,18 @@ impl Card {
     }
 
     /// Under the pictures: the shadow and the paper, whole.
-    fn under(&self) -> Shape {
-        self.under_with(&self.ground(), black(), Shape::new())
+    fn under(&self, pal: Palette) -> Shape {
+        self.under_with(pal, &self.ground(), pal.black, Shape::new())
     }
 
     /// The shadow and the paper, with `window` filled `inside`.
-    fn under_with(&self, window: &[[f32; 2]], inside: Color, shape: Shape) -> Shape {
+    fn under_with(&self, pal: Palette, window: &[[f32; 2]], inside: Color, shape: Shape) -> Shape {
         let shadow = moved(&self.paper, SHADOW * self.k, SHADOW * self.k);
-        shape.fill(shadow, black()).fill(self.paper.clone(), paper()).fill(window.to_vec(), inside)
+        shape.fill(shadow, pal.black).fill(self.paper.clone(), pal.paper).fill(window.to_vec(), inside)
     }
 
     /// The same of the two halves, `open` of the way apart.
-    fn under_halves(&self, open: f32, shape: Shape) -> Shape {
+    fn under_halves(&self, pal: Palette, open: f32, shape: Shape) -> Shape {
         let halves = |pts: Pts| {
             [false, true].map(|dark| {
                 let [x, y] = self.moved_by(dark, open);
@@ -185,20 +185,20 @@ impl Card {
             })
         };
         let papers = halves(self.paper.clone());
-        let shape = papers.iter().fold(shape, |shape, half| shape.fill(moved(half, SHADOW * self.k, SHADOW * self.k), black()));
-        let shape = papers.into_iter().fold(shape, |shape, half| shape.fill(half, paper()));
-        halves(self.ground()).into_iter().fold(shape, |shape, half| shape.fill(half, black()))
+        let shape = papers.iter().fold(shape, |shape, half| shape.fill(moved(half, SHADOW * self.k, SHADOW * self.k), pal.black));
+        let shape = papers.into_iter().fold(shape, |shape, half| shape.fill(half, pal.paper));
+        halves(self.ground()).into_iter().fold(shape, |shape, half| shape.fill(half, pal.black))
     }
 
     /// Over the pictures: the halves' white edges along the cut.
-    fn edges(&self, open: f32, shape: Shape) -> Shape {
+    fn edges(&self, pal: Palette, open: f32, shape: Shape) -> Shape {
         let open = open.max(0.0);
         // A little past the window, so none of the picture shows at the edge's ends.
         let window = inflate(&self.window, 0.8 * self.k);
         [false, true].into_iter().fold(shape, |shape, dark| {
             let edge = clip_convex(&window, &self.beside(dark, -0.2 * open, EDGE * open * self.k));
             let [x, y] = self.moved_by(dark, open);
-            if edge.len() < 3 { shape } else { shape.fill(moved(&edge, x, y), paper()) }
+            if edge.len() < 3 { shape } else { shape.fill(moved(&edge, x, y), pal.paper) }
         })
     }
 }
@@ -219,7 +219,7 @@ pub const PICKER_APART: f32 = 31.0 - COLOR[0] / 2.0;
 /// A color's card: flat and whole in the window, in a thin black line that parts white from the paper. Under the
 /// pointer it has the cyan and red copies, with the keyboard the cyan one, and while its picker is open its paper is
 /// red, as a pressed button's. One set by hand has a pencil on a small tag at its corner.
-fn color(ui: &Ui, d: &PictureData, c: &Swatch) -> El {
+fn color(pal: Palette, ui: &Ui, d: &PictureData, c: &Swatch) -> El {
     let spring = |name, on: bool, spring: Spring| {
         let to = f32::from(u8::from(on));
         if ui.reduced_motion() { to } else { ui.spring(d.key, name, to, spring) }
@@ -234,30 +234,30 @@ fn color(ui: &Ui, d: &PictureData, c: &Swatch) -> El {
     let copy = |x: f32, y: f32| moved(&card.paper, x, y);
     let mut s = Shape::new();
     if focused > 0.01 {
-        s = s.fill(copy(3.2 * focused, 3.2 * focused), cyan());
+        s = s.fill(copy(3.2 * focused, 3.2 * focused), pal.cyan);
     }
     if hovered > 0.01 {
-        s = s.fill(copy(-2.6 * hovered, -2.0 * hovered), cyan()).fill(copy(2.6 * hovered, 2.4 * hovered), red());
+        s = s.fill(copy(-2.6 * hovered, -2.0 * hovered), pal.cyan).fill(copy(2.6 * hovered, 2.4 * hovered), pal.primary);
     }
     let s = s
-        .fill(card.paper.clone(), paper().mix(red(), pressed))
-        .fill(card.window.clone(), black())
+        .fill(card.paper.clone(), pal.paper.mix(pal.primary, pressed))
+        .fill(card.window.clone(), pal.black)
         .fill(inflate(&card.window, -0.9), c.color);
-    let pencil = (by_hand > 0.01).then(|| pencil(ui, card.paper[2], by_hand));
+    let pencil = (by_hand > 0.01).then(|| pencil(pal, ui, card.paper[2], by_hand));
     let drawn = el().size(CARD * COLOR_K, CARD * COLOR_K).child(over(canvas(s), &card)).children(pencil);
     let [w, h] = COLOR;
     el().size(w, h).child(at(drawn.inert(), w / 2.0 - card.mid[0], h / 2.0 - card.mid[1])).no_focus_ring()
 }
 
 /// The tag over a card's lower right `corner`, `come` of the way there: a pencil, on black.
-fn pencil(ui: &Ui, corner: [f32; 2], come: f32) -> El {
+fn pencil(pal: Palette, ui: &Ui, corner: [f32; 2], come: f32) -> El {
     const SIDE: f32 = 20.0;
     let seed = key_seed("pencil");
     let r = |n: u32| noise(seed.wrapping_mul(37).wrapping_add(n));
     let cut = [[-10.5 + r(1), -9.0 - r(2)], [11.0, -10.0 + 2.0 * r(3)], [9.5 + r(4), 9.0 + r(5)], [-11.0, 10.0 - 1.5 * r(6)]];
     let cut: Pts = cut.iter().map(|p| p.map(|v| SIDE / 2.0 + v * 0.54 * come)).collect();
-    let face = Shape::new().fill(inflate(&cut, 1.1), paper()).fill(cut, black());
-    let glyph = icon(ui.icon(Icon::Rename), 9.0).color(paper()).opacity(come.min(1.0));
+    let face = Shape::new().fill(inflate(&cut, 1.1), pal.paper).fill(cut, pal.black);
+    let glyph = icon(ui.icon(Icon::Rename), 9.0).color(pal.paper).opacity(come.min(1.0));
     let tag = el().size(SIDE, SIDE).center().child(at(canvas(face).size(SIDE, SIDE), 0.0, 0.0)).child(glyph);
     at(tag, corner[0] - SIDE / 2.0 + 0.6, corner[1] - SIDE / 2.0 - 3.4)
 }
@@ -307,21 +307,21 @@ impl Moves for Parting {
 }
 
 /// A pair's card, whole or parted.
-fn pair(ui: &Ui, d: &PictureData, card: &Card, arts: [Art; 2]) -> El {
+fn pair(pal: Palette, ui: &Ui, d: &PictureData, card: &Card, arts: [Art; 2]) -> El {
     let dirs = [false, true].map(|dark| card.moved_by(dark, 1.0));
     let (apart, at_once) = (d.active, ui.reduced_motion());
     let moving = ui.moves::<Parting>(d.key, |p| (p.apart, p.at_once, p.dirs) = (apart, at_once, dirs));
     let (on_its_way, open) = (moving.borrow().on_its_way(), moving.borrow().open);
     // At rest it's plain drawings. On its way it's drawn from its spring as it's painted, with no view built for it.
     if !on_its_way && open <= 0.0 {
-        return whole(ui, d.key, card, &arts);
+        return whole(pal, ui, d.key, card, &arts);
     }
-    let shape = |draw: fn(&Card, f32, Shape) -> Shape| {
+    let shape = |draw: fn(&Card, Palette, f32, Shape) -> Shape| {
         let drawing = if on_its_way {
             let (now, card) = (moving.clone(), card.clone());
-            ui.canvas_on_clock(|_| f64::INFINITY, move |_, _, shape| draw(&card, now.borrow().open, shape))
+            ui.canvas_on_clock(|_| f64::INFINITY, move |_, _, shape| draw(&card, pal, now.borrow().open, shape))
         } else {
-            canvas(draw(card, open, Shape::new()))
+            canvas(draw(card, pal, open, Shape::new()))
         };
         over(drawing, card)
     };
@@ -331,7 +331,7 @@ fn pair(ui: &Ui, d: &PictureData, card: &Card, arts: [Art; 2]) -> El {
         let cut = cutting(ui, &format!("{}\u{0}{name}", d.key), card, &arts[i..=i], Some(dark));
         cut.map(|cut| if on_its_way { cut.live_offset(&moving.borrow().halves[i]) } else { offset(cut, dirs[i], open) }.key(name))
     };
-    let joined = on_its_way.then(|| whole(ui, d.key, card, &arts).live_opacity(&moving.borrow().whole).key("joined"));
+    let joined = on_its_way.then(|| whole(pal, ui, d.key, card, &arts).live_opacity(&moving.borrow().whole).key("joined"));
     let side = CARD * card.k;
     el().size(side, side)
         .child(shape(Card::under_halves))
@@ -346,9 +346,9 @@ fn offset(cut: El, [x, y]: [f32; 2], open: f32) -> El {
 }
 
 /// A card in one piece, of one icon or of a pair's two.
-fn whole(ui: &Ui, key: &str, card: &Card, arts: &[Art]) -> El {
+fn whole(pal: Palette, ui: &Ui, key: &str, card: &Card, arts: &[Art]) -> El {
     let side = CARD * card.k;
-    el().size(side, side).child(over(canvas(card.under()), card)).children(cutting(ui, key, card, arts, None))
+    el().size(side, side).child(over(canvas(card.under(pal)), card)).children(cutting(ui, key, card, arts, None))
 }
 
 // ------------------------------------------------------------------ the pictures
@@ -500,15 +500,15 @@ fn cut_out(card: &Card, sources: &[Source], half: Option<bool>) -> El {
 // ------------------------------------------------------------------ the tags
 
 /// A small chip's card over the picture's lower right corner: ☀ on paper, ☾ on black.
-fn tag(ui: &Ui, dark: bool, seed: u32) -> El {
+fn tag(pal: Palette, ui: &Ui, dark: bool, seed: u32) -> El {
     let r = |n: u32| noise(seed.wrapping_mul(37).wrapping_add(n));
     let cut = [[-10.5 + r(1), -9.0 - r(2)], [11.0, -10.0 + 2.0 * r(3)], [9.5 + r(4), 9.0 + r(5)], [-11.0, 10.0 - 1.5 * r(6)]];
     const SIDE: f32 = 24.0;
     let placed: Pts = turned(&cut, (r(9) - 0.5) * 0.24, 0.0, 0.0).into_iter().map(|p| p.map(|v| SIDE / 2.0 + v * TAG_K)).collect();
-    let (page, ink): (Color, Color) = if dark { (black(), paper()) } else { (paper(), black()) };
+    let (page, ink): (Color, Color) = if dark { (pal.black, pal.paper) } else { (pal.paper, pal.black) };
     let shape = Shape::new()
-        .fill(moved(&inflate(&placed, TAG_K), 2.6 * TAG_K, 2.6 * TAG_K), black())
-        .fill(inflate(&placed, 1.4 * TAG_K), paper())
+        .fill(moved(&inflate(&placed, TAG_K), 2.6 * TAG_K, 2.6 * TAG_K), pal.black)
+        .fill(inflate(&placed, 1.4 * TAG_K), pal.paper)
         .fill(placed, page);
     let glyph = icon(ui.icon(if dark { Icon::Dark } else { Icon::Light }), 10.5).color(ink);
     let face = canvas(shape).size(SIDE, SIDE);
@@ -541,31 +541,31 @@ impl Moves for Inviting {
 }
 
 /// The card with no photo. Like a pair's, its motion is painted from its spring, with no view built for it.
-fn vacant(ui: &Ui, d: &PictureData, card: &Card) -> El {
+fn vacant(pal: Palette, ui: &Ui, d: &PictureData, card: &Card) -> El {
     let (active, at_once) = (d.active, ui.reduced_motion());
     let moving = ui.moves::<Inviting>(d.key, |p| (p.active, p.at_once) = (active, at_once));
     let (on_its_way, open) = (moving.borrow().on_its_way(), moving.borrow().open);
     let drawing = if on_its_way {
         let (now, card) = (moving.clone(), card.clone());
-        ui.canvas_on_clock(|_| f64::INFINITY, move |_, _, shape| empty(&card, now.borrow().open, shape))
+        ui.canvas_on_clock(|_| f64::INFINITY, move |_, _, shape| empty(pal, &card, now.borrow().open, shape))
     } else {
-        canvas(empty(card, open, Shape::new()))
+        canvas(empty(pal, card, open, Shape::new()))
     };
     el().size(CARD, CARD).child(over(drawing, card))
 }
 
 /// The frame alone, the sheet and the frame's own shadow showing through it, and the plus, `open` of its quarter turn.
-fn empty(card: &Card, open: f32, shape: Shape) -> Shape {
+fn empty(pal: Palette, card: &Card, open: f32, shape: Shape) -> Shape {
     let through = clip_convex(&card.window, &moved(&card.window, SHADOW, SHADOW));
-    let shape = card.under_with(&card.window, black(), shape).fill(through, surface());
+    let shape = card.under_with(pal, &card.window, pal.black, shape).fill(through, pal.surface);
     let k = (25.0 + 4.0 * open) / 24.0;
     let bars = PLUS.map(|bar| {
         let bar = bar.map(|[x, y]| [card.mid[0] + (x - 12.0) * k, card.mid[1] + (y - 12.0) * k]);
         turned(&inflate(&bar, 0.3), card.angle + std::f32::consts::FRAC_PI_2 * open, card.mid[0], card.mid[1])
     });
     // Its shadow falls down and right however it's turned.
-    let shape = bars.iter().fold(shape, |shape, bar| shape.fill(moved(bar, 2.0, 2.0), black()));
-    bars.into_iter().fold(shape, |shape, bar| shape.fill(bar, paper()))
+    let shape = bars.iter().fold(shape, |shape, bar| shape.fill(moved(bar, 2.0, 2.0), pal.black));
+    bars.into_iter().fold(shape, |shape, bar| shape.fill(bar, pal.paper))
 }
 
 #[cfg(test)]

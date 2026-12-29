@@ -148,7 +148,7 @@ fn above_the_edge_is_the_windows_own_poster() {
 /// Scrolled slowly, the line shows before the edge cuts anything, on every page.
 #[test]
 fn nothing_is_cut_before_the_line_shows() {
-    let out = crate::style::thieves::page_cut::block().past[0];
+    let out = crate::style::thieves::page_cut::block(Default::default()).past[0];
     let network = (PAGES[1], SIZES[0], 0, Tab::Network);
     // All of it fits the smallest window there is, so a lower one.
     let general = (PAGES[0], (640.0, 200.0), 0, Tab::General);
@@ -312,7 +312,7 @@ fn the_line_comes_and_goes_at_once() {
     };
     let rest = picture(&mut window.rt);
     assert_eq!(window.pass(1.0), 0, "at the top, it sleeps");
-    let [out, back] = crate::style::thieves::page_cut::block().past;
+    let [out, back] = crate::style::thieves::page_cut::block(Default::default()).past;
     for (at, there) in [(out + 0.1, true), (back - 0.1, false)] {
         let before = views(&window);
         window.rt.wheel(width / 2.0, SIZES[2].1 - 100.0, scrolled(&window.rt) - at);

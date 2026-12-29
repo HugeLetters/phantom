@@ -9,7 +9,7 @@ use std::rc::Rc;
 use rune::{El, Shape, canvas, el};
 
 use super::cut::Cut;
-use super::palette::{black, paper};
+use super::palette::Palette;
 use kit::{PageCut, PageCutData, Ui};
 
 /// Where the edge meets the tabs, down from their foot: at their left end and at their right.
@@ -35,8 +35,8 @@ const THRESHOLD: [f32; 2] = [7.0, 5.0];
 const BEHIND: f32 = 4.0;
 
 /// The block, whole.
-pub fn block() -> PageCut {
-    PageCut { past: THRESHOLD, draw: Rc::new(draw) }
+pub fn block(pal: Palette) -> PageCut {
+    PageCut { past: THRESHOLD, draw: Rc::new(move |ui, d| draw(pal, ui, d)) }
 }
 
 /// The edge in a window this wide with the tabs from `l` to `r`, which it meets `meets` down the window.
@@ -94,14 +94,14 @@ impl Edge {
     }
 
     /// The line on both sides, from under the tabs to past the window's sides: its shadow, and itself.
-    fn line(&self, shape: Shape) -> Shape {
+    fn line(&self, pal: Palette, shape: Shape) -> Shape {
         let [a, b, c, d] = self.corners();
         let sides = [[b, a], [c, d]];
         let shape = sides.iter().fold(shape, |shape, side| {
             let [right, below] = SHADOW;
-            shape.cut(strip(*side, right, [THICK / 2.0, THICK + below]), black())
+            shape.cut(strip(*side, right, [THICK / 2.0, THICK + below]), pal.black)
         });
-        sides.iter().fold(shape, |shape, side| shape.cut(strip(*side, 0.0, [0.0, THICK]), paper()))
+        sides.iter().fold(shape, |shape, side| shape.cut(strip(*side, 0.0, [0.0, THICK]), pal.paper))
     }
 }
 
@@ -111,14 +111,14 @@ fn strip([start, end]: [[f32; 2]; 2], right: f32, [top, foot]: [f32; 2]) -> Vec<
 }
 
 /// The slot ([`kit::PageCut`]).
-fn draw(_: &Ui, d: &PageCutData) -> Vec<El> {
+fn draw(pal: Palette, _: &Ui, d: &PageCutData) -> Vec<El> {
     let ([w, _], edge) = (d.window, Edge::new(d.window[0], d.tabs, d.rests));
     // Any color erases, being opaque.
-    let away = edge.above().into_iter().fold(Shape::new(), |shape, above| shape.cut(above, black()));
+    let away = edge.above().into_iter().fold(Shape::new(), |shape, above| shape.cut(above, pal.black));
     let drawn = |drawing: El| drawing.size(w, d.rests).absolute(0.0, 0.0).instant_changes().inert().a11y_hidden();
     let mut all = vec![d.erases(drawn(canvas(away)).key("cut-away"))];
     if d.past {
-        all.push(drawn(canvas(edge.line(Shape::new()))).key("cut-line"));
+        all.push(drawn(canvas(edge.line(pal, Shape::new()))).key("cut-line"));
     }
     all.extend(drags(&edge, d));
     all

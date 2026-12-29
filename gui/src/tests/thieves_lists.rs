@@ -13,7 +13,7 @@ use crate::model::Phantom;
 use crate::model::layout::Column;
 use crate::service::MemoryService;
 use crate::style::phantom::PHANTOM;
-use crate::style::thieves::{THIEVES, palette};
+use crate::style::thieves::{THIEVES, palette::Palette};
 use crate::style::{AppStyle, Look, Style, ThemeHalf};
 use crate::ui::{Ground, Locals, Role, Shape, Table, TableColumn, Tone, Ui, Way};
 
@@ -100,7 +100,7 @@ fn phantoms_speeds_are_its_figures() {
 #[test]
 fn a_row_thats_off_is_grey() {
     let base = ui(&THIEVES);
-    for (ground, grey) in [(Ground::Panel, palette::off_text()), (Ground::Chosen, palette::off_on_red())] {
+    for (ground, grey) in [(Ground::Panel, Palette::default().off_text), (Ground::Chosen, Palette::default().off_on_primary)] {
         let on = base.on(ground);
         let off = on.off(true);
         for role in [Role::Text, Role::Value, Role::Status] {
@@ -174,17 +174,17 @@ fn an_off_files_bar_is_grey() {
     let mut rt = album(&THIEVES);
     for (file, off) in [(0, false), (1, true)] {
         let at = cell(&rt, "files", file, "progress");
-        for color in [palette::red(), palette::paper()] {
+        for color in [Palette::default().primary, Palette::default().paper] {
             assert_eq!(share(&mut rt, at, color) < 0.001, off, "file {file}, {color:?}");
         }
-        assert_eq!(share(&mut rt, at, palette::off_text()) > 0.05, off, "file {file}");
+        assert_eq!(share(&mut rt, at, Palette::default().off_text) > 0.05, off, "file {file}");
     }
     rt.update(|s, _| s.pane.files.select("1"));
     settle(&mut rt);
     settle(&mut rt);
     let at = cell(&rt, "files", 1, "progress");
-    assert!(share(&mut rt, at, palette::off_text()) > 0.05, "as grey on the red band");
-    assert_eq!(share(&mut rt, at, palette::deep_red()), 0.0);
+    assert!(share(&mut rt, at, Palette::default().off_text) > 0.05, "as grey on the red band");
+    assert_eq!(share(&mut rt, at, Palette::default().primary_deep), 0.0);
 }
 
 /// Down and up at once, one of them the chosen row.
@@ -202,17 +202,21 @@ fn busy(down: u64) -> Runtime<Phantom> {
 fn a_speed_lies_on_its_plate_but_on_the_red_band() {
     let mut rt = busy(68 << 20);
     for (id, plates) in [(1, [true, false, false, true]), (2, [false; 4]), (3, [false; 4])] {
-        for (i, (column, color)) in
-            [("down", palette::speed_down()), ("down", palette::speed_up()), ("up", palette::speed_down()), ("up", palette::speed_up())]
-                .into_iter()
-                .enumerate()
+        for (i, (column, color)) in [
+            ("down", Palette::default().speed_down),
+            ("down", Palette::default().speed_up),
+            ("up", Palette::default().speed_down),
+            ("up", Palette::default().speed_up),
+        ]
+        .into_iter()
+        .enumerate()
         {
             let at = cell(&rt, "table", id, column);
             assert_eq!(share(&mut rt, at, color) > 0.1, plates[i], "torrent {id}, {column}, {color:?}");
         }
     }
     let totals = rect(&rt, "/totals");
-    assert_eq!(share(&mut rt, totals, palette::speed_down()), 0.0, "none in the status bar");
+    assert_eq!(share(&mut rt, totals, Palette::default().speed_down), 0.0, "none in the status bar");
 }
 
 /// The widest speed is whole on its plate, which stays off the size before it.
@@ -426,7 +430,7 @@ fn the_column_titles_lie_on_a_band() {
     let header = |list: &str| format!("{list}/header");
     for list in ["table", "files"] {
         let at = rect(&rt, &header(list));
-        let on_band = share(&mut rt, at, palette::paper());
+        let on_band = share(&mut rt, at, Palette::default().paper);
         assert!(on_band > 0.6, "{list}: {on_band}");
     }
     for dir in [SortDir::Ascending, SortDir::Descending] {
@@ -438,10 +442,10 @@ fn the_column_titles_lie_on_a_band() {
         settle(&mut rt);
         for mark in ["table/header/size/inner/sort", "files/header/path/inner/sort"] {
             let [x, y, w, h] = rect(&rt, mark);
-            let solid = share(&mut rt, [x, y, w, h], palette::black());
+            let solid = share(&mut rt, [x, y, w, h], Palette::default().black);
             assert!(solid > 0.06, "{mark}, {dir:?}: {solid} of it");
             // In the middle there's its tip, at the end it points to, and the notch between its halves at the other.
-            let [top, foot] = [y + 3.0, y + h - 6.0].map(|y| share(&mut rt, [x + 5.5, y, 3.0, 3.0], palette::black()));
+            let [top, foot] = [y + 3.0, y + h - 6.0].map(|y| share(&mut rt, [x + 5.5, y, 3.0, 3.0], Palette::default().black));
             assert_eq!(top > foot, dir == SortDir::Ascending, "{mark}, {dir:?}: {top} at its top, {foot} at its foot");
         }
     }
@@ -495,7 +499,7 @@ fn two_rows(selected: [bool; 2]) -> Runtime<Rows> {
 fn line_shows(selected: [bool; 2], from: f32, to: f32) -> f32 {
     let mut rt = two_rows(selected);
     let shot = rt.capture_subtree_pixels("root").expect("the window draws on the CPU");
-    let (across, color) = (shot.size().0 as usize, palette::row_line().hex());
+    let (across, color) = (shot.size().0 as usize, Palette::default().row_line.hex());
     let color = u32::from_str_radix(&color[1..7], 16).expect("a color").to_be_bytes();
     // The second row's top, at 2 pixels a point.
     let top = (2.0 * (10.0 + 28.0 - OVERLAP)) as usize;
@@ -607,7 +611,7 @@ fn marked_row(mark: Mark, row: usize) -> Marked {
     let [x, y, w, h] = at(&format!("row{row}/letter"));
     let list = at("/list")[0];
     let shot = rt.capture_subtree_pixels("root").expect("the window draws on the CPU");
-    let color = if mark == Mark::Cursor { palette::cyan() } else { palette::red() };
+    let color = if mark == Mark::Cursor { Palette::default().cyan } else { Palette::default().primary };
     let color = u32::from_str_radix(&color.hex()[1..7], 16).expect("a color").to_be_bytes();
     let (across, pixels) = (shot.size().0 as usize, shot.rgba());
     let is = |px: usize, py: usize| (0..3).all(|c| pixels[(py * across + px) * 4 + c].abs_diff(color[c + 1]) < 40);

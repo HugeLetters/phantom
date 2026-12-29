@@ -15,7 +15,7 @@ use rune::{El, Family, LineCap, Shape, TextStyle, Transition, canvas, canvas_wit
 
 use super::cut::{Cut, part, stretch, strips, strips_of};
 use super::lettering::{self, Base, Glyph};
-use super::palette::{black, cyan, paper, red, scrim_lines, sign_yellow, surface, surface_muted};
+use super::palette::Palette;
 use super::shapes::{cover, inflate, moved, noise, turned};
 use super::slabs::{Content, Quad, ROOM, Recipe, slabs};
 use super::{button, fonts};
@@ -23,24 +23,31 @@ use kit::wiring::Flags;
 use kit::{Room, ScrimData, Spring, Surface, SurfaceData, SurfaceParts, SurfaceWiring, Tokens, Tone, Ui};
 
 /// The block, whole.
-pub fn block() -> Surface {
-    Surface { draw: Rc::new(draw), scrim: Rc::new(scrim), room: Rc::new(room), exit: Some(CLOSES) }
+pub fn block(pal: Palette) -> Surface {
+    Surface {
+        draw: Rc::new(move |ui, data, parts, wiring| draw(pal, ui, data, parts, wiring)),
+        scrim: Rc::new(move |ui, data| scrim(pal, ui, data)),
+        room: Rc::new(room),
+        exit: Some(CLOSES),
+    }
 }
 
-/// `t` with every warning in the style's one yellow: its text, its sign, and a count of notices.
-pub fn warned(mut t: Tokens) -> Tokens {
-    (t.kit.c.warning.icon, t.kit.c.warning.fg) = (sign_yellow(), sign_yellow());
-    t.colors.count_fill[Tone::Warning as usize] = sign_yellow().alpha(0.18);
+/// `t` with every warning in the style's one yellow (its text, its sign, and a count of notices), and the error's sign in the
+/// primary.
+pub fn signed(pal: Palette, mut t: Tokens) -> Tokens {
+    (t.kit.c.warning.icon, t.kit.c.warning.fg) = (pal.yellow, pal.yellow);
+    t.kit.c.danger.icon = pal.primary;
+    t.colors.count_fill[Tone::Warning as usize] = pal.yellow.alpha(0.18);
     t
 }
 
 /// The tokens of what's on the slabs, from Phantom's in Dark: it reads in the off-white, its quieter text
 /// a little greyer, all of it in the rounded face.
-pub fn tokens(mut tokens: Tokens) -> Tokens {
+pub fn tokens(pal: Palette, mut tokens: Tokens) -> Tokens {
     let k = &mut tokens.kit;
     let c = &mut k.c;
-    (c.text_strong, c.text_base, c.icon_base) = (paper(), paper(), paper());
-    (c.text_weak, c.text_muted, c.text_faint) = (surface_muted(), surface_muted(), surface_muted());
+    (c.text_strong, c.text_base, c.icon_base) = (pal.paper, pal.paper, pal.paper);
+    (c.text_weak, c.text_muted, c.text_faint) = (pal.surface_muted, pal.surface_muted, pal.surface_muted);
     let ty = &mut k.ty;
     for each in [
         &mut ty.ui,
@@ -63,11 +70,11 @@ pub fn tokens(mut tokens: Tokens) -> Tokens {
 /// The tokens of what's on the window's plates and panels: as on the slabs, but in the off-white however quiet, since
 /// grey means off there. The count beside the status bar's notice, the one text in that size, keeps its face with its
 /// pill, which has no look of this style yet.
-pub fn plated(on: Tokens) -> Tokens {
+pub fn plated(pal: Palette, on: Tokens) -> Tokens {
     let count = on.kit.ty.text_xsmall_medium;
-    let mut tokens = tokens(on);
+    let mut tokens = tokens(pal, on);
     let c = &mut tokens.kit.c;
-    (c.text_weak, c.text_muted, c.text_faint) = (paper(), paper(), paper());
+    (c.text_weak, c.text_muted, c.text_faint) = (pal.paper, pal.paper, pal.paper);
     tokens.kit.ty.text_xsmall_medium = count;
     tokens
 }
@@ -229,7 +236,7 @@ fn snap(u: f32) -> f32 {
     1.0 + (over + 1.0) * x.powi(3) + over * x * x
 }
 
-fn draw(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiring) -> Vec<El> {
+fn draw(pal: Palette, ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiring) -> Vec<El> {
     let key = data.key;
     let frame = Rc::new(Frame::of(data));
     let still = ui.reduced_motion();
@@ -280,13 +287,13 @@ fn draw(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiring
         .w_full()
         .shrink()
         .min_h(0.0)
-        .child(head(key, &frame, data.title, close))
+        .child(head(pal, key, &frame, data.title, close))
         .child(el().h(frame.gaps[0]))
         .child(body)
         .child(el().h(frame.gaps[1]))
         .child(parts.buttons)
         .opacity(shown);
-    let slabs = slabs_drawn(frame.clone(), recipe, seed, u, &leaves, mark);
+    let slabs = slabs_drawn(pal, frame.clone(), recipe, seed, u, &leaves, mark);
     let panel = wiring.panel(panel.child(slabs).children(reach(key, &quads, wiring)).child(content));
 
     let k = within(0.55 + 0.45 * snap(u), &quads, frame.at(h), frame.win) * leaves.scale;
@@ -389,7 +396,7 @@ fn widened(q: &[[f32; 2]], ends: [[f32; 2]; 4]) -> Vec<[f32; 2]> {
 /// The slabs in their rim and the × in its corner, `u` seconds into their opening: each slab turns to its
 /// own tilt first, the × with its slab. Shaped as they're painted, by the height laid out in the same
 /// frame, so content that grows never shows past them.
-fn slabs_drawn(frame: Rc<Frame>, recipe: Recipe, seed: u32, u: f32, leaves: &Leaves, mark: Option<Mark>) -> El {
+fn slabs_drawn(pal: Palette, frame: Rc<Frame>, recipe: Recipe, seed: u32, u: f32, leaves: &Leaves, mark: Option<Mark>) -> El {
     let fan = (1.0 - u / 0.055).max(0.0).powf(1.5) + leaves.fan;
     let alpha = (u / 0.03).clamp(0.0, 1.0) * leaves.slabs;
     canvas_with(move |[_, h], _| {
@@ -401,10 +408,10 @@ fn slabs_drawn(frame: Rc<Frame>, recipe: Recipe, seed: u32, u: f32, leaves: &Lea
             let turned = turned(q, [-0.2, 0.15][i] * fan, mid(0), mid(1));
             std::array::from_fn(|p| turned[p])
         });
-        let shape = posed.iter().enumerate().fold(Shape::new(), |shape, (i, q)| shape.cut(rim(seed, i, q, k), paper()));
-        let shape = posed.iter().fold(shape, |shape, q| shape.cut(q.to_vec(), surface()));
+        let shape = posed.iter().enumerate().fold(Shape::new(), |shape, (i, q)| shape.cut(rim(seed, i, q, k), pal.paper));
+        let shape = posed.iter().fold(shape, |shape, q| shape.cut(q.to_vec(), pal.surface));
         match &mark {
-            Some(mark) => mark.draw(shape, &Corner::of(&posed[0])),
+            Some(mark) => mark.draw(pal, shape, &Corner::of(&posed[0])),
             None => shape,
         }
     })
@@ -426,16 +433,16 @@ fn reach(key: &str, quads: &[Quad; 2], wiring: &SurfaceWiring) -> Vec<El> {
 }
 
 /// The title on its bar, and the ×, whose place is in the content's points as the bar's is.
-fn head(key: &str, frame: &Frame, whole: &str, close: Option<El>) -> El {
+fn head(pal: Palette, key: &str, frame: &Frame, whole: &str, close: Option<El>) -> El {
     let (w, h) = (frame.bar_w, frame.bar_h());
     let (bar, y) = frame.bar();
     let title = &frame.title;
-    let lines = title.lines.iter().map(|line| lettering::line(line, black(), paper(), title.line, kit::Cut::Never));
+    let lines = title.lines.iter().map(|line| lettering::line(line, pal.black, pal.paper, title.line, kit::Cut::Never));
     let text = col().key(format!("{key}-title")).w(w - 28.0).h(title.h).children(lines.collect::<Vec<_>>()).label(whole.to_owned());
     let text = if title.text == whole { text } else { text.help(whole.to_owned()) };
     let bar = el()
         .size(w, h)
-        .child(canvas(Shape::new().cut(bar, paper())).size(w, h).pin(Some(0.0), Some(0.0), None, None).inert())
+        .child(canvas(Shape::new().cut(bar, pal.paper)).size(w, h).pin(Some(0.0), Some(0.0), None, None).inert())
         .child(text.pin(Some(14.0), Some((h - title.h) / 2.0), None, None))
         .rotate(-TILT);
     el().size(frame.w, frame.head_h()).child(bar.pin(Some(0.0), Some(y), None, None)).children(close)
@@ -490,16 +497,16 @@ impl Mark {
         Mark { lit, focused: f.focused, pressed: f.pressed }
     }
 
-    fn draw(&self, mut shape: Shape, corner: &Corner) -> Shape {
+    fn draw(&self, pal: Palette, mut shape: Shape, corner: &Corner) -> Shape {
         let [x, y] = corner.at;
         if self.focused {
-            shape = shape.fill(moved(&corner.patch, x - 3.5, y + 3.5), cyan());
+            shape = shape.fill(moved(&corner.patch, x - 3.5, y + 3.5), pal.cyan);
         }
-        shape = shape.fill(moved(&corner.patch, x, y), paper());
+        shape = shape.fill(moved(&corner.patch, x, y), pal.paper);
         if self.lit > 0.0 {
-            shape = shape.fill(moved(&inflate(&corner.patch, -3.0), x, y), red().alpha(self.lit));
+            shape = shape.fill(moved(&inflate(&corner.patch, -3.0), x, y), pal.primary.alpha(self.lit));
         }
-        let (r, ink) = (if self.pressed { 4.5 } else { 5.0 }, black().mix(paper(), self.lit));
+        let (r, ink) = (if self.pressed { 4.5 } else { 5.0 }, pal.black.mix(pal.paper, self.lit));
         [1.0, -1.0].into_iter().fold(shape, |shape, d| {
             let ends = turned(&[[x - r, y - r * d], [x + r, y + r * d]], corner.tilt, x, y);
             shape.line(ends[0], ends[1], 2.8, LineCap::Butt, ink)
@@ -532,7 +539,7 @@ impl Hatch {
     }
 }
 
-fn scrim(ui: &Ui, data: &ScrimData) -> El {
+fn scrim(pal: Palette, ui: &Ui, data: &ScrimData) -> El {
     let window @ (w, h) = data.window.unwrap_or((960.0, 600.0));
     // Its seconds, and how far in it is.
     let hatch = (!ui.reduced_motion()).then(|| ui.local::<Hatch>(data.key));
@@ -550,7 +557,7 @@ fn scrim(ui: &Ui, data: &ScrimData) -> El {
                     |_| 0.0,
                     move |_, at, shape| {
                         let t = hatch.borrow_mut().at(false, at + ahead);
-                        hatched(shape, window, t, k, between)
+                        hatched(pal, shape, window, t, k, between)
                     },
                 )
             })
@@ -559,7 +566,7 @@ fn scrim(ui: &Ui, data: &ScrimData) -> El {
             if t.is_some_and(|t| t < OPENS) {
                 ui.clock();
             }
-            strips([w, h], 32.0, |shape, between| hatched(shape, window, t.unwrap_or(0.0), k, between))
+            strips([w, h], 32.0, |shape, between| hatched(pal, shape, window, t.unwrap_or(0.0), k, between))
         }
     };
     el().children(drawn)
@@ -569,17 +576,17 @@ fn scrim(ui: &Ui, data: &ScrimData) -> El {
 }
 
 /// The scrim's black and its lines `between` two heights of the window, `t` seconds in and `k` of the way across.
-fn hatched(shape: Shape, (w, h): (f32, f32), t: f32, k: f32, between: [f32; 2]) -> Shape {
+fn hatched(pal: Palette, shape: Shape, (w, h): (f32, f32), t: f32, k: f32, between: [f32; 2]) -> Shape {
     const PITCH: f32 = 14.0;
     /// How far the sweep's edge leans.
     const LEAN: f32 = 80.0;
     let x = (w + LEAN) * k - LEAN;
     // Once it's all the way in, a box: a box is shaded once, and two triangles twice.
     let mut shape = match x >= w {
-        true => shape.rect([0.0, between[0], w, between[1] - between[0]], black().alpha(0.62)),
-        false => shape.fill(part(&[[-1.0, 0.0], [x + LEAN, 0.0], [x, h], [-1.0, h]], between), black().alpha(0.62)),
+        true => shape.rect([0.0, between[0], w, between[1] - between[0]], pal.black.alpha(0.62)),
+        false => shape.fill(part(&[[-1.0, 0.0], [x + LEAN, 0.0], [x, h], [-1.0, h]], between), pal.black.alpha(0.62)),
     };
-    let color = scrim_lines().alpha(0.6 * k);
+    let color = pal.scrim_lines.alpha(0.6 * k);
     let mut at = -h - PITCH + (t * 9.0).rem_euclid(PITCH);
     while at < w {
         // The line runs through (at + u, h - u), as far as the window and the sweep's edge.

@@ -7,7 +7,7 @@
 use rune::{Color, El, LineCap, Shape, el, icon};
 
 use super::button::{self, Amounts, HEIGHT, PAD, RIM};
-use super::palette::{black, cyan, grey, off_icon, off_on_red, off_strike, paper, red, white};
+use super::palette::Palette;
 use super::shapes::{Leaned, cover, inflate, key_seed, loose, moved};
 use kit::{ButtonData, ButtonWiring, Emphasis, Ground, Icon, Size, Ui};
 
@@ -50,7 +50,7 @@ impl Geometry {
 pub(super) const RIM_SMALL: f32 = 1.5;
 
 /// The button's slot for a button whose content is `glyph`.
-pub(super) fn draw(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, glyph: Icon) -> El {
+pub(super) fn draw(pal: Palette, ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, glyph: Icon) -> El {
     let quiet = matches!(b.emphasis, Emphasis::Quiet { .. });
     let Geometry { layout: [bw, bh], face: [w, h], k, icon: size } = Geometry::of(b, quiet);
     let on_red = ui.ground() == Ground::Chosen;
@@ -70,10 +70,10 @@ pub(super) fn draw(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, glyph: Icon) 
         let slab = button::living_face(&idle, [w, h], k, amounts, t, seed);
         if there < 1.0 - f32::EPSILON { grown(&slab, [w / 2.0, h / 2.0], there) } else { slab }
     };
-    let (rest_fill, rest_edge, ink) = button::rest_colors(b.emphasis);
-    let off = move |c: Color| c.mix(grey(c), dis);
-    let near = if on_red { black() } else { red() };
-    let colors = button::copy_colors(b.emphasis, prs, near);
+    let (rest_fill, rest_edge, ink) = button::rest_colors(pal, b.emphasis);
+    let off = move |c: Color| c.mix(pal.grey(c), dis);
+    let near = if on_red { pal.black } else { pal.primary };
+    let colors = button::copy_colors(pal, b.emphasis, prs, near);
     let outline = slab.clone();
     let behind = button::drifting_layer(ui, amounts, w, h, move |t| {
         if there <= 0.03 {
@@ -84,18 +84,18 @@ pub(super) fn draw(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, glyph: Icon) 
         let focus_copy = foc.clamp(0.0, 1.0) * (1.0 - m);
         let d = 4.0 * k;
         if focus_copy > 0.001 {
-            behind = behind.fill(moved(&slab, d, d), cyan().alpha(focus_copy));
+            behind = behind.fill(moved(&slab, d, d), pal.cyan.alpha(focus_copy));
         }
         if !quiet {
-            behind = behind.fill(moved(&slab, d, d), black().mix(grey(black()), dis).alpha((1.0 - m) * (1.0 - focus_copy)));
+            behind = behind.fill(moved(&slab, d, d), pal.black.mix(pal.grey(pal.black), dis).alpha((1.0 - m) * (1.0 - focus_copy)));
         }
         behind
     });
     // Black while it's smaller than the icon: paper would run into the icon's own.
     let small = ((0.85 - there) / 0.25).clamp(0.0, 1.0);
-    let edge = if quiet { paper().mix(black(), prs.max(small)) } else { rest_edge.mix(black(), prs) };
-    let fill = if quiet { black() } else { rest_fill };
-    let (press_fill, press_edge, _) = button::press_colors(b.emphasis);
+    let edge = if quiet { pal.paper.mix(pal.black, prs.max(small)) } else { rest_edge.mix(pal.black, prs) };
+    let fill = if quiet { pal.black } else { rest_fill };
+    let (press_fill, press_edge, _) = button::press_colors(pal, b.emphasis);
     let face = button::drifting_layer(ui, amounts, w, h, move |t| {
         if there <= 0.03 {
             return Shape::new();
@@ -107,17 +107,17 @@ pub(super) fn draw(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, glyph: Icon) 
 
     // The icon: a loud one's in the slab's ink; a quiet one's in paper, white on the red.
     let ink = if quiet {
-        let rest = if on_red { white() } else { paper() };
-        rest.mix(if on_red { off_on_red() } else { off_icon() }, dis)
+        let rest = if on_red { pal.white } else { pal.paper };
+        rest.mix(if on_red { pal.off_on_primary } else { pal.off_icon }, dis)
     } else {
-        off(ink.mix(button::press_colors(b.emphasis).2, prs))
+        off(ink.mix(button::press_colors(pal, b.emphasis).2, prs))
     };
     let art = |color: Color| {
         el().size(w, h).pin(Some(0.0), Some(0.0), None, None).center().child(icon(ui.icon(glyph), size).color(color).a11y_hidden())
     };
     let mut strike = Shape::new();
     if dis > 0.001 {
-        let color = if on_red && quiet { black() } else { off_strike() };
+        let color = if on_red && quiet { pal.black } else { pal.off_strike };
         let width = if k < 1.0 { 1.8 } else { 2.8 };
         strike = strike.line([-1.0, h * 0.94], [w + 1.0, h * 0.06], width, LineCap::Butt, color.alpha(dis));
     }

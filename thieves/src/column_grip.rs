@@ -7,7 +7,7 @@ use rune::{Color, El, Live, Shape, canvas, el, row};
 use rune_kit::SortDir;
 
 use super::lettering::{self, Base, Glyph};
-use super::palette::{cyan, paper, red};
+use super::palette::Palette;
 use super::shapes::{Zigzag, clip_convex};
 use kit::{Cut, Glide, GripData, Icon, Moves, Spring, Ui};
 
@@ -92,16 +92,16 @@ fn glyphs(title: &str) -> Vec<Glyph> {
 }
 
 /// The zigzag under a title whose words run from `x0` for `words`, in a header `h` tall.
-fn underline(a: Amounts, (x0, words): (f32, f32), h: f32, shape: Shape) -> Shape {
+fn underline(pal: Palette, a: Amounts, (x0, words): (f32, f32), h: f32, shape: Shape) -> Shape {
     if a.hover <= 0.001 {
         return shape;
     }
     let line = Zigzag { x0, x1: x0 + words, y: h - 6.8, pitch: 6.0, amp: 2.4 };
-    line.draw(shape, 1.9 + 1.1 * a.held, red().alpha(a.hover))
+    line.draw(shape, 1.9 + 1.1 * a.held, pal.primary.alpha(a.hover))
 }
 
 /// The red slab of a `w` × `h` title, wiped in from the left, the cyan sliver behind its right end last.
-fn slab(taken: f32, [w, h]: [f32; 2], shape: Shape) -> Shape {
+fn slab(pal: Palette, taken: f32, [w, h]: [f32; 2], shape: Shape) -> Shape {
     if taken <= SEEN {
         return shape;
     }
@@ -111,9 +111,9 @@ fn slab(taken: f32, [w, h]: [f32; 2], shape: Shape) -> Shape {
     let mut shape = shape;
     if taken > 0.6 {
         let sliver = [[w - 14.0, h * 0.3], [w + 9.4 * taken, h * 0.36], [w + 5.6 * taken, h - 1.4], [w - 14.0, h - 5.0]];
-        shape = shape.fill(sliver.to_vec(), cyan().alpha(((taken - 0.6) / 0.4).min(1.0)));
+        shape = shape.fill(sliver.to_vec(), pal.cyan.alpha(((taken - 0.6) / 0.4).min(1.0)));
     }
-    if wiped.len() > 2 { shape.fill(wiped, red()) } else { shape }
+    if wiped.len() > 2 { shape.fill(wiped, pal.primary) } else { shape }
 }
 
 /// The title as the slab has it, where the header has it.
@@ -128,8 +128,11 @@ fn title(ui: &Ui, d: &GripData, ink: Color, ground: Color, h: f32) -> El {
     line.child(row().gap(MARK_GAP).center_y().child(words).children(mark))
 }
 
+/// One of the grip's drawings: at some amounts, over a title's words (where they start, and how wide), in a box this large.
+type Draw = fn(Palette, Amounts, (f32, f32), [f32; 2], Shape) -> Shape;
+
 /// The column grip's slot ([`kit::ColumnGrip`]).
-pub fn column_grip(ui: &Ui, d: &GripData, hovered: bool, grip: El) -> El {
+pub fn column_grip(pal: Palette, ui: &Ui, d: &GripData, hovered: bool, grip: El) -> El {
     let (w, h) = (d.width, ui.spacing().table_header);
     let doing = Doing { hovered, pressed: d.pressed, dragged: d.dragged, still: ui.reduced_motion(), start: d.start, width: w };
     let moving = ui.moves::<Slab>(&format!("column-grip-{}", d.key), |s| s.doing = doing);
@@ -138,22 +141,28 @@ pub fn column_grip(ui: &Ui, d: &GripData, hovered: bool, grip: El) -> El {
     let under = (if d.end { w - d.pad - words - marked } else { d.pad }, words);
     let (on_its_way, at) = (moving.borrow().on_its_way(), moving.borrow().at);
     // On its way, it's drawn from its springs as it's painted, and the view isn't built for it.
-    let draw = |of: fn(Amounts, (f32, f32), [f32; 2], Shape) -> Shape| {
+    let draw = |of: Draw| {
         let drawing = if on_its_way {
             let now = moving.clone();
-            ui.canvas_on_clock(|_| f64::INFINITY, move |_, _, shape| of(now.borrow().at, under, [w, h], shape))
+            ui.canvas_on_clock(|_| f64::INFINITY, move |_, _, shape| of(pal, now.borrow().at, under, [w, h], shape))
         } else {
-            canvas(of(at, under, [w, h], Shape::new()))
+            canvas(of(pal, at, under, [w, h], Shape::new()))
         };
         drawing.size(w, h).pin(Some(0.0), Some(0.0), None, None).instant_changes()
     };
     let layer = || el().size(w, h).pin(Some(0.0), Some(0.0), None, None).instant_changes();
-    let mut over = layer().inert().a11y_hidden().child(draw(|a, under, [_, h], s| underline(a, under, h, s)));
+    let mut over = layer().inert().a11y_hidden().child(draw(|pal, a, under, [_, h], s| underline(pal, a, under, h, s)));
     if d.dragged || at.taken > SEEN {
         let now = moving.borrow();
         let letters = el().h(h).instant_changes().live_width(&now.shown).clip_rounded(0.0).pin(Some(0.0), Some(0.0), None, None);
         let taken = layer().live_offset(&now.offset).pixel_snap(false);
-        over = over.child(taken.child(draw(|a, _, size, s| slab(a.taken, size, s))).child(letters.child(title(ui, d, paper(), red(), h))));
+        over = over.child(taken.child(draw(|pal, a, _, size, s| slab(pal, a.taken, size, s))).child(letters.child(title(
+            ui,
+            d,
+            pal.paper,
+            pal.primary,
+            h,
+        ))));
     }
     grip.child(over)
 }

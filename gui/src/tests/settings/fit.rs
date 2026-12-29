@@ -427,7 +427,7 @@ fn the_style_dropdown_starts_under_its_heading_at_640() {
 #[test]
 fn phantom_thieves_lines_across_both_halves_lie_on_plates() {
     use super::super::grounds::settings_window;
-    use crate::style::thieves::{THIEVES, palette};
+    use crate::style::thieves::{THIEVES, palette::Palette};
     crate::style::BEGUN_LISTED.set(true);
     for name in ["thieves-settings-theme", "settings-customize"] {
         let (_, set) = crate::scenes::SETTINGS.iter().find(|(scene, _)| *scene == name).expect("the scene");
@@ -468,13 +468,16 @@ fn phantom_thieves_lines_across_both_halves_lie_on_plates() {
             for x in [x + 100.0, x + w / 2.0 - 4.0] {
                 for (i, [_, y, _, h]) in lines.iter().enumerate() {
                     let inner = at(x, y + h - 6.0);
-                    assert!(near(inner, bytes(palette::black())), "{name}, split {split}: {inner:?} at {x} in line {i} of {lines:?}");
+                    assert!(
+                        near(inner, bytes(Palette::default().black)),
+                        "{name}, split {split}: {inner:?} at {x} in line {i} of {lines:?}"
+                    );
                 }
                 for (i, pair) in lines.windows(2).enumerate() {
                     let (foot, next) = (pair[0][1] + pair[0][3], pair[1][1]);
                     assert!(next - foot >= 4.0, "{name}, split {split}: {} between lines {i} and the next", next - foot);
                     let between = at(x, (foot + next) / 2.0);
-                    assert!(near(between, bytes(palette::surface())), "{name}, split {split}: {between:?} after line {i} at {x}");
+                    assert!(near(between, bytes(Palette::default().surface)), "{name}, split {split}: {between:?} after line {i} at {x}");
                 }
             }
         }

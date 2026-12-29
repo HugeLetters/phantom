@@ -14,7 +14,7 @@ use crate::platform::app_icon::Icons;
 use crate::style::icon::{GhostColors, IconSettings, Tint, ghost_colors};
 use crate::style::setting::Rgb;
 use crate::style::theme::{Appearance, Looks, Theme};
-use crate::style::thieves::palette;
+use crate::style::thieves::palette::Palette;
 
 const TILE: &str = "tile";
 
@@ -510,7 +510,7 @@ fn each_half_follows_the_style_it_shows() {
 fn phantom_thieves_colors_each_halfs_icon() {
     crate::style::BEGUN_LISTED.set(true);
     let look = crate::style::Look::build(&crate::style::ThemeHalf::defaults(&crate::style::thieves::THIEVES));
-    let [red, black, paper] = [palette::red(), palette::black(), palette::paper()].map(Rgb::of);
+    let [red, black, paper] = [Palette::default().primary, Palette::default().black, Palette::default().paper].map(Rgb::of);
     for (half, tile, ghost, eyes) in [(Appearance::Light, red, paper, black), (Appearance::Dark, black, red, paper)] {
         assert_eq!(ghost_colors(&look, half), Some(GhostColors { tile, ghost, eyes }), "{half:?}");
     }

@@ -4,6 +4,7 @@
 //! on one asks [`Ui::ground`], never what color is under it.
 
 use std::borrow::Cow;
+use std::rc::Rc;
 
 use rune::{Color, El};
 use rune_kit::Kit;
@@ -57,12 +58,12 @@ pub struct Grounds {
     pub slip: Option<Tokens>,
     /// The ink of every text and icon on a chosen row, by the ground its list is on, for a look whose
     /// highlight its own inks don't read on. `None` keeps each its own.
-    pub chosen: fn(Ground) -> Option<Color>,
+    pub chosen: Rc<dyn Fn(Ground) -> Option<Color>>,
 }
 
 impl Default for Grounds {
     fn default() -> Self {
-        Self { panel: None, secondary: None, raised: None, slip: None, chosen: |_| None }
+        Self { panel: None, secondary: None, raised: None, slip: None, chosen: Rc::new(|_| None) }
     }
 }
 

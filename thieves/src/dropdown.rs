@@ -13,7 +13,7 @@ use super::button::{
     Amounts, RIM, amounts, copies, copy_colors, drifting, idle, kicked, living_face, pose, press_colors, rest_colors, wiped,
 };
 use super::icons::chevron_parts;
-use super::palette::{black, cyan, grey, off_strike, red, white};
+use super::palette::Palette;
 use super::shapes::{inflate, moved, tilt};
 use super::text::figures;
 use kit::wiring::Attach;
@@ -30,14 +30,14 @@ const CHEVRON_AT: [f32; 2] = [1.5, 3.0];
 /// The value's type size.
 const SIZE: f32 = 14.0;
 
-pub(super) fn draw(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, open: bool) -> El {
+pub(super) fn draw(pal: Palette, ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, open: bool) -> El {
     let font = figures(SIZE);
     let w = (rune::text::measure(b.label, &[], font, None).0 + 2.0 * SIDE + GAP + CHEVRON[0]).ceil();
     let (a, seed) = amounts(ui, b, false);
     let Amounts { hov, prs, dis, foc, at_once } = a;
     let e = hov.clamp(0.0, 1.0);
     let key = b.key.to_owned();
-    let off = move |c: Color| c.mix(grey(c), dis);
+    let off = move |c: Color| c.mix(pal.grey(c), dis);
 
     // The face, the living one as the hover comes in.
     let faced = move |[w, h]: [f32; 2], t: f32| {
@@ -50,22 +50,22 @@ pub(super) fn draw(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, open: bool) -
     let behind = drifting(ui, a, move |size, t| {
         let (slab, face) = outline(size, t);
         let focus_copy = foc.clamp(0.0, 1.0) * (1.0 - e);
-        let mut shape = copies(&face, 1.0, a, t, copy_colors(Emphasis::Secondary, prs, red()));
+        let mut shape = copies(&face, 1.0, a, t, copy_colors(pal, Emphasis::Secondary, prs, pal.primary));
         if focus_copy > 0.001 {
-            shape = shape.fill(moved(&slab, 4.0, 4.0), cyan().alpha(focus_copy));
+            shape = shape.fill(moved(&slab, 4.0, 4.0), pal.cyan.alpha(focus_copy));
         }
-        shape.fill(moved(&slab, 4.0, 4.0), black().mix(grey(black()), dis).alpha((1.0 - e) * (1.0 - focus_copy)))
+        shape.fill(moved(&slab, 4.0, 4.0), pal.black.mix(pal.grey(pal.black), dis).alpha((1.0 - e) * (1.0 - focus_copy)))
     });
     let top = drifting(ui, a, move |size, t| {
         let face = faced(size, t).1;
-        let (fill, edge, _) = rest_colors(Emphasis::Secondary);
-        let (press_fill, press_edge, _) = press_colors(Emphasis::Secondary);
-        let (rest, pressed) = ([off(fill), off(edge.mix(black(), prs))], [off(press_fill), off(press_edge)]);
+        let (fill, edge, _) = rest_colors(pal, Emphasis::Secondary);
+        let (press_fill, press_edge, _) = press_colors(pal, Emphasis::Secondary);
+        let (rest, pressed) = ([off(fill), off(edge.mix(pal.black, prs))], [off(press_fill), off(press_edge)]);
         wiped(&inflate(&face, RIM), &face, size, prs, rest, pressed)
     });
 
     // Both inks are light, so the value takes the press's as a whole, white on its red.
-    let ink = off(rest_colors(Emphasis::Secondary).2.mix(white(), prs));
+    let ink = off(rest_colors(pal, Emphasis::Secondary).2.mix(pal.white, prs));
     let value = text(b.label.to_owned()).key("value").font(font).color(ink).truncate().a11y_hidden();
     let words = row().pin(Some(SIDE), Some(0.0), Some(SIDE + CHEVRON[0] + GAP), Some(0.0)).center_y().child(value).instant_changes();
     let arrow =
@@ -75,7 +75,7 @@ pub(super) fn draw(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, open: bool) -
         if dis <= 0.001 {
             return Shape::new();
         }
-        Shape::new().line([-4.0, h * 0.70], [w + 4.0, h * 0.36], 3.6, LineCap::Butt, off_strike().alpha(dis))
+        Shape::new().line([-4.0, h * 0.70], [w + 4.0, h * 0.36], 3.6, LineCap::Butt, pal.off_strike.alpha(dis))
     });
 
     // The pose, a button's: swollen and tilted as the hover comes in, a little swollen while

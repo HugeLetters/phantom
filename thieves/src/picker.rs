@@ -5,21 +5,21 @@
 use rune::{Color, El, Shape, canvas, el};
 
 use super::button;
-use super::palette::{black, cyan, paper, white};
+use super::palette::Palette;
 use super::shapes::{clip_convex, inflate, moved, turned};
 use kit::{PickerData, PickerField, Ui};
 
 type Pts = Vec<[f32; 2]>;
 
-pub fn picker(ui: &Ui, d: &PickerData, field: El) -> El {
+pub fn picker(pal: Palette, ui: &Ui, d: &PickerData, field: El) -> El {
     let ((w, h), (x, y)) = (d.size, d.at);
     let to = f32::from(u8::from(d.focused));
     let focused = if ui.reduced_motion() { to } else { ui.spring(d.key, "focus", to, button::FOCUS) };
     let marks = match d.field {
-        PickerField::Square => sight([x, y], (w, h)),
-        PickerField::Bar => shards(y, w),
+        PickerField::Square => sight(pal, [x, y], (w, h)),
+        PickerField::Bar => shards(pal, y, w),
     };
-    el().size(w, h).child(frame(d.field, (w, h), focused)).child(field.no_focus_ring()).child(layer(marks, w, h))
+    el().size(w, h).child(frame(pal, d.field, (w, h), focused)).child(field.no_focus_ring()).child(layer(marks, w, h))
 }
 
 fn layer(s: Shape, w: f32, h: f32) -> El {
@@ -29,7 +29,7 @@ fn layer(s: Shape, w: f32, h: f32) -> El {
 /// A card's uneven frame, nowhere less than 2 points from the color, a black line inside it, and `focused` of the cyan
 /// copy under it. Only the bands round the field are drawn, as the colors cover the rest, and each of them over its own
 /// little of the window (`cut.rs`).
-fn frame(field: PickerField, (w, h): (f32, f32), focused: f32) -> El {
+fn frame(pal: Palette, field: PickerField, (w, h): (f32, f32), focused: f32) -> El {
     let [l, t, r, b] = match field {
         PickerField::Square => [2.2, 4.4, 3.4, 4.6],
         PickerField::Bar => [2.0, 3.4, 2.6, 3.8],
@@ -38,11 +38,11 @@ fn frame(field: PickerField, (w, h): (f32, f32), focused: f32) -> El {
     let mut s = Shape::new();
     if focused > 0.001 {
         let by = 3.8 * focused;
-        s = bands(edge.map(|[x, y]| [x + by, y + by]), [by, by, w + by, h + by], cyan(), s);
+        s = bands(edge.map(|[x, y]| [x + by, y + by]), [by, by, w + by, h + by], pal.cyan, s);
     }
-    let s = bands(edge, [0.0, 0.0, w, h], paper(), s);
+    let s = bands(edge, [0.0, 0.0, w, h], pal.paper, s);
     let line = [[-LINE, -LINE], [w + LINE, -LINE], [w + LINE, h + LINE], [-LINE, h + LINE]];
-    layer(bands(line, [0.0, 0.0, w, h], black(), s), w, h)
+    layer(bands(line, [0.0, 0.0, w, h], pal.black, s), w, h)
 }
 
 /// How wide the black line round a field is.
@@ -63,26 +63,26 @@ fn bands([tl, tr, br, bl]: [[f32; 2]; 4], [x0, y0, x1, y1]: [f32; 4], color: Col
 }
 
 /// White in a black line, whatever is under it.
-fn on_any(parts: &[Pts]) -> Shape {
-    let s = parts.iter().fold(Shape::new(), |s, q| s.fill(inflate(q, 1.0), black().alpha(0.8)));
-    parts.iter().fold(s, |s, q| s.fill(q.clone(), white()))
+fn on_any(pal: Palette, parts: &[Pts]) -> Shape {
+    let s = parts.iter().fold(Shape::new(), |s, q| s.fill(inflate(q, 1.0), pal.black.alpha(0.8)));
+    parts.iter().fold(s, |s, q| s.fill(q.clone(), pal.white))
 }
 
 /// The square's point: four shards round it, their tips 4 points off, along the two axes the arrow keys move. Near
 /// the field's edge they're cut at it, so none lies on the frame.
-fn sight([x, y]: [f32; 2], (w, h): (f32, f32)) -> Shape {
+fn sight(pal: Palette, [x, y]: [f32; 2], (w, h): (f32, f32)) -> Shape {
     let shard = |i: u8| {
         let q = [[4.0, 0.0], [12.0, -2.9], [13.2, 1.9]];
         let shard = moved(&turned(&q, f32::from(i) * std::f32::consts::FRAC_PI_2, 0.0, 0.0), x, y);
         clip_convex(&shard, &[[0.0, 0.0], [w, 0.0], [w, h], [0.0, h]])
     };
     let shards: Vec<Pts> = (0..4).map(shard).filter(|q| q.len() > 2).collect();
-    on_any(&shards)
+    on_any(pal, &shards)
 }
 
 /// The bar's level: a shard each side, its tip on the bar's edge at the level.
-fn shards(y: f32, w: f32) -> Shape {
+fn shards(pal: Palette, y: f32, w: f32) -> Shape {
     let right = vec![[w - 1.0, y], [w + 8.6, y - 5.0], [w + 7.6, y + 4.2]];
     let left = vec![[1.0, y], [-7.6, y - 4.2], [-8.6, y + 5.0]];
-    on_any(&[left, right])
+    on_any(pal, &[left, right])
 }

@@ -13,7 +13,7 @@ use std::sync::LazyLock;
 use rune::{El, ElementShader, ShaderSpec, ShaderUniforms, el};
 
 use super::backdrop::behind;
-use super::palette::{bare_shard, star_lines};
+use super::palette::Palette;
 use kit::Ui;
 
 /// Seconds for a star's outlines to travel as far as from one to the next: twice the game's 178 frames (the
@@ -126,7 +126,7 @@ fn strips([w, h]: [f32; 2], edge: [f32; 2], mut hidden: Vec<[f32; 4]>) -> Vec<[f
 /// The window's stars, on black: `edge` is where the off-white shard ends at the window's top
 /// and at its foot, in its widths from the left. They're drawn only where nothing opaque is over them, and kept as a
 /// picture until the next, so a frame drawn for something else draws none.
-pub(super) fn stars(ui: &Ui, edge: [f32; 2]) -> El {
+pub(super) fn stars(pal: Palette, ui: &Ui, edge: [f32; 2]) -> El {
     let still = ui.reduced_motion();
     let Some((w, h)) = ui.window_size() else { return el() };
     let covers = std::mem::take(&mut ui.local::<Covers>(COVERS).borrow_mut().0);
@@ -139,15 +139,15 @@ pub(super) fn stars(ui: &Ui, edge: [f32; 2]) -> El {
             covers.iter().for_each(|c| c.borrow_mut().moved(now));
         }
         let hidden = covers.iter().filter_map(|c| c.borrow().hides(now)).collect();
-        let strip = |strip| field(strip, [w, h], edge, if still { -1.0 } else { at });
+        let strip = |strip| field(pal, strip, [w, h], edge, if still { -1.0 } else { at });
         el().w_full().h_full().children(strips([w, h], edge, hidden).into_iter().map(strip))
     }))
 }
 
 /// The stars in `[left, top, right, foot]` of a `w` × `h` window, `at` in their cycle; below 0, the still picture.
-fn field([left, top, right, foot]: [f32; 4], [w, h]: [f32; 2], edge: [f32; 2], at: f32) -> El {
+fn field(pal: Palette, [left, top, right, foot]: [f32; 4], [w, h]: [f32; 2], edge: [f32; 2], at: f32) -> El {
     let mut all = ShaderUniforms::new().f32(at).vec2(edge.map(|x| (1.0 - x) * w));
-    for c in star_lines().into_iter().flatten() {
+    for c in pal.star_lines.into_iter().flatten() {
         all = all.f32(f32::from(c) / 255.0);
     }
     let cells: Vec<u32> = SPREAD.iter().flat_map(|row| row.iter().map(|c| u32::from(c - b'0'))).collect();
@@ -155,7 +155,7 @@ fn field([left, top, right, foot]: [f32; 4], [w, h]: [f32; 2], edge: [f32; 2], a
         all = all.f32(eight.iter().rev().fold(0, |v, c| v << 3 | c) as f32);
     }
     let all = all.vec2([left - w, top]).f32(h);
-    let drawn = el().w_full().h_full().fill(bare_shard()).shader(ElementShader::new(&*SHADER).uniforms(all));
+    let drawn = el().w_full().h_full().fill(pal.bare_shard).shader(ElementShader::new(&*SHADER).uniforms(all));
     el().absolute(left, top).size(right - left, foot - top).instant_changes().cache().child(drawn)
 }
 

@@ -22,7 +22,7 @@ use std::rc::Rc;
 use rune::{Color as Paint, El, Family, LineCap, Shape, Spring, TextStyle, canvas_with, el, row, text};
 
 use super::fonts;
-use super::palette::{black, cyan, deep_red, frozen, off_frozen, off_text, paper, red, unknown_number};
+use super::palette::Palette;
 use super::shapes::{circle, clip_convex, clip_segment, inside, moved, noise};
 use kit::{Bar, Doing, Ground, ProgressData, Ui, percent};
 
@@ -76,8 +76,8 @@ struct Drawing {
 
 impl Drawing {
     /// Its paper, grey where it's off.
-    fn paper(&self) -> Paint {
-        if self.off { off_text() } else { paper() }
+    fn paper(&self, pal: Palette) -> Paint {
+        if self.off { pal.off_text } else { pal.paper }
     }
 }
 
@@ -108,17 +108,17 @@ fn drawing(doing: Doing, bar: Bar, off: bool) -> Drawing {
 
 /// The number, "??" where there's none, and its color: off-white on a selected row; else red for an
 /// error, grey where it's unknown, and black.
-fn number(d: Drawing, selected: bool) -> (String, Paint) {
+fn number(pal: Palette, d: Drawing, selected: bool) -> (String, Paint) {
     let ink = if d.off {
-        black()
+        pal.black
     } else if selected {
-        paper()
+        pal.paper
     } else if d.design == Design::Error {
-        red()
+        pal.primary
     } else if d.value.is_none() {
-        unknown_number()
+        pal.unknown_number
     } else {
-        black()
+        pal.black
     };
     (d.value.map_or_else(|| "??".into(), percent), ink)
 }
@@ -166,7 +166,7 @@ impl Shutter {
 }
 
 /// The progress bar's slot ([`kit::blocks::ProgressBar`]).
-pub fn bar(ui: &Ui, d: &ProgressData) -> El {
+pub fn bar(pal: Palette, ui: &Ui, d: &ProgressData) -> El {
     let new = drawing(d.doing, d.bar, ui.is_off());
     let shutter = ui.local::<Shutter>(d.key);
     let changing = if ui.reduced_motion() {
@@ -190,12 +190,12 @@ pub fn bar(ui: &Ui, d: &ProgressData) -> El {
     let bar = match coming {
         Some((old, t)) => {
             let wide = shutter.borrow().wide.clone();
-            let under = going(ui, d.key, old, front(t, wide.get()));
-            let new = finish(t, ui.ground() == Ground::Chosen, Some(wide));
+            let under = going(pal, ui, d.key, old, front(t, wide.get()));
+            let new = finish(pal, t, ui.ground() == Ground::Chosen, Some(wide));
             bar.child(under).child(new.pin(Some(0.0), Some(ROOM), Some(0.0), None).h(BAR))
         }
         None => {
-            let drawn = filled(ui, d.key, shown).pin(Some(ENDS), Some(ROOM - top), Some(ENDS), None).h(BAR);
+            let drawn = filled(pal, ui, d.key, shown).pin(Some(ENDS), Some(ROOM - top), Some(ENDS), None).h(BAR);
             bar.child(window.child(drawn))
         }
     };
@@ -205,14 +205,14 @@ pub fn bar(ui: &Ui, d: &ProgressData) -> El {
         Some(v) => bar.range_value((f64::from(v) * 1e4).round() / 1e4, 0.0, 1.0).a11y_value(percent(v)),
         None => bar.a11y_hidden(),
     };
-    row().w_full().gap(GAP).center_y().child(bar).child(block(ui, shown)).instant_changes()
+    row().w_full().gap(GAP).center_y().child(bar).child(block(pal, ui, shown)).instant_changes()
 }
 
 /// The bar a change to Done takes away: what's left of it right of the finish bar's `front`, which
 /// covers its cut edge.
-fn going(ui: &Ui, key: &str, old: Drawing, front: f32) -> El {
+fn going(pal: Palette, ui: &Ui, key: &str, old: Drawing, front: f32) -> El {
     let left = front - 2.0;
-    let drawn = filled(ui, key, old).pin(Some(-left), Some(ROOM), Some(ENDS), None).h(BAR);
+    let drawn = filled(pal, ui, key, old).pin(Some(-left), Some(ROOM), Some(ENDS), None).h(BAR);
     el().pin(Some(left), Some(0.0), Some(-ENDS), None).h(BAR + 2.0 * ROOM).clip_rounded(0.0).child(drawn)
 }
 
@@ -225,7 +225,7 @@ fn front(t: f64, w: f32) -> f32 {
 /// Done's bar `t` seconds into its coming, whole from [`FINISH`] on: paper where the track is, ending in
 /// a finish line of chequers that keep their size at every width. `chosen`: on the red band, where the
 /// dark squares are red. `wide` is told how wide it was painted.
-fn finish(t: f64, chosen: bool, wide: Option<Rc<Cell<f32>>>) -> El {
+fn finish(pal: Palette, t: f64, chosen: bool, wide: Option<Rc<Cell<f32>>>) -> El {
     canvas_with(move |[w, _], _| {
         if let Some(wide) = &wide {
             wide.set(w);
@@ -237,7 +237,7 @@ fn finish(t: f64, chosen: bool, wide: Option<Rc<Cell<f32>>>) -> El {
         if come.len() < 3 {
             return Shape::new();
         }
-        let mut sh = Shape::new().fill(come.clone(), paper());
+        let mut sh = Shape::new().fill(come.clone(), pal.paper);
         // Three rows of four squares, leaning with the end they lie against.
         let corner = |column: u8, row: u8| {
             let y = f32::from(row) * SQUARE;
@@ -247,7 +247,7 @@ fn finish(t: f64, chosen: bool, wide: Option<Rc<Cell<f32>>>) -> El {
             let square = [corner(column, row), corner(column + 1, row), corner(column + 1, row + 1), corner(column, row + 1)];
             let square = clip_convex(&square, &come);
             if square.len() >= 3 {
-                sh = sh.fill(square, if chosen { red() } else { black() });
+                sh = sh.fill(square, if chosen { pal.primary } else { pal.black });
             }
         }
         sh
@@ -261,19 +261,20 @@ fn face() -> TextStyle {
 }
 
 /// The number on its block, one width for every row: "100%" as its face sets it, and even room.
-fn block(ui: &Ui, d: Drawing) -> El {
+fn block(pal: Palette, ui: &Ui, d: Drawing) -> El {
     // An off file's is as grey on the red band.
     let selected = ui.ground() == Ground::Chosen && !d.off;
-    let (label, ink) = number(d, selected);
+    let (label, ink) = number(pal, d, selected);
     let w = (rune::text::measure("100%", &[], face(), None).0 + 2.0 * PAD + SLANT).ceil();
     let ground = move |t: f64, s: Shape| {
-        let s = s.fill(vec![[SLANT, 0.0], [w, 0.0], [w - SLANT, BLOCK], [0.0, BLOCK]], if selected { deep_red() } else { d.paper() });
+        let s =
+            s.fill(vec![[SLANT, 0.0], [w, 0.0], [w - SLANT, BLOCK], [0.0, BLOCK]], if selected { pal.primary_deep } else { d.paper(pal) });
         if !selected {
             return s;
         }
         // The cyan sliver pulses, as on the game's selected item count.
         let pulse = 3.0 + 3.0 * (0.5 + 0.5 * wave(t, 5.0));
-        s.fill(vec![[w - 3.0, -1.0], [w + pulse, BLOCK * 0.3], [w - 3.0 + pulse * 0.4, BLOCK + 1.0], [w - 8.0, BLOCK]], cyan())
+        s.fill(vec![[w - 3.0, -1.0], [w + pulse, BLOCK * 0.3], [w - 3.0 + pulse * 0.4, BLOCK + 1.0], [w - 8.0, BLOCK]], pal.cyan)
     };
     let ground = if selected && !ui.still() {
         ui.canvas_on_clock(|_| 0.0, move |_, t, s| ground(t, s))
@@ -299,23 +300,23 @@ const TWITCH: f64 = 0.7;
 const TWITCHING: f64 = 0.08;
 
 /// The bar alone, its shadow under it.
-fn filled(ui: &Ui, key: &str, d: Drawing) -> El {
+fn filled(pal: Palette, ui: &Ui, key: &str, d: Drawing) -> El {
     let selected = ui.ground() == Ground::Chosen;
     let value = d.value.unwrap_or(0.0);
     if d.design == Design::Finish {
-        return finish(FINISH, selected, None);
+        return finish(pal, FINISH, selected, None);
     }
     if !d.moves || ui.still() {
-        return canvas_with(move |[w, _], _| draw(d, value, STILL, selected, w, Shape::new())).inert();
+        return canvas_with(move |[w, _], _| draw(pal, d, value, STILL, selected, w, Shape::new())).inert();
     }
     if d.design == Design::Error {
-        return ui.canvas_on_clock(next, move |[w, _], t, s| draw(d, value, t, selected, w, s)).inert();
+        return ui.canvas_on_clock(next, move |[w, _], t, s| draw(pal, d, value, t, selected, w, s)).inert();
     }
     // Behind another app the pattern stands and the bar is where the last report says; what followed the reports is
     // dropped, so it starts from there once back.
     if !ui.runs() {
         let t = ui.endless_clock();
-        return canvas_with(move |[w, _], _| draw(d, value, t, selected, w, Shape::new())).inert();
+        return canvas_with(move |[w, _], _| draw(pal, d, value, t, selected, w, Shape::new())).inert();
     }
     // The fill follows the reports smoothly, as it's painted; a bar of another design starts anew.
     let follow = ui.local::<Follow>(&format!("{key}\u{0}{:?}", d.design));
@@ -325,7 +326,7 @@ fn filled(ui: &Ui, key: &str, d: Drawing) -> El {
             let mut follow = RefCell::borrow_mut(&follow);
             follow.report(value, t);
             let value = follow.at(t);
-            draw(d, value, t, selected, w, s)
+            draw(pal, d, value, t, selected, w, s)
         },
     )
     .inert()
@@ -412,7 +413,7 @@ fn gone(t: f64, speed: f64, pitch: f32) -> f32 {
 }
 
 /// The bar `w` points wide in `sh`, `value` full, at the time `t`: the sketch's `bar`.
-fn draw(d: Drawing, value: f32, t: f64, selected: bool, w: f32, sh: Shape) -> Shape {
+fn draw(pal: Palette, d: Drawing, value: f32, t: f64, selected: bool, w: f32, sh: Shape) -> Shape {
     let h = BAR;
     // 0 is drawn as the smallest stub, as 1% looks; only Fetching's 0 is no fill at all.
     let least = if value > 0.0 || d.design != Design::Fetching { 6.0 } else { 0.0 };
@@ -423,15 +424,15 @@ fn draw(d: Drawing, value: f32, t: f64, selected: bool, w: f32, sh: Shape) -> Sh
     let sh = match d.design {
         Design::Seeding => sh,
         // Its shadow is red, but off-white on the red band.
-        Design::Error if !selected => sh.fill(moved(&track, 2.5, 2.5), red()),
-        _ => sh.fill(moved(&track, 2.5, 2.5), d.paper()),
+        Design::Error if !selected => sh.fill(moved(&track, 2.5, 2.5), pal.primary),
+        _ => sh.fill(moved(&track, 2.5, 2.5), d.paper(pal)),
     };
-    patterned(d, value, t, sh.fill(track.clone(), black()), &track, w, fill)
+    patterned(pal, d, value, t, sh.fill(track.clone(), pal.black), &track, [w, fill])
 }
 
 /// The fill in the track `quad`, `w` points long, its patterns straight and cut by the track's
 /// leaning ends, not stretched: the sketch's `straight_fill`.
-fn patterned(d: Drawing, p: f32, t: f64, mut sh: Shape, quad: &[[f32; 2]], w: f32, fw: f32) -> Shape {
+fn patterned(pal: Palette, d: Drawing, p: f32, t: f64, mut sh: Shape, quad: &[[f32; 2]], [w, fw]: [f32; 2]) -> Shape {
     let h = BAR;
     // Where the track's left and right edges are at height y, and how a point moves onto the bar.
     let left = |y: f32| quad[0][0] + (quad[3][0] - quad[0][0]) * (y / h);
@@ -450,7 +451,7 @@ fn patterned(d: Drawing, p: f32, t: f64, mut sh: Shape, quad: &[[f32; 2]], w: f3
             let arrow = |tip: f32| in_track(vec![[0.0, 0.0], [body, 0.0], [body + tip, h / 2.0], [body, h], [0.0, h]]);
             let head = arrow(12.0);
             if head.len() >= 3 {
-                sh = sh.fill(head, red());
+                sh = sh.fill(head, pal.primary);
             }
             // The stripes, short of its tip.
             let clip = arrow(6.0);
@@ -461,14 +462,14 @@ fn patterned(d: Drawing, p: f32, t: f64, mut sh: Shape, quad: &[[f32; 2]], w: f3
                 let (a, b) = ([x, h], [x + h, 0.0]);
                 let whole = inner[0] <= x && x + h <= inner[1];
                 if let Some((a, b)) = if whole { Some((a, b)) } else { clip_segment(a, b, &clip) } {
-                    sh = sh.line(a, b, 3.0, LineCap::Butt, paper().alpha(0.85));
+                    sh = sh.line(a, b, 3.0, LineCap::Butt, pal.paper.alpha(0.85));
                 }
                 x += pitch;
             }
         }
         Design::Seeding => {
             let area = region(vec![[0.0, 0.0], [fw, 0.0], [fw, h], [0.0, h]]);
-            sh = sh.fill(area.clone(), paper());
+            sh = sh.fill(area.clone(), pal.paper);
             let inner = between(&area, h);
             let pitch = 12.0;
             let mut x = -24.0 + gone(t, 10.0, pitch);
@@ -477,7 +478,7 @@ fn patterned(d: Drawing, p: f32, t: f64, mut sh: Shape, quad: &[[f32; 2]], w: f3
                 for piece in chevron(x, h) {
                     let r = if whole { piece } else { clip_convex(&piece, &area) };
                     if r.len() >= 3 {
-                        sh = sh.fill(r, red());
+                        sh = sh.fill(r, pal.primary);
                     }
                 }
                 x += pitch;
@@ -486,7 +487,7 @@ fn patterned(d: Drawing, p: f32, t: f64, mut sh: Shape, quad: &[[f32; 2]], w: f3
         Design::Checking => {
             let fill = slanted(reach);
             if fill.len() >= 3 {
-                sh = sh.fill(fill, paper());
+                sh = sh.fill(fill, pal.paper);
             }
             let dots = in_track(vec![[0.0, 0.0], [(reach - 4.0).max(0.0), 0.0], [(reach - 9.0).max(0.0), h], [0.0, h]]);
             let pitch = 4.0;
@@ -496,13 +497,13 @@ fn patterned(d: Drawing, p: f32, t: f64, mut sh: Shape, quad: &[[f32; 2]], w: f3
                 while x < fw {
                     let r = (0.4 + 1.2 * (x.max(0.0) / fw)).min(pitch * 0.72);
                     if dots.len() >= 3 && inside(&dots, [x, y]) {
-                        sh = sh.fill(circle(x, y, r), black());
+                        sh = sh.fill(circle(x, y, r), pal.black);
                     }
                     x += pitch;
                 }
             }
             let sx = place([(t * 0.9).fract() as f32 * fw, h / 2.0])[0];
-            sh = sh.fill(vec![[sx, -2.0], [sx + 4.0, -2.0], [sx + 1.0, h + 2.0], [sx - 3.0, h + 2.0]], red());
+            sh = sh.fill(vec![[sx, -2.0], [sx + 4.0, -2.0], [sx + 1.0, h + 2.0], [sx - 3.0, h + 2.0]], pal.primary);
         }
         Design::Paused => {
             let area = region(vec![[0.0, 0.0], [fw, 0.0], [fw, h], [0.0, h]]);
@@ -510,7 +511,7 @@ fn patterned(d: Drawing, p: f32, t: f64, mut sh: Shape, quad: &[[f32; 2]], w: f3
             while x < fw + 10.0 {
                 let block = vec![[x + 2.0, 1.5], [x + 7.0, 1.5], [x + 5.0, h - 1.5], [x, h - 1.5]];
                 if block.iter().all(|&p| inside(&area, p)) {
-                    sh = sh.fill(block, if d.off { off_frozen() } else { frozen() });
+                    sh = sh.fill(block, if d.off { pal.off_frozen } else { pal.frozen });
                 }
                 x += 10.0;
             }
@@ -519,14 +520,14 @@ fn patterned(d: Drawing, p: f32, t: f64, mut sh: Shape, quad: &[[f32; 2]], w: f3
             if p > 0.0 {
                 let fill = slanted(reach);
                 if fill.len() >= 3 {
-                    sh = sh.fill(fill, d.paper().alpha(0.55));
+                    sh = sh.fill(fill, d.paper(pal).alpha(0.55));
                 }
             }
             // The shard floats over the whole bar, fill or not.
             let long = 22.0;
             let x = wave(t, 2.4) * 0.5 + 0.5;
             let sx = place([x * (w - long) + long / 2.0, h / 2.0])[0] - long / 2.0;
-            sh = sh.fill(vec![[sx + 5.0, 1.0], [sx + long, 1.0], [sx + long - 5.0, h - 1.0], [sx, h - 1.0]], d.paper());
+            sh = sh.fill(vec![[sx + 5.0, 1.0], [sx + long, 1.0], [sx + long - 5.0, h - 1.0], [sx, h - 1.0]], d.paper(pal));
         }
         // Drawn by `finish`, with no track.
         Design::Finish => {}
@@ -538,9 +539,9 @@ fn patterned(d: Drawing, p: f32, t: f64, mut sh: Shape, quad: &[[f32; 2]], w: f3
             torn.extend((0..5).map(|k| [xt + (noise(50 + k) - 0.3) * 8.0, h * k as f32 / 4.0]));
             torn.push([0.0, h]);
             let dx = place([xt, h / 2.0])[0];
-            sh = sh.fill(region(torn), red());
+            sh = sh.fill(region(torn), pal.primary);
             let bolt = moved(&[[6.0, 0.0], [12.0, 6.0], [9.0, 8.0], [16.0, h]], dx, 0.0);
-            sh = sh.stroke(bolt.clone(), 1.6, red());
+            sh = sh.stroke(bolt.clone(), 1.6, pal.primary);
             let stretch = 1.25 * (fw - xt).max(0.0);
             if stretch > 0.0 {
                 for leg in bolt.windows(2) {
@@ -548,7 +549,7 @@ fn patterned(d: Drawing, p: f32, t: f64, mut sh: Shape, quad: &[[f32; 2]], w: f3
                     let leg = [[a[0] - 0.8, a[1]], [b[0] - 0.8, b[1]], [b[0] + stretch + 0.8, b[1]], [a[0] + stretch + 0.8, a[1]]];
                     let r = clip_convex(&leg, quad);
                     if r.len() >= 3 {
-                        sh = sh.fill(r, red());
+                        sh = sh.fill(r, pal.primary);
                     }
                 }
             }
@@ -674,6 +675,7 @@ mod tests {
     /// takes").
     #[test]
     fn each_state_takes_the_designs_bar() {
+        let pal = Palette::default();
         use Design::*;
         for (doing, design, moves) in [
             (Doing::Running, Downloading, true),
@@ -693,13 +695,13 @@ mod tests {
             assert_eq!((d.design, d.moves), (design, moves), "{doing:?}");
             assert_eq!(d.value, (!unknown).then_some(0.4), "{doing:?}");
             let ink = match design {
-                Error => red(),
-                Fetching => unknown_number(),
-                _ => black(),
+                Error => pal.primary,
+                Fetching => pal.unknown_number,
+                _ => pal.black,
             };
             let label = if unknown { "??" } else { "40%" };
-            assert_eq!(number(d, false), (label.into(), ink), "{doing:?}");
-            assert_eq!(number(d, true), (label.into(), paper()), "{doing:?}, selected");
+            assert_eq!(number(pal, d, false), (label.into(), ink), "{doing:?}");
+            assert_eq!(number(pal, d, true), (label.into(), pal.paper), "{doing:?}, selected");
             assert_eq!(drawing(doing, Bar::NotYet, false).value, None, "{doing:?}");
         }
     }

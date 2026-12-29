@@ -54,6 +54,8 @@ pub use icons::warning_parts;
 
 use std::rc::Rc;
 
+use palette::Palette;
+
 use kit::style::setting::{Choice, Kind, Resolved, Setting, Show, Value, Values};
 use kit::style::{Built, CardRows, Motion, PaneMotion, Parent, PowerSaving, RowMotion, Spacing, Style};
 use kit::{Backdrop, Blocks, DrawnNotice, Ground, Grounds, Pace, Spring, Tokens};
@@ -133,48 +135,52 @@ impl Style for Thieves {
 
     /// It's whole by itself, and builds on nothing.
     fn build(&self, settings: &Values, _: Parent) -> Built {
-        let on = || surface::warned(Tokens::neutral(true));
+        let pal = Palette::default();
+        let on = || surface::signed(pal, Tokens::neutral(true));
         let window = on();
         Built {
             tokens: window.kit,
             colors: window.colors,
             blocks: Blocks {
                 icons: Rc::new(icons::icon),
-                button: Rc::new(button::slab),
-                field: Rc::new(field::slab),
-                toggle: Rc::new(toggle::toggle),
-                either: Some(two_words::either()),
-                highlight: Rc::new(highlight::highlight),
-                progress_bar: Rc::new(progress::bar),
-                speed: speed::block(Rc::new(kit::speed::plain)),
-                tab_bar: Rc::new(tabs::tab_bar),
-                surface: surface::block(),
-                text: text::block(),
+                button: Rc::new(move |ui, b, wiring| button::slab(pal, ui, b, wiring)),
+                field: Rc::new(move |ui, d, editor, wiring| field::slab(pal, ui, d, editor, wiring)),
+                toggle: Rc::new(move |ui, t, wiring| toggle::toggle(pal, ui, t, wiring)),
+                either: Some(two_words::either(pal)),
+                highlight: Rc::new(move |ui, h, content, wiring| highlight::highlight(pal, ui, h, content, wiring)),
+                progress_bar: Rc::new(move |ui, d| progress::bar(pal, ui, d)),
+                speed: speed::block(pal, Rc::new(kit::speed::plain)),
+                tab_bar: Rc::new(move |ui, t, lead, wiring| tabs::tab_bar(pal, ui, t, lead, wiring)),
+                surface: surface::block(pal),
+                text: text::block(pal),
                 backdrop: Backdrop {
-                    draw: Rc::new(backdrop::backdrop),
+                    draw: Rc::new(move |ui, d, el| backdrop::backdrop(pal, ui, d, el)),
                     exit: Some(float::CLOSES),
                     draws_tips: true,
                     header_lines: false,
                     cuts_scroll: true,
                     scroll_thumb: Some(backdrop::SCROLL_THUMB),
                 },
-                divider: Rc::new(divider::divider),
-                column_grip: Rc::new(column_grip::column_grip),
-                page_cut: Some(page_cut::block()),
-                picture: Rc::new(picture::picture),
-                picker: Rc::new(picker::picker),
-                notice: Some(DrawnNotice { draw: Rc::new(notice::draw), room: notice::ROOM }),
+                divider: Rc::new(move |ui, d, gap| divider::divider(pal, ui, d, gap)),
+                column_grip: Rc::new(move |ui, d, hovered, grip| column_grip::column_grip(pal, ui, d, hovered, grip)),
+                page_cut: Some(page_cut::block(pal)),
+                picture: Rc::new(move |ui, d| picture::picture(pal, ui, d)),
+                picker: Rc::new(move |ui, d, field| picker::picker(pal, ui, d, field)),
+                notice: Some(DrawnNotice {
+                    draw: Rc::new(move |ui, d, b, wiring| notice::draw(pal, ui, d, b, wiring)),
+                    room: notice::ROOM,
+                }),
                 status_dot: kit::status::plain(),
-                warning_sign: warning::block(Rc::new(kit::warning::plain)),
+                warning_sign: warning::block(pal, Rc::new(kit::warning::plain)),
             },
             grounds: Grounds {
-                panel: Some(surface::plated(on())),
-                secondary: Some(surface::tokens(on())),
-                raised: Some(float::raised(on())),
-                slip: Some(float::slip(on())),
+                panel: Some(surface::plated(pal, on())),
+                secondary: Some(surface::tokens(pal, on())),
+                raised: Some(float::raised(pal, on())),
+                slip: Some(float::slip(pal, on())),
                 // What sits on the red band reads in paper, as the design's selected rows and tabs do; in a
                 // dialog's list or the palette's, whose own text is paper, in white.
-                chosen: |list| Some(if matches!(list, Ground::Secondary | Ground::Raised) { palette::white() } else { palette::paper() }),
+                chosen: Rc::new(move |list| Some(if matches!(list, Ground::Secondary | Ground::Raised) { pal.white } else { pal.paper })),
             },
             // Room for a hovered button, swollen and tilted, below the window's top and over the list's
             // panel, and at the end of a theme's lines for Split; its field's text 12 points into its slab; and the poster

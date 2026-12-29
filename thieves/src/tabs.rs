@@ -12,7 +12,7 @@
 use rune::{El, Shape as Drawing, row};
 
 use super::backdrop::under;
-use super::palette::{black, paper};
+use super::palette::Palette;
 use super::shapes::{inflate, moved, noise};
 
 use kit::{Ground, Role, Shape, TabsData, TabsWiring, Ui};
@@ -25,9 +25,9 @@ const PLATE_PAD: f32 = 13.5;
 const RIM: [f32; 2] = [2.2, 4.6];
 
 /// The tab bar's slot ([`kit::blocks::TabBar`]).
-pub fn tab_bar(ui: &Ui, t: &TabsData, lead: Option<El>, wiring: &TabsWiring) -> El {
+pub fn tab_bar(pal: Palette, ui: &Ui, t: &TabsData, lead: Option<El>, wiring: &TabsWiring) -> El {
     if ui.ground() == Ground::Main {
-        return plates(ui, t, lead, wiring);
+        return plates(pal, ui, t, lead, wiring);
     }
     let tabs = (0..t.tabs.len()).map(|i| {
         let label = ui.on(if i == t.selected { Ground::Chosen } else { Ground::Panel }).text(Role::Text, &t.tabs[i].label).build();
@@ -52,7 +52,7 @@ fn tab(ui: &Ui, t: &TabsData, wiring: &TabsWiring, i: usize, label: El) -> El {
 }
 
 /// The tabs on the window, each on its plate.
-fn plates(ui: &Ui, t: &TabsData, lead: Option<El>, wiring: &TabsWiring) -> El {
+fn plates(pal: Palette, ui: &Ui, t: &TabsData, lead: Option<El>, wiring: &TabsWiring) -> El {
     let mut widths = Vec::new();
     let tabs: Vec<El> = (0..t.tabs.len())
         .map(|i| {
@@ -66,7 +66,7 @@ fn plates(ui: &Ui, t: &TabsData, lead: Option<El>, wiring: &TabsWiring) -> El {
         .map(|(i, (w, label))| tab(ui, t, wiring, i, row().size(w, PLATE).center().child(label)).mt(lift(i)))
         .collect();
     let whole = widths.iter().sum();
-    let bar = row().h(PLATE).items_start().child(under(group(&widths), whole, PLATE)).children(tabs);
+    let bar = row().h(PLATE).items_start().child(under(group(pal, &widths), whole, PLATE)).children(tabs);
     row().center().children(lead).child(wiring.bar(bar))
 }
 
@@ -89,7 +89,7 @@ pub(super) fn plate(i: usize, w: f32) -> [[f32; 2]; 4] {
 }
 
 /// The plates of tabs `widths` wide, beside each other, in one edge.
-fn group(widths: &[f32]) -> Drawing {
+fn group(pal: Palette, widths: &[f32]) -> Drawing {
     let mut x = 0.0;
     let plates: Vec<_> = widths
         .iter()
@@ -103,13 +103,13 @@ fn group(widths: &[f32]) -> Drawing {
     let [rim, edge] = RIM;
     let each =
         |shape: Drawing, out: f32, by: f32, color| plates.iter().fold(shape, |shape, q| shape.fill(moved(&inflate(q, out), by, by), color));
-    let shape = each(Drawing::new(), edge, 2.5, black());
-    let shape = each(each(each(shape, edge, 0.0, black()), rim, 0.0, paper()), 0.0, 0.0, black());
+    let shape = each(Drawing::new(), edge, 2.5, pal.black);
+    let shape = each(each(each(shape, edge, 0.0, pal.black), rim, 0.0, pal.paper), 0.0, 0.0, pal.black);
     // Two plates meet at the same line, where the off-white under both would show through.
     plates.windows(2).fold(shape, |shape, pair| {
         let ([_, tr, br, _], [tl, _, _, bl]) = (corners(&pair[0]), corners(&pair[1]));
         let (top, foot) = (if tr[1] > tl[1] { tr } else { tl }, if br[1] < bl[1] { br } else { bl });
-        shape.fill(vec![[top[0] - 1.0, top[1]], [top[0] + 1.0, top[1]], [foot[0] + 1.0, foot[1]], [foot[0] - 1.0, foot[1]]], black())
+        shape.fill(vec![[top[0] - 1.0, top[1]], [top[0] + 1.0, top[1]], [foot[0] + 1.0, foot[1]], [foot[0] - 1.0, foot[1]]], pal.black)
     })
 }
 

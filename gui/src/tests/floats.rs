@@ -9,7 +9,7 @@ use crate::notice::Notice;
 use crate::service::MemoryService;
 use crate::style::phantom::PHANTOM;
 use crate::style::thieves::THIEVES;
-use crate::style::thieves::palette::{red, white};
+use crate::style::thieves::palette::Palette;
 use crate::style::{AppStyle, Look, ThemeHalf};
 use crate::ui::{Asks, DialogButtons, Locals, NoticeParts, Ui};
 
@@ -362,7 +362,7 @@ fn phantom_thieves_error_sign_is_red_with_a_white_mark_on_every_ground() {
         let picture = rt.capture_subtree_pixels("kit-root").expect("the window draws on the CPU");
         let row = picture.size().0 as usize;
         let rgba = picture.rgba();
-        [red(), white()].map(|color| {
+        [Palette::default().primary, Palette::default().white].map(|color| {
             let want = [color.r, color.g, color.b].map(|c| (rune::color::srgb_encode(c) * 255.0).round() as u8);
             (y as usize..(y + h) as usize)
                 .flat_map(|py| (x as usize..(x + w) as usize).map(move |px| (py * row + px) * 4))

@@ -10,7 +10,7 @@ use std::rc::Rc;
 use rune::{El, Path, Shape, canvas, el};
 
 use super::icons;
-use super::palette::{black, sign_yellow};
+use super::palette::Palette;
 use super::shapes::turned;
 use kit::Ui;
 use kit::warning::{DrawWarningSign, WarningData, Warns};
@@ -27,29 +27,29 @@ const MIDDLE: f32 = 12.0;
 const REACH: f32 = 11.0;
 
 /// The sign's slot, over the `plain` sign.
-pub fn block(plain: DrawWarningSign) -> DrawWarningSign {
+pub fn block(pal: Palette, plain: DrawWarningSign) -> DrawWarningSign {
     Rc::new(move |ui, d| match d.warns {
-        Warns::Status => star(ui, d),
+        Warns::Status => star(pal, ui, d),
         Warns::Line | Warns::Notice => plain(ui, d),
     })
 }
 
-fn star(ui: &Ui, d: &WarningData) -> El {
+fn star(pal: Palette, ui: &Ui, d: &WarningData) -> El {
     // Room for its longest point, whichever way that points.
     let side = d.size * ACROSS * 1.1;
     let [left, top] = [ASIDE * d.size, 0.0].map(|aside| (d.size - side) / 2.0 + aside);
     let scale = d.size * ACROSS / (2.0 * REACH);
     let host = el().key(d.key.to_owned()).size(d.size, d.size).instant_changes().inert().a11y_hidden();
     ui.turning(d.key, host, [ROUND, PICTURE], move |at, _| {
-        canvas(draw(at, side / 2.0, scale)).size(side, side).absolute(left, top).instant_changes()
+        canvas(draw(pal, at, side / 2.0, scale)).size(side, side).absolute(left, top).instant_changes()
     })
 }
 
 /// The star `at` of the way round, about (`middle`, `middle`), and its "!".
-fn draw(at: f32, middle: f32, scale: f32) -> Shape {
+fn draw(pal: Palette, at: f32, middle: f32, scale: f32) -> Shape {
     let [star, bar, dot] = icons::warning_parts();
     let star = turned(&star, at * std::f32::consts::TAU, MIDDLE, MIDDLE);
-    let parts = [(star, sign_yellow()), (bar, black()), (dot, black())];
+    let parts = [(star, pal.yellow), (bar, pal.black), (dot, pal.black)];
     parts.into_iter().fold(Shape::new(), |shape, (part, color)| {
         let part: Vec<_> = part.iter().map(|p| p.map(|v| middle + (v - MIDDLE) * scale)).collect();
         shape.fill_path(&Path::new().polygon(part), color)

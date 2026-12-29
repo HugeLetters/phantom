@@ -28,9 +28,9 @@
 
 use rune::{El, Family, Shape, TextStyle, canvas, el, row, text};
 
-use super::palette::{black, cyan, off_wipe, paper, red};
+use super::palette::Palette;
 use super::shapes::{activation_seed, clip_convex, inflate, key_seed, loose, moved, tilt};
-use super::{fonts, palette, two_words};
+use super::{fonts, two_words};
 use kit::wiring::{Flags, Part, Wiring};
 use kit::{Spring, ToggleData, ToggleKind, ToggleWiring, Ui};
 
@@ -104,26 +104,26 @@ impl Amounts {
     }
 
     /// Behind the shape: the focus's cyan copy, the hover's copies sliding out, the shadow fading.
-    pub(super) fn back(&self, shape: &[[f32; 2]], slide: f32) -> Shape {
+    pub(super) fn back(&self, pal: Palette, shape: &[[f32; 2]], slide: f32) -> Shape {
         let e = self.hovered.min(1.0);
         let focus_copy = self.focused.clamp(0.0, 1.0) * (1.0 - e);
         let mut back = Shape::new();
         if focus_copy > 0.001 {
-            back = back.fill(moved(shape, 3.5, 3.5), cyan().alpha(focus_copy));
+            back = back.fill(moved(shape, 3.5, 3.5), pal.cyan.alpha(focus_copy));
         }
         if e > 0.001 {
             let d = slide * e;
-            back = back.fill(moved(shape, -d, -d * 0.7), cyan()).fill(moved(shape, d, d * 0.7), red());
+            back = back.fill(moved(shape, -d, -d * 0.7), pal.cyan).fill(moved(shape, d, d * 0.7), pal.primary);
         }
-        back.fill(moved(shape, 3.0, 3.0), black().alpha((1.0 - e) * (1.0 - focus_copy)))
+        back.fill(moved(shape, 3.0, 3.0), pal.black.alpha((1.0 - e) * (1.0 - focus_copy)))
     }
 }
 
 /// The toggle's slot ([`kit::blocks::Toggle`]).
-pub fn toggle(ui: &Ui, t: &ToggleData, wiring: &ToggleWiring) -> El {
+pub fn toggle(pal: Palette, ui: &Ui, t: &ToggleData, wiring: &ToggleWiring) -> El {
     match t.kind {
-        ToggleKind::Switch => two_words::switch(ui, t, wiring),
-        ToggleKind::Checkbox => checkbox(ui, t, &amounts(ui, t.key, t.flags, t.checked), wiring),
+        ToggleKind::Switch => two_words::switch(pal, ui, t, wiring),
+        ToggleKind::Checkbox => checkbox(pal, ui, t, &amounts(ui, t.key, t.flags, t.checked), wiring),
     }
 }
 
@@ -167,7 +167,7 @@ pub(super) fn posed<P: Part>(
 /// The checkbox: a paper box in a black rim, cut loose as the button's slab is (each its own, from
 /// its key), its label beside it in Nunito. Ticked, red wipes across it from the left, a paper tick
 /// on its side of the wipe.
-fn checkbox(ui: &Ui, t: &ToggleData, a: &Amounts, wiring: &ToggleWiring) -> El {
+fn checkbox(pal: Palette, ui: &Ui, t: &ToggleData, a: &Amounts, wiring: &ToggleWiring) -> El {
     // Inside its 1.5-point rim: 19 × 18 in all.
     let (w, h) = (16.0, 15.0);
     let slant = h * 0.35;
@@ -176,7 +176,7 @@ fn checkbox(ui: &Ui, t: &ToggleData, a: &Amounts, wiring: &ToggleWiring) -> El {
     let slope = slant * 0.75 / h;
     // Disabled, the box goes grey instead of paper and the red wipe a darker grey; the tick stays paper.
     let d = a.off;
-    let mut face = Shape::new().fill(inflate(&boxed, 1.5), black()).fill(boxed.clone(), paper().mix(palette::grey(paper()), d));
+    let mut face = Shape::new().fill(inflate(&boxed, 1.5), pal.black).fill(boxed.clone(), pal.paper.mix(pal.grey(pal.paper), d));
     // The tick's two strokes, each a quad, from the box's lower left up past its upper right.
     let stroke = |p: [f32; 2], q: [f32; 2], thick: f32| {
         let (dx, dy) = (q[0] - p[0], q[1] - p[1]);
@@ -186,7 +186,7 @@ fn checkbox(ui: &Ui, t: &ToggleData, a: &Amounts, wiring: &ToggleWiring) -> El {
     };
     let edge = (w + 4.0) * a.on.clamp(0.0, 1.0) - 2.0;
     let side = [[-4.0, -4.0], [edge, -4.0], [edge, h + 4.0], [-4.0, h + 4.0]];
-    for (clip, color) in [(inflate(&boxed, 1.5), black()), (boxed.clone(), red().mix(off_wipe(), d))] {
+    for (clip, color) in [(inflate(&boxed, 1.5), pal.black), (boxed.clone(), pal.primary.mix(pal.off_wipe, d))] {
         let part = clip_convex(&side, &clip);
         if part.len() >= 3 {
             face = face.fill(part, color);
@@ -195,13 +195,13 @@ fn checkbox(ui: &Ui, t: &ToggleData, a: &Amounts, wiring: &ToggleWiring) -> El {
     for s in [stroke([3.5, 7.5], [6.8, 11.0], 2.6), stroke([5.8, 11.5], [13.0, 3.0], 2.6)] {
         let part = clip_convex(&s, &side);
         if part.len() >= 3 {
-            face = face.fill(part, paper());
+            face = face.fill(part, pal.paper);
         }
     }
     let k = ui.tokens();
     let font = TextStyle::new(k.ty.text_small.size, 700.0).family(Family::Named(fonts::ROUNDED)).lh(24.0);
     let label = text(t.label.to_owned()).font(font).color(k.c.text_base.mix(k.c.text_muted, d)).a11y_hidden();
-    let boxed_el = posed(wiring, (w, h), 1.5, slope, a.back(&boxed, 3.0), face, None, a.poses(0.08));
+    let boxed_el = posed(wiring, (w, h), 1.5, slope, a.back(pal, &boxed, 3.0), face, None, a.poses(0.08));
     // The whole line takes the pointer, as Phantom's does.
     wiring.attach(row().w_full().gap(10.0).center_y().child(boxed_el).child(label))
 }

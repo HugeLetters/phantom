@@ -63,7 +63,7 @@ impl Style for Inked {
             secondary: on(Ground::Secondary),
             raised: on(Ground::Raised),
             slip: on(Ground::Slip),
-            chosen: |_| Some(ink(Ground::Chosen)),
+            chosen: Rc::new(|_| Some(ink(Ground::Chosen))),
         };
         Built { tokens: kit(Ground::Main), grounds, ..parent }
     }
