@@ -2,7 +2,7 @@
 //! priorities and what's wanted); librqbit only runs it, and the engine adds it there itself, at
 //! a start too. [`Lib`] says whether librqbit is adding it, has it, or doesn't; [`reconcile`]
 //! says what makes librqbit match the torrent's lifecycle and record: add it, start or stop it,
-//! take it out, or push its priorities or its files' order; or hold, as the gate (`gate::may_all`)
+//! take it out, or push its priorities or its files' order; or hold, as the gate (`gate::may_start`)
 //! doesn't allow a start, or a file handed to a running torrent, yet ([`Do::Hold`]). The gate's answers are [`Facts`], asked
 //! when the decision comes to them.
 //!
@@ -101,7 +101,7 @@ pub enum Do {
 /// What a step that isn't to be done now waits for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Why {
-    /// A start, not till the gate lets it as a whole (`gate::may_all`): once what keeps it from
+    /// A start, not till the gate lets it as a whole (`gate::may_start`): once what keeps it from
     /// starting is over (a let-go, a size check, the noting of its check).
     Start(gate::Status),
     /// Priorities of a running torrent: a file that can't be its own isn't handed to it as it runs,

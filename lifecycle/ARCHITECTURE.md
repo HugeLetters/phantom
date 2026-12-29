@@ -58,11 +58,12 @@ What a size check finds as plain data (`disk`), and rule 10's compare at a start
 
 `gate`: the gate's decisions over plain facts (#374, [ADR 0015](../docs/adr/0015-one-model-for-files.md)), the engine's and the fake's: what a check's end finds of each file (`judged`: its own or not, from what it reads now: a piece that matches, other bytes, the note, an empty file; no memory of earlier checks), and what a Delete, a Move (`takes`: every file if each at its path is noted, else only the noted) and Replace take. Rule 6's stub (`off`, `off_read`: whether a file set Off is the torrent's where it is, is read first, or is a stub in Phantom's folder) and rule 2's charge of a piece shared with a file that changed since noted (`charged`, over `disk::changed_since_noted`, #912).
 
-Every decision on a file read without its bytes is a row in one of three tables, each row with the rule (1–10) it implements:
+The decisions on a file read without its bytes are rows in these tables, each row with the rule (1–10) it implements (`off` and `as_kept` are beside them):
 
 - `judge(noted, reading) -> Own | Theirs`: a check's verdict on one file (rule 2), from what its pieces sum up to (`Found::add`, `Found::reading`).
-- `may(act, file, asked) -> Allow | Deny(Status)`: one file. `act` is Make, Write or Adopt (the grant), Carry or PlaceOver (a Move; whether the copy's staged name is still there decides if the same file at the path is its landed rename or the person's link, #863), TrashOrRemove (a Delete) or Vouch (a note kept anew, rule 10). The grant's rows also read whether a noted file of the torrent is gone (`File::gone`, #864): then nothing is made or written.
-- `may_all(Start | ResumeWithoutCheck, torrent)`: a torrent as a whole. Start is decided once, before any file is granted (a let-go, a file that can't be its own as it was, a check not noted yet); ResumeWithoutCheck is rule 10's compare, the same row at a start, a Move's end, a destination back and an undo.
+- `may(act, file) -> Allow | Deny(Status)`: one file. `act` is Make, Write or Adopt (the grant), Carry or PlaceOver (a Move; whether the copy's staged name is still there decides if the same file at the path is its landed rename or the person's link, #863), TrashOrRemove (a Delete) or Vouch (a note kept anew, rule 10, asked only of a file written since). The grant's rows also read whether a noted file of the torrent is gone (`File::gone`, #864): then nothing is made or written.
+- `may_start(torrent)`: whether librqbit may run a torrent, decided once, before any file is granted (its drive away, a let-go, a file that can't be its own as it was, a check not noted yet).
+- `resumes(as_kept, pieces)`: rule 10's compare, the same at a start, a Move's end, a destination back and an undo.
 
 The engine reads the facts and acts on the answer; `grant` is `may`'s Write, then Adopt rows.
 

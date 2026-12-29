@@ -952,7 +952,7 @@ fn place(
             Some(_) => There::NotFile,
         };
         let chose = m.is_some_and(|m| item.replaces.is_some_and(|s| s.is(m)));
-        gate::may(Act::PlaceOver { staged_here }, &gate::File { note, at, gone: false }, chose)
+        gate::may(Act::PlaceOver { staged_here, asked: chose }, &gate::File { note, at, gone: false })
     };
     // A copy of it a crash cut short (its staged name is still here): Phantom's own, taken back first.
     if is_at(&at, Some(staged)) {

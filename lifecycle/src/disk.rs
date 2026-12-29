@@ -174,8 +174,7 @@ impl Disk {
     /// carries its `Disk`) resumes from the pieces it had if they're at hand and no file differs from
     /// its note ([`Disk::as_kept`]); else it's checked.
     pub fn resumes(&self) -> bool {
-        let facts = crate::gate::Torrent { as_kept: self.as_kept, pieces: self.pieces, ..Default::default() };
-        crate::gate::may_all(crate::gate::All::ResumeWithoutCheck, &facts) == crate::gate::May::Allow
+        crate::gate::resumes(self.as_kept, self.pieces)
     }
 }
 

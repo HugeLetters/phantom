@@ -154,7 +154,7 @@ pub fn refresh(
         }
         let Some((stamp, identity)) = at(i) else { continue };
         let file = gate::File { note: noted(Some(note), Some(&identity)), at: There::FILE, gone: false };
-        if gate::may(Act::Vouch { written: true }, &file, false) != May::Allow {
+        if gate::may(Act::Vouch, &file) != May::Allow {
             continue;
         }
         // The very file that was read keeps what it looked like before the read; another at its path, as it is.
@@ -235,14 +235,6 @@ fn compared(
             (i, noted, rule(noted, note.and_then(|n| n.kept), now.as_ref(), gets.contains(&i)))
         })
         .collect()
-}
-
-/// Rule 10, wherever a torrent is added back with the pieces librqbit had (a start, a Move's end, a
-/// destination back, an undo): whether it resumes from them with no Check. `as_kept`: every file it
-/// compares is as kept (by its notes, [`start_checks`] at a start and [`back_checks`] added back, or by
-/// what an undo kept aside); `pieces`: they're at hand. Reads nothing.
-pub fn resumes(as_kept: bool, pieces: bool) -> May {
-    gate::may_all(gate::All::ResumeWithoutCheck, &gate::Torrent { as_kept, pieces, ..Default::default() })
 }
 
 /// Whether a file of `files` (by index, with its path) is at its path that `notes` doesn't name:

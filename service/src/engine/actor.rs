@@ -2137,20 +2137,18 @@ impl Actor {
         torrent.and_then(|t| t.looked().map(|look| look.disk(&t.record.normal()).any_doesnt_match())).unwrap_or(false)
     }
 
-    /// Whether the gate lets torrent `id` (`torrent`) start ([`gate::may_all`]), decided once before its
+    /// Whether the gate lets torrent `id` (`torrent`) start ([`gate::may_start`]), decided once before its
     /// files are granted.
     fn may_start(&self, id: TorrentId, torrent: &Torrent) -> gate::May {
         if let Some(may) = self.may_grant(id, torrent) {
             return may;
         }
-        let facts = gate::Torrent {
+        gate::may_start(&gate::Starting {
             away: self.away(id),
             off_gone: !self.off_gone(id).is_empty() || self.off_takes_out(id),
             dont_match: self.any_doesnt_match(id),
             unnoted: check_over(torrent, &self.session_folder()).is_some(),
-            ..Default::default()
-        };
-        gate::may_all(gate::All::Start, &facts)
+        })
     }
 
     /// What torrent `id`'s (`torrent`) grant says to a start, or to a file handed to it as it runs, if it says
@@ -2187,15 +2185,17 @@ impl Actor {
     }
 
     /// Whether the gate lets a file of running torrent `id` be handed to it: only what's at its paths
-    /// counts ([`gate::may_all`]).
+    /// counts ([`gate::may_start`]).
     fn may_run(&self, id: TorrentId) -> gate::May {
         if let Some(may) = self.torrents.get(&id).and_then(|t| self.may_grant(id, t)) {
             return may;
         }
-        gate::may_all(gate::All::Start, &gate::Torrent { away: self.away(id), dont_match: self.any_doesnt_match(id), ..Default::default() })
+        // It runs already: a let-go is its lane's, and its check was noted before it started.
+        let facts = gate::Starting { away: self.away(id), off_gone: false, dont_match: self.any_doesnt_match(id), unnoted: false };
+        gate::may_start(&facts)
     }
 
-    /// Whether torrent `id`'s drive is known not to answer: the gate's fact ([`gate::Torrent::away`]), waited for by
+    /// Whether torrent `id`'s drive is known not to answer: the gate's fact ([`gate::Starting::away`]), waited for by
     /// nobody. Whether its folder is there, what opens its files finds.
     fn away(&self, id: TorrentId) -> bool {
         self.torrents.get(&id).is_some_and(|t| drives::answers(&t.record.destination).is_err())
@@ -3202,7 +3202,7 @@ pub(super) fn checks_at_start(records: &mut [Record], session: &Path, unavailabl
         // On its drive's thread, waited for only so long (#835): one that doesn't answer is checked.
         let checks = drives::ask(&record.destination, move || notes::start_checks(&notes, &gets, &paths)).unwrap_or(true);
         let pieces = bitv::path(session, &record.info_hash);
-        if notes::resumes(!checks, pieces.exists()) != gate::May::Allow {
+        if !gate::resumes(!checks, pieces.exists()) {
             bitv::forget(&pieces);
         }
     }
@@ -3705,7 +3705,7 @@ pub(super) fn noted_now(record: &Record) -> BTreeSet<usize> {
         let there = if at.is_some() { gate::There::FILE } else { gate::There::Nothing };
         gate::File { note: notes::noted(record.notes.get(i), at.as_ref()), at: there, gone: false }
     };
-    record.notes.keys().copied().filter(|i| gate::may(gate::Act::TrashOrRemove, &file(i), false) == gate::May::Allow).collect()
+    record.notes.keys().copied().filter(|i| gate::may(gate::Act::TrashOrRemove, &file(i)) == gate::May::Allow).collect()
 }
 
 /// The files of `record`, by index, that are at their paths now: whatever they are.

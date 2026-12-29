@@ -6,10 +6,10 @@
 
 /// Rule 1: Phantom writes into, carries, trashes or vouches for only the torrent's own file: one
 /// its note names, at its path.
-proof fn only_its_own_is_written_carried_trashed_or_vouched(act: Act, file: File, asked: bool)
+proof fn only_its_own_is_written_carried_trashed_or_vouched(act: Act, file: File)
     requires
         act is Write || act is Carry || act is TrashOrRemove || act is Vouch,
-        may(act, &file, asked) == May::Allow,
+        may(act, &file) == May::Allow,
     ensures
         file.note == Noted::Same,
         file.at is File,
@@ -18,9 +18,9 @@ proof fn only_its_own_is_written_carried_trashed_or_vouched(act: Act, file: File
 
 /// Rule 1 and 2: what's written is a file of its own, of a size the torrent's can have, with no other
 /// name that would change with it, and no noted file of the torrent gone.
-proof fn written_only_into_a_plain_file_of_a_size_it_can_have(file: File, asked: bool)
+proof fn written_only_into_a_plain_file_of_a_size_it_can_have(file: File)
     requires
-        may(Act::Write, &file, asked) == May::Allow,
+        may(Act::Write, &file) == May::Allow,
     ensures
         file.at matches There::File { too_long: false, cut: false, linked: Linked::No, .. },
         !file.gone,
@@ -28,9 +28,9 @@ proof fn written_only_into_a_plain_file_of_a_size_it_can_have(file: File, asked:
 }
 
 /// Rule 2: an empty file is no one's yet: only one, with no note of its own, is adopted.
-proof fn adopted_only_when_empty_and_no_ones(file: File, asked: bool)
+proof fn adopted_only_when_empty_and_no_ones(file: File)
     requires
-        may(Act::Adopt, &file, asked) == May::Allow,
+        may(Act::Adopt, &file) == May::Allow,
     ensures
         file.at matches There::File { empty: true, too_long: false, cut: false, linked: Linked::No },
         file.note != Noted::Same,
@@ -39,9 +39,9 @@ proof fn adopted_only_when_empty_and_no_ones(file: File, asked: bool)
 }
 
 /// Rule 1: never made over anything, and only where no note says a file was.
-proof fn made_only_where_nothing_was(file: File, asked: bool)
+proof fn made_only_where_nothing_was(file: File)
     requires
-        may(Act::Make, &file, asked) == May::Allow,
+        may(Act::Make, &file) == May::Allow,
     ensures
         file.at is Nothing,
         file.note == Noted::None,
@@ -52,28 +52,10 @@ proof fn made_only_where_nothing_was(file: File, asked: bool)
 /// Rule 7: a Move's copy goes over something at its new path only when the person chose Replace.
 proof fn placed_over_something_only_when_asked(staged_here: bool, file: File, asked: bool)
     requires
-        may(Act::PlaceOver { staged_here }, &file, asked) == May::Allow,
+        may(Act::PlaceOver { staged_here, asked }, &file) == May::Allow,
         !(file.at is Nothing),
     ensures
         asked,
-{
-}
-
-/// Rule 10: vouched for only as librqbit left it, written since its note was kept.
-proof fn vouched_only_when_written(written: bool, file: File, asked: bool)
-    requires
-        may(Act::Vouch { written }, &file, asked) == May::Allow,
-    ensures
-        written,
-{
-}
-
-/// Rule 1: whether the person asked changes only where a Move's copy goes.
-proof fn asked_matters_only_to_place_over(act: Act, file: File)
-    requires
-        !(act is PlaceOver),
-    ensures
-        may(act, &file, true) == may(act, &file, false),
 {
 }
 
@@ -81,12 +63,12 @@ proof fn asked_matters_only_to_place_over(act: Act, file: File)
 
 /// Rule 3 (#864): a noted file gone, nothing of the torrent is made, written or adopted till the
 /// person's Check.
-proof fn nothing_made_or_written_while_a_noted_file_is_gone(act: Act, file: File, asked: bool)
+proof fn nothing_made_or_written_while_a_noted_file_is_gone(act: Act, file: File)
     requires
         act is Make || act is Write || act is Adopt,
         file.gone,
     ensures
-        may(act, &file, asked) != May::Allow,
+        may(act, &file) != May::Allow,
 {
 }
 
@@ -110,9 +92,9 @@ proof fn the_grant_writes_only_what_is_phantoms(o: Opened)
 /// The grant's Write is `may`'s Write; its Adopt is `may`'s Adopt where Write is denied.
 proof fn the_grant_is_mays_rows(o: Opened)
     ensures
-        (grant(&o) == Grant::Write) == (may(Act::Write, &File::opened(&o), false) == May::Allow),
-        (grant(&o) == Grant::Adopt) == (may(Act::Write, &File::opened(&o), false) != May::Allow
-            && may(Act::Adopt, &File::opened(&o), false) == May::Allow),
+        (grant(&o) == Grant::Write) == (may(Act::Write, &File::opened(&o)) == May::Allow),
+        (grant(&o) == Grant::Adopt) == (may(Act::Write, &File::opened(&o)) != May::Allow
+            && may(Act::Adopt, &File::opened(&o)) == May::Allow),
 {
 }
 
@@ -136,9 +118,9 @@ proof fn its_own_is_carried_trashed_and_vouched(at: There, gone: bool)
     requires
         at is File,
     ensures
-        may(Act::Carry, &File { note: Noted::Same, at, gone }, false) == May::Allow,
-        may(Act::TrashOrRemove, &File { note: Noted::Same, at, gone }, false) == May::Allow,
-        may(Act::Vouch { written: true }, &File { note: Noted::Same, at, gone }, false) == May::Allow,
+        may(Act::Carry, &File { note: Noted::Same, at, gone }) == May::Allow,
+        may(Act::TrashOrRemove, &File { note: Noted::Same, at, gone }) == May::Allow,
+        may(Act::Vouch, &File { note: Noted::Same, at, gone }) == May::Allow,
 {
 }
 
@@ -235,17 +217,15 @@ proof fn what_a_check_read_sums_up(found: Found, empty: bool)
 /// finds the torrent's. (A file noted as the torrent's that a check finds holding other bytes, edited
 /// in place, is still its own to `may`: the torrent's phase, Files don't match, is what stops it,
 /// outside these tables. Verus found this when the lemma was stated for every note.)
-proof fn may_agrees_with_judge(act: Act, noted: Noted, read: Reading, at: There, gone: bool, asked: bool)
+proof fn may_agrees_with_judge(act: Act, noted: Noted, read: Reading, at: There, gone: bool)
     requires
         judge(noted, read) == Verdict::Theirs,
         noted != Noted::Same,
     ensures
         act is Write || act is Carry || act is TrashOrRemove || act is Vouch ==> may(
             act,
-            &File { note: noted, at, gone },
-            asked,
-        ) != May::Allow,
-        may(Act::Adopt, &File { note: noted, at, gone }, asked) == May::Allow ==> judge(noted, Reading::Empty)
+            &File { note: noted, at, gone }) != May::Allow,
+        may(Act::Adopt, &File { note: noted, at, gone }) == May::Allow ==> judge(noted, Reading::Empty)
             == Verdict::Own,
 {
 }
@@ -263,9 +243,9 @@ proof fn a_noted_file_is_theirs_only_by_other_bytes(read: Reading)
 
 /// Rules 2, 3 and 6: a torrent starts only with its destination there, no let-go to do first (its
 /// files held by librqbit), no file of a size it can't have, and what librqbit read noted.
-proof fn started_only_when_nothing_holds_it(t: Torrent)
+proof fn started_only_when_nothing_holds_it(t: Starting)
     requires
-        may_all(All::Start, &t) == May::Allow,
+        may_start(&t) == May::Allow,
     ensures
         !t.away,
         !t.off_gone,
@@ -276,19 +256,19 @@ proof fn started_only_when_nothing_holds_it(t: Torrent)
 
 /// Rule 6: while a let-go is to be done, the start waits for it, and says so (unless the destination
 /// itself is away).
-proof fn a_let_go_comes_first(t: Torrent)
+proof fn a_let_go_comes_first(t: Starting)
     requires
         t.off_gone,
         !t.away,
     ensures
-        may_all(All::Start, &t) == May::Deny(Status::LettingGo),
+        may_start(&t) == May::Deny(Status::LettingGo),
 {
 }
 
 /// Rule 10: resumed without a Check only from the pieces librqbit saved, every file as its note
 /// keeps it; and nothing else counts.
-proof fn resumed_without_a_check_only_as_kept(t: Torrent)
+proof fn resumed_without_a_check_only_as_kept(as_kept: bool, pieces: bool)
     ensures
-        (may_all(All::ResumeWithoutCheck, &t) == May::Allow) == (t.pieces && t.as_kept),
+        resumes(as_kept, pieces) == (pieces && as_kept),
 {
 }
