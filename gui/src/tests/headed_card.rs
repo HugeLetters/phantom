@@ -240,9 +240,10 @@ fn a_theme_rows_chips_and_buttons_stay_within_the_card_at_200_percent() {
     assert!(out.is_empty(), "look, dark, window, Save as…: {out:#?}");
 }
 
-/// The App icon row's Edit… and Choose… take the current theme row's two columns, in every look and at every width,
-/// whether that row is on one line or its buttons went under its name. An icon without settings has Choose… alone, in
-/// its column (#1703).
+/// The App icon row's Edit… and Choose… stand in the current theme row's two columns, in every look and at every
+/// width, whether that row is on one line or its buttons went under its name. An icon without settings has Choose…
+/// alone, in its column. In Phantom the buttons' own edges are the theme row's too; a Phantom Thieves button's keyed
+/// box is its press area, cut round a slab that differs by key, so there the columns are what's held (#1703).
 #[test]
 fn the_app_icons_buttons_stand_under_the_current_themes() {
     let (_, set) = SETTINGS.iter().find(|(name, _)| *name == "settings-appearance").expect("the scene");
@@ -259,20 +260,31 @@ fn the_app_icons_buttons_stand_under_the_current_themes() {
                     rt.update(|s, _| s.app_icon.choice = choice.clone());
                     settle(&mut rt);
                     let elements = rt.elements();
-                    let across = |key: &str| {
-                        let found = elements.iter().find(|e| !e.exiting && e.key.as_deref() == Some(key));
+                    // The left and right of `key`'s box in the row `row`.
+                    let across = |row: &str, key: &str| {
+                        let row = elements.iter().find(|e| !e.exiting && e.key.as_deref() == Some(row)).expect("the row");
+                        let found = elements.iter().find(|e| !e.exiting && e.key.as_deref() == Some(key) && e.path.starts_with(&row.path));
                         found.map(|e| (e.rect[0], e.rect[0] + e.rect[2]))
                     };
-                    let edit = across("app-icon-edit");
-                    with_edit |= edit.is_some();
-                    without |= edit.is_none();
-                    let pairs = [(edit, "active-edit"), (across("app-icon-choose"), "save-as-open")];
-                    for (own, theme) in pairs {
-                        let theirs = across(theme).unwrap_or_else(|| panic!("no {theme}"));
-                        let Some(own) = own else { continue };
-                        if (own.0 - theirs.0).abs() > 0.5 || (own.1 - theirs.1).abs() > 0.5 {
+                    let edit = across("app_icon", "app-icon-edit").is_some();
+                    with_edit |= edit;
+                    without |= !edit;
+                    let buttons = style.id() == PHANTOM.id();
+                    let pairs = [
+                        ("edit-column", "edit-column", edit),
+                        ("last", "last", true),
+                        ("app-icon-edit", "active-edit", edit && buttons),
+                        ("app-icon-choose", "save-as-open", buttons),
+                    ];
+                    for (own, theme, held) in pairs {
+                        if !held {
+                            continue;
+                        }
+                        let (own_at, theirs) = (across("app_icon", own), across("look_preset", theme));
+                        let theirs = theirs.unwrap_or_else(|| panic!("no {theme}"));
+                        if own_at.is_none_or(|at| (at.0 - theirs.0).abs() > 0.5 || (at.1 - theirs.1).abs() > 0.5) {
                             let at = format!("{} dark {dark} {size:?} zoom {zoom} {choice:?}", style.id());
-                            out.push(format!("{at}: {own:?} under {theme} {theirs:?}"));
+                            out.push(format!("{at}: {own} {own_at:?} under {theme} {theirs:?}"));
                         }
                     }
                 }
