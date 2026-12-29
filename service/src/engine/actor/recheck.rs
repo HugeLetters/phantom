@@ -83,8 +83,13 @@ impl Actor {
         }
         // Rule 2 (#1599): shorter than what was had of it, one it gets isn't read: read, it would be the torrent's, less of it
         // had, and filled again. It stops the torrent, out of librqbit, with what was had as it was.
-        let short =
-            |f: &lifecycle::disk::Expected| edited.contains(&f.index) && before.get(&f.index).is_some_and(|b| b.len < f.progress_bytes);
+        let shared = record.info.as_ref().map(|info| info.shared_bytes()).unwrap_or_default();
+        // Edited in place: the file noted. What's kept aside of it isn't asked: one as Phantom left it isn't edited.
+        let short = |f: &lifecycle::disk::Expected| {
+            let (note, shared) = (record.notes.get(&f.index), shared.get(f.index).copied().unwrap_or(0));
+            let must = |b: &lifecycle::disk::Stamp| notes::must_hold(note, Noted::Same, b, f.progress_bytes, shared, || 0);
+            edited.contains(&f.index) && before.get(&f.index).is_some_and(|b| b.len < must(b))
+        };
         let cut: BTreeSet<usize> = super::expected(torrent).iter().filter(|f| short(f)).map(|f| f.index).collect();
         if !cut.is_empty() {
             torrent.observed(lifecycle::Observation::DontMatch { files: cut });

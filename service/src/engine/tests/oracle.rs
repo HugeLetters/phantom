@@ -792,8 +792,10 @@ struct World {
     missing: std::collections::BTreeMap<usize, Missing>,
     /// The engine had every piece, when last asked.
     had_all: bool,
-    /// What the engine had of each file, when last asked: what rule 2 compares a file cut short with.
-    had: Vec<u64>,
+    /// The most the engine was seen to have of each file, by the inode its note names, if it has one: what rule 2 compares a
+    /// file cut short with. The same file still noted, a check that stopped counting a piece for its neighbour's sake took
+    /// nothing from it (#1671).
+    had: Vec<(Option<u64>, u64)>,
 }
 
 impl World {
@@ -985,6 +987,7 @@ impl World {
         };
         if stable {
             let status = same.0.flatten().map(|(status, _)| status);
+            self.know_missing().await;
             self.done_is_whole(&status).await;
             self.settled(status);
         }
@@ -1168,10 +1171,15 @@ impl World {
             Some((
                 known(&t.lifecycle.phase),
                 super::super::actor::progress(t).iter().map(|b| *b as usize).eq(SIZES.into_iter().take(count)),
-                t.had(),
+                t.had().into_iter().enumerate().map(|(f, had)| (t.record.notes.get(&f).map(|n| n.file.ino), had)).collect::<Vec<_>>(),
             ))
         });
-        (self.missing, self.had_all, self.had) = looked.await.ok().flatten().unwrap_or_default();
+        let had;
+        (self.missing, self.had_all, had) = looked.await.ok().flatten().unwrap_or_default();
+        let before = std::mem::replace(&mut self.had, had);
+        for (now, was) in self.had.iter_mut().zip(before).filter(|(now, was)| now.0.is_some() && now.0 == was.0) {
+            now.1 = now.1.max(was.1);
+        }
     }
 
     async fn put(&mut self, file: usize, kind: Kind, path: PathBuf) {
@@ -1218,7 +1226,7 @@ impl World {
                 self.register(file, kind, &path, Some(from..from + 500), Missing::No);
                 // Phantom had no more of it than is left (a copy of the person's that never matched, say): not one rule 2
                 // says is cut short, it's read as `Filled` is (#1649; what it would take to tell: #1532).
-                if kind == Kind::CutEdit && self.had.get(file).is_none_or(|had| *had <= from as u64 + 500) {
+                if kind == Kind::CutEdit && self.had.get(file).is_none_or(|(_, had)| *had <= from as u64 + 500) {
                     self.theirs.last_mut().unwrap().allow = Allow::Unsaid;
                 }
                 return self.disturb(kind);
@@ -1627,6 +1635,13 @@ impl World {
         }
         let _ = by(|| async { self.status().await != Some(Status::FetchingInfo) }).await;
         self.refresh().await;
+        // What the Move or Rename carried is still what the engine had, a copy on another drive too.
+        if let Some(id) = moved {
+            let left = self.left_by_move(id).await;
+            for file in (0..self.had.len()).filter(|file| !left.contains(file)) {
+                self.had[file].0 = self.had[file].0.and(inode(&self.at(file)));
+            }
+        }
         if copies {
             self.follow_copy();
         }
@@ -2978,6 +2993,24 @@ async fn a_cut_file_phantom_had_nothing_of_is_read_as_a_half_file_after_an_undon
     strictly([Case { alone: false, start: Start::Half, peer: true, paused: false, before: None, steps }]).await;
 }
 
+/// #1671, found by this test: a file cut within the piece it shares with one that doesn't match is filled by Replace, which
+/// named only the other. A check had stopped counting that piece, so the cut one seemed long enough. Last, #1670's case, its
+/// first file seen before the second is put.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_cut_beside_a_replaced_one_isnt_filled_by_replace() {
+    let replace = Step::Do(Do::Replace { keep: None, asked: false });
+    let cut = |file| Step::By(By::Put { file, kind: CutEdit });
+    let put = |file, kind| Step::By(By::Put { file, kind });
+    let used = Step::During(Do::Move(USE), By::Put { file: 2, kind: Edit });
+    let case = |start, peer, steps| Case { alone: false, start, peer, paused: false, before: None, steps };
+    strictly([
+        case(Start::Whole, false, vec![put(2, OnePiece), Step::Settle, cut(1), replace, Step::Settle]),
+        case(Start::Whole, false, vec![put(2, OnePiece), Step::Settle, cut(1), Step::Restart, Step::Settle, replace, Step::Settle]),
+        case(Start::Nothing, true, vec![used, Step::Settle, cut(1), Step::Settle, replace, Step::Settle]),
+        case(Start::Whole, true, vec![put(1, HardLink), Step::Settle, put(2, Link), Step::Settle, cut(0), replace, Step::Settle]),
+    ])
+    .await;
+}
 /// #1649: one Phantom had all of stays cut through a Delete and its undo, whatever is put beside it and however the engine
 /// ends right after.
 #[tokio::test(flavor = "multi_thread")]
