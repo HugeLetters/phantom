@@ -89,7 +89,7 @@ pub(super) fn draw(pal: Palette, ui: &Ui, b: &ButtonData, wiring: &ButtonWiring,
     // In use a press does nothing, so none shows.
     let flags = Flags { pressed: b.flags.pressed && !b.selected, ..b.flags };
     let at_once = ui.reduced_motion();
-    let (amounts, seed) = button::amounts(ui, &ButtonData { flags, ..*b }, at_once);
+    let (amounts, seed) = button::amounts(ui, &ButtonData { flags, ..*b });
     let Amounts { hov, prs, foc, .. } = amounts;
     let (e, foc) = (hov.clamp(0.0, 1.0), foc.clamp(0.0, 1.0));
     let taken = f32::from(u8::from(b.selected));

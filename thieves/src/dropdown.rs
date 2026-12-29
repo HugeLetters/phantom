@@ -33,7 +33,7 @@ const SIZE: f32 = 14.0;
 pub(super) fn draw(pal: Palette, ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, open: bool) -> El {
     let font = figures(SIZE);
     let w = (rune::text::measure(b.label, &[], font, None).0 + 2.0 * SIDE + GAP + CHEVRON[0]).ceil();
-    let (a, seed) = amounts(ui, b, false);
+    let (a, seed) = amounts(ui, b);
     let Amounts { hov, prs, dis, foc, at_once } = a;
     let e = hov.clamp(0.0, 1.0);
     let key = b.key.to_owned();

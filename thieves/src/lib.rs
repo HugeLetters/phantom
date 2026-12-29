@@ -23,6 +23,8 @@ mod highlight;
 mod icon_button;
 mod icons;
 mod lettering;
+#[cfg(test)]
+mod motion_tests;
 mod notice;
 pub mod page_cut;
 pub mod palette;

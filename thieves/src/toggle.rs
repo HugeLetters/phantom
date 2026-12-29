@@ -80,13 +80,18 @@ pub(super) fn amounts(ui: &Ui, key: &str, f: Flags, on: bool) -> Amounts {
         m.active = active;
         activation_seed(key, m.count)
     };
-    let amount = |b: bool| f32::from(u8::from(b));
+    // Under Reduce Motion everything is where it ends at once, as a button's is.
+    let at_once = ui.reduced_motion();
+    let amount = |name, b: bool, spring| {
+        let target = f32::from(u8::from(b));
+        if at_once { target } else { ui.spring(key, name, target, spring) }
+    };
     Amounts {
-        hovered: ui.spring(key, "hovered", amount(active), if active { HOVER_IN } else { HOVER_OUT }).max(0.0),
-        pressed: ui.spring(key, "pressed", amount(f.pressed && !f.disabled), PRESS).clamp(0.0, 1.0),
-        focused: ui.spring(key, "focused", amount(f.focused), FOCUS),
-        on: ui.spring(key, "on", amount(on), if on { ON } else { OFF }),
-        off: ui.spring(key, "disabled", amount(f.disabled), OFF).clamp(0.0, 1.0),
+        hovered: amount("hovered", active, if active { HOVER_IN } else { HOVER_OUT }).max(0.0),
+        pressed: amount("pressed", f.pressed && !f.disabled, PRESS).clamp(0.0, 1.0),
+        focused: amount("focused", f.focused, FOCUS),
+        on: amount("on", on, if on { ON } else { OFF }),
+        off: amount("disabled", f.disabled, OFF).clamp(0.0, 1.0),
         seed,
     }
 }

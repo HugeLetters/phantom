@@ -332,6 +332,8 @@ whatever the primary (the user, #1690): a green Delete warns of nothing.
   - **Shadow:** fades out.
 - **Press:** a red slab wipes in from the right over the face, the letters turning paper on its
   side of the wipe. The button shrinks to 92%. Release wipes it back out to the right.
+- **Reduce Motion:** nothing moves: the hover, the press and the focus are there at once, a text button's and a
+  dropdown's too.
 - **Disabled:** the idle look greyed out and struck through in red: the face, rim, shadow and
   ransom letters turn the off grey, and a deep red stroke (`#a8000c`, 3.6 points, no edge) runs over them on
   the slant, past the slab's ends. Changed from the deep red face under a hatch by the user's
@@ -393,6 +395,7 @@ whatever the primary (the user, #1690): a green Delete warns of nothing.
   - **Switch:** bar and wedges grey, the word dark grey in a light grey rim, and a deep red strike (`#a8000c`,
     5 points) through both, rising to the right past both ends.
   - **Checkbox:** a grey box, a darker grey wipe if ticked, a muted label. No strike.
+- **Reduce Motion:** every change above is there at once, on the switch and the checkbox alike.
 
 ### Dropdown
 
@@ -451,6 +454,8 @@ figures, one small wedge for › and ▸, and the chips' ☀ ☾ ◐. Punctuatio
 - **Disabled:** a pale, plain slab in the off grey with no hatch, its thin rim and its shadow the
   off grey of black, as a button's that's off; the text and placeholder grey; one thin deep red strike
   over them on a slight slant, a little past the slab's ends.
+- **Reduce Motion:** the refused copy is there and gone at once and nothing shakes; focus and off still fade their
+  colours.
 - **Over a name** (Rename): the same field, its letters where the name's were. In a file's row it's
   smaller and level, inside the red band, and the file's folder stands in it before the name, in the
   placeholder's grey.
