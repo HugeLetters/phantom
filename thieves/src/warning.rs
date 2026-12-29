@@ -1,4 +1,4 @@
-//! The warning sign of Phantom Thieves ([SPEC: List](../../../../design/persona5/SPEC.md#list)). A status that
+//! The warning sign of Phantom Thieves ([SPEC: List](../../design/persona5/SPEC.md#list)). A status that
 //! warns, a torrent short of disk space, has the notices' star in yellow, turning slowly under a black "!" that
 //! stands upright. The other signs, a line's and a notice's, go with something to read: they're the star cut out of
 //! one colour ([`super::icons`]), and stand still.

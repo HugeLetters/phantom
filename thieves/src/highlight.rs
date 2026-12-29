@@ -1,4 +1,4 @@
-//! The Phantom Thieves' Highlight ([SPEC: List](../../../../design/persona5/SPEC.md#list), and the
+//! The Phantom Thieves' Highlight ([SPEC: List](../../design/persona5/SPEC.md#list), and the
 //! menu's and the tabs' designs on the desk), one design in all four shapes, drawn round the
 //! content from amounts that spring toward what it's doing ([ADR 0010]), kept as its local state:
 //! - **chosen** (selected, the palette's highlighted item, the segment picked): the red band, cut
@@ -31,8 +31,8 @@
 //! moves inside its place and reaches past both its ends, the drawing sits behind it and takes no
 //! pointer, and the tilt turns only the drawing. The springs move without the view ([`Ui::moves`]).
 //!
-//! [ADR 0010]: ../../../../docs/adr/0010-component-state-as-eased-amounts.md
-//! [ADR 0016]: ../../../../docs/adr/0016-styles-build-input-blocks.md
+//! [ADR 0010]: ../../docs/adr/0010-component-state-as-eased-amounts.md
+//! [ADR 0016]: ../../docs/adr/0016-styles-build-input-blocks.md
 
 use rune::{El, Live, Shape as Drawing, canvas_with, el};
 

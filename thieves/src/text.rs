@@ -1,4 +1,4 @@
-//! Phantom Thieves' texts ([SPEC: Type](../../../../design/persona5/SPEC.md#type)): a title, a heading and
+//! Phantom Thieves' texts ([SPEC: Type](../../design/persona5/SPEC.md#type)): a title, a heading and
 //! a name in ransom letters ([`super::lettering`]); a status in slanted capitals; a figure slanted and
 //! heavy with its unit small and upright; the rest plain in the rounded face. Everything reads in full
 //! off-white but a text that's off, which is grey.

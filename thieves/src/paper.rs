@@ -1,4 +1,4 @@
-//! The one paper of Phantom Thieves ([SPEC: Paper](../../../../design/persona5/SPEC.md#paper)): a sheet whose
+//! The one paper of Phantom Thieves ([SPEC: Paper](../../design/persona5/SPEC.md#paper)): a sheet whose
 //! straight edges wander a little, in an even off-white rim. One number says how ragged it is. The panes are cut
 //! from it ([`super::backdrop`]); dialogs aren't, they're slabs ([`super::slabs`]).
 //!

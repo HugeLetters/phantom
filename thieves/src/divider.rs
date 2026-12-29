@@ -1,4 +1,4 @@
-//! The Phantom Thieves' divider ([SPEC: Divider](../../../../design/persona5/SPEC.md#divider), by the user's
+//! The Phantom Thieves' divider ([SPEC: Divider](../../design/persona5/SPEC.md#divider), by the user's
 //! choice): the poster alone at rest. Under the pointer, exactly where a press starts the drag, a black
 //! plate fades in with an arrow each way, the button's cyan and red copies behind it. Dragged, it's red and
 //! stays wherever the pointer goes; an arrow dims when it can't go further that way.

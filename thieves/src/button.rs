@@ -1,4 +1,4 @@
-//! The Phantom Thieves' button ([SPEC: Buttons](../../../../design/persona5/SPEC.md#buttons)): a
+//! The Phantom Thieves' button ([SPEC: Buttons](../../design/persona5/SPEC.md#buttons)): a
 //! slab cut on the slant over a black shadow, in ransom letters; the primary one paper with red
 //! letters, the rest black with paper ones. It's drawn from amounts that spring toward what the
 //! button is doing ([ADR 0010]), kept as its local state, as the design sketch draws it
@@ -41,8 +41,8 @@
 //! The letters are set in three faces bundled with the style ([`super::fonts`]): Besley Black,
 //! Nunito Bold and Jost* Heavy, the same on every platform.
 //!
-//! [ADR 0010]: ../../../../docs/adr/0010-component-state-as-eased-amounts.md
-//! [ADR 0016]: ../../../../docs/adr/0016-styles-build-input-blocks.md
+//! [ADR 0010]: ../../docs/adr/0010-component-state-as-eased-amounts.md
+//! [ADR 0016]: ../../docs/adr/0016-styles-build-input-blocks.md
 
 use rune::{Color, El, Family, LineCap, Shape, TextStyle, canvas, canvas_with, el, row, text};
 

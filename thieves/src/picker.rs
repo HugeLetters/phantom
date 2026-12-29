@@ -1,4 +1,4 @@
-//! The Phantom Thieves' color picker ([SPEC: Color picker](../../../../design/persona5/SPEC.md#color-picker)): the
+//! The Phantom Thieves' color picker ([SPEC: Color picker](../../design/persona5/SPEC.md#color-picker)): the
 //! square and the bar as they are, each in an uneven paper frame, with shards at the picked color. With the keyboard
 //! a field has a cyan copy behind its frame.
 

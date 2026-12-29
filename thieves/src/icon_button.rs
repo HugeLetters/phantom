@@ -1,4 +1,4 @@
-//! The Phantom Thieves' icon button ([SPEC: Buttons](../../../../design/persona5/SPEC.md#buttons)): the
+//! The Phantom Thieves' icon button ([SPEC: Buttons](../../design/persona5/SPEC.md#buttons)): the
 //! Button whose content is an icon. A quiet one is only its icon at rest; under the pointer, held or
 //! focused, the text button's black slab grows out from behind it. A loud one (zoom − +) keeps the
 //! slab at rest, as a text button does. Its hover, press and focus are the text button's own
