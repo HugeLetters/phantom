@@ -1,5 +1,5 @@
 //! How the Phantom Thieves' Settings end under the tabs ([SPEC: Ground and
-//! window](../../../../design/persona5/SPEC.md#ground-and-window)): along a slanted edge that comes out of the tabs to
+//! window](../../design/persona5/SPEC.md#ground-and-window)): along a slanted edge that comes out of the tabs to
 //! both sides of the window. The rows are erased above it, always and wherever the page is scrolled, so the window's
 //! own poster shows there, its stars with it, and at rest there's nothing to see. Once the page is scrolled an off-white line lies along the edge, whole at once,
 //! and at the top it's gone at once.

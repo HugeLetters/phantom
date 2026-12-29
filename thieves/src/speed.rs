@@ -1,4 +1,4 @@
-//! Phantom Thieves' speeds ([SPEC: List](../../../../design/persona5/SPEC.md#list)): black figures on a slanted
+//! Phantom Thieves' speeds ([SPEC: List](../../design/persona5/SPEC.md#list)): black figures on a slanted
 //! plate, cyan down and magenta up. A dash, and a speed on the red band, is the plain one in this look's type.
 
 use std::rc::Rc;

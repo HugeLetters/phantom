@@ -1,4 +1,4 @@
-//! The stars on the poster's black shard ([SPEC: Ground and window](../../../../design/persona5/SPEC.md#ground-and-window)),
+//! The stars on the poster's black shard ([SPEC: Ground and window](../../design/persona5/SPEC.md#ground-and-window)),
 //! after the game's menu. `stars.wgsl` draws them on the graphics chip from one number, how far through its
 //! cycle each star's outlines have travelled, out from its middle or in to it. That number is the window's
 //! ([`Ui::turning`]): a frame of theirs builds no view, and none is drawn while Phantom isn't the app in front. They're drawn only

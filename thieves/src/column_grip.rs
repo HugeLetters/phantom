@@ -1,4 +1,4 @@
-//! The Phantom Thieves' column grip ([SPEC: Column titles](../../../../design/persona5/SPEC.md#the-list), the
+//! The Phantom Thieves' column grip ([SPEC: Column titles](../../design/persona5/SPEC.md#the-list), the
 //! user's choice): a red zigzag under the title the pointer is on, thicker while pressed. A title being dragged is
 //! a red slab with off-white letters, wiped in from the left, that glides from place to place as its column moves;
 //! let go, the slab draws back to the left while it lands.

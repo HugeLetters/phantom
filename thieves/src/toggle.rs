@@ -1,6 +1,6 @@
 //! The Phantom Thieves' switch and checkbox. The spec has neither; the switch is borrowed from the
 //! game's own settings screen, the checkbox carries the button over
-//! ([SPEC: Buttons](../../../../design/persona5/SPEC.md#buttons)). Both are cut on the slant, black
+//! ([SPEC: Buttons](../../design/persona5/SPEC.md#buttons)). Both are cut on the slant, black
 //! and paper over a black shadow, and drawn from amounts that spring toward what the toggle is
 //! doing and toward its value ([ADR 0010]):
 //! - **on:** the value Phantom keeps, landing as a row's selection does (an overshoot going on,
@@ -24,7 +24,7 @@
 //! is off: the cyan copy is the focus. What's drawn past the toggle's box (copies, the shadow, the
 //! swell) overflows it, so a row of settings keeps its height.
 //!
-//! [ADR 0010]: ../../../../docs/adr/0010-component-state-as-eased-amounts.md
+//! [ADR 0010]: ../../docs/adr/0010-component-state-as-eased-amounts.md
 
 use rune::{El, Family, Shape, TextStyle, canvas, el, row, text};
 

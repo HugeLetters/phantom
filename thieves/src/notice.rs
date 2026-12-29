@@ -1,4 +1,4 @@
-//! The Phantom Thieves' notice in the status bar ([SPEC: Status bar](../../../../design/persona5/SPEC.md#status-bar)): the
+//! The Phantom Thieves' notice in the status bar ([SPEC: Status bar](../../design/persona5/SPEC.md#status-bar)): the
 //! whole of it is one button, its plate at the end drawn as a button's slab is ([`super::button`]), with a count and ›.
 //! The plate is small and leans at rest, and its colors tell the worst notice; its hover, press and focus are a button's.
 

@@ -1,4 +1,4 @@
-//! The Phantom Thieves' backgrounds ([SPEC: Ground and window](../../../../design/persona5/SPEC.md#ground-and-window)): a torn
+//! The Phantom Thieves' backgrounds ([SPEC: Ground and window](../../design/persona5/SPEC.md#ground-and-window)): a torn
 //! poster behind each window, a dark red wall under one off-white shard and one black; the list and the
 //! details pane black sheets of one paper ([`super::paper`]), torn from each other along the gap; Settings' rows
 //! a plate each, but for those under a head row, which share a field.

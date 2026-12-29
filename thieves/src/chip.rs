@@ -1,4 +1,4 @@
-//! The Phantom Thieves' chips (☀ ☾ ◐; [SPEC: Chips](../../../../design/persona5/SPEC.md#chips)): the Button whose
+//! The Phantom Thieves' chips (☀ ☾ ◐; [SPEC: Chips](../../design/persona5/SPEC.md#chips)): the Button whose
 //! content is a picture, drawn as a small paper card with a fixed tilt of its own, over a black shadow.
 //! - **at rest:** a theme's is in that theme's page and ink, so a chip tells what it applies; an appearance's
 //!   ([`PictureOf::Appearance`]) is paper for ☀ and ◐, black for ☾. An off-white rim round either;

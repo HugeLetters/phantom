@@ -1,11 +1,11 @@
-//! The Phantom Thieves' App icon pictures ([SPEC: App icon pictures](../../../../design/persona5/SPEC.md#app-icon-pictures)):
+//! The Phantom Thieves' App icon pictures ([SPEC: App icon pictures](../../design/persona5/SPEC.md#app-icon-pictures)):
 //! each a photo card, its off-white paper cut unevenly and turned a little, over a black shadow.
 //! - **a pair** is one card while its row rests. Under the pointer, with the keyboard or chosen, it parts along the
 //!   diagonal: its halves slide past each other, each with a white edge of its own along the cut;
 //! - **the place for one more** is a card with no photo, the sheet showing through, and a plus in it that turns a
 //!   quarter and grows while its row is pointed at or has the keyboard;
 //! - **beside a setting** the light one and the dark one lean toward each other, each with a small tag, ☀ or ☾;
-//! - **a color** ([SPEC: Color swatches](../../../../design/persona5/SPEC.md#color-swatches)) is a smaller card with
+//! - **a color** ([SPEC: Color swatches](../../design/persona5/SPEC.md#color-swatches)) is a smaller card with
 //!   the color flat in its window.
 //!
 //! A picture is cut out of its icon once, into pixels already turned ([`Cutting`]), and kept until the icon changes. So

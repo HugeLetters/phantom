@@ -1,4 +1,4 @@
-//! The Phantom Thieves' progress bar ([SPEC: Progress bars](../../../../design/persona5/SPEC.md#progress-bars)),
+//! The Phantom Thieves' progress bar ([SPEC: Progress bars](../../design/persona5/SPEC.md#progress-bars)),
 //! as the design sketch draws it: a black track, level at its top and bottom with leaning sides, a
 //! fill of its own for each of six designs, and the number beside it on a slanted off-white block
 //! (deep red with a cyan sliver on a selected row).

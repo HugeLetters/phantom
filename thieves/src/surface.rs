@@ -1,4 +1,4 @@
-//! Phantom Thieves' Surface ([design/persona5/SPEC.md](../../../../design/persona5/SPEC.md),
+//! Phantom Thieves' Surface ([design/persona5/SPEC.md](../../design/persona5/SPEC.md),
 //! Dialog): two offset slabs of one grey that read as one stepped shape ([`super::slabs`]), an
 //! uneven off-white rim round the pair, whose top right corner is the ×, the title in black on a
 //! slanted off-white bar, and a black hatched scrim. It opens as one object, which grows, overshoots and settles, and closes as one,

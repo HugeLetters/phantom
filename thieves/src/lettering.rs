@@ -1,4 +1,4 @@
-//! Ransom letters for a text ([SPEC: Type](../../../../design/persona5/SPEC.md#type)): the first letter
+//! Ransom letters for a text ([SPEC: Type](../../design/persona5/SPEC.md#type)): the first letter
 //! large in the serif, some vowels small in it, a few letters in other faces, and one letter inverted in
 //! a box. The letters stand upright, and are picked from the whole text, so a name looks the same at
 //! every width, cut or not, on every frame and after a restart.

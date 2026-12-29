@@ -26,8 +26,8 @@
 //! On an off-white slip ([`Ground::Slip`], the palette's search bar) the slip is its slab: it draws no frame, and its
 //! text is larger ([`ON_SLIP`]).
 //!
-//! [design/persona5]: ../../../../design/persona5/SPEC.md
-//! [ADR 0010]: ../../../../docs/adr/0010-component-state-as-eased-amounts.md
+//! [design/persona5]: ../../design/persona5/SPEC.md
+//! [ADR 0010]: ../../docs/adr/0010-component-state-as-eased-amounts.md
 
 use rune::{Color, El, Family, Shape, TextStyle, canvas_with, el, row, text};
 

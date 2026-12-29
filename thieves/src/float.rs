@@ -1,4 +1,4 @@
-//! What floats over a window in Phantom Thieves ([SPEC: Floating](../../../../design/persona5/SPEC.md#floating)):
+//! What floats over a window in Phantom Thieves ([SPEC: Floating](../../design/persona5/SPEC.md#floating)):
 //! the notices' popover and the color picker a sheet of the black paper ([`super::paper`]) in its off-white
 //! rim, which pops out of its tail; the command palette a more ragged one, which drops from behind its tilted
 //! search bar; a tooltip a tilted off-white slip, torn all round, that drops into place; a menu a straight black
