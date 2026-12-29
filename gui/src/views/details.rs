@@ -28,7 +28,7 @@ use proto::{Action, File, Priority, Status, TorrentInfo};
 use rune::{Align, El, PointerHandler, ScrollSpec, Tx, col, el, row};
 
 use crate::commands::OnTorrents;
-use crate::model::layout::{Header, HeaderRoom, PaneContent, PaneTab};
+use crate::model::layout::{Header, HeaderRoom, INFO_LINE, INFO_PAD, LINE, NAME_LINE, NO_FILES, PaneContent, PaneTab, TABS};
 use crate::model::{Phantom, copy_magnet, cycle_priority, placing, renaming, reveal_target, size_label, sort_files};
 use crate::shortcuts;
 use crate::ui::{Cut, Ground, PanelPlace, Role, TABLE_ROOM, Tab, Table, TableColumn, Text, Tone, Ui};
@@ -154,7 +154,7 @@ fn pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
             let gap = || el().grow(1.0).min_w(ui.spacing().s7);
             let first = row()
                 .w_full()
-                .h(ui.spacing().pane_name_line)
+                .h(NAME_LINE)
                 .center_y()
                 .child(heading((room - side_width - ui.spacing().s7).min(room * NAME_CAP), false))
                 .child(gap())
@@ -175,7 +175,7 @@ fn pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
             let path_room = room - ui.spacing().s7 - reason.as_ref().map_or(0.0, |(w, _)| *w);
             let second = row()
                 .w_full()
-                .h(ui.spacing().pane_line)
+                .h(LINE)
                 .center_y()
                 .child(where_(path_room.min(room * NAME_CAP)))
                 .child(gap())
@@ -225,12 +225,11 @@ fn pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
                 Some((line_, _)) if !collapsed => line.help(line_),
                 _ => line,
             };
-            tab_bar("details-header", Some(line), !collapsed).key("details-header").instant_changes().w_full().h(ui
-                .spacing()
-                .pane_name_line
-                + ui.spacing().s4
-                + ui.spacing().s3
-                + header_room(ui).one_line)
+            tab_bar("details-header", Some(line), !collapsed)
+                .key("details-header")
+                .instant_changes()
+                .w_full()
+                .h(NAME_LINE + ui.spacing().s4 + ui.spacing().s3 + header_room(ui).one_line)
         }
     };
 
@@ -243,12 +242,12 @@ fn pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
             .on_press(|s: &mut Phantom| s.screen.pane_opened.set(true));
     }
 
-    let tabs = tab_bar("pane-tabs", None, true).w_full().h(ui.spacing().pane_tabs);
+    let tabs = tab_bar("pane-tabs", None, true).w_full().h(TABS);
     let tabs = (shape.header == Header::Whole).then_some(tabs);
     let body = match tab {
         PaneTab::Files if fetching => {
             // The header's line already says why: not on disk until its info arrives.
-            ui.empty_state("No files yet", "").key("no-files").h(ui.spacing().no_files)
+            ui.empty_state("No files yet", "").key("no-files").h(NO_FILES)
         }
         PaneTab::Files if s.pane.details.is_some() => file_table(s, ui, t.actions.does(Action::SetPriority)),
         PaneTab::Files => el().grow(1.0),
@@ -287,7 +286,7 @@ fn size_and_off(ui: &Ui, t: &TorrentInfo) -> (El, f32) {
 /// tooltip, while the name typed is refused, is drawn by the window under the element keyed
 /// [`RENAME_FIELD`].
 fn rename_field(s: &Phantom, ui: &Ui, title: Text, closed: f32, room: f32) -> El {
-    let height = ui.spacing().pane_name_line + 2.0 * BOX_OUT;
+    let height = NAME_LINE + 2.0 * BOX_OUT;
     let field = ui
         .text_field("rename-field", &s.rename.field, "Name")
         .text_style(title.font())
@@ -309,7 +308,7 @@ fn rename_field(s: &Phantom, ui: &Ui, title: Text, closed: f32, room: f32) -> El
     let boxed = row().key(RENAME_FIELD).absolute(-inset, -BOX_OUT).w(room + inset).h(height).child(field);
     row()
         .key(RENAME_ROOM)
-        .h(ui.spacing().pane_name_line)
+        .h(NAME_LINE)
         .center_y()
         .min_w(0.0)
         .shrink()
@@ -384,7 +383,7 @@ fn info(ui: &Ui, t: &TorrentInfo) -> El {
         };
         let value = value.cut(Cut::End).whole_on_hover().build().key(key).min_w(0.0).shrink();
         let label = ui.text(Role::Detail, label).build().w(INFO_LABEL);
-        let line = row().w_full().h(ui.spacing().info_line).gap(ui.spacing().s6).center_y().child(label).child(value);
+        let line = row().w_full().h(INFO_LINE).gap(ui.spacing().s6).center_y().child(label).child(value);
         if key == "info-magnet" {
             line.child(el().grow(1.0)).child(ui.button("copy-magnet", display::app::copy()).tab_stop().on_press_tx(copy_magnet).build())
         } else {
@@ -396,7 +395,7 @@ fn info(ui: &Ui, t: &TorrentInfo) -> El {
         .key("info")
         .w_full()
         .scroll(ScrollSpec { stick_bottom: false })
-        .child(col().w_full().px(ui.spacing().s5).py(ui.spacing().info_pad).children(lines))
+        .child(col().w_full().px(ui.spacing().s5).py(INFO_PAD).children(lines))
 }
 
 /// The width of the Info tab's labels, so the texts line up.
