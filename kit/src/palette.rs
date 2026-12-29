@@ -86,7 +86,7 @@ impl Ui {
     /// `empty` in their place when there are none. It's modal: the window under it takes nothing; Escape and a press outside
     /// call `on_close`, a press on a row `on_pick` with its index. The rows scroll when the window
     /// is too short for them; row `i` is keyed by `row_key(i)`. `choices`: the list's label while it
-    /// lists one setting's choices ("Corners, 3 choices"). It is as wide as its widest row, between
+    /// lists one setting's choices ("Corners, 3 choices"). `cut`: said under the rows where they aren't all. It is as wide as its widest row, between
     /// [`MIN_WIDTH`] and [`MAX_WIDTH`], inside the `window` (its width, when known), left edge fixed.
     #[allow(clippy::too_many_arguments)]
     pub fn palette<S: 'static>(
@@ -95,6 +95,7 @@ impl Ui {
         field: impl FnOnce(&Ui) -> El,
         choices: Option<String>,
         rows: Vec<PaletteRow>,
+        cut: Option<String>,
         at: usize,
         empty: &str,
         window: Option<f32>,
@@ -115,7 +116,7 @@ impl Ui {
             let layer = if ui.blocks.backdrop.exit.is_some() { layer.transition(Transition::none()) } else { layer };
             el().absolute(0.0, 0.0).w_full().h_full().children(scrim).child(layer.child(panel))
         };
-        let content = |ui: &Ui| ui.palette_content(key, field, choices, rows, at, empty, width, height, row_key, on_pick, on_hover);
+        let content = |ui: &Ui| ui.palette_content(key, field, choices, rows, cut, at, empty, width, height, row_key, on_pick, on_hover);
         self.floats(Floating { key, kind: Float::Palette, at: At::Own(Rc::new(place)) }, Close::Dismiss(close), content, layer);
     }
     /// The panel, `width` wide: the search row, then the rows ([`PaletteParts::of`] takes them apart).
@@ -126,6 +127,7 @@ impl Ui {
         field: impl FnOnce(&Ui) -> El,
         choices: Option<String>,
         rows: Vec<PaletteRow>,
+        cut: Option<String>,
         at: usize,
         empty: &str,
         width: f32,
@@ -187,7 +189,7 @@ impl Ui {
                         .pt(pad.top + over)
                         .pb(pad.bottom)
                         .center_y()
-                        .child(self.text(Role::Heading, &heading).cut(Cut::End).build().grow(1.0).shrink()),
+                        .child(self.text(Role::Heading, &heading).cut(Cut::Middle).build().grow(1.0).shrink()),
                 );
             }
             let pick = on_pick.clone();
@@ -238,6 +240,10 @@ impl Ui {
                 .on_hover(BoolHandler::new(move |s: &mut S, on: bool, _: &mut Tx| hovered(s, i, on)))
                 .build(content);
             list = list.child(item);
+        }
+        if let Some(cut) = cut {
+            let words = self.palette_small(&cut).build();
+            list = list.child(row().key("cut").h(self.spacing.palette_row).px(self.spacing.s5).center_y().child(words));
         }
         // Where the look leaves room past a list's edges, the list reaches into it past the panel's.
         let rows = self.list_room(col().key("scroll"), 0.0);

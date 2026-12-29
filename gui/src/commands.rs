@@ -53,14 +53,20 @@ use rune_kit::TableState;
 use crate::listed::listed_enum;
 use crate::model::settings::{SettingsWindow, Side, Tab};
 use crate::model::zoom::{Step, Zoom};
-use crate::model::{Looked, Phantom, details_torrent, on_disk, selected_in_pane, selected_torrents};
+use crate::model::{Looked, Phantom, on_disk, selected_in_pane, selected_torrents};
 use crate::shortcuts::{Chord, Keys, Named, PLATFORM, chord};
 use crate::style::theme::{Appearance, Theme};
 use crate::ui::Icon;
 use crate::windows::Which;
 
-/// A command, declared once: `C` is its kind, `H` the window it acts in.
-pub struct Decl<C: 'static, H: 'static> {
+/// What a command does: in the window `H`, for itself `C`.
+pub type Run<C, H> = fn(&mut H, C, &mut Tx);
+/// What a torrent command does, to the torrents it's told, in the list's order: the selected ones, or the
+/// one of a palette's group. It never reads the selection.
+pub type RunOn = fn(&mut Phantom, OnTorrents, &[TorrentId], &mut Tx);
+
+/// A command, declared once: `C` is its kind, `R` how it's run.
+pub struct Decl<C: 'static, R> {
     /// What a test, a script or a menu picks it by.
     pub id: &'static str,
     /// Whether the menu bar and the main menu (☰) leave it out while it can't be done, instead of
@@ -84,10 +90,10 @@ pub struct Decl<C: 'static, H: 'static> {
     /// Whether it can be done now, where it appears; none: always.
     pub when: Option<fn(&Context, C) -> bool>,
     /// What it does.
-    pub run: fn(&mut H, C, &mut Tx),
+    pub run: R,
 }
 
-impl<C, H> Decl<C, H> {
+impl<C, R> Decl<C, R> {
     pub fn spec(&self) -> Spec {
         Spec { id: self.id, name: self.name, icon: self.icon, keys: self.keys.on(PLATFORM), keywords: self.keywords }
     }
@@ -488,15 +494,10 @@ listed_enum! {
     }
 }
 
-/// Sends `what` for the selected torrents `action` applies to.
-fn send(s: &mut Phantom, action: Action, what: TorrentCommand) {
-    use crate::model::{command, selected_for};
-    command(&mut *s.service, &selected_for(&s.table, &s.torrents, action), what)
-}
-
-/// The one torrent selected, for Open, Reveal and Rename….
-fn single(s: &Phantom) -> Option<proto::TorrentId> {
-    details_torrent(&s.table, &s.torrents).map(|t| t.id)
+/// Sends `what` for the torrents of `ids` `action` applies to.
+fn send(s: &mut Phantom, ids: &[TorrentId], action: Action, what: TorrentCommand) {
+    use crate::model::{applying, command};
+    command(&mut *s.service, &applying(&s.torrents, ids, action), what)
 }
 
 /// What Reveal is also found by: the other word for the name its platform gives it ("Reveal in
@@ -513,7 +514,7 @@ impl OnTorrents {
     /// Open and Reveal for the selected torrents whose location is on disk (the others are skipped),
     /// Reveal also where only its destination is (it opens that), Copy magnet link for all selected;
     /// Rename… only for exactly one.
-    pub fn decl(self) -> Decl<OnTorrents, Phantom> {
+    pub fn decl(self) -> Decl<OnTorrents, RunOn> {
         use crate::model::opening::show_torrents;
         use crate::platform::Show;
         use client::display;
@@ -528,8 +529,8 @@ impl OnTorrents {
                 keywords: &["start", "continue", "play", "unpause"],
                 scope,
                 when: Some(|ctx, c| ctx.any(c)),
-                run: |s, _, _| {
-                    let ids = crate::model::selected_for(&s.table, &s.torrents, Action::Resume);
+                run: |s, _, ids, _| {
+                    let ids = crate::model::applying(&s.torrents, ids, Action::Resume);
                     crate::model::replacing::resume(s, &ids)
                 },
             },
@@ -542,7 +543,7 @@ impl OnTorrents {
                 keywords: &["stop", "halt", "suspend", "hold"],
                 scope,
                 when: Some(|ctx, c| ctx.any(c)),
-                run: |s, _, _| send(s, Action::Pause, TorrentCommand::Pause),
+                run: |s, _, ids, _| send(s, ids, Action::Pause, TorrentCommand::Pause),
             },
             OnTorrents::Check => Decl {
                 id: "check",
@@ -553,7 +554,7 @@ impl OnTorrents {
                 keywords: &["verify", "integrity", "hash", "validate"],
                 scope,
                 when: Some(|ctx, c| ctx.any(c)),
-                run: |s, _, _| send(s, Action::Check, TorrentCommand::Check),
+                run: |s, _, ids, _| send(s, ids, Action::Check, TorrentCommand::Check),
             },
             OnTorrents::CancelCheck => Decl {
                 id: "cancel-check",
@@ -564,7 +565,7 @@ impl OnTorrents {
                 keywords: &["abort"],
                 scope,
                 when: Some(|ctx, c| ctx.any(c)),
-                run: |s, _, _| send(s, Action::CancelCheck, TorrentCommand::CancelCheck),
+                run: |s, _, ids, _| send(s, ids, Action::CancelCheck, TorrentCommand::CancelCheck),
             },
             OnTorrents::CancelMove => Decl {
                 id: "cancel-move",
@@ -575,7 +576,7 @@ impl OnTorrents {
                 keywords: &["abort"],
                 scope,
                 when: Some(|ctx, c| ctx.any(c)),
-                run: |s, _, _| send(s, Action::CancelMove, TorrentCommand::CancelMove),
+                run: |s, _, ids, _| send(s, ids, Action::CancelMove, TorrentCommand::CancelMove),
             },
             OnTorrents::Open => Decl {
                 id: "open",
@@ -586,7 +587,7 @@ impl OnTorrents {
                 keywords: &["launch", "view", "run"],
                 scope,
                 when: Some(|ctx, c| ctx.shown(c)),
-                run: |s, _, _| show_torrents(s, Show::Open),
+                run: |s, _, ids, _| show_torrents(s, ids, Show::Open),
             },
             OnTorrents::Reveal => Decl {
                 id: "reveal",
@@ -597,7 +598,7 @@ impl OnTorrents {
                 keywords: REVEAL_KEYWORDS,
                 scope,
                 when: Some(|ctx, c| ctx.shown(c)),
-                run: |s, _, _| show_torrents(s, Show::Reveal),
+                run: |s, _, ids, _| show_torrents(s, ids, Show::Reveal),
             },
             OnTorrents::MoveTo => Decl {
                 id: "move",
@@ -608,7 +609,7 @@ impl OnTorrents {
                 keywords: &["relocate", "change", "folder", "directory", "location"],
                 scope,
                 when: Some(|ctx, c| ctx.any(c)),
-                run: |s, _, tx| crate::model::moving::move_to(s, tx),
+                run: |s, _, ids, tx| crate::model::moving::pick_folder(s, ids.to_vec(), None, tx),
             },
             OnTorrents::Rename => Decl {
                 id: "rename",
@@ -619,7 +620,7 @@ impl OnTorrents {
                 keywords: &["name", "retitle", "change", "title"],
                 scope,
                 when: Some(|ctx, c| ctx.one(c)),
-                run: |s, _, _| single(s).into_iter().for_each(|id| crate::model::renaming::open(s, id)),
+                run: |s, _, ids, tx| ids.iter().for_each(|id| crate::model::renaming::select_and_open(s, *id, tx)),
             },
             OnTorrents::CopyName => copy_decl("copy-name", Copied::Name, &["title", "clipboard"], |ctx, c| ctx.any(c)),
             OnTorrents::CopyPath => {
@@ -644,7 +645,7 @@ impl OnTorrents {
                 keywords: &["share", "uri", "url", "clipboard"],
                 scope,
                 when: Some(|ctx, c| ctx.any(c)),
-                run: |s, _, tx| crate::model::copy_magnet(s, tx),
+                run: |s, _, ids, tx| crate::model::copy_magnet(s, ids, tx),
             },
             OnTorrents::Remove => Decl {
                 id: "remove",
@@ -655,7 +656,7 @@ impl OnTorrents {
                 keywords: &["forget", "delete", "untrack", "clear"],
                 scope,
                 when: Some(|ctx, c| ctx.focus != Focus::Field && ctx.any(c)),
-                run: |s, _, _| crate::model::remove_selected(s, false),
+                run: |s, _, ids, _| crate::model::remove(s, ids, false),
             },
             OnTorrents::Delete => Decl {
                 id: "delete",
@@ -666,7 +667,7 @@ impl OnTorrents {
                 keywords: &["erase", "remove", "trash", "bin"],
                 scope,
                 when: Some(|ctx, c| ctx.focus != Focus::Field && ctx.any(c)),
-                run: |s, _, _| crate::model::remove_selected(s, true),
+                run: |s, _, ids, _| crate::model::remove(s, ids, true),
             },
         }
     }
@@ -755,7 +756,7 @@ fn copy_decl(
     what: Copied,
     keywords: &'static [&'static str],
     when: fn(&Context, OnTorrents) -> bool,
-) -> Decl<OnTorrents, Phantom> {
+) -> Decl<OnTorrents, RunOn> {
     Decl {
         id,
         hide_when_off: false,
@@ -765,9 +766,9 @@ fn copy_decl(
         keywords,
         scope: Scope::MAIN,
         when: Some(when),
-        run: |s, c, tx| {
+        run: |s, c, ids, tx| {
             if let Some(what) = c.copies() {
-                crate::model::copying::torrents(s, what, tx)
+                crate::model::copying::torrents(s, ids, what, tx)
             }
         },
     }
@@ -780,7 +781,7 @@ fn copy_file_decl(
     keys: Keys,
     keywords: &'static [&'static str],
     when: fn(&Context, OnFiles) -> bool,
-) -> Decl<OnFiles, Phantom> {
+) -> Decl<OnFiles, Run<OnFiles, Phantom>> {
     Decl {
         id,
         hide_when_off: false,
@@ -927,7 +928,7 @@ impl OnFiles {
     /// Rename… for exactly one file, where the torrent's Place (or, of a torrent that is a file, its
     /// Rename) does something; Move to Folder… for files of a torrent that is a folder, where its Place
     /// does: on a missing file too, as Reveal is (#358).
-    pub fn decl(self) -> Decl<OnFiles, Phantom> {
+    pub fn decl(self) -> Decl<OnFiles, Run<OnFiles, Phantom>> {
         use crate::model::opening::show_file;
         use crate::model::{set_selected_files, trash_selected_files};
         use crate::platform::Show;
@@ -1130,7 +1131,7 @@ listed_enum! {
 }
 
 impl InApp {
-    pub fn decl(self) -> Decl<InApp, Phantom> {
+    pub fn decl(self) -> Decl<InApp, Run<InApp, Phantom>> {
         match self {
             InApp::AddFile => Decl {
                 id: "add-file",
@@ -1254,7 +1255,7 @@ listed_enum! {
 impl OnSheet {
     /// Restore Defaults is offered only where there's something to restore, in one half while a
     /// style is in each; Split and Join for each row the sheet shows, with one style in both halves.
-    pub fn decl(self) -> Decl<OnSheet, SettingsWindow> {
+    pub fn decl(self) -> Decl<OnSheet, Run<OnSheet, SettingsWindow>> {
         use crate::model::settings::{self as st, themes};
         let (scope, keys, icon) = (Scope::THEME_SHEET, Keys::NONE, None);
         match self {
@@ -1371,7 +1372,7 @@ pub enum Command {
 }
 
 /// A declaration's scope, and whether its `when` holds in `ctx`.
-fn graded<C: Copy, H>(d: Decl<C, H>, c: C, ctx: &Context) -> (Scope, bool) {
+fn graded<C: Copy, R>(d: Decl<C, R>, c: C, ctx: &Context) -> (Scope, bool) {
     (d.scope, d.when.is_none_or(|when| when(ctx, c)))
 }
 
@@ -1414,14 +1415,8 @@ impl Command {
     ///   `client::display::torrents::why_off` words (the most common, a refusal first);
     /// - else none: something else stops it (nothing selected, a dialog, the disk, its own rule).
     pub fn offer(self, ctx: &Context) -> Offer {
-        let when = |ctx: &Context| match self {
-            Command::Torrents(c) => graded(c.decl(), c, ctx),
-            Command::Files(c) => graded(c.decl(), c, ctx),
-            Command::App(c) => graded(c.decl(), c, ctx),
-            Command::Sheet(c) => graded(c.decl(), c, ctx),
-        };
-        let (scope, now) = when(ctx);
-        let holds = |assume| when(&Context { assume, ..ctx.clone() }).1;
+        let (scope, now) = self.graded(ctx);
+        let holds = |assume| self.graded(&Context { assume, ..ctx.clone() }).1;
         match (scope.holds(ctx.window, ctx.sheet), now) {
             (false, _) => Offer::Hidden,
             (true, true) => Offer::Enabled,
@@ -1430,6 +1425,21 @@ impl Command {
             }
             (true, false) if holds(Assume::Done) => Offer::Disabled(self.answer(ctx)),
             (true, false) => Offer::Disabled(None),
+        }
+    }
+
+    /// Whether it's Enabled in `ctx`, with no look at why not: what a list of many torrents asks of each.
+    pub fn enabled(self, ctx: &Context) -> bool {
+        let (scope, now) = self.graded(ctx);
+        now && scope.holds(ctx.window, ctx.sheet)
+    }
+
+    fn graded(self, ctx: &Context) -> (Scope, bool) {
+        match self {
+            Command::Torrents(c) => graded(c.decl(), c, ctx),
+            Command::Files(c) => graded(c.decl(), c, ctx),
+            Command::App(c) => graded(c.decl(), c, ctx),
+            Command::Sheet(c) => graded(c.decl(), c, ctx),
         }
     }
 
@@ -1494,9 +1504,10 @@ impl From<InApp> for Command {
     }
 }
 
-/// Does what `command` says to the selected torrents, as the row menu and the palette run it.
-pub fn run_on_torrents(s: &mut Phantom, command: OnTorrents, tx: &mut Tx) {
-    (command.decl().run)(s, command, tx)
+/// Does what `command` says to the torrents of `ids`: what the row menu, the menu bar, the keys and the
+/// palette run.
+pub fn run_on_torrents(s: &mut Phantom, command: OnTorrents, ids: &[TorrentId], tx: &mut Tx) {
+    (command.decl().run)(s, command, ids, tx)
 }
 
 /// Does what `command` says.

@@ -22,6 +22,8 @@ pub struct Rename {
     pub refused: Option<(String, NameProblem)>,
     /// The field had the focus at the last frame: losing it renames.
     had_focus: bool,
+    /// It opened before the details pane had this torrent, and isn't drawn yet.
+    pub waits: bool,
     /// The notice whose Rename… opened the field: it goes once the rename is sent.
     pub leaves: Option<crate::bar::machine::NoticeId>,
 }
@@ -43,12 +45,20 @@ impl Rename {
 pub fn open(s: &mut Phantom, id: TorrentId) {
     let Some(t) = s.torrents.iter().find(|t| t.id == id) else { return };
     let name = t.display_name().to_owned();
-    let is_file = s.pane.details.as_ref().filter(|d| d.id == id).is_some_and(|d| d.is_file);
+    let details = s.pane.details.as_ref().filter(|d| d.id == id);
+    let (is_file, waits) = (details.is_some_and(|d| d.is_file), details.is_none());
     let mut field = TextEdit::new(name.clone());
     field.anchor = 0;
     field.focus = selected_end(&name, is_file);
     field.focused = true;
-    s.rename = Rename { id: Some(id), field, refused: None, had_focus: false, leaves: None };
+    s.rename = Rename { id: Some(id), field, refused: None, had_focus: false, waits, leaves: None };
+}
+
+/// Rename… of torrent `id`, selected or not: selects it alone, as the field is in the details pane, and
+/// opens the field, which shows once the pane has gone over to it.
+pub fn select_and_open(s: &mut Phantom, id: TorrentId, tx: &mut rune::Tx) {
+    s.table.reveal(id.to_string(), tx);
+    open(s, id);
 }
 
 /// Where the selection of a name just opened for editing ends (it starts at 0), for the inline
@@ -99,7 +109,8 @@ pub fn close(s: &mut Phantom) {
 
 /// Called before every frame: the field that had the focus and hasn't now (a click elsewhere, Tab)
 /// renames, as Return does; its torrent leaving the list, or the pane no longer showing it (another
-/// selection), closes it.
+/// selection), closes it. One opened with its torrent just selected waits while the pane still shows the
+/// torrent before, whose details stay till the next one's come (#1676).
 pub fn follow_focus(s: &mut Phantom) {
     let Some(id) = s.rename.id else { return };
     if !s.torrents.iter().any(|t| t.id == id) {
@@ -108,8 +119,17 @@ pub fn follow_focus(s: &mut Phantom) {
     if s.rename.had_focus && !s.rename.field.focused {
         return submit(s);
     }
-    if super::shown_torrent(&s.table, &s.torrents, &s.pane).is_none_or(|t| t.id != id) {
-        return close(s);
+    let is_it = |t: Option<&proto::TorrentInfo>| t.is_some_and(|t| t.id == id);
+    if !is_it(super::shown_torrent(&s.table, &s.torrents, &s.pane)) {
+        if !(s.rename.waits && is_it(super::details_torrent(&s.table, &s.torrents))) {
+            close(s);
+        }
+        return;
+    }
+    if std::mem::take(&mut s.rename.waits) {
+        // Only the pane's details say whether it's a file.
+        let is_file = s.pane.details.as_ref().is_some_and(|d| d.id == id && d.is_file);
+        s.rename.field.focus = selected_end(&s.rename.field.text, is_file);
     }
     s.rename.had_focus = s.rename.field.focused;
 }

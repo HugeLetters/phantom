@@ -326,6 +326,11 @@ Settings**; ⌘Return shows any setting in Settings, with its control focused; �
 closing the palette. A command that asks for more starts its usual flow (Rename… the header's name
 field, Move to… the folder picker). With nothing typed, **Recent**, the last 3 settings or places
 picked (kept in memory only), comes first.
+An entry may have a **required tag**: it's listed only once a word typed is in the tag, so never with
+nothing typed. Each torrent but the one selected alone is a group of its own that way, its name the tag of
+the commands that can be done to it now: "pause deb" lists Pause under Debian, "deb" all of its commands.
+These groups come last, best match first, and a command there leaves the list's selection alone (but
+Rename…, whose field is in the details pane). Two torrents of one name also say their folder.
 ⌘P also opens it in the Settings window, as the same palette: it lists the entries that apply there
 (the tab shown, under its name; the Theme sheet's own commands while it's open; no torrent commands),
 and a jump focuses the control in place. Every entry says once where it applies; no window has a

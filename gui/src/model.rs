@@ -556,10 +556,15 @@ pub fn selected_torrents(table: &TableState) -> Vec<TorrentId> {
     table.selected().filter_map(|id| id.parse().ok()).collect()
 }
 
-/// The selected torrents that `action` does something to now, as the service says.
-pub fn selected_for(table: &TableState, torrents: &[TorrentInfo], action: Action) -> Vec<TorrentId> {
-    let selected = selected_torrents(table);
-    torrents.iter().filter(|t| t.actions.does(action) && selected.contains(&t.id)).map(|t| t.id).collect()
+/// The selected torrents, in the list's order: what a command of the selection is told.
+pub fn selection(s: &Phantom) -> Vec<TorrentId> {
+    let selected = selected_torrents(&s.table);
+    s.torrents.iter().filter(|t| selected.contains(&t.id)).map(|t| t.id).collect()
+}
+
+/// Those of `ids` that `action` does something to now, as the service says, in the list's order.
+pub fn applying(torrents: &[TorrentInfo], ids: &[TorrentId], action: Action) -> Vec<TorrentId> {
+    torrents.iter().filter(|t| t.actions.does(action) && ids.contains(&t.id)).map(|t| t.id).collect()
 }
 
 /// Which of Pause (❚❚) and Resume (▶) torrent `t`'s row toggle stands for (#33): Pause on one that
@@ -800,12 +805,12 @@ pub fn select_for_menu(service: &mut dyn Service, table: &mut TableState, torren
     }
 }
 
-/// The torrent the details pane shows: the selection, when it's exactly one torrent.
+/// The torrent the details pane shows: the selection, when it's exactly one torrent. (The table keeps one
+/// that left the list selected.)
 pub fn details_torrent<'a>(table: &TableState, torrents: &'a [TorrentInfo]) -> Option<&'a TorrentInfo> {
-    match selected_torrents(table)[..] {
-        [id] => torrents.iter().find(|t| t.id == id),
-        _ => None,
-    }
+    let selected = selected_torrents(table);
+    let mut listed = torrents.iter().filter(|t| selected.contains(&t.id));
+    listed.next().filter(|_| listed.next().is_none())
 }
 
 /// The torrent the pane shows: the one its details are of, from the same snapshot, or while none
@@ -862,11 +867,10 @@ pub fn cycle_priority(service: &mut dyn Service, pane: &DetailsPane, index: usiz
     command(service, &[details.id], TorrentCommand::SetPriority { files, priority: next_priority(clicked.priority) });
 }
 
-/// Copies the magnet link of each selected torrent, a line each in the list's order, and says so in
+/// Copies the magnet link of each torrent of `ids`, a line each in the list's order, and says so in
 /// the status bar.
-pub fn copy_magnet(s: &mut Phantom, tx: &mut Tx) {
-    let selected = selected_torrents(&s.table);
-    let torrents: Vec<&TorrentInfo> = s.torrents.iter().filter(|t| selected.contains(&t.id)).collect();
+pub fn copy_magnet(s: &mut Phantom, ids: &[TorrentId], tx: &mut Tx) {
+    let torrents: Vec<&TorrentInfo> = s.torrents.iter().filter(|t| ids.contains(&t.id)).collect();
     if torrents.is_empty() {
         return;
     }
@@ -1239,22 +1243,24 @@ fn destination_title(requests: &[AddRequest]) -> String {
     display::app::download_folder_title(requests.len(), name.as_deref())
 }
 
-/// Removes the selected torrents, or deletes them with their files if `delete`: one command, one
+/// Removes the torrents of `ids`, or deletes them with their files if `delete`: one command, one
 /// step on the undo stack (#235). Only those the service lists the action for: the rest are skipped,
 /// as Pause skips, and stay in the list. What went is told in the status bar, its notice with an
-/// Undo of it. (The selection is cleared: the table keeps no way to select several rows by id, so
-/// the skipped ones aren't selected any more.)
-pub fn remove_selected(s: &mut Phantom, delete: bool) {
+/// Undo of it. (Where they're all that's selected, the selection is cleared: the table keeps no way to
+/// select several rows by id, so the skipped ones aren't selected any more.)
+pub fn remove(s: &mut Phantom, ids: &[TorrentId], delete: bool) {
     let action = if delete { Action::Delete } else { Action::Remove };
-    let ids = selected_for(&s.table, &s.torrents, action);
-    if ids.is_empty() {
+    let going = applying(&s.torrents, ids, action);
+    if going.is_empty() {
         return;
     }
-    remove_ids(s, ids, delete);
-    s.table.clear_selection();
+    remove_ids(s, going, delete);
+    if selected_torrents(&s.table).iter().all(|id| ids.contains(id)) {
+        s.table.clear_selection();
+    }
 }
 
-/// [`remove_selected`] for `ids`, the selection kept as it is.
+/// [`remove`] for `ids` as they are, the selection kept as it is.
 pub(crate) fn remove_ids(s: &mut Phantom, ids: Vec<TorrentId>, delete: bool) {
     let (command, action) = match delete {
         true => (TorrentCommand::Delete, proto::UndoAction::Delete),

@@ -361,7 +361,7 @@ pub fn run(s: &mut Phantom, pick: &Pick, around: Around, tx: &mut Tx) {
         Pick::CloseWindow if around.panel => crate::platform::menu_bar::close_panel(),
         Pick::CloseWindow if around.front == Some(Which::Settings) => s.settings.post(|w, _| crate::model::settings::close_front(w)),
         Pick::CloseWindow => tx.close_window(),
-        Pick::Torrents(command, _) => commands::run_on_torrents(s, *command, tx),
+        Pick::Torrents(command, _) => commands::run_on_torrents(s, *command, &crate::model::selection(s), tx),
         Pick::Column(c) => {
             let shown = s.screen.drawn_columns.borrow().clone();
             s.prefs.toggle(*c, &shown);

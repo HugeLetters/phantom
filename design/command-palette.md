@@ -32,6 +32,8 @@ enum Kind {
   the order is today's.
 - With nothing typed, **Recent** comes first: the last 3 settings or places picked. Actions
   don't go into Recent: the selection already lists them.
+- An entry may have a **required tag**: it's listed only once a word typed is in it. Every torrent but the one
+  selected alone is a group after all the others that way, by its name (#1669).
 - Settings match more strictly than commands: each letter starts a word or follows the one before
   it. Otherwise "tone" also finds "Stop seeding after" (see the still).
 

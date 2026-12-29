@@ -6,17 +6,16 @@
 
 use client::display;
 use client::display::app::Copied;
-use proto::{File, TorrentInfo};
+use proto::{File, TorrentId, TorrentInfo};
 use rune::Tx;
 
-use crate::model::{Phantom, file_targets, selected_in_pane, selected_torrents};
+use crate::model::{Phantom, file_targets, selected_in_pane};
 use crate::notice::Notice;
 
-/// Copies `what` of each selected torrent that has one, a line each in the list's order.
-pub fn torrents(s: &mut Phantom, what: Copied, tx: &mut Tx) {
-    let selected = selected_torrents(&s.table);
+/// Copies `what` of each torrent of `ids` that has one, a line each in the list's order.
+pub fn torrents(s: &mut Phantom, ids: &[TorrentId], what: Copied, tx: &mut Tx) {
     let found: Vec<(&TorrentInfo, String)> =
-        s.torrents.iter().filter(|t| selected.contains(&t.id)).filter_map(|t| Some((t, torrent_value(t, what)?))).collect();
+        s.torrents.iter().filter(|t| ids.contains(&t.id)).filter_map(|t| Some((t, torrent_value(t, what)?))).collect();
     let (names, values): (Vec<String>, Vec<String>) = found.iter().map(|(t, v)| (t.display_name().to_owned(), v.clone())).unzip();
     told(s, what, &names.join("\n"), values, tx);
 }

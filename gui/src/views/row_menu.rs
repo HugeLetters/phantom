@@ -13,7 +13,7 @@ use super::sentences::note;
 use crate::commands::{Offer, OnTorrents, Selected, on_torrents, on_torrents_offered, run_on_torrents};
 use crate::menu::{Event, Menu, Open};
 use crate::model::recent;
-use crate::model::{Phantom, look_at_disk, select_for_menu};
+use crate::model::{Phantom, look_at_disk, select_for_menu, selection};
 use crate::ui::{Entry, Ui};
 
 /// Opens the menu at `press` for a right-click on torrent `id`'s row.
@@ -93,17 +93,17 @@ pub fn pick(s: &mut Phantom, picked: &str, tx: &mut Tx) {
         return;
     }
     s.menu = s.menu.then(Event::Close);
+    let ids = selection(s);
     if picked == OTHER {
-        return crate::model::moving::move_to(s, tx);
+        return crate::model::moving::pick_folder(s, ids, None, tx);
     }
     // The folder is in the id, as the palette's entry carries it: the menu may have been drawn
     // with other folders than are offered now.
     if let Some(folder) = picked.strip_prefix(FOLDER).and_then(|p| AbsolutePath::new(p).ok()) {
-        crate::model::moving::move_selection_to(s, folder);
-        return;
+        return crate::model::moving::start(s, ids, folder);
     }
     if let Some(item) = on_torrents(s).into_iter().find(|i| i.spec().id == picked) {
-        run_on_torrents(s, item, tx);
+        run_on_torrents(s, item, &ids, tx);
     }
 }
 

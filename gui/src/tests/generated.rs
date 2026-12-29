@@ -32,9 +32,7 @@ use rune::{Key, KeyEvent, Mods, Runtime};
 
 use super::{Desk, FRAME, REVEAL, Showing, desk, drawn_menu, enabled, on_screen, pick_choice_then, settle, toggle_of, with_an_album};
 use crate::bar::machine::NoticeId;
-use crate::model::{
-    Phantom, add, details_torrent, link_problem, selected_files, selected_for, selected_torrents, shown_torrent, size_label,
-};
+use crate::model::{Phantom, add, applying, details_torrent, link_problem, selected_files, selected_torrents, shown_torrent, size_label};
 use crate::notice::{Notice, Severity};
 use crate::platform::{Show, Shown};
 use crate::service::{AddRequest, Disk, DiskChange, Probe};
@@ -1271,7 +1269,7 @@ impl StateMachineTest for Screen {
                     assert_eq!(offered.iter().any(|l| l.starts_with("Delete")), offers, "Delete offered for torrent {id}: {offered:?}");
                 }
                 if label.as_deref().is_some_and(|l| l.starts_with("Resume")) {
-                    resumed = selected_for(&rt.state.table, &rt.state.torrents, Do::Resume);
+                    resumed = applying(&rt.state.torrents, &selected_torrents(&rt.state.table), Do::Resume);
                 }
                 let before = sut.shown.all().len();
                 // Every shortcut shown is the table's for its item.
@@ -2230,14 +2228,15 @@ fn palette_labels(rt: &Runtime<Phantom>) -> Vec<String> {
 /// items (as `check_row_menu` has them), the selected files' commands and the app's, those whose label has the query's
 /// letters in order, each once.
 fn check_palette(s: &Phantom, listed: &[String], query: &str) {
-    let mut offered: Vec<String> = Vec::new();
-    if let Some(t) = details_torrent(&s.table, &s.torrents) {
+    // What torrent `t` offers; `there` and `beside`: Open and Reveal find something.
+    let of = |t: &TorrentInfo, there: bool, beside: bool| {
+        let mut offered: Vec<String> = Vec::new();
         let delete = t.actions.does(Do::Delete);
         for (label, action, _) in MENU_ITEMS {
             if action.is_none_or(|a| t.actions.does(a))
                 && match action {
-                    Some(Do::Open) => s.looked.opens(t.id),
-                    Some(Do::Reveal) => s.looked.reveals(t.id),
+                    Some(Do::Open) => there,
+                    Some(Do::Reveal) => beside,
                     _ => true,
                 }
             {
@@ -2260,7 +2259,10 @@ fn check_palette(s: &Phantom, listed: &[String], query: &str) {
                 }
             }
         }
-    }
+        offered
+    };
+    let one = details_torrent(&s.table, &s.torrents);
+    let mut offered: Vec<String> = one.map(|t| of(t, s.looked.opens(t.id), s.looked.reveals(t.id))).unwrap_or_default();
     // With files selected in the Files list: the file menu's items, worded as it words them.
     // Worked out here from the pane's files and the torrent's actions, not from `commands`.
     let torrent = details_torrent(&s.table, &s.torrents);
@@ -2304,23 +2306,39 @@ fn check_palette(s: &Phantom, listed: &[String], query: &str) {
     }
     // What `matching` says, from each label's command: its keywords, and the section of its list.
     use crate::commands::Command;
+    use crate::model::palette::{InTag, in_tag};
     let command_of = |label: &str| {
         let exact = |c: &Command| label == c.spec().name || label == format!("Priority: {}", c.spec().name);
         let worded = |c: &Command| label.starts_with(&format!("{} ", c.spec().name.trim_end_matches('…')));
         Command::all().find(exact).or_else(|| Command::all().find(worded))
     };
-    let matched = |l: &String| {
+    let matched = |l: &String, tag: Option<&InTag>| {
         let command = command_of(l);
         let section = match command {
             Some(Command::Torrents(_)) => "torrent torrents",
             Some(Command::Files(_)) => "file files",
             _ => "phantom app",
         };
-        crate::model::palette::matched(query, l, command.map_or(&[], |c| c.spec().keywords), section)
+        crate::model::palette::matched(query, l, command.map_or(&[], |c| c.spec().keywords), section, tag)
     };
-    let found: Vec<(&String, bool)> = offered.iter().filter_map(|l| matched(l).map(|(_, typo)| (l, typo))).collect();
+    let found: Vec<(&String, bool)> = offered.iter().filter_map(|l| matched(l, None).map(|(_, typo)| (l, typo))).collect();
+    // Each other torrent's commands, by its name (#1669).
+    let mut others: Vec<(u64, String, bool)> = Vec::new();
+    for t in s.torrents.iter().filter(|t| one.is_none_or(|one| one.id != t.id)) {
+        let Some(tag) = in_tag(query, t.display_name()) else { continue };
+        others.extend(of(t, true, true).into_iter().filter_map(|l| matched(&l, Some(&tag)).map(|(_, typo)| (t.id, l, typo))));
+    }
     // A typo is forgiven only where nothing matches as typed.
-    let any_exact = found.iter().any(|(_, typo)| !typo);
+    let any_exact = found.iter().any(|(_, typo)| !typo) || others.iter().any(|(.., typo)| !typo);
+    others.retain(|(.., typo)| !(any_exact && *typo));
+    let of_others: Vec<(u64, String)> = crate::model::palette::listed(s)
+        .into_iter()
+        .filter_map(|e| if let crate::model::palette::Kind::On(_, id) = e.kind { Some((id, e.label)) } else { None })
+        .collect();
+    assert!(of_others.iter().all(|(id, l)| others.iter().any(|(i, w, _)| (i, w) == (id, l))), "{of_others:?} of {others:?}");
+    assert!(of_others.len() == others.len() || (50..others.len()).contains(&of_others.len()), "{of_others:?} of {others:?}");
+    let (listed, last) = listed.split_at(listed.len() - of_others.len());
+    assert!(last.iter().zip(&of_others).all(|(drawn, (_, l))| drawn.starts_with(&format!("{l}, "))), "after all others: {last:?}");
     let mut want: Vec<&String> = found.into_iter().filter(|(_, typo)| !(any_exact && *typo)).map(|(l, _)| l).collect();
     let mut got: Vec<&String> = listed.iter().collect();
     want.sort();

@@ -281,7 +281,10 @@ fn a_selected_torrent_removed_leaves_with_its_pane() {
     super::tap(&mut rt, "rows/3");
     frames(&mut rt, WHOLE);
     let before = seen(&rt);
-    rt.update(|s, _| crate::model::remove_selected(s, false));
+    rt.update(|s, _| {
+        let ids = crate::model::selection(s);
+        crate::model::remove(s, &ids, false)
+    });
     let way = frames(&mut rt, WHOLE);
     assert!(rt.state.table.selected().next().is_none(), "the selection goes at once, as ever");
     let set_off = way.iter().position(|s| !s.left.is_empty()).expect("it leaves");
