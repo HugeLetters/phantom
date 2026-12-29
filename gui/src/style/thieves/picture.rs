@@ -459,7 +459,7 @@ fn covered(poly: &[[f32; 2]], p: [f32; 2]) -> f32 {
     (sides.fold(f32::INFINITY, f32::min) * FINE + 0.5).clamp(0.0, 1.0)
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "harness"))]
 thread_local! {
     /// How many pictures were cut out.
     pub static CUTS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
