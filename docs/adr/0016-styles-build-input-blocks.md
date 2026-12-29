@@ -212,8 +212,7 @@ fn build(&self, settings: &Values, parent: Parent) -> Built {
 - **The app hands the parent in**, in one place (`ThemeHalf::build`), and in Phantom it's Phantom at its defaults
   (`phantom::built`). So a style names no other, and the same style stands on another app's look.
 - **"Draw this one as my parent does"** is a call of the parent's slot, which the style's slot keeps. It gets the same
-  `Ui`: its tokens, texts and icons are the look's own. A dash that Phantom Thieves leaves to Phantom is set in Phantom
-  Thieves' type.
+  `Ui`: its tokens, texts and icons are the look's own. A dash a partial style leaves to its parent is set in that style's type.
 - **It can't loop.** A parent is built before the slot that keeps it, so it can't reach that slot.
 - **Local state** is the window's, by key and type, whoever's slot asks for it. If a slot and its parent's glide something of
   the same key and name (`ui.spring`), it's one spring. What the view stops drawing is dropped, so a slot
