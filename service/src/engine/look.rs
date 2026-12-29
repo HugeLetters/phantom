@@ -221,6 +221,33 @@ pub mod tests {
         }
     }
 
+    /// A drive that goes while its files are looked at, at whichever of them, is out of reach: none of its files counts as
+    /// missing (#366, #773).
+    #[test]
+    fn a_folder_that_goes_mid_look_is_out_of_reach_not_without_its_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let (there, gone) = (dir.path().join("there"), dir.path().join("gone"));
+        std::fs::create_dir(&there).unwrap();
+        let files = [0, 1, 2].map(|index| Expected { index, ..expected(there.join(index.to_string()), 1, 1) });
+        for file in &files {
+            std::fs::write(&file.path, [0]).unwrap();
+        }
+        let folder = AbsolutePath::new(&there).unwrap();
+        for goes_at in 0..files.len() {
+            let looked_at = Cell::new(0);
+            let go_on = || {
+                if looked_at.replace(looked_at.get() + 1) == goes_at {
+                    std::fs::rename(&there, &gone).unwrap();
+                }
+                true
+            };
+            let found = look(&folder, asked(&files, BTreeMap::new()), |_| 0, go_on);
+            let missing = Unavailable::FolderMissing { path: folder.clone() };
+            assert!(matches!(found, Some(Looked::Away(reason)) if reason == missing), "gone at file {goes_at}");
+            std::fs::rename(&gone, &there).unwrap();
+        }
+    }
+
     /// A grant that stopped midway leaves its file short, and what's downloaded of it since is kept aside: only the
     /// bytes that aren't must be in it. Only of the file as Phantom left it, though: one of the person's, one cut
     /// since, or one a check read is to be as long as what was had of it (#903).
