@@ -188,6 +188,10 @@ nothing to a field: the editor takes the focus and the keys. Every rule in this 
 
 ## What a style builds on
 
+A whole style builds on kit's neutral basis (tokens, lengths, and the plain speed and warning sign) and takes nothing from the parent it's handed. The parent, the app's own look, is for a style that is only partly drawn. A style in a crate of its own must be whole, and depends on `kit` and Rune only.
+
+What belongs to the app and not the look, such as a mascot as the status mark or the App icon's colors, the app's adapter for that style puts in its slot.
+
 `Style::build(settings, parent) -> Built` returns a whole look. `parent` is a function, `fn(dark: bool) -> Built`,
 that gives the look the style builds on, light or dark as the style asks:
 

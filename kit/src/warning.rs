@@ -4,9 +4,9 @@
 
 use std::rc::Rc;
 
-use rune::El;
+use rune::{El, icon};
 
-use super::Ui;
+use super::{Icon, Tone, Ui};
 
 /// What a warning sign is the sign of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,6 +30,11 @@ pub struct WarningData<'a> {
 
 /// Draws a warning sign.
 pub type DrawWarningSign = Rc<dyn Fn(&Ui, &WarningData) -> El>;
+
+/// The plain warning sign: the look's warning icon in its warning color.
+pub fn plain(ui: &Ui, d: &WarningData) -> El {
+    icon(ui.icon(Icon::Warning), d.size).color(ui.tone_color(Tone::Warning)).key(d.key.to_owned())
+}
 
 impl Ui {
     /// The warning sign of `warns`, `size` points wide and tall.

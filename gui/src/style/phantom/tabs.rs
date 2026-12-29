@@ -4,7 +4,7 @@
 use rune::{El, el, row, text};
 use rune_kit::SegmentedControl;
 
-use kit::{BandSide, Ground, Shape, TabsData, TabsWiring, Ui};
+use kit::{Ground, Shape, TabsData, TabsWiring, Ui};
 
 pub fn tab_bar(ui: &Ui, t: &TabsData, lead: Option<El>, wiring: &TabsWiring) -> El {
     match ui.ground() {
@@ -31,9 +31,4 @@ pub fn tab_bar(ui: &Ui, t: &TabsData, lead: Option<El>, wiring: &TabsWiring) -> 
             wiring.bar(bar)
         }
     }
-}
-
-/// Nothing goes in the band's free room: it's only there to drag the window by.
-pub fn band(_: &Ui, _: BandSide) -> El {
-    el()
 }

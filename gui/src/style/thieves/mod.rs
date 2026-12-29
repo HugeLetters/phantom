@@ -2,8 +2,8 @@
 //! begun: its button, the first block a style builds itself ([ADR 0016]), its text field, its switch
 //! and checkbox, its Highlight (rows, items, tabs, segments), its progress bars, the ghost in its status bar, its
 //! texts, the poster behind its windows with their panels and plates, what floats over them, and a band tall enough for the
-//! button to swell and tilt in. Everything else is its parent's, drawn dark in Light and in Dark:
-//! its one setting is [`POWER_SAVING`]. In every build,
+//! button to swell and tilt in. It draws dark in Light and in Dark, on the kit's neutral basis, and takes
+//! nothing from its parent: its one setting is [`POWER_SAVING`]. In every build,
 //! listed in Settings under its own name while it's begun, so the work shows as it goes (tests meet it
 //! only through `style::begun`).
 //!
@@ -54,7 +54,7 @@ pub use shapes::{Leaned, inflate};
 use std::rc::Rc;
 
 use kit::style::setting::{Choice, Kind, Resolved, Setting, Show, Value, Values};
-use kit::style::{Built, CardRows, PaneMotion, Parent, PowerSaving, RowMotion, Spacing, Style};
+use kit::style::{Built, CardRows, Motion, PaneMotion, Parent, PowerSaving, RowMotion, Spacing, Style};
 use kit::{Backdrop, Blocks, DrawnNotice, Ground, Grounds, Pace, Spring, Tokens};
 
 /// The room either side of a cell's content, as in the approved picture: its letters are heavier than Phantom's
@@ -121,9 +121,9 @@ impl Style for Thieves {
         &fonts::FILES
     }
 
-    fn build(&self, settings: &Values, parent: Parent) -> Built {
-        let parent = parent(true);
-        let on = || surface::warned(Tokens { kit: parent.tokens.clone(), colors: parent.colors.clone() });
+    /// It's whole by itself, and builds on nothing.
+    fn build(&self, settings: &Values, _: Parent) -> Built {
+        let on = || surface::warned(Tokens::neutral(true));
         let window = on();
         Built {
             tokens: window.kit,
@@ -136,7 +136,7 @@ impl Style for Thieves {
                 either: Some(two_words::either()),
                 highlight: Rc::new(highlight::highlight),
                 progress_bar: Rc::new(progress::bar),
-                speed: speed::block(parent.blocks.speed.clone()),
+                speed: speed::block(Rc::new(kit::speed::plain)),
                 tab_bar: Rc::new(tabs::tab_bar),
                 surface: surface::block(),
                 text: text::block(),
@@ -155,8 +155,8 @@ impl Style for Thieves {
                 keys: Some(Rc::new(button::key_chips)),
                 notice: Some(DrawnNotice { draw: Rc::new(notice::draw), room: notice::ROOM }),
                 status_dot: ghost::block(),
-                warning_sign: warning::block(parent.blocks.warning_sign.clone()),
-                ..parent.blocks
+                warning_sign: warning::block(Rc::new(kit::warning::plain)),
+                band: Rc::new(kit::blocks::no_band),
             },
             grounds: Grounds {
                 panel: Some(surface::plated(on())),
@@ -195,13 +195,13 @@ impl Style for Thieves {
                 note: float::NOTE,
                 field_text: field::TEXT,
                 field_margin: field::MARGIN,
-                ..parent.spacing
+                ..Spacing::neutral()
             },
+            motion: Motion::Follow,
             power_saving: power_saving(settings.get(POWER_SAVING)),
             pane_motion: SLAP,
             row_motion: Some(SLAM),
             resolved: Resolved::default(),
-            ..parent
         }
     }
 }

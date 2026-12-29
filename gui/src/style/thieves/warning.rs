@@ -26,11 +26,11 @@ const ASIDE: f32 = 3.0 / 14.0;
 const MIDDLE: f32 = 12.0;
 const REACH: f32 = 11.0;
 
-/// The sign's slot, over its `parent`'s.
-pub fn block(parent: DrawWarningSign) -> DrawWarningSign {
+/// The sign's slot, over the `plain` sign.
+pub fn block(plain: DrawWarningSign) -> DrawWarningSign {
     Rc::new(move |ui, d| match d.warns {
         Warns::Status => star(ui, d),
-        Warns::Line | Warns::Notice => parent(ui, d),
+        Warns::Line | Warns::Notice => plain(ui, d),
     })
 }
 

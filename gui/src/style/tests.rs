@@ -73,7 +73,9 @@ impl Style for Sample {
 /// Sample's Accent until one is picked.
 pub const SAMPLE_ACCENT: super::setting::Rgb = super::setting::Rgb::Srgb([0x33, 0x66, 0xff]);
 
-/// Whether `style`'s slot is its own, or its parent's as it was handed in.
+/// Whether `style`'s slot is its own, or its parent's as it was handed in. A style that never asks for its parent
+/// draws every slot itself, the kit's plain drawings it takes being its choice; Phantom is the parent, and draws none
+/// of another's.
 pub(crate) fn draws_its_own<T: ?Sized>(style: &'static dyn AppStyle, slot: fn(&Blocks) -> &Rc<T>) -> bool {
     thread_local!(static LENT: RefCell<Option<Blocks>> = const { RefCell::new(None) });
     fn parent(dark: bool) -> Built {
@@ -83,7 +85,7 @@ pub(crate) fn draws_its_own<T: ?Sized>(style: &'static dyn AppStyle, slot: fn(&B
     }
     LENT.set(None);
     let built = style.build(&Values::defaults(style.settings()), parent);
-    LENT.take().is_some_and(|lent| !Rc::ptr_eq(slot(&lent), slot(&built.blocks)))
+    style.id() != phantom::PHANTOM.id() && LENT.take().is_none_or(|lent| !Rc::ptr_eq(slot(&lent), slot(&built.blocks)))
 }
 
 /// A style that extends another, or, with none, what the app hands in, changing what it's told to.

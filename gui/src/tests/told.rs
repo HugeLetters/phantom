@@ -12,12 +12,11 @@ use crate::scenes::{MAIN, SETTINGS};
 use crate::style::phantom::PHANTOM;
 use crate::style::setting::Values;
 use crate::style::thieves::THIEVES;
-use crate::style::{AppStyle, Built, Look, Style, ThemeHalf};
-use crate::ui::warning::{WarningData, Warns};
+use crate::style::{AppStyle, Built, Style, ThemeHalf};
 use crate::ui::wiring::WIRED;
 use crate::ui::{
-    Backdrop, BackdropData, Backing, ButtonData, ButtonWiring, Float, Ground, HighlightData, HighlightWiring, PaletteParts, PictureData,
-    ScrimData, Shape, Size, SpeedData, StatusData, StatusDot, Surface, Ui, Way,
+    Backdrop, BackdropData, Backing, ButtonData, ButtonWiring, Float, HighlightData, HighlightWiring, PaletteParts, PictureData, ScrimData,
+    Shape, Size, StatusData, StatusDot, Surface, Ui,
 };
 
 /// A table row's own button and one in a line of text are no Tab stops, and a row's has a little room round it,
@@ -190,37 +189,13 @@ fn a_popovers_tail_points_where_its_told() {
     }
 }
 
-/// Phantom Thieves stands on what the app hands in, and asks for it dark: what it doesn't set, and the cases its speed and
-/// its warning sign leave to their parent, are that one's, whichever it is.
+/// Phantom Thieves draws everything itself: it takes nothing from the look it's handed, and asks for none.
 #[test]
-fn a_style_builds_on_the_look_its_handed() {
-    thread_local!(static ASKED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) });
-    fn parent(dark: bool) -> Built {
-        ASKED.with_borrow_mut(|asked| asked.push(format!("dark: {dark}")));
-        let mut built = crate::style::phantom::built(dark);
-        built.spacing.s1 = 3.0;
-        built.blocks.speed = Rc::new(|_, d| {
-            ASKED.with_borrow_mut(|asked| asked.push(format!("speed {}", d.words())));
-            el()
-        });
-        built.blocks.warning_sign = Rc::new(|_, d| {
-            ASKED.with_borrow_mut(|asked| asked.push(format!("sign {:?}", d.warns)));
-            el()
-        });
-        built
+fn a_whole_style_asks_for_no_parent() {
+    fn parent(_: bool) -> Built {
+        unreachable!("a whole style asked for its parent")
     }
-    let built = THIEVES.build(&Values::defaults(THIEVES.settings()), parent);
-    assert_eq!(ASKED.take(), ["dark: true"]);
-    assert_eq!(built.spacing.s1, 3.0);
-    let ui = Look::build(&ThemeHalf::defaults(&THIEVES)).ui;
-    let (speed, sign) = (built.blocks.speed, built.blocks.warning_sign);
-    for (ground, value) in [(Ground::Panel, Some("1 MiB/s")), (Ground::Panel, None), (Ground::Chosen, Some("2 MiB/s"))] {
-        speed(&ui.on(ground), &SpeedData { key: "1", way: Way::Down, value, finer: None });
-    }
-    for warns in [Warns::Status, Warns::Line, Warns::Notice] {
-        sign(&ui, &WarningData { key: "sign", warns, size: 14.0 });
-    }
-    assert_eq!(ASKED.take(), ["speed –", "speed 2 MiB/s", "sign Line", "sign Notice"]);
+    THIEVES.build(&Values::defaults(THIEVES.settings()), parent);
 }
 
 /// A highlight's key and shape, and whether it's in a grid, vacant, and lit by the focus.

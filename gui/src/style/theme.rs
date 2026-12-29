@@ -9,7 +9,7 @@
 //! setting of the wrong kind, or missing, as a fresh install's half has it (its style's default
 //! when that half is another style's); a setting its style doesn't have is dropped.
 //!
-//! [ADR 0011]: ../../../../docs/adr/0011-look-themes.md
+//! [ADR 0011]: ../../../docs/adr/0011-look-presets.md
 
 use std::path::Path;
 use std::rc::Rc;

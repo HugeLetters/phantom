@@ -10,7 +10,7 @@
 //! setting as [`Theme::read`] has it (`saved_themes."Calm".dark.tone`). A theme without a
 //! name is dropped (`saved_themes`), and so is one named as one before it (`saved_themes."Calm"`).
 //!
-//! [ADR 0011]: ../../../../docs/adr/0011-look-themes.md
+//! [ADR 0011]: ../../../docs/adr/0011-look-presets.md
 
 use std::path::Path;
 

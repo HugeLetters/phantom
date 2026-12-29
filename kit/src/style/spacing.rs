@@ -121,6 +121,78 @@ pub struct Spacing {
     pub button_margin: Sides,
 }
 
+impl Spacing {
+    /// Plain lengths: rune-kit's table, no room past any box and no line but a card's hairline. What a style
+    /// that draws everything itself starts from, to put its own over.
+    pub fn neutral() -> Spacing {
+        Spacing {
+            s1: 2.0,
+            s2: 4.0,
+            s3: 6.0,
+            s4: 8.0,
+            s5: 10.0,
+            s6: 12.0,
+            s7: 16.0,
+            margin: 12.0,
+            list_bleed: 0.0,
+            dialog_bleed: 0.0,
+            toolbar: 40.0,
+            under_toolbar: 0.0,
+            row: 28.0,
+            table_header: 30.0,
+            cell_pad: 10.0,
+            row_step: 0.0,
+            status_line: 20.0,
+            divider: 10.0,
+            pane_name_line: 22.0,
+            pane_line: 18.0,
+            pane_tabs: 30.0,
+            no_files: 64.0,
+            info_line: 26.0,
+            info_pad: 12.0,
+            tabs_gap: 18.0,
+            tab_mark_gap: 5.0,
+            dialog_gap: 14.0,
+            palette_row: 28.0,
+            palette_section: 24.0,
+            palette_icon: 14.0,
+            palette: PaletteRoom {
+                search: 49.0,
+                search_past: Sides::default(),
+                // The last point is its rule's.
+                search_pad: Sides { left: 12.0, top: 0.0, right: 12.0, bottom: 1.0 },
+                search_gap: 8.0,
+                list: Sides::default(),
+                rows: Sides { left: 4.0, top: 4.0, right: 4.0, bottom: 4.0 },
+                heading: Sides { left: 10.0, top: 6.0, right: 10.0, bottom: 0.0 },
+                heading_over: 0.0,
+                none: 0.0,
+                under: 16.0,
+            },
+            count_h: 16.0,
+            count_min_w: 26.0,
+            count_pad: 9.0,
+            menu_pad: 2.0,
+            menu_bleed: 0.0,
+            menu_rule: [2.0, 0.0],
+            picker_apart: 8.0,
+            tail: 6.0,
+            note: 320.0,
+            dismiss: 20.0,
+            card_rows: CardRows::Hairline,
+            under_head: None,
+            foot: 0.0,
+            page_top: 0.0,
+            setting_row: 36.0,
+            halves_cell: 44.0,
+            join_cell: 46.0,
+            field_text: 8.0,
+            field_margin: Sides::default(),
+            button_margin: Sides { left: 8.0, top: 6.0, right: 8.0, bottom: 6.0 },
+        }
+    }
+}
+
 /// What's between two rows of a card.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum CardRows {
