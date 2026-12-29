@@ -43,17 +43,17 @@ fn shown(names: &'static str) -> Runtime<Phantom> {
 /// The runs of letters of each place a screen reader hears [`LONG`] from.
 fn runs(rt: &Runtime<Phantom>) -> Vec<Vec<String>> {
     let elements = rt.elements();
-    let named = elements.iter().enumerate().filter(|(_, e)| !e.exiting && e.label.as_deref() == Some(LONG));
-    let inside = |at: usize| {
-        elements
-            .iter()
-            .enumerate()
-            .filter(move |&(i, _)| std::iter::successors(Some(i), |&p| elements[p].parent).any(|p| p == at))
-            .filter_map(|(_, e)| e.text.clone())
-    };
-    named.map(|(at, _)| inside(at).collect::<Vec<_>>()).filter(|runs| !runs.is_empty()).collect()
+    let under = |i: usize, at: usize| std::iter::successors(Some(i), |&p| elements[p].parent).any(|p| p == at);
+    let mut all = Vec::new();
+    for (at, _) in elements.iter().enumerate().filter(|(_, e)| !e.exiting && e.label.as_deref() == Some(LONG)) {
+        let inside = elements.iter().enumerate().filter(|&(i, _)| under(i, at));
+        let runs: Vec<String> = inside.filter_map(|(_, e)| e.text.clone()).collect();
+        if !runs.is_empty() {
+            all.push(runs);
+        }
+    }
+    all
 }
-
 #[test]
 fn each_choice_sets_names_in_its_letters() {
     let [ransom, inverted, plain] = CHOICES.map(|names| {
