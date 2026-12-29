@@ -55,7 +55,7 @@ use crate::style::{Built, Colors, Motion, PaneMotion, PowerSaving, RowMotion, Sp
 
 pub use backdrop::{Backdrop, BackdropData, Backing, PanelPlace, WindowPlace};
 pub use blocks::Blocks;
-pub use button::{Button, ButtonData, ButtonTone, Emphasis, Size};
+pub use button::{After, Button, ButtonData, Emphasis, Size};
 pub use chip::CHIP_REACH;
 #[cfg(feature = "harness")]
 pub use chip::{CHIP, CHIPS_APART};

@@ -1430,7 +1430,7 @@ fn the_bar_has_no_undo_and_the_popovers_takes_back_the_newest_actions_notice() {
     let rect = |rt: &Runtime<Phantom>, key: &str| super::generated::rect_of(rt, key).unwrap_or_else(|| panic!("no {key}"));
     let (text, pill, open) = {
         let part = |key: &str| super::notices::in_notice(&rt, key).unwrap_or_else(|| panic!("no {key}")).rect;
-        (rect(&rt, "notice-text"), part("label"), part("more"))
+        (rect(&rt, "notice-text"), part("label"), part("after"))
     };
     assert!(text[0] + text[2] <= pill[0] + 0.5, "the pill {pill:?} follows the words {text:?}");
     assert!(pill[0] + pill[2] <= open[0] + 0.5, "and ›");

@@ -25,7 +25,7 @@
 //! An inline button ([`Size::Inline`]) is its plain small text. Hovered or pressed, its letters
 //! take the full ink over the quiet button's red zigzag.
 //!
-//! A button's shortcut hint (Undo's Ctrl+Z) follows its label as ransom keys, each on a red chip
+//! An icon after the label ([`After::Icon`]) follows it in its ink, and a button's shortcut hint (Undo's Ctrl+Z) follows its label as ransom keys, each on a red chip
 //! in white letters ([`shortcut`]); on the press's red the chips go black, and off they sink with
 //! the rest.
 //!
@@ -53,7 +53,7 @@ use super::palette::Palette;
 use super::shapes::{Leaned, Zigzag, activation_seed, clip_convex, cover, inflate, key_seed, living, loose, moved, noise, tilt, turned};
 use super::text::figures;
 use kit::style::oklab::contrast;
-use kit::{ButtonData, ButtonTone, ButtonWiring, Emphasis, Ground, Icon, Plain, Size, Spring, Ui};
+use kit::{After, ButtonData, ButtonWiring, Emphasis, Ground, Icon, Plain, Size, Spring, Ui};
 
 /// The springs of the spec's table: hover in with a slight overshoot, hover out, press, disabled.
 const HOVER_IN: Spring = Spring { omega: 17.0, zeta: 0.62 };
@@ -144,16 +144,19 @@ pub(super) fn measure<'a>(b: &ButtonData<'a>) -> (f32, f32, f32, Option<(&'a str
         Size::Small | Size::Tiny => 0.8,
     };
     let h = 26.0 * k;
-    let into = match b.more {
-        true if b.label.is_empty() => INTO[0] * k / 0.8,
-        true => (INTO_GAP + INTO[0]) * k / 0.8,
-        false => 0.0,
+    let into = match b.after {
+        Some(After::Icon(icon)) if b.label.is_empty() => room_of(icon) * k / 0.8,
+        Some(After::Icon(icon)) => (INTO_GAP + room_of(icon)) * k / 0.8,
+        _ => 0.0,
     };
     if b.size == Size::Tiny {
         let label = rune::text::measure(b.label, &[], figure(), None).0;
         return (label + into + 11.0 + 7.5 * k, h, k, None);
     }
-    let hint = b.hint.map(|hint| (hint, hint.chars().count() as f32 * 7.0 * k + 6.0));
+    let hint = match b.after {
+        Some(After::Keys(keys)) => Some((keys, keys.chars().count() as f32 * 7.0 * k + 6.0)),
+        _ => None,
+    };
     // A quiet button is its letters, with a little room either side for the zigzag's ends.
     let room = if matches!(b.emphasis, Emphasis::Quiet { .. }) { 10.0 } else { 30.0 };
     let w = (b.label.chars().count() as f32 * 9.2 + room) * k + into + hint.map_or(0.0, |(_, w)| w);
@@ -187,7 +190,7 @@ pub fn slab(pal: Palette, ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El 
     }
     let (w, h, k, hint) = measure(b);
     let tiny = b.size == Size::Tiny;
-    let emphasis = if tiny { Emphasis::Primary } else { b.emphasis };
+    let emphasis = b.emphasis;
     let (amounts, seed) = amounts(ui, b);
     let Amounts { hov, prs, dis, foc, .. } = amounts;
     if b.size == Size::Inline {
@@ -300,9 +303,14 @@ pub fn slab(pal: Palette, ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El 
 /// [`LEAN`], its label in the heavy slanted figures.
 const PLATE: f32 = 16.0;
 const LEAN: f32 = -0.05;
-/// ›'s place after a label, its drawing's size and the gap before it, in a small button or a tiny one.
+/// The room of an icon after a label: of the narrow ›, and of any other; its drawing's size and the gap before it, in
+/// a small button or a tiny one.
 const INTO: [f32; 2] = [7.0, 13.0];
 const INTO_GAP: f32 = 3.5;
+
+fn room_of(icon: Icon) -> f32 {
+    if icon == Icon::Into { INTO[0] } else { INTO[1] }
+}
 
 fn figure() -> TextStyle {
     figures(12.5).lh(PLATE)
@@ -317,16 +325,16 @@ fn plate(w: f32, h: f32, k: f32) -> (Vec<[f32; 2]>, Leaned) {
     (plate, hit)
 }
 
-/// `label` with › after it in `ink`, where there's more behind the button ([`ButtonData::more`]).
+/// `label` with the icon that stands after it ([`After::Icon`]) in `ink`, where there's one.
 fn onward(ui: &Ui, b: &ButtonData, label: El, ink: Color, k: f32) -> El {
-    if !b.more {
+    let Some(After::Icon(glyph)) = b.after else {
         return label;
-    }
+    };
     let s = k / 0.8;
-    let [w, size] = INTO.map(|side| side * s);
-    let into = icon(ui.icon(Icon::Into), size).color(ink).absolute((w - size) / 2.0, 0.0);
+    let [w, size] = [room_of(glyph), INTO[1]].map(|side| side * s);
+    let drawn = icon(ui.icon(glyph), size).color(ink).absolute((w - size) / 2.0, 0.0);
     let label = (!b.label.is_empty()).then_some(label);
-    row().gap(INTO_GAP * s).center_y().children(label).child(el().key("more").size(w, size).child(into))
+    row().gap(INTO_GAP * s).center_y().children(label).child(el().key("after").size(w, size).child(drawn).a11y_hidden())
 }
 
 /// The face's corners at the hover's time `t`: `slab`'s, or, as the hover comes in, the living slab's, 4 points in from
@@ -360,13 +368,11 @@ pub(super) fn copy_colors(pal: Palette, emphasis: Emphasis, prs: f32, near: Colo
     (if emphasis == Emphasis::Destructive { pal.paper.mix(pal.destructive, prs) } else { pal.cyan }, near)
 }
 
-/// `b`'s face, rim and letters at rest: its tone's; a tiny one with none is white with black.
+/// `b`'s face, rim and letters at rest: its kind's, but a tiny secondary one is white with black.
 pub(super) fn resting(pal: Palette, b: &ButtonData) -> (Color, Color, Color) {
-    match b.tone {
-        Some(ButtonTone::Warning) => (pal.yellow, pal.black, pal.black),
-        Some(ButtonTone::Error) => (pal.paper, pal.black, pal.error_on_paper),
-        None if b.size == Size::Tiny => (pal.paper, pal.black, pal.black),
-        None => rest_colors(pal, b.emphasis),
+    match b.emphasis {
+        Emphasis::Secondary if b.size == Size::Tiny => (pal.paper, pal.black, pal.black),
+        emphasis => rest_colors(pal, emphasis),
     }
 }
 
@@ -376,6 +382,8 @@ pub(super) fn rest_colors(pal: Palette, emphasis: Emphasis) -> (Color, Color, Co
         Emphasis::Primary => (pal.paper, pal.black, pal.primary_on_paper),
         Emphasis::Destructive => (pal.destructive, pal.destructive, pal.ink_on(pal.destructive)),
         Emphasis::Secondary | Emphasis::Quiet { .. } => (pal.black, pal.paper, pal.paper),
+        Emphasis::Warning => (pal.yellow, pal.black, pal.black),
+        Emphasis::Error => (pal.paper, pal.black, pal.error_on_paper),
     }
 }
 
@@ -572,6 +580,7 @@ fn quiet(pal: Palette, ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, at: Room,
     let e = a.hov.clamp(0.0, 1.0);
     let colors = QuietColors::of(pal, ui, b.emphasis == Emphasis::Quiet { muted: true }, e, a.dis);
     let letters = lettered(b.label, hint.map(|(h, _)| (h, colors.keys)), colors.ink, colors.ground, k);
+    let letters = onward(ui, b, letters, colors.ink, k);
     let focus = a.foc.clamp(0.0, 1.0) * (1.0 - e) * (1.0 - a.dis);
     let mut under = Shape::new();
     if focus > 0.001 {
@@ -610,7 +619,8 @@ fn inline(pal: Palette, ui: &Ui, b: &ButtonData, a: Amounts, muted: bool) -> El 
         let h = h + 4.0;
         layer(zigzag(Shape::new(), w, h, 0.8, 1.6 + 0.8 * a.prs, colors.zigzag.alpha(e)), w, h)
     });
-    el().children(under).child(text(b.label.to_owned()).font(font).color(ink))
+    let label = text(b.label.to_owned()).font(font).color(ink);
+    el().children(under).child(onward(ui, b, label, ink, 0.8))
 }
 
 /// A quiet button's colors.
@@ -839,7 +849,8 @@ mod tests {
 
     use kit::{HalfPicture, Icon, Locals, PictureOf};
 
-    const KINDS: [&str; 10] = ["primary", "secondary", "destructive", "small", "tiny", "more", "icon", "quiet-icon", "picture", "dropdown"];
+    const KINDS: [&str; 12] =
+        ["primary", "secondary", "destructive", "warning", "error", "small", "tiny", "after", "icon", "quiet-icon", "picture", "dropdown"];
 
     struct One {
         ui: Ui,
@@ -855,9 +866,11 @@ mod tests {
         let button = match s.kind {
             "primary" => button.primary(),
             "destructive" => button.destructive(),
+            "warning" => button.warning(),
+            "error" => button.error(),
             "small" => button.small(),
-            "tiny" => button.tiny().more(),
-            "more" => button.more(),
+            "tiny" => button.tiny().icon_after(Icon::Into),
+            "after" => button.icon_after(Icon::Into),
             "icon" => button.icon(Icon::Close),
             "quiet-icon" => button.icon(Icon::Close).muted(),
             "picture" => button.picture(HalfPicture {

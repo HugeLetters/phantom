@@ -19,7 +19,7 @@ use crate::bar::machine::{Entry, Way};
 use crate::model::Phantom;
 use crate::notice::{Listing, NoticeAction, Severity};
 use crate::service::Connection;
-use crate::ui::{Button, ButtonTone, Icon, Mark, MarkData, NoticeParts, Role, Tone, Ui, natural_width};
+use crate::ui::{Button, Icon, Mark, MarkData, NoticeParts, Role, Tone, Ui, natural_width};
 
 /// `room`: how tall the popover may be, above the bar; `width`: how wide the bar is.
 pub fn status_bar(s: &Phantom, ui: &Ui, width: f32, room: f32, layer: &mut Vec<El>) -> El {
@@ -95,16 +95,16 @@ fn card(ui: &Ui, mark: Icon, tone: Tone, title: El, listing: Option<&Listing>, r
     row().gap(ui.spacing().s4).items_start().w_full().child(ui.notice_mark(mark, tone).mt(2.0)).child(text)
 }
 
-/// What opens the notices: how many there are, once there are several, in the tone of the worst.
+/// What opens the notices: how many there are, once there are several, of the worst one's kind.
 fn notices_button<'a>(s: &Phantom, ui: &'a Ui, key: &str) -> Button<'a> {
     let pill = s.bar.pill();
-    let tone = match pill {
-        Some((_, Severity::Warning)) => Some(ButtonTone::Warning),
-        Some((_, Severity::Error)) => Some(ButtonTone::Error),
-        Some((_, Severity::Info)) | None => None,
-    };
     let count = pill.map_or_else(String::new, |(count, _)| client::display::app::notices_count(count));
-    ui.button(key, &count).tiny().tone(tone).more()
+    let button = ui.button(key, &count).tiny().icon_after(Icon::Into);
+    match pill {
+        Some((_, Severity::Warning)) => button.warning(),
+        Some((_, Severity::Error)) => button.error(),
+        Some((_, Severity::Info)) | None => button,
+    }
 }
 
 /// The bar's notice, words with a button: the newest's line after its mark, and how many there are (none for one) in the

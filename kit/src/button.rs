@@ -12,13 +12,13 @@ use std::rc::Rc;
 use rune::{El, Tx, TxHandler};
 
 use super::wiring::{ButtonWiring, Flags, Handler, OnPart, Parts, Press, Tracked, handler};
-use super::{HalfPicture, Icon, Tone, Ui};
+use super::{HalfPicture, Icon, Ui};
 
 pub struct Button<'a> {
     ui: &'a Ui,
     key: String,
     label: String,
-    kind: Kind,
+    emphasis: Emphasis,
     small: bool,
     tiny: bool,
     inline: bool,
@@ -35,10 +35,7 @@ pub struct Button<'a> {
     /// What VoiceOver reads, when the label it shows doesn't say it (a glyph).
     accessible: Option<String>,
     fill: bool,
-    /// A shortcut shown inside it after the label, muted.
-    hint: Option<String>,
-    primary: bool,
-    destructive: bool,
+    after: Option<Tail>,
     disabled: bool,
     icon: Option<Icon>,
     picture: Option<HalfPicture>,
@@ -46,27 +43,13 @@ pub struct Button<'a> {
     in_row: bool,
     on_part: Option<OnPart>,
     opens: Option<bool>,
-    tone: Option<ButtonTone>,
-    more: bool,
     drawn_by: Option<DrawnBy>,
 }
 
 /// What draws a button in place of the style's button slot: a part that takes no input of its own, pressed.
 type DrawnBy = Box<dyn Fn(&Ui, &ButtonData, &ButtonWiring) -> El>;
 
-/// How much a button stands out before it's primary: Phantom's builder's word, which
-/// [`Emphasis`] carries to the slot.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind {
-    /// A fill and a border.
-    Plain,
-    /// Text only, a fill only under the pointer.
-    Ghost,
-    /// [`Kind::Ghost`], its label in the muted text color.
-    Muted,
-}
-
-/// How much a button stands out: the kit Button's emphasis ([design/ui-kit.md](../../design/ui-kit.md)).
+/// What kind of button it is, one of these: the kit Button's emphasis ([design/ui-kit.md](../../design/ui-kit.md)).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Emphasis {
     /// The action its group leads with.
@@ -78,22 +61,10 @@ pub enum Emphasis {
     Quiet { muted: bool },
     /// It takes something of the person's away: a file to the Trash, a saved theme. Phantom's looks as any other button.
     Destructive,
-}
-
-/// What a button is about, once that needs a look: the count of what went wrong.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ButtonTone {
+    /// It stands for something that needs attention.
     Warning,
+    /// It stands for something that went wrong.
     Error,
-}
-
-impl From<ButtonTone> for Tone {
-    fn from(tone: ButtonTone) -> Tone {
-        match tone {
-            ButtonTone::Warning => Tone::Warning,
-            ButtonTone::Error => Tone::Error,
-        }
-    }
 }
 
 /// How big a button is: the kit Button's size.
@@ -102,8 +73,7 @@ pub enum Size {
     Regular,
     /// As AppKit's small controls: inside a notice, a popover or the status bar.
     Small,
-    /// The smallest, lower than the line of words it stands by: a count, say. Its tone alone says how it stands out,
-    /// whatever its emphasis, and it has room for its label and ›.
+    /// The smallest, lower than the line of words it stands by: a count, say. It has room for its label and what stands after it.
     Tiny,
     /// A table row's own button (its Pause or Resume): a little under the row's height. It's no Tab stop, as the row has
     /// the keys, and has a little room round it: the kit sees to both. What the slot returns is this wide and high.
@@ -111,6 +81,21 @@ pub enum Size {
     /// Only its label in small text, in a line of it (a folder of a path): no box, so it takes
     /// the room the text would. It's no Tab stop, which the kit sees to, and never off.
     Inline,
+}
+
+/// What stands after a button's label.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum After<'a> {
+    /// Its shortcut ("⌘Z").
+    Keys(&'a str),
+    /// An icon, which is never read out.
+    Icon(Icon),
+}
+
+/// [`After`], as the builder holds it.
+enum Tail {
+    Keys(String),
+    Icon(Icon),
 }
 
 /// What a style's button slot draws ([`super::blocks::Button`]): the button's data, and what it's
@@ -127,20 +112,16 @@ pub struct ButtonData<'a> {
     pub picture: Option<&'a HalfPicture>,
     /// What it stands for is in use, and a press does nothing: its look says so. Only a picture's is.
     pub selected: bool,
-    /// How much it stands out: primary, secondary or quiet.
+    /// Its kind: how much it stands out, or what it stands for.
     pub emphasis: Emphasis,
     pub size: Size,
     /// As wide as the room it's given, its label centred.
     pub fill: bool,
-    /// Its shortcut ("⌘Z"), shown after the label.
-    pub hint: Option<&'a str>,
+    /// What stands after the label, or alone where that's empty.
+    pub after: Option<After<'a>>,
     pub flags: Flags,
     /// It opens a list (a dropdown, its `label` the value shown), and whether that's open.
     pub opens: Option<bool>,
-    /// Its colors say so. A quiet button has none.
-    pub tone: Option<ButtonTone>,
-    /// There's more behind it: › ([`Icon::Into`]) after the label, or alone.
-    pub more: bool,
 }
 
 /// How big a table row's own button is, and the room round it: compact, so a row keeps its height.
@@ -153,7 +134,7 @@ impl Ui {
             ui: self,
             key: key.into(),
             label: label.to_owned(),
-            kind: Kind::Plain,
+            emphasis: Emphasis::Secondary,
             small: false,
             tiny: false,
             inline: false,
@@ -165,9 +146,7 @@ impl Ui {
             default: false,
             accessible: None,
             fill: false,
-            hint: None,
-            primary: false,
-            destructive: false,
+            after: None,
             disabled: false,
             icon: None,
             picture: None,
@@ -175,8 +154,6 @@ impl Ui {
             in_row: false,
             on_part: None,
             opens: None,
-            tone: None,
-            more: false,
             drawn_by: None,
         }
     }
@@ -235,19 +212,31 @@ impl Button<'_> {
     /// The action a group of buttons leads with. While it's off it looks as quiet as any button
     /// that's off (#33): the lead's color is for when it can act.
     pub fn primary(mut self) -> Self {
-        self.primary = true;
+        self.emphasis = Emphasis::Primary;
         self
     }
 
     /// It takes something of the person's away (Replace, a saved theme's Delete): [`Emphasis::Destructive`].
     pub fn destructive(mut self) -> Self {
-        self.destructive = true;
+        self.emphasis = Emphasis::Destructive;
+        self
+    }
+
+    /// It stands for something that needs attention: [`Emphasis::Warning`].
+    pub fn warning(mut self) -> Self {
+        self.emphasis = Emphasis::Warning;
+        self
+    }
+
+    /// It stands for something that went wrong: [`Emphasis::Error`].
+    pub fn error(mut self) -> Self {
+        self.emphasis = Emphasis::Error;
         self
     }
 
     /// Text only, a fill only under the pointer: lighter than a plain button.
     pub fn ghost(mut self) -> Self {
-        self.kind = Kind::Ghost;
+        self.emphasis = Emphasis::Quiet { muted: false };
         self
     }
 
@@ -327,31 +316,27 @@ impl Button<'_> {
 
     /// No fill or border until it's hovered: a text button.
     pub fn borderless(mut self) -> Self {
-        self.kind = Kind::Ghost;
+        self.emphasis = Emphasis::Quiet { muted: false };
         self
     }
 
     /// A text button in the muted color, for what shouldn't draw the eye (Dismiss all).
     pub fn muted(mut self) -> Self {
-        self.kind = Kind::Muted;
+        self.emphasis = Emphasis::Quiet { muted: true };
         self
     }
 
     /// Its shortcut ("⌘Z") inside it after the label, muted; nothing for `None`.
     pub fn hint(mut self, hint: Option<String>) -> Self {
-        self.hint = hint;
+        if let Some(keys) = hint {
+            self.after = Some(Tail::Keys(keys));
+        }
         self
     }
 
-    /// What it's about, once that needs a look ([`ButtonData::tone`]).
-    pub fn tone(mut self, tone: Option<ButtonTone>) -> Self {
-        self.tone = tone;
-        self
-    }
-
-    /// There's more behind it, a popover say: › after its label ([`ButtonData::more`]).
-    pub fn more(mut self) -> Self {
-        self.more = true;
+    /// An icon after its label, or alone where that's empty ([`After::Icon`]).
+    pub fn icon_after(mut self, icon: Icon) -> Self {
+        self.after = Some(Tail::Icon(icon));
         self
     }
 
@@ -404,21 +389,15 @@ impl Button<'_> {
             icon: self.icon,
             picture: self.picture.as_ref(),
             selected: self.selected,
-            // No button is both primary and text only; one that were would lead as primary.
-            emphasis: match (self.primary, self.kind) {
-                _ if self.destructive => Emphasis::Destructive,
-                (true, _) => Emphasis::Primary,
-                (false, Kind::Plain) => Emphasis::Secondary,
-                (false, Kind::Ghost) => Emphasis::Quiet { muted: false },
-                (false, Kind::Muted) => Emphasis::Quiet { muted: true },
-            },
+            emphasis: self.emphasis,
             size,
             fill: self.fill,
-            hint: self.hint.as_deref(),
+            after: self.after.as_ref().map(|tail| match tail {
+                Tail::Keys(keys) => After::Keys(keys),
+                Tail::Icon(icon) => After::Icon(*icon),
+            }),
             flags: wiring.flags(),
             opens: self.opens,
-            tone: self.tone,
-            more: self.more,
         };
         #[cfg(feature = "harness")]
         super::wiring::BUILT.with(|b| b.borrow_mut().push((self.key.clone(), data.flags)));

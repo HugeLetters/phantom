@@ -6,12 +6,12 @@ use rune_kit::{ButtonVariant, IconButton, IconButtonVariant, Kit, Select, State}
 
 use super::chip::chip;
 use kit::style::Colors;
-use kit::{ButtonData, ButtonWiring, Emphasis, Icon, Role, Size, Ui, marked};
+use kit::{After, ButtonData, ButtonWiring, Emphasis, Icon, Role, Size, Tone, Ui, marked};
 
 /// How opaque a table row's button is while it's off.
 const DISABLED: f32 = 0.5;
 
-/// How strong a toned button's fill is, in its tone's color.
+/// How strong a warning or error button's fill is, in that color.
 const TINT: f32 = 0.18;
 
 /// How much stronger a tiny button's pill is tinted under the pointer; pressed, twice as much.
@@ -22,6 +22,15 @@ const PILL: f32 = 16.0;
 
 /// How far past a tiny button, all round, its focus ring begins.
 const AREA: f32 = 2.0;
+
+/// The color a button of this kind is drawn in, where it stands for something.
+fn stands_for(emphasis: Emphasis) -> Option<Tone> {
+    match emphasis {
+        Emphasis::Warning => Some(Tone::Warning),
+        Emphasis::Error => Some(Tone::Error),
+        _ => None,
+    }
+}
 
 /// It leaves the wiring to be attached to all of it, but for a dropdown's.
 pub fn button(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
@@ -39,7 +48,14 @@ pub fn button(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
         let muted = b.emphasis == (Emphasis::Quiet { muted: true });
         let ink = if muted && !lit { k.c.text_muted } else { k.c.text_base };
         let held = b.flags.pressed.then(|| el().pin(Some(-4.0), Some(-2.0), Some(-4.0), Some(-2.0)).radius(k.radius.sm).fill(k.c.pressed));
-        return el().children(held).child(text(b.label.to_owned()).font(k.ty.text_small).color(ink));
+        let label = text(b.label.to_owned()).font(k.ty.text_small).color(ink);
+        let held = el().children(held);
+        return match b.after {
+            Some(After::Icon(glyph)) => {
+                held.child(row().gap(ui.spacing().s2).center_y().child(label).child(ui.mark_of(glyph, k.ty.text_small, ink).key("after")))
+            }
+            _ => held.child(label),
+        };
     }
     if let Some(icon) = b.icon.filter(|_| b.label.is_empty()) {
         return icon_only(ui, b, icon);
@@ -58,45 +74,53 @@ pub fn button(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
     if b.emphasis == Emphasis::Primary && !disabled {
         inner = inner.variant(ButtonVariant::Contrast);
     }
-    if let Some(tone) = b.tone {
-        let ink = ui.tone_color(tone.into());
+    if let Some(tone) = stands_for(b.emphasis) {
+        let ink = ui.tone_color(tone);
         inner = inner.skin_with(move |skin| skin.fill(ink.alpha(TINT)).ink(ink).icon(ink));
     }
-    if b.more {
-        let (label, ui) = (b.label.to_owned(), ui.clone());
-        inner = inner.label_with(move |font, ink| {
-            let label = (!label.is_empty()).then(|| text(label).key("label").font(font).color(ink));
-            row().gap(ui.spacing().s2).center_y().children(label).child(ui.mark_of(Icon::Into, font, ink).key("more"))
-        });
+    let muted = (b.emphasis == (Emphasis::Quiet { muted: true })).then_some(k.c.text_muted);
+    if muted.is_some() {
+        inner = inner.variant(ButtonVariant::Ghost);
     }
-    if let Some(hint) = b.hint {
-        let (label, hint) = (b.label.to_owned(), hint.to_owned());
-        let muted = k.ty.text_xsmall;
-        let gap = ui.spacing().s3;
-        inner = inner.label_with(move |font, ink| {
-            rune::row()
-                .gap(gap)
-                .center_y()
-                .child(text(label).font(font).color(ink))
-                .child(text(hint).key("notice-action-hint").font(muted).color(ink.alpha(Colors::HINT_INK)))
-        });
-    }
-    if b.emphasis == (Emphasis::Quiet { muted: true }) {
-        let color = k.c.text_muted;
-        let label = b.label.to_owned();
-        inner = inner.variant(ButtonVariant::Ghost).label_with(move |font, _| text(label).font(font).color(color));
+    match b.after {
+        Some(After::Icon(glyph)) => {
+            let (label, ui) = (b.label.to_owned(), ui.clone());
+            inner = inner.label_with(move |font, ink| {
+                let ink = muted.unwrap_or(ink);
+                let label = (!label.is_empty()).then(|| text(label).key("label").font(font).color(ink));
+                row().gap(ui.spacing().s2).center_y().children(label).child(ui.mark_of(glyph, font, ink).key("after"))
+            });
+        }
+        Some(After::Keys(keys)) if muted.is_none() => {
+            let (label, keys) = (b.label.to_owned(), keys.to_owned());
+            let small = k.ty.text_xsmall;
+            let gap = ui.spacing().s3;
+            inner = inner.label_with(move |font, ink| {
+                rune::row()
+                    .gap(gap)
+                    .center_y()
+                    .child(text(label).font(font).color(ink))
+                    .child(text(keys).key("notice-action-hint").font(small).color(ink.alpha(Colors::HINT_INK)))
+            });
+        }
+        _ => {
+            if let Some(color) = muted {
+                let label = b.label.to_owned();
+                inner = inner.label_with(move |font, _| text(label).font(font).color(color));
+            }
+        }
     }
     let built = ringed(inner.build(k), k);
     if b.fill { built.w_full() } else { built }
 }
 
-/// A tiny button: its label in a pill, tinted by its tone, and › beside it, where there's more behind it. Under the
-/// pointer the pill's tint is stronger and › brighter, with no fill behind them; pressed, the tint is stronger again. A
-/// lone › only brightens. That's drawn from its flags, as the pointer may be on the words that label it, where Rune
-/// doesn't light it. The focus ring goes round its own area.
+/// A tiny button: its label in a pill, tinted by what it stands for, and the icon that stands after it beside it. Under
+/// the pointer the pill's tint is stronger and the icon (the notice's ›) brighter, with no fill behind them; pressed, the
+/// tint is stronger again. A lone icon only brightens. That's drawn from its flags, as the pointer may be on the words
+/// that label it, where Rune doesn't light it. The focus ring goes round its own area.
 fn pill(ui: &Ui, b: &ButtonData) -> El {
     let k = ui.tokens();
-    let (ink, tint) = b.tone.map_or((k.c.text_base, 0.12), |tone| (ui.tone_color(tone.into()), TINT));
+    let (ink, tint) = stands_for(b.emphasis).map_or((k.c.text_base, 0.12), |tone| (ui.tone_color(tone), TINT));
     // How much stronger the pill's tint is for what the pointer or a key is doing.
     let lit = match (b.flags.pressed, b.flags.hovered) {
         _ if b.flags.disabled => None,
@@ -114,12 +138,15 @@ fn pill(ui: &Ui, b: &ButtonData) -> El {
     });
     let area = el().key("area").pin(Some(-AREA), Some(-AREA), Some(-AREA), Some(-AREA)).radius(k.radius.sm);
     let area = area.focus_ring(2.0, 0.0, k.c.border_focus);
-    let more = b.more.then(|| {
-        let beside = ui.text(Role::Detail, "");
-        let ink = if lit.is_some() { k.c.text_base } else { beside.ink() };
-        ui.mark_of(Icon::Into, beside.font(), ink).key("more")
-    });
-    let button = row().h(PILL).gap(ui.spacing().s3).center().child(area).children(pill).children(more);
+    let after = match b.after {
+        Some(After::Icon(glyph)) => {
+            let beside = ui.text(Role::Detail, "");
+            let ink = if lit.is_some() { k.c.text_base } else { beside.ink() };
+            Some(ui.mark_of(glyph, beside.font(), ink).key("after"))
+        }
+        _ => None,
+    };
+    let button = row().h(PILL).gap(ui.spacing().s3).center().child(area).children(pill).children(after);
     let button = if b.fill { button.w_full() } else { button };
     if b.flags.disabled { button.opacity(DISABLED) } else { button }
 }

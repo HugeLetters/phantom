@@ -371,8 +371,8 @@ whatever the primary (the user, #1690): a green Delete warns of nothing.
 - **Tiny (the status bar's count of notices):** a plate: a small button's slab, its face 16 points high and leaning at rest,
   its label in the heavy slanted figures. White with black, whatever its emphasis.
   - **Hover, press and focus:** a small button's.
-- **More behind it:** › after the label, in any size.
-- **Toned:** a warning is the warning yellow with black, an error white with the deep red. Any slab may be.
+- **An icon after the label** (the notice's ›), in any size.
+- **Warning and error:** a warning is the warning yellow with black, an error white with the deep red. Any slab may be.
 
 - **Icon buttons** (☰, a row's Pause and Resume, a notice's ‹ › ×, the × on an added app icon,
   Show in Files, zoom − +), after the user's pick (desk 7e92397a):
@@ -689,7 +689,7 @@ yellow star it holds while peers can't connect, only its outline while connectin
 once the service is lost. A change takes about half a second; then it stands still.
 
 **The notice** (the user, 2026-12-28) is the mark, the words and a tiny button that has
-[more behind it](#buttons), with how many there are from two notices up, in the worst one's colors. The words are the
+[› after it](#buttons), with how many there are from two notices up, in the worst one's colors. The words are the
 button's label: pointing at them hovers it and a press on them presses it. In a small window they give way and the button
 stays whole. Its hover stays clear of the line over the bar, which falls to the right; where the notice ends at the
 window's right side, the two just meet.

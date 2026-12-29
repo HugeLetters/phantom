@@ -348,7 +348,7 @@ fn check(rt: &Runtime<Phantom>, m: &Model) {
     if let Some((_, worst)) = pill {
         assert_eq!(in_notice(rt, "label").and_then(|e| e.text_color), Some(color(worst)), "tinted by the worst of them");
     }
-    assert_eq!(in_notice(rt, "more").is_some(), newest.is_some(), "› whenever there's a notice: a click opens it");
+    assert_eq!(in_notice(rt, "after").is_some(), newest.is_some(), "› whenever there's a notice: a click opens it");
     assert_eq!(rt.find("notices-panel").is_some(), m.open.is_some(), "the popover is drawn exactly while open");
     assert_eq!(rt.find("notices-scrim").is_some(), m.open.is_some(), "with a scrim over the page");
     if m.open.is_some() {
@@ -523,7 +523,7 @@ proptest! {
     ) {
         // From the count to the end of ›.
         let button = |rt: &Runtime<Phantom>| {
-            let [label, more] = ["label", "more"].map(|key| in_notice(rt, key).unwrap_or_else(|| panic!("no {key}")).rect);
+            let [label, more] = ["label", "after"].map(|key| in_notice(rt, key).unwrap_or_else(|| panic!("no {key}")).rect);
             [label[0], label[1], more[0] + more[2] - label[0], label[3]]
         };
         // The count's width with a short line, where nothing is cut: what it must have with a long one.
@@ -1533,7 +1533,7 @@ fn a_notices_title_has_the_torrents_name_cut_in_the_middle_to_fit_the_bar() {
             let text = line.text.clone().expect("its text");
             assert!(text.starts_with(&fixed[..fixed.find('“').unwrap()]), "{text:?}");
             assert!(text.contains('…') && text.ends_with('”'), "{action:?}: the name is cut in the middle: {text:?}");
-            let (pill, open) = (in_notice(&rt, "more").expect("›").rect, line.rect);
+            let (pill, open) = (in_notice(&rt, "after").expect("›").rect, line.rect);
             assert!(open[0] + open[2] <= pill[0] + 0.5, "{action:?}: the line {open:?} fits before › {pill:?}");
             rt.pointer_move(line.rect[0] + line.rect[2] / 2.0, line.rect[1] + line.rect[3] / 2.0);
             super::wait(&mut rt, 1.0);
@@ -1664,7 +1664,7 @@ fn phantoms_button_lights_its_pill_and_arrow_under_the_pointer() {
     for ((notice, count, tint), on_words) in cases.iter().flat_map(|case| [(case, true), (case, false)]) {
         let mut rt = told(&PHANTOM, (960.0, 600.0), &vec![notice.clone(); *count]);
         let part = |rt: &Runtime<Phantom>, key: &str| in_notice(rt, key);
-        let (more, area) = (part(&rt, "more").expect("›").rect, part(&rt, "area").expect("the button's area").rect);
+        let (more, area) = (part(&rt, "after").expect("›").rect, part(&rt, "area").expect("the button's area").rect);
         let pill = part(&rt, "pill").map(|pill| pill.rect);
         if let Some(pill) = pill {
             assert!(pill[0] + pill[2] + 5.5 <= more[0], "{count}: › {more:?} is outside the pill {pill:?}");
@@ -1746,7 +1746,7 @@ fn phantom_thieves_notice_at_most_brushes_the_line_over_the_bar() {
         let mut window = Asleep::new(told(&THIEVES, (width, 320.0), &vec![long.clone(); count]), 3.0, |s| &s.screen.locals);
         let (panel, notice) = (rect(&window.rt, "status-panel"), rect(&window.rt, "notice"));
         assert!(notice[0] + notice[2] > 0.9 * width, "{notice:?} ends far to the right");
-        let [x, y, w, h] = in_notice(&window.rt, "more").expect("›").rect;
+        let [x, y, w, h] = in_notice(&window.rt, "after").expect("›").rect;
         let (x, y) = (x + w / 2.0, y + h / 2.0);
         let bar =
             |window: &mut Asleep<Phantom>| window.rt.capture_subtree_pixels("status-panel").expect("drawn on the CPU").rgba().to_vec();

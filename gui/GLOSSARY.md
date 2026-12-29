@@ -243,7 +243,7 @@ gone (a torrent removed and added again is another, as is one whose id a new tor
 again), its command already went through, or the
 service says it can't run now. A receipt has none. The bar shows the newest notice's line in its own color (a receipt
 is never amber), then
-a tiny button: the **pill**, the count of every notice in the tone of the worst severity among them (a
+a tiny button: the **pill**, the count of every notice in the kind of the worst severity among them (a
 count, not a place: no "1/7"; it shows from two notices), then ›. The words are its label: a click
 on them presses it, and pointing at them lights the button, not them. It always opens the list, at the newest, even for a lone notice; only × (or Dismiss all)
 dismisses. The list shows one notice at a time: with several, a top row (‹ 2 of 3 › and Dismiss

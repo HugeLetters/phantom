@@ -37,8 +37,8 @@ as an HTML `<label>` is. The label is then the control: it takes the pointer, pr
 and its name is what's written in it. The part the style attached is only read out. The slot draws
 from its flags as always and isn't told, so a style that lights a button by its own hover must draw
 from the flags for the words to light it; every style does for a tiny one. The status bar's notice
-is built this way and has no slot: a mark, a sentence and a tiny button (`Size::Tiny`) with a tone
-and more behind it (›). The size alone decides the shape: Phantom's is the label in a pill with ›
+is built this way and has no slot: a mark, a sentence and a tiny button (`Size::Tiny`) of the kind
+its worst notice has, with › after its label. The size alone decides the shape: Phantom's is the label in a pill with ›
 beside it, Phantom Thieves' a plate holding both. Phantom's lights up and takes the focus ring on the
 button's own area only, whether the pointer is on the button or on its words.
 
