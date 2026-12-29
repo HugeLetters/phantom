@@ -213,30 +213,12 @@ pub fn judged(files: &BTreeMap<usize, Read>) -> Judged {
     judged
 }
 
-/// The files of a torrent in `phase` that aren't its own, by index: one Deleting or Moving, as it was.
-pub fn mismatched(phase: &Phase) -> BTreeSet<usize> {
-    match phase {
-        Phase::FilesDontMatch { files, .. } => files.clone(),
-        Phase::Deleting { was } | Phase::Moving { was, .. } => mismatched(was),
-        Phase::FetchingInfo
-        | Phase::FetchFailed { .. }
-        | Phase::CheckDue { .. }
-        | Phase::Checking { .. }
-        | Phase::Ready
-        | Phase::Unchecked
-        | Phase::DestinationUnavailable { .. }
-        | Phase::Error { .. }
-        | Phase::DeleteFailed { .. }
-        | Phase::Deleted => BTreeSet::new(),
-    }
-}
-
 /// What Replace takes of a torrent in `phase`: its files that don't match, by index.
 /// Refused, naming the first, if another torrent's note names the file at one's path (`others`, by
 /// index: that torrent, and the path): the file is that one's own, and trashing it would take it
 /// from it. Then nothing moves, not even the person's own files beside it.
 pub fn over(phase: &Phase, others: &BTreeMap<usize, (proto::Named, proto::AbsolutePath)>) -> Result<BTreeSet<usize>, crate::Refusal> {
-    let theirs = mismatched(phase);
+    let theirs = phase.mismatched();
     match theirs.iter().find_map(|i| others.get(i)) {
         Some((other, path)) => Err(crate::Refusal::UsedBy { other: other.clone(), path: path.clone() }),
         None => Ok(theirs),
@@ -257,7 +239,7 @@ pub enum Takes {
 /// (by index), and whose notes name the files `noted` at their paths now. All: every file at its path
 /// is noted, and none doesn't match. Else only the noted ones.
 pub fn takes(phase: &Phase, present: &BTreeSet<usize>, noted: &BTreeSet<usize>) -> Takes {
-    if present.is_subset(noted) && mismatched(phase).is_empty() { Takes::All } else { Takes::Only(noted.clone()) }
+    if present.is_subset(noted) && phase.mismatched().is_empty() { Takes::All } else { Takes::Only(noted.clone()) }
 }
 
 /// What the grant finds of one of a torrent's files at its path, as it opens it for librqbit to write

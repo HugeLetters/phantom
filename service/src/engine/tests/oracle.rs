@@ -1134,7 +1134,7 @@ impl World {
     /// doesn't match by no other row, so this excuses nothing else; Download over them still gets it going.
     async fn read_strictly(&self) -> bool {
         let Some(id) = self.id else { return false };
-        let looked = self.engine().try_inspect(move |a| a.torrents.get(&id).map(|t| lifecycle::gate::mismatched(&t.lifecycle.phase)));
+        let looked = self.engine().try_inspect(move |a| a.torrents.get(&id).map(|t| t.lifecycle.phase.mismatched()));
         let files = looked.await.ok().flatten().unwrap_or_default();
         !files.is_empty() && files.iter().all(|f| self.whole(*f))
     }
@@ -1148,7 +1148,7 @@ impl World {
         let Some(id) = self.id else { return false };
         let looked = self.engine().try_inspect(move |a| {
             let t = a.torrents.get(&id)?;
-            let files = lifecycle::gate::mismatched(&t.lifecycle.phase);
+            let files = t.lifecycle.phase.mismatched();
             Some((files.iter().all(|f| !t.record.notes.contains_key(f)), files))
         });
         let Some((unnoted, files)) = looked.await.ok().flatten() else { return false };

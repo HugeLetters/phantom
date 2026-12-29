@@ -132,6 +132,38 @@ impl Phase {
         }
     }
 
+    /// Its files gone from disk and those there that aren't its own: of one in
+    /// [`Phase::FilesDontMatch`], or Deleting or Moving from it.
+    fn wrong_files(&self) -> Option<(&BTreeSet<usize>, &BTreeMap<usize, Gone>)> {
+        match self {
+            Phase::FilesDontMatch { files, gone, .. } => Some((files, gone)),
+            // As it was, until the trash says how it went, or the move ends.
+            Phase::Deleting { was } | Phase::Moving { was, .. } => was.wrong_files(),
+            Phase::FetchingInfo
+            | Phase::FetchFailed { .. }
+            | Phase::CheckDue { .. }
+            | Phase::Checking { .. }
+            | Phase::Ready
+            | Phase::Unchecked
+            | Phase::DestinationUnavailable { .. }
+            | Phase::Error { .. }
+            | Phase::DeleteFailed { .. }
+            | Phase::Deleted => None,
+        }
+    }
+
+    /// The files missing, by index: those of a torrent that's Missing files, a Delete or a Move of
+    /// it under way or not.
+    pub fn missing_files(&self) -> BTreeSet<usize> {
+        self.wrong_files().map(|(_, gone)| gone.keys().copied().collect()).unwrap_or_default()
+    }
+
+    /// The files at their paths that aren't the torrent's own (#374), by index, a Delete or a Move
+    /// of it under way or not.
+    pub fn mismatched(&self) -> BTreeSet<usize> {
+        self.wrong_files().map(|(files, _)| files.clone()).unwrap_or_default()
+    }
+
     /// Missing files `gone`, every file there its own.
     pub fn missing(gone: BTreeMap<usize, Gone>) -> Phase {
         Phase::FilesDontMatch { files: BTreeSet::new(), gone, resume_checks: false }

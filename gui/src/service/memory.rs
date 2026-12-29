@@ -1393,10 +1393,7 @@ impl MemoryService {
 
     /// The files of torrent `id` it has found missing, by index.
     fn missing(&self, id: TorrentId) -> BTreeSet<usize> {
-        match self.machines.get(&id).map(|m| &m.state.phase) {
-            Some(Phase::FilesDontMatch { gone, .. }) => gone.keys().copied().collect(),
-            _ => BTreeSet::new(),
-        }
+        self.machines.get(&id).map(|m| m.state.phase.missing_files()).unwrap_or_default()
     }
 
     /// The person's files of torrent `id` that don't match, each below the folder the torrent was added
@@ -1411,9 +1408,9 @@ impl MemoryService {
         files.iter().filter(|f| mismatched.contains(&f.index)).map(|f| named(&f.path)).collect()
     }
 
-    /// The files of torrent `id` that aren't its own (#374), by index, as the engine's.
+    /// The files of torrent `id` that aren't its own (#374), by index.
     fn mismatched(&self, id: TorrentId) -> BTreeSet<usize> {
-        self.machines.get(&id).map(|m| lifecycle::gate::mismatched(&m.state.phase)).unwrap_or_default()
+        self.machines.get(&id).map(|m| m.state.phase.mismatched()).unwrap_or_default()
     }
 
     /// Each of torrent `id`'s files, by index, at whose path another torrent's own file is (the pretend

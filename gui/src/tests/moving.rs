@@ -983,6 +983,20 @@ fn a_move_with_a_file_missing_goes_and_it_stays_missing_there() {
     assert_eq!((&t.status, &t.location), (&Status::MissingFiles, &Some(to("/Volumes/Big/A"))));
 }
 
+/// While it moves, its details still mark the missing file, as the service's do.
+#[test]
+fn a_move_with_a_file_missing_marks_it_missing_as_it_goes() {
+    let service = MemoryService::new().with_torrents(vec![torrent(0, "A")]).with_missing(0, &[0]).moves_take(2.0);
+    let mut rt = app(service);
+    wait(&mut rt, 0.5);
+    tap(&mut rt, "rows/0");
+    rt.update(|s, _| crate::model::moving::start(s, vec![0], to("/Films")));
+    wait(&mut rt, 0.5);
+    assert!(matches!(find_torrent(&rt, 0).status, Status::Moving { .. }), "{:?}", find_torrent(&rt, 0).status);
+    let files = &rt.state.pane.details.as_ref().expect("the pane's details").files;
+    assert!(files[0].missing, "{files:?}");
+}
+
 /// Move to… is off for an Unchecked torrent until a Check (rule 5), and says why; asked all the same,
 /// nothing moves.
 #[test]
