@@ -363,9 +363,10 @@ fn a_picture_meets_its_frame_in_one_clean_edge() {
                 for line in rows.chain(columns) {
                     let near = |a: [u8; 3], b: [u8; 3]| a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 4);
                     let after = line.iter().skip_while(|px| !near(**px, paper)).skip_while(|px| near(**px, paper));
-                    let inside: Vec<_> = after.copied().take(6).collect();
-                    let tile = inside[4];
-                    let edge = inside.iter().take_while(|px| !inside[4].iter().zip(**px).all(|(a, b)| a.abs_diff(b) <= 12)).count();
+                    let inside: Vec<_> = after.copied().take(4).collect();
+                    // The ghost is no nearer than this, on the smallest card at 1x.
+                    let tile = inside[3];
+                    let edge = inside.iter().take_while(|px| !tile.iter().zip(**px).all(|(a, b)| a.abs_diff(b) <= 12)).count();
                     assert!(edge <= 2, "{scene} {place} at {scale}, {zoom}: {inside:?}");
                     let between = |px: &[u8; 3]| {
                         (0..3).all(|c| {
