@@ -202,7 +202,7 @@ impl Model {
         ids.sort();
         let undone =
             Undoable { seq: 0, action: self.acts[a].action, torrents: ids.into_iter().map(|id| Named { id, name: name(id) }).collect() };
-        self.tell(Told::Said(display::undo::undone_line(&undone)));
+        self.tell(Told::Said(display::undo::undone_line(&undone, &[])));
     }
 
     /// ⌘Z: the newest change, an act or a setting's.

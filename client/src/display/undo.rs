@@ -88,16 +88,31 @@ pub(super) fn undo_action(action: UndoAction) -> &'static str {
     }
 }
 
+/// How many of the `count` files of a Move to Trash its undo brought back. Each item of what
+/// `stayed` is one file: it moves files one by one, unlike a Delete, whose item may be a whole
+/// folder, so a Delete's line says no number.
+fn files_back(count: usize, stayed: &[proto::InTrash]) -> usize {
+    count.saturating_sub(stayed.len())
+}
+
 /// What an undo did, as the CLI prints it: "Album is back in the list", "Album is back, with its
-/// files", "3 torrents are back".
-pub fn undone(undo: &Undoable) -> String {
+/// files", "3 torrents are back". `stayed` is what of its files didn't come back: "Album is back,
+/// but not all its files".
+pub fn undone(undo: &Undoable, stayed: &[proto::InTrash]) -> String {
     let name = undo_names(undo);
     match (undo.action, &undo.torrents[..]) {
         (UndoAction::Remove | UndoAction::Delete, [_, _, ..]) => several_undone(undo.torrents.len()),
         (UndoAction::Remove, _) => format!("{name} is back in the list"),
+        (UndoAction::Delete, _) if !stayed.is_empty() => format!("{name} is back, but not all its files"),
         (UndoAction::Delete, _) => format!("{name} is back, with its files"),
-        (UndoAction::TrashFiles { count: 1 }, _) => format!("A file of {name} is back from the Trash"),
-        (UndoAction::TrashFiles { count }, _) => format!("{count} files of {name} are back from the Trash"),
+        (UndoAction::TrashFiles { count }, _) => match (count, files_back(count, stayed)) {
+            (1, 0) => format!("A file of {name} couldn't come back from the Trash"),
+            (_, 0) => format!("{count} files of {name} couldn't come back from the Trash"),
+            (1, _) => format!("A file of {name} is back from the Trash"),
+            (_, back) if back == count => format!("{count} files of {name} are back from the Trash"),
+            (_, 1) => format!("1 of {count} files of {name} is back from the Trash"),
+            (_, back) => format!("{back} of {count} files of {name} are back from the Trash"),
+        },
         (UndoAction::Rename, _) => format!("{name} has its old name back"),
         (UndoAction::PlaceFiles { count: 1 }, _) => format!("A file of {name} is back where it was"),
         (UndoAction::PlaceFiles { count }, _) => format!("{count} files of {name} are back where they were"),
@@ -170,15 +185,23 @@ pub fn stayed_lines(stayed: &[proto::InTrash]) -> Vec<Line> {
 }
 
 /// What an undo did, as the bar's line: "Back in the list", "Back in the list, with its files", "3 torrents
-/// are back", "A file is back from the Trash". The torrents' names are the list's ([`undone_more`]).
+/// are back", "A file is back from the Trash". `stayed` is what of its files didn't come back:
+/// "2 of 3 files are back from the Trash". The torrents' names are the list's ([`undone_listing`]).
 /// The CLI prints [`undone`].
-pub fn undone_line(undo: &Undoable) -> String {
+pub fn undone_line(undo: &Undoable, stayed: &[proto::InTrash]) -> String {
     match (undo.action, &undo.torrents[..]) {
         (UndoAction::Remove | UndoAction::Delete, [_, _, ..]) => several_undone(undo.torrents.len()),
         (UndoAction::Remove, _) => "Back in the list".into(),
+        (UndoAction::Delete, _) if !stayed.is_empty() => "Back in the list, but not all its files".into(),
         (UndoAction::Delete, _) => "Back in the list, with its files".into(),
-        (UndoAction::TrashFiles { count: 1 }, _) => "A file is back from the Trash".into(),
-        (UndoAction::TrashFiles { count }, _) => format!("{count} files are back from the Trash"),
+        (UndoAction::TrashFiles { count }, _) => match (count, files_back(count, stayed)) {
+            (1, 0) => "A file couldn't come back from the Trash".into(),
+            (_, 0) => format!("{count} files couldn't come back from the Trash"),
+            (1, _) => "A file is back from the Trash".into(),
+            (_, back) if back == count => format!("{count} files are back from the Trash"),
+            (_, 1) => format!("1 of {count} files is back from the Trash"),
+            (_, back) => format!("{back} of {count} files are back from the Trash"),
+        },
         (UndoAction::Rename, _) => "Renamed back".into(),
         (UndoAction::PlaceFiles { count: 1 }, _) => "A file is back where it was".into(),
         (UndoAction::PlaceFiles { count }, _) => format!("{count} files are back where they were"),

@@ -1178,6 +1178,22 @@ fn a_path_is_a_line_of_its_own_and_a_reasons_words_hold_none() {
     }
 }
 
+/// The notice of an undo that left files in the Trash says so in its line (#1705), over the list
+/// that names them.
+#[test]
+fn an_undo_that_left_files_in_the_trash_says_so_in_its_line() {
+    let torrents = vec![proto::Named { id: 2, name: "Sintel".into() }];
+    let taken = proto::InTrash { path: proto::AbsolutePath::new("/d/Sintel/a.mkv").unwrap(), why: proto::Stayed::Taken };
+    let line = |action| {
+        let undo = proto::Undoable { seq: 1, action, torrents: torrents.clone() };
+        let undone = proto::Undone { undo, refused: Vec::new(), stayed: vec![taken.clone()] };
+        crate::model::undo_notices(&Ok(undone), &Default::default()).remove(0).short.as_str().to_owned()
+    };
+    assert_eq!(line(proto::UndoAction::Delete), "Back in the list, but not all its files");
+    assert_eq!(line(proto::UndoAction::TrashFiles { count: 1 }), "A file couldn't come back from the Trash");
+    assert_eq!(line(proto::UndoAction::TrashFiles { count: 3 }), "2 of 3 files are back from the Trash");
+}
+
 /// Rule 1: a failed magnet add shows the link's `dn=` name if it has one, else the link, on a line of its own (cut in the middle when it's long, its whole on the hover).
 #[test]
 fn a_failed_magnet_add_shows_its_name_or_the_whole_link() {

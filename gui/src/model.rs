@@ -1055,7 +1055,7 @@ pub fn undo_notices(undone: &Result<proto::Undone, client::Failure>, undos: &Und
         // What stayed in the Trash (rule 9) is listed after, a path a line; then it stays till read.
         Ok(undone) => {
             let list = display::undo::undone_listing(&undone.undo, did(&undone.undo)).then(display::undo::stayed_lines(&undone.stayed));
-            let notice = Notice::new(display::undo::undone_line(&undone.undo)).with_listing(list);
+            let notice = Notice::new(display::undo::undone_line(&undone.undo, &undone.stayed)).with_listing(list);
             vec![if undone.stayed.is_empty() { notice.brief() } else { notice }]
         }
         Err(client::Failure::Refused(proto::Refusal::NothingToUndo)) => Vec::new(),
