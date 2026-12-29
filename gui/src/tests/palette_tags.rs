@@ -131,13 +131,13 @@ fn a_thousand_torrents_are_matched_by_name_and_listed_in_part() {
         settle(&mut rt);
         MATCHED.set(0);
         let rows = tagged(&rt);
-        let cut = rt.elements().into_iter().filter(|e| e.path.contains("/cut")).find_map(|e| e.text);
+        let cut = rt.elements().into_iter().filter(|e| e.path.contains("/cut/") && !e.path.contains("/scroll/")).find_map(|e| e.text);
         (MATCHED.get(), rows.len(), rows.iter().map(|(_, c)| c.len()).sum::<usize>(), cut)
     };
     let (one, ..) = count(5, "pause mov");
     let (matched, groups, rows, cut) = count(1000, "pause mov");
     assert_eq!((matched, groups, rows), (one, 50, 50));
-    assert_eq!(cut.as_deref(), Some("50 of 250 torrents"));
+    assert_eq!(cut.as_deref(), Some("50 of 250 torrents"), "under the list, in sight wherever it's scrolled");
     let (matched, groups, rows, _) = count(1000, "mov");
     assert!(matched <= one && rows < 50 + OnTorrents::ALL.len() && groups < 10, "{matched} matched, {rows} rows, {groups} torrents");
     let (matched, _, rows, cut) = count(1000, "qwerty mov");

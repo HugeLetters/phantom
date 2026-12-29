@@ -155,7 +155,7 @@ impl Ui {
             .child(field(&bar).grow(1.0).min_w(0.0));
         let search = marked(bar.backdrop(&format!("{key}-search"), Backing::Search, true, search), Ground::Slip);
         // The list ends at a whole row, however short the window: no row is cut in half.
-        let whole = height.map(|h| self.whole_rows(&rows, h));
+        let whole = height.map(|h| self.whole_rows(&rows, if cut.is_some() { h - self.spacing.palette_row } else { h }));
         let mut list = col().key("rows").role("listbox").w_full().items_stretch();
         list = list.pl(room.rows.left).pr(room.rows.right).pt(room.rows.top).pb(room.rows.bottom);
         if let Some(label) = choices {
@@ -241,10 +241,6 @@ impl Ui {
                 .build(content);
             list = list.child(item);
         }
-        if let Some(cut) = cut {
-            let words = self.palette_small(&cut).build();
-            list = list.child(row().key("cut").h(self.spacing.palette_row).px(self.spacing.s5).center_y().child(words));
-        }
         // Where the look leaves room past a list's edges, the list reaches into it past the panel's.
         let rows = self.list_room(col().key("scroll"), 0.0);
         let rows = rows
@@ -255,7 +251,18 @@ impl Ui {
             .max_h(whole.unwrap_or(f32::MAX).min(VISIBLE_ROWS * self.spacing.palette_row + room.rows.top + room.rows.bottom))
             .scroll(rune::ScrollSpec { stick_bottom: false })
             .child(list);
-        let rows = self.leaves_scrolled(rows, &format!("{key}-panel/scroll"));
+        let at = if cut.is_some() { "cut-list/scroll" } else { "scroll" };
+        let rows = self.leaves_scrolled(rows, &format!("{key}-panel/{at}"));
+        // Under the list, not at its end, where only scrolling with the pointer would reach it.
+        let rows = match cut {
+            Some(cut) => {
+                let words = self.palette_small(&cut).build();
+                let inset = room.rows.left + self.spacing.s5;
+                let line = row().key("cut").h(self.spacing.palette_row).px(inset).center_y().child(words);
+                col().key("cut-list").w_full().shrink().min_h(0.0).child(rows).child(line)
+            }
+            None => rows,
+        };
         col().key(format!("{key}-panel")).role("dialog").label("Commands").w(width).shrink().min_h(0.0).child(search).child(rows)
     }
 
