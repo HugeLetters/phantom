@@ -354,7 +354,9 @@ Each part's share of the service's instructions on `1902fce4`: a throwaway build
 
 The probe of free space is another 7% of the busy samples with 1,000 seeding, none paused.
 
-Two fixes are open. The figures are the most each could save: the build left the work out altogether, and the real thing still does some of it.
+**A is done (#1653):** with 100 seeding on a Mac the service went from 40–41 to 25–26 million instructions/s, with 5 from 3.0–3.4 to 2.3–2.6. Wakeups stay: the poll still runs.
+
+Two fixes were open. The figures are the most each could save: the build left the work out altogether, and the real thing still does some of it.
 
 | Fix | 15, seeding / paused | 1,000, seeding / paused |
 |---|---|---|
