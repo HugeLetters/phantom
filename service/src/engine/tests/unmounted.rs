@@ -1,9 +1,13 @@
 //! A mount point nothing is mounted at, its folder an empty one of the disk above (Linux: `/mnt/nas`). The mounts
 //! are pretended (`platform::pretend`).
 
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering::SeqCst;
+
 use proto::{Action, Priority, Unavailable};
 
 use super::super::drives;
+use super::super::files::{At, Factory};
 use super::moving::move_to;
 use super::*;
 use crate::platform::{Pretend, pretend};
@@ -86,6 +90,33 @@ async fn the_empty_folder_of_a_drive_thats_out_isnt_taken_for_the_drive() {
         wait_for(&engine, new, Status::Paused).await;
         assert_eq!(files_on(&engine, whole).await, before, "as it was, the file set Off too");
     }
+    engine.stop().await;
+}
+
+/// A drive that goes within a slice of a grant, leaving its empty folder: the torrent stops with that slice, as with
+/// one found away before it (#1655). What the slice made by then stays in the folder.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_drive_that_goes_as_files_are_made_stops_the_torrent() {
+    let dir = temp();
+    let nas = Arc::new(Nas::new(dir.path().join("downloads")));
+    let armed = Arc::new(AtomicBool::new(false));
+    let (drive, is_armed) = (nas.clone(), armed.clone());
+    let hook = move |now| {
+        if now == At::Making && is_armed.swap(false, SeqCst) {
+            drive.unplug();
+        }
+    };
+    let factory = Factory::new(Arc::new(super::super::files::init_in)).with_hook(Arc::new(hook));
+    let engine = engine_factory(dir.path(), factory).await;
+    let id = add(&engine, &nas.at, multi_file_torrent(&["a.bin", "b.bin"]), true).await.unwrap().id;
+    wait_for(&engine, id, Status::Paused).await;
+    // Every file in one slice.
+    engine.inspect(|a| a.hooks.slice = Some(Duration::from_secs(60))).await;
+    armed.store(true, SeqCst);
+    engine.command(id, TorrentCommand::Resume).await.unwrap();
+    wait_for(&engine, id, Status::DestinationUnavailable { reason: nas.out() }).await;
+    settled(&engine).await;
+    assert_eq!(engine.inspect(move |a| a.torrents[&id].started).await, 0, "it never ran");
     engine.stop().await;
 }
 

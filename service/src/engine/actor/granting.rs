@@ -154,7 +154,7 @@ impl Drop for Grant {
 pub(in super::super) struct Slice {
     /// Every file was granted or refused.
     all: bool,
-    /// The destination couldn't be reached as it began, or as it refused a file: nothing is told by it.
+    /// The destination couldn't be reached as it began, or as it ended: nothing is told by it.
     away: bool,
     /// It took longer than a drive is waited for.
     late: bool,
@@ -253,8 +253,9 @@ impl Actor {
                 }
                 granting.tick.get_or_insert_with(|| crate::platform::tick(&destination));
                 let all = storage.grant(&hash, &granting, &files, &stubs, &mut so_far, slice);
-                // Its destination gone as they were granted, what's refused says nothing of its files (#890).
-                (all, !so_far.refused.is_empty() && gone())
+                // Its destination gone within it (a drive can leave an empty folder, where files are still made,
+                // #1655), no more is made there, and what's refused says nothing of its files (#890).
+                (all, gone())
             }));
             let (all, away) = went.unwrap_or_else(|_| {
                 let first = files.first().copied().unwrap_or_default();
