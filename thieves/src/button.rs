@@ -725,7 +725,7 @@ fn chips(parts: &[String], keys: Keys, k: f32) -> El {
 fn chip(i: usize, key: &str, keys: Keys, k: f32) -> El {
     let s = k * HINT;
     let t = text(key.to_owned()).font(chip_face(i, s)).color(keys.ink);
-    let turn = if i % 2 == 0 { -0.065 } else { 0.078 };
+    let turn = if i.is_multiple_of(2) { -0.065 } else { 0.078 };
     el().fill(keys.chip).px(CHIP_PAD * s).child(t).rotate(turn)
 }
 
