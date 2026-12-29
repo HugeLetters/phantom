@@ -195,7 +195,7 @@ pub fn start_checks(notes: &BTreeMap<usize, Note>, gets: &BTreeSet<usize>, paths
 }
 
 /// [`start_checks`] for a torrent added back with the pieces librqbit saved, but at a start (a Move's end,
-/// a destination back, an undo): one edited in place since it was noted ([`edited`]) doesn't make it a
+/// a destination back): one edited in place since it was noted ([`edited`]) doesn't make it a
 /// Check, as only its pieces are checked again as it's added ([`gate::as_kept_back`]).
 pub fn back_checks(notes: &BTreeMap<usize, Note>, gets: &BTreeSet<usize>, paths: &[PathBuf]) -> bool {
     compared(notes, gets, paths, gate::as_kept_back).into_iter().any(|(_, _, as_kept)| !as_kept)

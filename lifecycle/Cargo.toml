@@ -3,7 +3,7 @@ name = "lifecycle"
 version.workspace = true
 edition.workspace = true
 
-# The torrent's lifecycle and Undo, shared by the engine and the GUI's fake service.
+# A torrent's rules, shared by the engine and the GUI's fake service.
 [lints]
 workspace = true
 

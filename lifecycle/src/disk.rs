@@ -52,7 +52,7 @@ pub struct Kept {
 /// size and modified time noted, doesn't. A time not settled, or none kept (an older build's note),
 /// is a Check: wrong only toward one. Times are compared for equality, never order, so a clock set
 /// back can't make a file seem older.
-pub fn differs_at_start(noted: Noted, kept: Option<Kept>, now: &Stamp) -> bool {
+pub(crate) fn differs_at_start(noted: Noted, kept: Option<Kept>, now: &Stamp) -> bool {
     match noted {
         Noted::None | Noted::Differs => true,
         Noted::Same => kept.is_none_or(|k| k.len != now.len || k.modified.is_none() || k.modified != now.modified),
@@ -123,23 +123,23 @@ impl Found {
 
     /// A file of the torrent's full size is there, changed since it was last read: one a Resume at Files
     /// don't match checks instead of asking (rule 2).
-    pub fn changed_to_full_size(&self) -> bool {
+    pub(crate) fn changed_to_full_size(&self) -> bool {
         self.changed && self.at.is_some_and(|at| at.len == self.file.size_bytes)
+    }
+
+    /// A file a note names isn't at its path (ADR 0014: Phantom made it, or a check read it).
+    pub(crate) fn noted_gone(&self) -> bool {
+        (self.taken || self.at.is_none()) && self.noted != Noted::None
+    }
+
+    /// A file is at its path that its note doesn't name: replaced by hand since it was noted (rule 3).
+    pub(crate) fn replaced(&self) -> bool {
+        self.at.is_some() && !self.taken && self.noted == Noted::Differs
     }
 
     /// It isn't on disk as it must be (rule 3): nothing is at its path though some of it was had or
     /// Phantom noted a file there (one never had nor noted is made as the torrent starts, #374, #385),
     /// or something other than a file is. A file there is never missing, whatever its size (#903).
-    /// A file a note names isn't at its path (ADR 0014: Phantom made it, or a check read it).
-    pub fn noted_gone(&self) -> bool {
-        (self.taken || self.at.is_none()) && self.noted != Noted::None
-    }
-
-    /// A file is at its path that its note doesn't name: replaced by hand since it was noted (rule 3).
-    pub fn replaced(&self) -> bool {
-        self.at.is_some() && !self.taken && self.noted == Noted::Differs
-    }
-
     pub fn is_missing(&self) -> bool {
         self.taken || (self.at.is_none() && (self.file.progress_bytes > 0 || self.noted != Noted::None))
     }

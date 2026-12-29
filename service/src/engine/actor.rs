@@ -2400,7 +2400,7 @@ impl Actor {
             self.probe_space_now();
         }
         // librqbit is stopped as it should be: that says nothing of why the bytes kept aside can't be written.
-        let followed = if matches!(seen, Observation::Idle { .. }) && self.fails_to_write_in(id) {
+        let followed = if matches!(seen, Observation::Idle) && self.fails_to_write_in(id) {
             self.carry_out(id).await
         } else {
             self.event(id, Event::Observed(seen)).await
@@ -3561,7 +3561,7 @@ fn kind(value: &impl std::fmt::Debug) -> String {
 fn librqbit_seen(stats: &TorrentStats) -> Observation {
     match stats.state {
         TorrentStatsState::Initializing { .. } => Observation::Checking,
-        TorrentStatsState::Live | TorrentStatsState::Paused => Observation::Idle { have: stats.file_progress.clone() },
+        TorrentStatsState::Live | TorrentStatsState::Paused => Observation::Idle,
         TorrentStatsState::Error => Observation::Failed(broke(stats.error.as_deref().unwrap_or("unknown error"))),
     }
 }

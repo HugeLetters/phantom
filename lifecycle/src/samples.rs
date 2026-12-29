@@ -50,7 +50,6 @@ pub fn elsewhere() -> AbsolutePath {
     AbsolutePath::new("/y").unwrap()
 }
 
-/// The person's file a move left where it was (#374): missing at the new place, none of it had.
 /// A move at each stage.
 pub fn stages() -> Vec<Stage> {
     vec![
@@ -205,13 +204,7 @@ every!(Observation {
     Observation::InfoArrived { .. } => [Observation::InfoArrived { checking: true }, Observation::InfoArrived { checking: false }],
     Observation::FetchFailed(_) => [Observation::FetchFailed("no peers".into())],
     Observation::Checking => [Observation::Checking],
-    Observation::Idle { .. } => [
-        Observation::Idle { have: vec![] },
-        Observation::Idle { have: vec![10, 10] },
-        Observation::Idle { have: vec![0, 10] },
-        // Exactly what librqbit had of each file before it went.
-        Observation::Idle { have: vec![5, 5] },
-    ],
+    Observation::Idle => [Observation::Idle],
     Observation::Failed(_) => [
         Observation::Failed(Broke::Librqbit { detail: "disk full".into() }),
         Observation::Failed(Broke::AddAgainFailed { detail: "no space".into() }),
@@ -280,16 +273,15 @@ fn sizes() -> impl Strategy<Value = u64> {
     prop_oneof![5 => select(vec![0, 4, 5, 6, 9, 10, 11]), 1 => 0..=20u64]
 }
 
-/// Observations with sizes about the samples' files', not only the samples' few: what librqbit had
-/// of each file (`Idle`), what's on disk (`Files`: a stamp's length and which file it is), how far a
-/// copy is (#275). The variants with no numbers are the samples.
+/// Observations with sizes about the samples' files, not only the samples' few: what's on disk
+/// (`Files`: a stamp's length and which file it is), how far a copy is (#275). The variants with no
+/// numbers are the samples; `Idle`, which ends a check, comes more often.
 fn observations() -> impl Strategy<Value = Observation> {
     let stamps = (select(vec![WAS, OTHER, 0]), sizes()).prop_map(|(inode, len)| stamp(inode, len));
     let files = machine::proptest::collection::btree_map(0..=2usize, machine::proptest::option::of(stamps), 0..=3)
         .prop_map(|files| Observation::Files(disk(files)));
-    let idle = machine::proptest::collection::vec(sizes(), 0..=3).prop_map(|have| Observation::Idle { have });
     let copied = (sizes(), sizes()).prop_map(|(done, total)| Observation::Move(moving::Event::Copied { done, total }));
-    prop_oneof![3 => samples::<Observation>(), 2 => idle, 3 => files, 1 => copied]
+    prop_oneof![3 => samples::<Observation>(), 2 => Just(Observation::Idle), 3 => files, 1 => copied]
 }
 
 every!(Event {

@@ -24,8 +24,8 @@ ITEMS = {
         "pub struct Found",
         "impl Found",
         "pub enum Reading",
-        "pub enum Verdict",
-        "pub fn judge(",
+        "pub(crate) enum Verdict",
+        "pub(crate) fn judge(",
         "pub struct Opened",
         "pub enum Grant",
         "pub fn grant(",
@@ -42,7 +42,7 @@ ITEMS = {
         "pub fn may_all(",
     ],
 }
-METHODS = {"impl Found": ["pub fn reading("], "impl File": ["pub fn opened("]}
+METHODS = {"impl Found": ["pub fn reading("], "impl File": ["pub(crate) fn opened("]}
 
 
 def item(lines, start):
@@ -138,6 +138,8 @@ def spec(lines):
     for line in guarded_arms(lines):
         if re.match(r"\s*#\[derive\(", line):
             continue
+        # The proofs are one file of their own, where the crate's visibility means nothing.
+        line = re.sub(r"^(\s*)pub\(crate\) ", r"\1pub ", line)
         line = re.sub(r"^(\s*)pub fn ", r"\1pub open spec fn ", line)
         out.append(line)
     return out

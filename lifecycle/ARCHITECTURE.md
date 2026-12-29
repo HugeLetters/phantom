@@ -10,6 +10,7 @@ the top of its own file.
 flowchart TD
   lib["lib: a torrent's lifecycle<br/>Wants × Phase, decide / next / answer"]
   moving["moving: a Move's stages"]
+  ladder["moving::ladder: may it start"]
   gate["gate: whose file is it"]
   seeding["seeding: limits and rounds"]
   disk["disk: what a size check found (data)"]
@@ -18,7 +19,13 @@ flowchart TD
   lib --> disk
   lib --> moving
   lib --> seeding
+  moving --> disk
+  moving --> ladder
+  ladder --> lib
   gate --> disk
+  gate --> lib
+  disk --> gate
+  seeding --> lib
   streaming --> lib
 ```
 
