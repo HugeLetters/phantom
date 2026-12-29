@@ -1635,6 +1635,13 @@ impl World {
         }
         let _ = by(|| async { self.status().await != Some(Status::FetchingInfo) }).await;
         self.refresh().await;
+        // What the Move or Rename carried is still what the engine had, a copy on another drive too.
+        if let Some(id) = moved {
+            let left = self.left_by_move(id).await;
+            for file in (0..self.had.len()).filter(|file| !left.contains(file)) {
+                self.had[file].0 = self.had[file].0.and(inode(&self.at(file)));
+            }
+        }
         if copies {
             self.follow_copy();
         }
