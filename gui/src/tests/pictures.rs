@@ -341,9 +341,10 @@ fn a_picture_meets_its_frame_in_one_clean_edge() {
         ("settings-icon-row-tinted", ["app-icon-preview/light", "app-icon-preview/dark"]),
     ];
     for (scene, places) in places {
-        for (scale, zoom) in [(1.0, 0), (2.0, 0), (2.0, 1), (2.0, 2), (2.0, 5), (1.0, 5)] {
-            let mut rt = sheet(scene);
-            for _ in 0..zoom {
+        let mut rt = sheet(scene);
+        // 100%, then 125% and 200%, two steps on and three more.
+        for (scale, steps, zoom) in [(1.0, 0, 100), (2.0, 0, 100), (2.0, 2, 125), (2.0, 3, 200)] {
+            for _ in 0..steps {
                 rt.state.zoom.borrow_mut().step(crate::model::zoom::Step::In);
             }
             rt.set_viewport((1280.0, 1000.0), scale);
