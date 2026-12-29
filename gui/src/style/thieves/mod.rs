@@ -1,114 +1,18 @@
-//! Persona 5: Phantom Thieves ([design/persona5/SPEC.md](../../../../design/persona5/SPEC.md)),
-//! begun: its button, the first block a style builds itself ([ADR 0016]), its text field, its switch
-//! and checkbox, its Highlight (rows, items, tabs, segments), its progress bars, its
-//! texts, the poster behind its windows with their panels and plates, what floats over them, and a band tall enough for the
-//! button to swell and tilt in. It draws dark in Light and in Dark, on the kit's neutral basis, and takes
-//! nothing from its parent: its one setting is [`POWER_SAVING`]. In every build,
-//! listed in Settings under its own name while it's begun, so the work shows as it goes (tests meet it
-//! only through `style::begun`).
+//! Phantom Thieves as this app has it: the look (`thieves/`, which knows nothing of the app), with what's Phantom's own
+//! in it ([ADR 0016]): the ghost for its status mark, and the colors it gives the ghost's App icon.
 //!
-//! [ADR 0016]: ../../../../docs/adr/0016-styles-build-input-blocks.md
+//! [ADR 0016]: ../../../docs/adr/0016-styles-build-input-blocks.md
 
-mod backdrop;
-mod button;
-mod chip;
-mod column_grip;
-mod cut;
-mod divider;
-mod dropdown;
-pub mod field;
-mod float;
-pub mod fonts;
-mod highlight;
-mod icon_button;
-mod icons;
-mod lettering;
-mod notice;
-pub mod page_cut;
-pub mod palette;
-mod paper;
-mod picker;
-mod picture;
-mod progress;
-pub mod shapes;
-mod slabs;
-mod speed;
-mod stars;
-mod surface;
-mod tabs;
-mod text;
-mod toggle;
-mod two_words;
-mod warning;
+use kit::style::setting::{Resolved, Rgb, Setting, Values};
+use kit::style::{Built, Parent, Style};
 
-#[cfg(any(test, feature = "harness"))]
-pub use button::idle;
-#[cfg(any(test, feature = "harness"))]
-pub use picture::CUTS as PICTURES_CUT;
-#[cfg(any(test, feature = "harness"))]
-pub use progress::{FINISH, SHUTTER};
-#[cfg(any(test, feature = "harness"))]
-pub use shapes::{Leaned, inflate};
+use super::AppStyle;
+use super::icon::GhostColors;
+use super::theme::Appearance;
+use super::thieves_ghost as ghost;
+use super::thieves_look as look;
 
-pub use icons::warning_parts;
-
-use std::rc::Rc;
-
-use kit::style::setting::{Choice, Kind, Resolved, Setting, Show, Value, Values};
-use kit::style::{Built, CardRows, Motion, PaneMotion, Parent, PowerSaving, RowMotion, Spacing, Style};
-use kit::{Backdrop, Blocks, DrawnNotice, Ground, Grounds, Pace, Spring, Tokens};
-
-/// The room either side of a cell's content, as in the approved picture: its letters are heavier than Phantom's
-/// and need the rest.
-const CELL_PAD: f32 = 8.0;
-
-/// The details pane is slapped on: it lands a little past its place, leaning on its way; it goes without either. It
-/// comes from behind the status bar's torn top.
-const SLAP: PaneMotion = PaneMotion {
-    enter: Pace::Spring(Spring { omega: 27.0, zeta: 0.78 }),
-    leave: Pace::Spring(Spring { omega: 34.0, zeta: 1.0 }),
-    lean: 0.045,
-    under: 26.0,
-};
-
-/// A torrent's row slams in from out of sight, too far at first, and slides back out: the approved design's times.
-const SLAM: RowMotion = RowMotion { far: 900.0, out_of_sight: true, enter: 0.38, past: 1.9, leave: 0.3, room: 0.25 };
-
-/// When the stars, the bars' stripes and arrows and a button's drift stand still (#1439).
-pub const POWER_SAVING: &str = "power-saving";
-
-static SETTINGS: [Setting; 1] = [Setting::new(
-    POWER_SAVING,
-    "Power saving",
-    Kind::Choice {
-        choices: &[
-            Choice { id: "on-battery", label: "On battery" },
-            Choice { id: "always", label: "Always" },
-            Choice { id: "never", label: "Never" },
-        ],
-        default: "on-battery",
-        show: Show::Dropdown,
-    },
-)
-.with_keywords(&["battery", "low power", "motion", "animation"])];
-
-/// What [`POWER_SAVING`] says; On battery, the default, is what an unset or unknown value means.
-fn power_saving(value: Option<Value>) -> PowerSaving {
-    match value {
-        Some(Value::Choice("always")) => PowerSaving::Always,
-        Some(Value::Choice("never")) => PowerSaving::Never,
-        _ => PowerSaving::OnBattery,
-    }
-}
-
-/// Its look at its defaults, for its own tests, which have no app to hand it a parent.
-#[cfg(test)]
-fn built() -> Built {
-    fn none(_: bool) -> Built {
-        unreachable!("a whole style asked for its parent")
-    }
-    THIEVES.build(&Values::defaults(THIEVES.settings()), none)
-}
+pub use super::thieves_look::*;
 
 pub struct Thieves;
 
@@ -116,103 +20,38 @@ pub static THIEVES: Thieves = Thieves;
 
 impl Style for Thieves {
     fn id(&self) -> &'static str {
-        "phantom-thieves"
+        look::THIEVES.id()
     }
 
     fn name(&self) -> &'static str {
-        "Persona 5: Phantom Thieves"
+        look::THIEVES.name()
     }
 
     fn settings(&self) -> &'static [Setting] {
-        &SETTINGS
+        look::THIEVES.settings()
     }
 
     fn fonts(&self) -> &'static [&'static [u8]] {
-        &fonts::FILES
+        look::THIEVES.fonts()
     }
 
-    /// It's whole by itself, and builds on nothing.
-    fn build(&self, settings: &Values, _: Parent) -> Built {
-        let on = || surface::warned(Tokens::neutral(true));
-        let window = on();
-        Built {
-            tokens: window.kit,
-            colors: window.colors,
-            blocks: Blocks {
-                icons: Rc::new(icons::icon),
-                button: Rc::new(button::slab),
-                field: Rc::new(field::slab),
-                toggle: Rc::new(toggle::toggle),
-                either: Some(two_words::either()),
-                highlight: Rc::new(highlight::highlight),
-                progress_bar: Rc::new(progress::bar),
-                speed: speed::block(Rc::new(kit::speed::plain)),
-                tab_bar: Rc::new(tabs::tab_bar),
-                surface: surface::block(),
-                text: text::block(),
-                backdrop: Backdrop {
-                    draw: Rc::new(backdrop::backdrop),
-                    exit: Some(float::CLOSES),
-                    draws_tips: true,
-                    header_lines: false,
-                    cuts_scroll: true,
-                    scroll_thumb: Some(backdrop::SCROLL_THUMB),
-                },
-                divider: Rc::new(divider::divider),
-                column_grip: Rc::new(column_grip::column_grip),
-                page_cut: Some(page_cut::block()),
-                picture: Rc::new(picture::picture),
-                picker: Rc::new(picker::picker),
-                keys: Some(Rc::new(button::key_chips)),
-                notice: Some(DrawnNotice { draw: Rc::new(notice::draw), room: notice::ROOM }),
-                status_dot: kit::status::plain(),
-                warning_sign: warning::block(Rc::new(kit::warning::plain)),
-                band: Rc::new(kit::blocks::no_band),
-            },
-            grounds: Grounds {
-                panel: Some(surface::plated(on())),
-                secondary: Some(surface::tokens(on())),
-                raised: Some(float::raised(on())),
-                slip: Some(float::slip(on())),
-                // What sits on the red band reads in paper, as the design's selected rows and tabs do; in a
-                // dialog's list or the palette's, whose own text is paper, in white.
-                chosen: |list| Some(if matches!(list, Ground::Secondary | Ground::Raised) { palette::white() } else { palette::paper() }),
-            },
-            // Room for a hovered button, swollen and tilted, below the window's top and over the list's
-            // panel, and at the end of a theme's lines for Split; its field's text 12 points into its slab; and the poster
-            // showing round every panel and plate, with room for their rims.
-            spacing: Spacing {
-                toolbar: button::BAND,
-                under_toolbar: 4.0,
-                margin: 18.0,
-                list_bleed: backdrop::BLACK,
-                dialog_bleed: 12.0,
-                divider: 20.0,
-                foot: 10.0,
-                page_top: 12.0,
-                card_rows: CardRows::Gap(9.0),
-                under_head: Some(backdrop::UNDER_HEAD),
-                cell_pad: CELL_PAD,
-                row_step: highlight::ROW_STEP,
-                join_cell: button::JOIN,
-                palette_icon: 15.0,
-                palette_section: 26.0,
-                palette: float::PALETTE_ROOM,
-                menu_pad: float::MENU_PAD,
-                menu_bleed: highlight::MENU_BLEED,
-                menu_rule: float::MENU_RULE,
-                picker_apart: picture::PICKER_APART,
-                tail: float::TAIL,
-                note: float::NOTE,
-                field_text: field::TEXT,
-                field_margin: field::MARGIN,
-                ..Spacing::neutral()
-            },
-            motion: Motion::Follow,
-            power_saving: power_saving(settings.get(POWER_SAVING)),
-            pane_motion: SLAP,
-            row_motion: Some(SLAM),
-            resolved: Resolved::default(),
+    fn build(&self, settings: &Values, parent: Parent) -> Built {
+        let mut built = look::THIEVES.build(settings, parent);
+        built.blocks.status_dot = ghost::block();
+        built
+    }
+}
+
+impl AppStyle for Thieves {
+    /// In Light an off-white ghost with black eyes on a red tile, in Dark a red ghost with off-white
+    /// eyes on a black one.
+    fn icon_ghost(&self, _: &Resolved, half: Appearance) -> Option<GhostColors> {
+        use look::palette::{black, paper, red};
+        let [tile, ghost, eyes] = match half {
+            Appearance::Light => [red(), paper(), black()],
+            Appearance::Dark => [black(), red(), paper()],
         }
+        .map(Rgb::of);
+        Some(GhostColors { tile, ghost, eyes })
     }
 }
