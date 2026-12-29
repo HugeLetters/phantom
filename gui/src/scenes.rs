@@ -1694,6 +1694,13 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
         split_open(s, theme::Appearance::Light);
         in_thieves(&s.looks);
     }),
+    // The ghost in the style's own colors in Light, and on an orange past sRGB in Dark.
+    ("thieves-settings-customize-tinted", |s| {
+        settings_scene(s, Tab::Appearance, demo_settings(false));
+        in_thieves(&s.looks);
+        tint(s, &[(theme::Appearance::Light, Tint::Follow), (theme::Appearance::Dark, Tint::Color(P3_TILE))]);
+        model::settings::customize::open(s);
+    }),
     ("thieves-settings-icons", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
         s.app_icon.choice = s.app_icon.manifest.as_ref().and_then(|m| m.pairs().get(1)).map(|p| p.icons());
