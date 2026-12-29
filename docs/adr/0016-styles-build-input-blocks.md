@@ -290,7 +290,7 @@ at once, while Phantom still lays them out.
 | row | ground | the torrent list, the Files list |
 | row | float | the folder browser, the App icon list |
 | item | float | the command palette, a menu's rows (so a dropdown's list too) |
-| tab | ground | the details pane's Files and Info, Settings' pages in a style that draws its tab bar |
+| tab | ground | the details pane's Files and Info, Settings' pages in a style that draws them itself |
 | segment | ground | Settings' segmented choices (the selection an indicator sliding between them) |
 | segment | float | Hex's color space in the color popup |
 
@@ -307,7 +307,7 @@ no frame of the view; then the light never sets `selected`.
   may move the content right by as much with nothing leaving the list. It's 0 where the content reaches the end, as on
   a dialog. How many rows the list selects says nothing of it.
 
-Settings' tabs are the tab bar's ([below](#the-tab-bar)).
+Settings' tabs are the segments slot's ([below](#segments)).
 
 - `vacant` is the place in a grid for one more, which adds it ("+ Add image…"). `lit_by_focus` is a row whose light
   follows the keyboard focus, which the pointer moves (a menu's).
@@ -340,35 +340,52 @@ the sliver for tabs, `4db16bef`, and for tabs and segments both, `2f6e5a27`).
 a `ui` whose every text and icon ink is it ([grounds](../../design/ui-kit.md#grounds-what-a-part-sits-on)). Phantom
 sets none, so its rows keep their inks on its blue; Phantom Thieves sets paper on its red band.
 
-## The tab bar
+## Segments
 
-A tab bar is the kit's Segments part in its tabs use (the user's design, `131fadb7`): headless in
-Phantom, drawn whole by a style's `tab_bar` slot, so a style can move what's between the tabs (a
-slab sliding from one to the next), which a Highlight per tab can't. Phantom Thieves tried that
-slide and went back to a wipe per tab (the user, `fc196a2b`); the slot stays, for the keys and for
-the next style that moves something between the tabs.
+Segments are the kit part for several in a row, one of them chosen: tabs, or a choice of a value (the user's design,
+`131fadb7`; one slot for both, #1552). It's headless: a screen gives `ui.segments(key, label, words, selected)`,
+with `.tabs()` for tabs, and what a pick does; the look's `segments` slot draws it whole, so a style can move what's
+between the segments (a slab sliding from one to the next), which a Highlight each can't. Phantom Thieves tried that
+slide on its tabs and went back to a wipe per tab (the user, `fc196a2b`).
 
-**What the slot gets.** `Fn(&Ui, &TabsData, lead: Option<El>, &TabsWiring) -> El`: the bar's key and
-name, the tabs (each its key and label), the one shown, and `lead`, what the screen puts in the bar before the tabs (the details pane's
-one-line header), drawn as is.
+**What the slot gets** ([`SegmentsSlot`](../../kit/src/segments.rs)):
 
-**The wiring** (`TabsWiring`) carries the behaviour, Phantom's in every style: `tab(i, el)` puts tab
-`i`'s key, role, name, whether it's shown and its focus on what the style draws for it (Tab reaches
-the tab shown; the arrows pick the tab beside it, wrapping); `pick(i)` is the press that picks it,
-for the element that takes the click (a Highlight's select, so a tab still hovers as a Highlight
-does); `bar(row)` makes the row holding them the tab list; `focused()` is the tab with the keyboard
-focus, for the style's focus mark (Phantom Thieves: a cyan sliver along the tab's foot). A style that draws the bar as rune-kit's
-`SegmentedControl` hands it the picks (`segmented`) and puts it in place (`hand_over`), as Phantom's
-does for Settings; the control keeps its own keys.
+- `draw`, `Fn(&Ui, &SegmentsData, lead: Option<El>, &SegmentsWiring) -> El`: the control's key and name, its
+  segments (each its key and words), the one chosen, whether they're `tabs`, and `lead`, what the screen puts in the
+  row before them (the details pane's one-line header), drawn as is. Where it lies is the `ui`'s ground.
+- `width`, `Fn(&Ui, words) -> f32`: how wide a choice of these words is, so a row knows when it no longer fits and
+  is a dropdown. The kit can't measure what's drawn: Rune's measure knows no equal columns.
 
-**Phantom's own slot** goes by the ground, as Phantom Thieves' does. Straight on the window (Settings' pages) it's rune-kit's
-`SegmentedControl`, on a panel (the details pane) labels over an accent line, each a Highlight's tab. Its
-stills don't change; the pane's tabs gain the keys.
+**The wiring** (`SegmentsWiring`) carries the behaviour, Phantom's in every style: `segment(i, el)` puts segment
+`i`'s key, role (`tab`, or `radio`), name, whether it's chosen and its focus on what the style draws for it (Tab
+reaches the chosen one; the arrows pick the one beside it, wrapping); `ordered(i, el)` puts the chosen one first in
+the Tab order where the screen asks; `pick(i)` is the press that picks it, for the element that takes the click (a
+Highlight's select, so a segment still hovers as a Highlight does); `group(row)` makes the row holding them the tab
+list or the radio group; `focused()` is the tab with the keyboard focus, for the style's focus mark (Phantom Thieves:
+a cyan sliver along the tab's foot); a choice's segments are Highlights, which hear it themselves. A style that draws
+the row as rune-kit's `SegmentedControl` hands it the picks (`segmented`) and puts it in place (`hand_over`); the
+control keeps its own keys.
 
-**Who uses it:** Settings' pages and the details pane's Files and Info. The Tone choice and the Hex
-switch are segmented choices, not tabs: a radio group whose pick is a value, each segment a
-Highlight's segment, the pick an indicator sliding between them. They fit the same part (Segments,
-in its choice use) but not this slot. A choice of exactly two has one of its own ([below](#a-choice-of-two)).
+**A choice of two as one control** (`one(draw)`): a style that draws both values as one, as Phantom Thieves does with
+its switch (the user's decision, desk `a8162383`; [`two_words.rs`](../../thieves/src/two_words.rs)), gets a wiring
+for the whole:
+
+- **It stays a choice.** It puts two radios in a named group, unseen under what the slot draws: a screen reader hears
+  two named options, Tab reaches the one chosen and the arrows pick the other, as in every segmented choice.
+- **The pointer and Space take it as one control,** as they do a switch: a press anywhere on it, or of Space, picks the
+  other value, and the focus goes there with it. The flags are the whole control's, so the focus moving between its
+  options changes nothing the slot draws.
+
+**The kit's neutral drawing** of a choice (`kit::segments::choice`, and `choice_width`) is one framed row of equal
+columns, each a Highlight's segment, the selection an indicator sliding between them. A slot calls it: Phantom's for
+every choice, Phantom Thieves' for three or more, where its Highlight lights it.
+
+**The two looks.** Phantom: a choice is the neutral drawing; tabs straight on the window (Settings' pages) are rune-kit's
+`SegmentedControl`, and on a panel (the details pane) labels over an accent line, each a Highlight's tab. Phantom
+Thieves: tabs are Highlights, on plates on the window; a choice of two is its switch.
+
+**Who uses it:** Settings' pages and its choices, and the details pane's Files and Info. The hex's sRGB and P3 switch
+is still the kit's own drawing, through the [`either` slot](#the-hexs-switch).
 
 **Drawings that keep moving.** A highlight's look may change with time, not only with its state
 (Phantom Thieves' sliver whose corners never rest). A drawing that never rests is drawn as it's
@@ -406,29 +423,17 @@ that steps is an element of its own, its place, with the content between two spa
 The price: three more elements for each row, and the tables tell each row's place in the list themselves,
 as the list would number the outer element.
 
-### A choice of two
+### The hex's switch
 
 `Fn(&Ui, &EitherData, &EitherWiring) -> El`, and how wide it is with given words
-([`EitherSlot`](../../kit/src/either.rs)). It's for a style that draws both values as one control:
-Phantom Thieves draws them as its switch, by the user's decision (desk `a8162383`), the two
-being one part with their own words ([`two_words.rs`](../../thieves/src/two_words.rs)).
-
-- **The slot is optional.** With none along the chain, the choice is the segments above. Phantom fills
-  none, so its own look has one path for two values and for five.
-- **It stays a choice.** The wiring puts two radios in a named group, unseen under what the slot draws:
-  a screen reader hears two named options, Tab reaches the one chosen and the arrows pick the other,
-  as in every segmented choice.
-- **The pointer and Space take it as one control,** as they do a switch: a press anywhere on it, or of
-  Space, picks the other value, and the focus goes there with it. The flags are the whole control's,
-  so the focus moving between its options changes nothing the slot draws.
-- **The width is the slot's,** so a theme's editor still knows when a choice no longer fits its row and
-  is a dropdown instead.
+([`EitherSlot`](../../kit/src/either.rs)): the color popup's sRGB and P3, for a style that draws both as one control,
+with the behaviour of `one(draw)` above. With none, it's the kit's segments.
 
 ## The Surface
 
 The Surface is the kit part ([design/ui-kit.md](../../design/ui-kit.md) §2, part 2) that something
 drawn over the window sits in: the frame, not what's in it. The user's choice (`c829966e`, 1 A): the
-style gets the pieces and places them, as a tab bar's does, since a style that only drew behind a
+style gets the pieces and places them, as the segments' does, since a style that only drew behind a
 finished dialog couldn't move its title.
 
 **What the slot gets.** Three things, each a function of the look:
@@ -487,7 +492,7 @@ and draws behind and around it. It takes no wiring.
   what they left in the window's local state: Phantom Thieves' stars aren't drawn where a pane covers them.
 - The status bar's backdrop reaches the window's sides and foot, its content's margins in it, and what's in it
   is built for `Ground::Panel`.
-- Settings' tabs are straight on the window and have no backdrop. A style draws its tabs in the `tab_bar` slot:
+- Settings' tabs are straight on the window and have no backdrop. A style draws its tabs in the `segments` slot:
   one that gives them plates there does it by the ground, `Main`, not by the screen. A strip of their own was rejected (the user, 2026-12-25): Phantom's window isn't split
   into a header and a body.
 

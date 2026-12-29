@@ -1,4 +1,7 @@
-//! The Phantom Thieves' tab bar (the tabs' design on the desk): each tab a Highlight's tab shape
+//! The Phantom Thieves' segments. A choice of two is its switch ([`super::two_words`]); any other is the
+//! kit's neutral drawing, lit by its Highlight.
+//!
+//! Tabs (the tabs' design on the desk): each tab a Highlight's tab shape
 //! ([`super::highlight`]): the tab picked wipes its red slab in from the left as the one left wipes
 //! its own out (the user, `fc196a2b`: the wipe over round 3's one sliding slab), the label on it in
 //! white; a zigzag under a tab not picked on hover; the keyboard focus a thin cyan sliver along the
@@ -9,13 +12,16 @@
 //! no line between them, in one off-white edge round them all (the user, desk `18ee82a3`), and the red, the
 //! zigzag and the sliver keep inside a tab's own plate.
 
+use std::rc::Rc;
+
 use rune::{El, Shape as Drawing, row};
 
 use super::backdrop::under;
 use super::palette::Palette;
 use super::shapes::{inflate, moved, noise};
+use super::two_words;
 
-use kit::{Ground, Role, Shape, TabsData, TabsWiring, Ui};
+use kit::{Ground, Role, SegmentsData, SegmentsSlot, SegmentsWiring, Shape, Ui};
 
 /// How tall a plate is.
 const PLATE: f32 = 28.0;
@@ -24,40 +30,59 @@ const PLATE_PAD: f32 = 13.5;
 /// The edge round the plates: how far its off-white, and the black round that, reach.
 const RIM: [f32; 2] = [2.2, 4.6];
 
-/// The tab bar's slot ([`kit::blocks::TabBar`]).
-pub fn tab_bar(pal: Palette, ui: &Ui, t: &TabsData, lead: Option<El>, wiring: &TabsWiring) -> El {
+/// The slot of segments ([`kit::blocks::Blocks::segments`]).
+pub fn slot(pal: Palette) -> SegmentsSlot {
+    let width = |ui: &Ui, words: &[&str]| match *words {
+        [first, second] => two_words::width([first, second]),
+        _ => kit::segments::choice_width(ui, words),
+    };
+    let draw = move |ui: &Ui, s: &SegmentsData, lead: Option<El>, wiring: &SegmentsWiring| segments(pal, ui, s, lead, wiring);
+    SegmentsSlot { draw: Rc::new(draw), width: Rc::new(width) }
+}
+
+fn segments(pal: Palette, ui: &Ui, s: &SegmentsData, lead: Option<El>, wiring: &SegmentsWiring) -> El {
+    if s.tabs {
+        return tab_bar(pal, ui, s, lead, wiring);
+    }
+    match wiring.one(|one| two_words::choice(pal, ui, s, one)) {
+        Some(switch) => row().h(ui.spacing().row).center_y().child(switch),
+        None => kit::segments::choice(ui, s, wiring),
+    }
+}
+
+fn tab_bar(pal: Palette, ui: &Ui, t: &SegmentsData, lead: Option<El>, wiring: &SegmentsWiring) -> El {
     if ui.ground() == Ground::Main {
         return plates(pal, ui, t, lead, wiring);
     }
-    let tabs = (0..t.tabs.len()).map(|i| {
-        let label = ui.on(if i == t.selected { Ground::Chosen } else { Ground::Panel }).text(Role::Text, &t.tabs[i].label).build();
+    let tabs = (0..t.segments.len()).map(|i| {
+        let label = ui.on(if i == t.selected { Ground::Chosen } else { Ground::Panel }).text(Role::Text, &t.segments[i].label).build();
         tab(ui, t, wiring, i, label)
     });
     let bar = row().px(ui.spacing().s5).gap(ui.spacing().tabs_gap - 2.0 * super::highlight::TAB_REACH);
-    wiring.bar(bar.children(lead).children(tabs))
+    wiring.group(bar.children(lead).children(tabs).key(t.key.to_owned()))
 }
 
 /// Tab `i`, a Highlight round its `label`.
-fn tab(ui: &Ui, t: &TabsData, wiring: &TabsWiring, i: usize, label: El) -> El {
+fn tab(ui: &Ui, t: &SegmentsData, wiring: &SegmentsWiring, i: usize, label: El) -> El {
     // The wiring's focus, a frame late, for the highlight's focus mark.
     let lit = ui
-        .highlight(t.tabs[i].key.clone(), Shape::Tab)
+        .highlight(t.segments[i].key.clone(), Shape::Tab)
         .index(i)
         .selected(i == t.selected)
         .cursor(wiring.focused() == Some(i))
         .on_select(wiring.pick(i))
         .build(|_| label)
         .no_focus_ring();
-    wiring.tab(i, lit)
+    wiring.segment(i, lit)
 }
 
 /// The tabs on the window, each on its plate.
-fn plates(pal: Palette, ui: &Ui, t: &TabsData, lead: Option<El>, wiring: &TabsWiring) -> El {
+fn plates(pal: Palette, ui: &Ui, t: &SegmentsData, lead: Option<El>, wiring: &SegmentsWiring) -> El {
     let mut widths = Vec::new();
-    let tabs: Vec<El> = (0..t.tabs.len())
+    let tabs: Vec<El> = (0..t.segments.len())
         .map(|i| {
             let ui = ui.on(if i == t.selected { Ground::Chosen } else { Ground::Panel });
-            let label = ui.text(Role::Text, &t.tabs[i].label);
+            let label = ui.text(Role::Text, &t.segments[i].label);
             let w = (label.width() + 2.0 * PLATE_PAD).ceil();
             widths.push(w);
             (w, label.build())
@@ -67,7 +92,7 @@ fn plates(pal: Palette, ui: &Ui, t: &TabsData, lead: Option<El>, wiring: &TabsWi
         .collect();
     let whole = widths.iter().sum();
     let bar = row().h(PLATE).items_start().child(under(group(pal, &widths), whole, PLATE)).children(tabs);
-    row().center().children(lead).child(wiring.bar(bar))
+    row().center().children(lead).child(wiring.group(bar.key(t.key.to_owned())))
 }
 
 /// How far tab `i` and its plate step up or down from the bar's line.

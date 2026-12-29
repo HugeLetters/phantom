@@ -37,8 +37,8 @@
 use rune::{El, Live, Shape as Drawing, canvas_with, el};
 
 use super::palette::Palette;
+use super::segments::plate;
 use super::shapes::{Zigzag, activation_seed, blade, clip_convex, key_seed, living, moved, noise, tilt};
-use super::tabs::plate;
 use kit::{Glide, Ground, HighlightData, HighlightWiring, Moves, Shape, Spring, Ui};
 
 /// The spec's springs: hover, selecting with an overshoot (the slam), deselecting quickly.
@@ -136,7 +136,7 @@ struct Cut {
     /// How far in from the box's left edge the hover's zigzag starts: its round end keeps off the list's edge where the
     /// box reaches nearly to it.
     wave: f32,
-    /// Which tab it is, where tabs lie on plates of their own ([`super::tabs`]): it keeps inside its plate.
+    /// Which tab it is, where tabs lie on plates of their own ([`super::segments`]): it keeps inside its plate.
     plate: Option<usize>,
 }
 

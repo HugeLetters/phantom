@@ -96,9 +96,11 @@ pub fn view(s: &SettingsWindow, cx: &mut Cx<SettingsWindow>) -> El {
     let key = if sheet.service.is_some() || sheet.refused(Row::All).is_some() { "settings" } else { "settings-reading" };
     let labels = Tab::ALL.map(Tab::label);
     let selected = Tab::ALL.iter().position(|t| *t == sheet.tab).unwrap_or(0);
-    let tabs =
-        labels.iter().enumerate().map(|(i, l)| crate::ui::Tab { key: format!("settings-tabs-{i}"), label: (*l).to_owned() }).collect();
-    let tabs = ui.tab_bar("settings-tabs", "Settings", tabs, selected, None, |s: &mut SettingsWindow, i| show_tab(s, Tab::ALL[i]));
+    let tabs = ui
+        .segments("settings-tabs", "Settings", &labels, selected)
+        .tabs()
+        .keys((0..labels.len()).map(|i| format!("settings-tabs-{i}")))
+        .on_pick(|s: &mut SettingsWindow, i| show_tab(s, Tab::ALL[i]));
     // Rune dismisses a modal on Escape before the app sees the key, so the revert is tried here.
     // How wide the default folder's line is, as laid out last: its path, or why it can't be reached, is cut to it.
     let line = |key: &str| cx.layout_with(&format!("{key}-line"), floor_width).map(|w| w as f32);
@@ -762,9 +764,10 @@ fn style_control(
             let labels: Vec<&str> = choices.iter().map(|c| c.label).collect();
             let selected = choices.iter().position(|c| c.id == id).unwrap_or(0);
             if *show == Show::Segments && segments {
-                return ui.choice(control_key, setting.label, &labels, selected, focus, move |s: &mut SettingsWindow, i| {
-                    set_style(s, side, key, Value::Choice(choices[i].id))
-                });
+                return ui
+                    .segments(&control_key, setting.label, &labels, selected)
+                    .first_focus(focus)
+                    .on_pick(move |s: &mut SettingsWindow, i| set_style(s, side, key, Value::Choice(choices[i].id)));
             }
             ui.dropdown(
                 control_key,

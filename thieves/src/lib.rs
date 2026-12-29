@@ -30,12 +30,12 @@ mod paper;
 mod picker;
 mod picture;
 mod progress;
+mod segments;
 pub mod shapes;
 mod slabs;
 mod speed;
 mod stars;
 mod surface;
-mod tabs;
 mod text;
 mod toggle;
 mod two_words;
@@ -150,7 +150,7 @@ impl Style for Thieves {
                 highlight: Rc::new(move |ui, h, content, wiring| highlight::highlight(pal, ui, h, content, wiring)),
                 progress_bar: Rc::new(move |ui, d| progress::bar(pal, ui, d)),
                 speed: speed::block(pal, Rc::new(kit::speed::plain)),
-                tab_bar: Rc::new(move |ui, t, lead, wiring| tabs::tab_bar(pal, ui, t, lead, wiring)),
+                segments: segments::slot(pal),
                 surface: surface::block(pal),
                 text: text::block(pal),
                 backdrop: Backdrop {
