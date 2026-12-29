@@ -231,8 +231,8 @@ Finder** (the torrent list kept aside, a part not saved, files a refused Delete'
 place); a failed Open of a file that isn't there has **Show folder** while its folder is. A
 warning or error offers what the person would do next, when Phantom can do it: at most three buttons,
 the likeliest first, named by what happens, in sentence case. **Try again** (a failed add, Move,
-Delete, Pause or Resume, an undo the connection failed, a setting the service couldn't change) runs the same command as before, on the failed torrents only, so every
-safety rule, refusal and clash dialog applies again; an add goes again into the folder
+Delete, Pause or Resume, an undo the connection failed, a setting the service couldn't change or undo) runs the same command as before, on the failed torrents only, so every
+safety rule, refusal and clash dialog applies again (a setting's undo offers it only while its change is the newest of the service's, which is the one an undo takes); an add goes again into the folder
 chosen for it; pressing it takes its notice away, so it runs once, and the focus rests in the list, on no
 other notice's button. A Delete the drive's missing Trash refused also has **Remove** (the torrent leaves, its files stay). A failed Move also has **Move to…** (the torrents left), and a failed Rename **Rename…**: these two
 keep their notice, with its buttons, until the Move or Rename is sent (cancelling the folder picker, the

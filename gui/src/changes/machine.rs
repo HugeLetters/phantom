@@ -18,7 +18,10 @@
 //! action's undo the app asks of the service (`Undo`), which, likewise, undoes the top of its stack
 //! and says which entry it took, undone or refused: so the actions go back in the order of the
 //! stack. A refused one is gone (ADR 0008); an answer that names none (nothing to undo, the
-//! connection lost) leaves the entry to be taken again. The stack is taken from the newest snapshot
+//! connection lost) leaves the entry to be taken again. A setting's undo that failed for another
+//! reason than nothing to undo (and than a restart that failed once the change was saved) is still
+//! the service's to undo, and ⌘Z can take it again; its notice's Try again takes it while it's the
+//! newest change of a service setting, as the service undoes no other. The stack is taken from the newest snapshot
 //! only, by its `(epoch, version)`, and outlasts the service restarting. Of another client's
 //! settings change and torrent action that one snapshot lists first, the settings change counts as
 //! the older: the snapshot doesn't say which came first.
@@ -38,10 +41,12 @@
 //! | AppUndone | gone | | |
 //! | Answered (its SetSetting) | | listed, in place, when it made one the service may still have; else gone, its press, if taken, on the newest not taken | |
 //! | Undid { asked, took, by } | | `by` it: gone, its press, if taken, on the newest not taken | `took` gone, never added back; `asked`, if it isn't `took`, untaken: ⌘Z can take it again |
-//! | Refused { asked } | | | gone, never added back |
+//! | Refused { asked } (it can never be done) | | | gone, never added back |
+//! | Failed { asked } | | | untaken: ⌘Z can take it again |
 //! | Listed { at, changes }, newer | | listed when `by` it | gone unless listed; another client's added, newest |
 //! | Listed, not newer | | | |
 //!
+//! | PressSetting { seq } (its notice's Try again) | | | taken, if the newest service setting change and not taken; else nothing |
 //! | PressApp { id } (⌘Z in a theme's editor, or the App icon's sheet) | taken, if not yet; else nothing | | |
 //! | Fold { ids, into } (the sheet closed) | `ids` gone; `into`, if any, added newest | | |
 //!
@@ -230,6 +235,13 @@ impl State {
         self.list.iter().rev().find(|c| c.press() == Press::No)
     }
 
+    /// Whether the service setting's change `seq` can be tried again: it's the newest of them, and
+    /// not taken. The service undoes its newest, so behind a newer one it can't be.
+    pub fn can_press_setting(&self, seq: u64) -> bool {
+        let newest = self.list.iter().rev().find(|c| matches!(c, Change::Sent { .. } | Change::Listed { .. }));
+        matches!(newest, Some(Change::Listed { seq: s, press: Press::No, .. }) if *s == seq)
+    }
+
     /// Whether the torrent action with entry `seq` is listed and not taken: its Undo can be pressed.
     pub fn can_press_action(&self, seq: u64) -> bool {
         self.list.iter().any(|c| matches!(c, Change::Action { seq: s, press: Press::No } if *s == seq))
@@ -255,6 +267,8 @@ pub enum Command {
     Press,
     /// The service was asked to undo, for the change `seq`.
     Asked { seq: u64 },
+    /// The Try again in the notice of a failed undo of the service setting's change `seq`.
+    PressSetting { seq: u64 },
     /// The app sent a torrent action as `id`, on `torrents`, the newest entry it knew being `after`.
     Acted { id: u64, after: u64, torrents: Vec<u64> },
     /// The Undo in the notice of the torrent action `seq`.
@@ -277,8 +291,11 @@ pub enum Observed {
     Answered { by: u64, seq: Option<u64>, at: u64 },
     /// The service undid `took`, asked for `asked`; `by` the app's id for it, if the app sent it.
     Undid { asked: u64, took: u64, by: Option<u64> },
-    /// The service refused the undo asked for `asked` (or had nothing to undo).
+    /// The undo asked for `asked` can never be done: the service had nothing to undo, or lost the
+    /// change as it failed.
     Refused { asked: u64 },
+    /// The undo asked for `asked` wasn't done, and the service still has the change.
+    Failed { asked: u64 },
     /// The service's changes, as settings it sent at `at` list them, oldest first.
     Listed { at: u64, changes: Vec<SettingChange> },
     /// The service's undo stack, as the snapshot `at` (its epoch and version) lists it, oldest
@@ -321,6 +338,12 @@ pub fn decide(state: &State, event: &Event) -> Result<State, Nothing> {
             next.list[at] = next.list[at].with(Press::Taken);
         }
         C(Command::Asked { seq }) => next.set(*seq, Press::Taken, Press::Asked),
+        C(Command::PressSetting { seq }) => {
+            if !state.can_press_setting(*seq) {
+                return Err(Nothing);
+            }
+            next.set(*seq, Press::No, Press::Taken);
+        }
         C(Command::Acted { id, after, torrents }) => {
             next.push(Change::Pending { id: *id, after: *after, torrents: torrents.clone(), press: Press::No })
         }
@@ -385,6 +408,7 @@ pub fn decide(state: &State, event: &Event) -> Result<State, Nothing> {
             next.list.retain(|c| c.seq() != Some(*asked));
             next.left.push(*asked);
         }
+        O(Observed::Failed { asked }) => next.set(*asked, Press::Asked, Press::No),
         O(Observed::Listed { at, .. }) if *at <= state.at => {}
         O(Observed::Listed { at, changes }) => {
             (next.at, next.listing) = (*at, *at);

@@ -71,6 +71,15 @@ pub fn undo(seq: u64) -> NoticeAction {
         .shown_while(move |s| s.changes.state.can_press_action(seq))
 }
 
+/// Try again for a setting's undo that failed: the same change, undone as ⌘Z undoes it. Offered
+/// while it's the newest change of a service setting and untaken: behind a newer one, the service's
+/// undo would take that one.
+pub fn setting_undo(seq: u64) -> NoticeAction {
+    NoticeAction::new(client::display::app::try_again(), move |s: &mut Phantom| crate::changes::press_setting(s, seq))
+        .once()
+        .shown_while(move |s| s.changes.state.can_press_setting(seq))
+}
+
 /// Try again for a setting the service couldn't change: the same setting sent again, as a change
 /// by hand is. Not offered once the service holds that value.
 pub fn setting(setting: proto::Setting) -> NoticeAction {

@@ -1502,6 +1502,18 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         model::remove_selected(s, false);
     }),
     ("notice-undo-failed-before", |s| undo_failed_notice(s, false)),
+    // A setting's undo the connection failed (#1710): the change sent, ⌘Z, and the answer lost.
+    ("notice-setting-undo-failed", |s| {
+        listed(s, demo_service().losing_setting_undos(1));
+        model::send_setting(s, proto::Setting::KeepAwake(Some(true)), |_| {});
+        crate::changes::press(s);
+    }),
+    ("notice-setting-undo-failed-thieves", |s| {
+        listed(s, demo_service().losing_setting_undos(1));
+        in_thieves(&s.looks);
+        model::send_setting(s, proto::Setting::KeepAwake(Some(true)), |_| {});
+        crate::changes::press(s);
+    }),
     // A failed Open of a file of torrent 1: Show folder, then Check.
     ("notice-open-check", |s| {
         struct NotThere;

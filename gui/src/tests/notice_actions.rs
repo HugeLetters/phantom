@@ -10,7 +10,7 @@ use super::{REVEAL, app, settle, tap, torrent, wait};
 use crate::bar::machine::NoticeId;
 use crate::model::{AddFailure, Asked, FailedAdds, Phantom, retry};
 use crate::notice::Notice;
-use crate::service::{AddRequest, MemoryService};
+use crate::service::{AddRequest, DiskChange, MemoryService};
 
 const MAGNET: &str = "magnet:?xt=urn:btih:00000000000000000000000000000000000000aa&dn=Big+Buck+Bunny";
 
@@ -857,4 +857,174 @@ fn phantom_thieves_slab_under_a_pointer_stays_off_the_words_beside_it() {
         elements.iter().find(|e| !e.exiting && e.path.contains("/notice-older/") && (23.0..27.0).contains(&e.rect[2])).expect("the slab");
     // Its rim is 1.5 points out from the face.
     assert!(face.rect[0] - 1.5 >= px + pw, "the slab at {:?} covers the place, which ends at {}", face.rect, px + pw);
+}
+
+// A setting's undo that fails for an outside reason (#1710). Its change stays the service's: here
+// Keep awake, turned on, and the speed limit beside it for a change that must not be touched.
+
+/// A service setting's change, as the service lists it: its `seq`.
+fn listed_seq(change: &crate::changes::machine::Change) -> Option<u64> {
+    match change {
+        crate::changes::machine::Change::Listed { seq, .. } => Some(*seq),
+        _ => None,
+    }
+}
+
+fn awake(rt: &Runtime<Phantom>) -> bool {
+    rt.state.service_settings.as_ref().expect("settings").keep_awake
+}
+
+fn upnp(rt: &Runtime<Phantom>) -> bool {
+    rt.state.service_settings.as_ref().expect("settings").upnp
+}
+
+/// Frames until the fake has answered everything asked, and what it streams of it has arrived.
+fn quiet(rt: &mut Runtime<Phantom>) {
+    for _ in 0..4 {
+        settle(rt);
+    }
+}
+
+fn set(rt: &mut Runtime<Phantom>, setting: proto::Setting) {
+    rt.update(move |s, _| crate::model::send_setting(s, setting.clone(), |_| {}));
+    quiet(rt);
+}
+
+fn undo(rt: &mut Runtime<Phantom>) {
+    rt.update(|s, _| crate::changes::press(s));
+    quiet(rt);
+}
+
+fn press_again(rt: &mut Runtime<Phantom>, id: NoticeId) {
+    press(rt, id, 0);
+    quiet(rt);
+}
+
+fn offers_again(rt: &mut Runtime<Phantom>, id: NoticeId) -> bool {
+    list_of(rt, id).contains(&"Try again".to_owned())
+}
+
+/// An app whose first `lost` settings undos don't reach the service, with UPnP turned off and then
+/// Keep awake turned on.
+fn losing(lost: usize) -> Runtime<Phantom> {
+    let mut rt = app(MemoryService::new().losing_setting_undos(lost));
+    quiet(&mut rt);
+    set(&mut rt, proto::Setting::Upnp(Some(false)));
+    set(&mut rt, proto::Setting::KeepAwake(Some(true)));
+    rt
+}
+
+/// The failed ⌘Z's notice, newest: an error with Try again.
+fn failed_undo(rt: &mut Runtime<Phantom>) -> NoticeId {
+    undo(rt);
+    assert_eq!(super::notice(rt), Some("Couldn't undo the change"));
+    let id = newest(rt);
+    assert_eq!(list_of(rt, id).last().map(String::as_str), Some("Try again"));
+    id
+}
+
+#[test]
+fn a_failed_setting_undo_offers_try_again_which_undoes_the_same_change() {
+    let mut rt = losing(1);
+    let id = failed_undo(&mut rt);
+    assert!(awake(&rt), "not undone");
+    press_again(&mut rt, id);
+    assert!(!awake(&rt) && !upnp(&rt), "Keep awake back, UPnP as set");
+    assert!(!notice_is_there(&rt, id));
+}
+
+#[test]
+fn undo_after_a_failed_setting_undo_does_what_try_again_does() {
+    let mut rt = losing(1);
+    let id = failed_undo(&mut rt);
+    undo(&mut rt);
+    assert!(!awake(&rt) && !upnp(&rt), "the same change");
+    assert!(notice_is_there(&rt, id) && !offers_again(&mut rt, id), "told still, with nothing left to try");
+}
+
+/// The service undoes its newest change alone, so behind a newer one (of this setting or another)
+/// Try again isn't offered: ⌘Z takes the newer, and then it's offered again.
+#[test]
+fn a_newer_setting_change_is_never_undone_by_try_again() {
+    for newer in [proto::Setting::KeepAwake(Some(false)), proto::Setting::Upnp(Some(true))] {
+        let mut rt = losing(1);
+        let id = failed_undo(&mut rt);
+        set(&mut rt, newer.clone());
+        let held = (awake(&rt), upnp(&rt));
+        assert!(!offers_again(&mut rt, id), "{newer:?}");
+        rt.update(move |s, _| {
+            let seq = s.changes.state.list.iter().rev().filter_map(listed_seq).nth(1);
+            crate::changes::press_setting(s, seq.expect("listed"));
+        });
+        quiet(&mut rt);
+        assert_eq!((awake(&rt), upnp(&rt)), held, "a press that came late does nothing");
+        undo(&mut rt);
+        assert_eq!((awake(&rt), upnp(&rt)), (true, false), "⌘Z took the newer back");
+        assert!(offers_again(&mut rt, id));
+        press_again(&mut rt, id);
+        assert_eq!((awake(&rt), upnp(&rt)), (false, false));
+    }
+}
+
+#[test]
+fn a_second_failure_offers_try_again_again() {
+    let mut rt = losing(2);
+    let first = failed_undo(&mut rt);
+    press_again(&mut rt, first);
+    assert!(!notice_is_there(&rt, first));
+    let second = newest(&rt);
+    assert_eq!(super::notice(&rt), Some("Couldn't undo the change"));
+    press_again(&mut rt, second);
+    assert!(!awake(&rt) && !upnp(&rt));
+    assert!(rt.state.bar.entries().iter().all(|e| e.id != second));
+}
+
+#[test]
+fn a_failed_setting_undos_notice_closed_leaves_the_change_to_undo() {
+    let mut rt = losing(1);
+    let id = failed_undo(&mut rt);
+    rt.update(|s, _| {
+        s.bar.take(id);
+    });
+    assert!(awake(&rt));
+    undo(&mut rt);
+    assert!(!awake(&rt) && !upnp(&rt));
+}
+
+/// Try again pressed twice before the next frame asks once, and while the answer is on its way ⌘Z
+/// takes the change before it, not the one asked for.
+#[test]
+fn try_again_pressed_twice_undoes_once() {
+    let mut rt = losing(1);
+    let id = failed_undo(&mut rt);
+    show_notice(&mut rt, id);
+    let (x, y) = rt.find("notice-action/0").expect("the button");
+    for _ in 0..2 {
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+    }
+    quiet(&mut rt);
+    assert_eq!((awake(&rt), upnp(&rt)), (false, false), "Keep awake alone was undone");
+    undo(&mut rt);
+    assert!(upnp(&rt), "the one change left");
+}
+
+/// The torrents didn't start again once the setting was back: the service keeps no change of it, so
+/// no Try again, and ⌘Z goes on to the one before.
+#[test]
+fn a_setting_undo_that_can_never_be_done_is_dropped() {
+    let service = MemoryService::new();
+    let disk = service.disk();
+    let mut rt = app(service);
+    quiet(&mut rt);
+    set(&mut rt, proto::Setting::KeepAwake(Some(true)));
+    set(&mut rt, proto::Setting::Upnp(Some(false)));
+    disk.change(DiskChange::RestartsFailing(true));
+    quiet(&mut rt);
+    undo(&mut rt);
+    assert_eq!(super::notice(&rt), Some("Couldn't undo the change"));
+    let id = newest(&rt);
+    assert!(!offers_again(&mut rt, id));
+    undo(&mut rt);
+    assert!(!awake(&rt), "the change before it");
 }

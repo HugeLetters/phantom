@@ -146,6 +146,7 @@ pub struct MemoryService {
     no_trash: BTreeSet<String>,
     /// How many of the next Undos find the connection lost ([`MemoryService::losing_undos`]).
     lost_undos: usize,
+    lost_setting_undos: usize,
     /// The torrents whose Delete moves some of their files and not the rest.
     trash_partly: BTreeSet<String>,
     /// The torrents (by name) whose undo can't be carried out: emptied from the Trash, say.
@@ -552,6 +553,7 @@ impl Default for MemoryService {
             trash_refusing: BTreeSet::new(),
             no_trash: BTreeSet::new(),
             lost_undos: 0,
+            lost_setting_undos: 0,
             trash_partly: BTreeSet::new(),
             undo_refusing: BTreeSet::new(),
             commands: 0,
@@ -663,6 +665,13 @@ impl MemoryService {
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn losing_undos(mut self, n: usize) -> Self {
         self.lost_undos = n;
+        self
+    }
+
+    /// [`MemoryService::losing_undos`] for the next `n` settings undos: the change stays.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn losing_setting_undos(mut self, n: usize) -> Self {
+        self.lost_setting_undos = n;
         self
     }
 
@@ -2405,7 +2414,12 @@ impl Service for MemoryService {
     }
 
     fn undo_setting(&mut self, done: Done<Result<proto::SettingUndone, Failure>>) {
-        let result = self.undo_setting_now();
+        let result = if self.lost_setting_undos > 0 {
+            self.lost_setting_undos -= 1;
+            Err(Failure::Lost(client::connection::Lost::StoppedEarly))
+        } else {
+            self.undo_setting_now()
+        };
         self.incoming.push(answer(done, result));
     }
 
