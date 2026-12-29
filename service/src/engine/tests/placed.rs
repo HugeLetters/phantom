@@ -39,6 +39,7 @@ async fn set_layout(dir: &Path, id: u64, layout: BTreeMap<usize, &str>) {
         .inspect(move |a| {
             a.torrents.get_mut(&id).unwrap().record.layout = layout;
             a.save();
+            a.publish();
         })
         .await;
     engine.stop().await;

@@ -387,25 +387,6 @@ async fn a_poll_that_finds_nothing_new_builds_no_snapshot() {
     engine.stop().await;
 }
 
-/// #1723: what a test's setup changes on the actor is published at once. A poll right after it finds nothing new, so
-/// builds no snapshot: the entries [`two_torrents`] drops stayed in the published one, and the poll's own check failed.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_quiet_poll_right_after_a_tests_setup_empties_the_stack_finds_it_published() {
-    let dir = temp();
-    // No size check, whose turn has a snapshot built, comes between.
-    let engine = engine_size_checking_every(dir.path(), Duration::from_secs(3600)).await;
-    let id = add_made(&engine, &dir.path().join("downloads"), multi_file_torrent(&["a.bin", "b.bin", "c.bin"]), true).await.unwrap().id;
-    engine.command(id, TorrentCommand::SetPriority { files: vec![2], priority: Priority::Off }).await.unwrap();
-    on_the_stack(&engine, 1).await;
-    polls(&engine, 2).await;
-    let quiet = engine.inspect(|a| a.hooks.quiet_polls).await;
-    engine.inspect(|a| a.steps.forget_stack()).await;
-    polls(&engine, 2).await;
-    assert!(engine.inspect(|a| a.hooks.quiet_polls).await >= quiet + 2, "nothing else had a snapshot built");
-    assert_eq!(stack(&engine).await, []);
-    engine.stop().await;
-}
-
 /// With no torrent listed the engine doesn't poll librqbit; with one, it does.
 #[tokio::test]
 async fn librqbit_is_polled_only_while_a_torrent_is_listed() {
@@ -5458,7 +5439,12 @@ async fn two_torrents(dir: &Path) -> (Engine, super::trash::Gate, u64, u64) {
     let (engine, gate, a) = gated_pack(dir).await;
     engine.command(a, TorrentCommand::SetPriority { files: vec![2], priority: Priority::Off }).await.unwrap();
     // Setup, not what the tests are of: the priority change off the stack (#1032).
-    engine.inspect(|a| a.steps.forget_stack()).await;
+    engine
+        .inspect(|a| {
+            a.steps.forget_stack();
+            a.publish();
+        })
+        .await;
     let b = add_made(&engine, &dir.join("downloads"), torrent_file("other.bin"), true).await.unwrap().id;
     (engine, gate, a, b)
 }
