@@ -483,7 +483,8 @@ impl Actor {
                 }
             }
             drop(reply.send(failed));
-            return self.run_steps().await;
+            self.run_steps().await;
+            return;
         }
         let (mut doing, mut failed) = (Vec::new(), Vec::new());
         for id in ids {
@@ -620,12 +621,12 @@ impl Actor {
     }
 
     /// Starts each part the machine says to, and stops each step it says to abort: after every message
-    /// and every end of a task, never from inside a step (so a step ending at once doesn't recurse).
-    pub(super) async fn run_steps(&mut self) {
+    /// and every end of a task, never from inside a step (so a step ending at once doesn't recurse). Whether there was any.
+    pub(super) async fn run_steps(&mut self) -> bool {
         // Killed as a crash: nothing more is carried out, as nothing would be.
         #[cfg(test)]
         if self.hooks.killed {
-            return;
+            return true;
         }
         // What a move needs next.
         self.go_on_moving();
@@ -647,6 +648,7 @@ impl Actor {
                     && !(self.reading_off(*id) && self.reads_off(*seq, *id))
             })
             .collect();
+        let mut any = !over.is_empty();
         for (seq, id, held) in over {
             self.work.release(seq, id);
             self.start(seq, id, held).await;
@@ -655,8 +657,9 @@ impl Actor {
             // Killed as a crash: nothing more is carried out, as nothing would be.
             #[cfg(test)]
             if self.hooks.killed {
-                return;
+                return true;
             }
+            any = true;
             match todo {
                 Do::Start(seq, id) => self.start(seq, id, Held::Before).await,
                 Do::Abort(seq) => {
@@ -665,6 +668,7 @@ impl Actor {
                 }
             }
         }
+        any
     }
 
     /// Reports what the actor found that ends no step ([`Steps::report`]), written ahead.

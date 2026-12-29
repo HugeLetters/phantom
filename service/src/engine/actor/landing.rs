@@ -143,7 +143,10 @@ impl Actor {
     async fn tick(&mut self, at_size_check: Option<(usize, Arc<files::Gate>)>) {
         let lands = at_size_check.is_none();
         if self.polling() {
-            self.poll_tick().await;
+            self.publish();
+            if !self.poll_tick().await {
+                assert_eq!(self.published.borrow().snapshot, self.snapshot(), "a poll found nothing new, and there was");
+            }
         }
         self.hooks.at_size_check = at_size_check;
         self.size_check_tick().await;

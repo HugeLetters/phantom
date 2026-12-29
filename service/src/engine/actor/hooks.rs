@@ -14,6 +14,8 @@ use tokio::sync::oneshot;
 pub(in crate::engine) struct Hooks {
     /// Where a test lands what background jobs come to by hand (`landing.rs`).
     pub(in crate::engine) landing: Option<landing::Landing>,
+    /// How many polls found nothing new, after which no snapshot was built.
+    pub(in crate::engine) quiet_polls: u64,
     /// The jobs under way that send the actor what they come to, each with a clone, for [`Hooks::landing`].
     pub(in crate::engine) jobs: Arc<()>,
     /// Where a test holds the actor in a size check, as its files change: past that many more of the
