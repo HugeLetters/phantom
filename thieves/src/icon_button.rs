@@ -55,7 +55,7 @@ pub(super) fn draw(pal: Palette, ui: &Ui, b: &ButtonData, wiring: &ButtonWiring,
     let Geometry { layout: [bw, bh], face: [w, h], k, icon: size } = Geometry::of(b, quiet);
     let on_red = ui.ground() == Ground::Chosen;
 
-    let (amounts, seed) = button::amounts(ui, b, ui.reduced_motion());
+    let (amounts, seed) = button::amounts(ui, b);
     let Amounts { hov, prs, dis, foc, .. } = amounts;
     let e = hov.max(0.0);
     let m = e.min(1.0);

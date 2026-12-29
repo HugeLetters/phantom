@@ -175,7 +175,7 @@ pub fn slab(pal: Palette, ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El 
         return super::icon_button::draw(pal, ui, b, wiring, glyph);
     }
     let (w, h, k, hint) = measure(b);
-    let (amounts, seed) = amounts(ui, b, false);
+    let (amounts, seed) = amounts(ui, b);
     let Amounts { dis, .. } = amounts;
     if b.size == Size::Inline {
         return inline(pal, ui, b, amounts, b.emphasis == Emphasis::Quiet { muted: true });
@@ -463,10 +463,11 @@ pub(super) fn pose(scale: f32, turn: f32) -> [f32; 6] {
     [scale * cos, scale * sin, -scale * sin, scale * cos, 0.0, 0.0]
 }
 
-/// The springs of a button's amounts, and the seed of this activation. `at_once` (Reduce Motion):
-/// each amount is where it's going, with no spring.
-pub(super) fn amounts(ui: &Ui, b: &ButtonData, at_once: bool) -> (Amounts, u32) {
+/// The springs of a button's amounts, and the seed of this activation. Under Reduce Motion each amount is where
+/// it's going, with no spring.
+pub(super) fn amounts(ui: &Ui, b: &ButtonData) -> (Amounts, u32) {
     let f = b.flags;
+    let at_once = ui.reduced_motion();
     // A dropdown whose list is open stays pressed: the pointer is on the list, not on it.
     let open = b.opens == Some(true);
     let active = f.hovered || f.pressed || open;

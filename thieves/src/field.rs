@@ -5,8 +5,8 @@
 //! button's language, from amounts that spring toward what the field is doing ([ADR 0010]):
 //! - **focused:** a cyan copy takes the shadow's place, as the button's focus does;
 //! - **refused:** a red copy slides out at its upper left, and the whole field (the frame, the
-//!   text, the caret and the selection, as one) gives a short sideways shake, unless the window
-//!   reduces motion; the screen's note says why;
+//!   text, the caret and the selection, as one) gives a short sideways shake; the screen's note says
+//!   why. While the window reduces motion the copy is there at once and nothing shakes;
 //! - **off:** a pale, plain slab with a thin near-black rim over its shadow, greyed as a button's
 //!   that's off is, the text and placeholder grey, and one thin deep red strike over them on a slight
 //!   slant, a little past the slab's ends. Its greys are the ones every part that's off takes
@@ -102,7 +102,9 @@ pub fn slab(pal: Palette, ui: &Ui, d: &FieldData, editor: Editor, _: &FieldWirin
     let of = if ui.ground() == Ground::Chosen { &IN_ROW } else { &OPEN };
     let h = d.height.unwrap_or(HEIGHT);
     let foc = ui.spring(d.key, "focused", f32::from(u8::from(f.focused && !f.disabled)), FOCUS).clamp(0.0, 1.0);
-    let refd = ui.spring(d.key, "refused", f32::from(u8::from(f.refused)), REFUSE).clamp(0.0, 1.0);
+    // The red copy slides, so under Reduce Motion it's there or gone at once. Focus and off only fade colors.
+    let refused = f32::from(u8::from(f.refused));
+    let refd = if ui.reduced_motion() { refused } else { ui.spring(d.key, "refused", refused, REFUSE).clamp(0.0, 1.0) };
     let off = ui.spring(d.key, "disabled", f32::from(u8::from(f.disabled)), OFF).clamp(0.0, 1.0);
     let frame = canvas_with(move |[cw, ch], _| {
         let (w, h) = (cw - 2.0 * ROOM, ch - 2.0 * ROOM);

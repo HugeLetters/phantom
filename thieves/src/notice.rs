@@ -68,7 +68,7 @@ fn plate(pal: Palette, ui: &Ui, d: &NoticeData, b: &ButtonData, w: f32) -> El {
     let k = ((PLATE / 2.0 + over - 0.5 - 0.044 * w) / 17.4).clamp(0.62, 0.8);
     let (bw, bh) = (w + 7.5 * k, 26.0 * k);
     let [x, y] = [(bw - w) / 2.0, (bh - PLATE) / 2.0];
-    let (a, seed) = button::amounts(ui, b, ui.reduced_motion());
+    let (a, seed) = button::amounts(ui, b);
     let (fill, ink) = tone(pal, d);
     // The count leans with the plate at rest, and stands up as the hover straightens it.
     let turn = LEAN * (1.0 - a.hov.clamp(0.0, 1.0));

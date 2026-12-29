@@ -15,7 +15,7 @@ use rune_kit::Kit;
 
 use crate::{Blocks, Grounds, Pace};
 pub use colors::Colors;
-use setting::{Resolved, Setting, Values};
+use setting::{Choice, Kind, Resolved, Setting, Show, Value, Values};
 pub use spacing::{CardRows, Sides, Spacing};
 
 /// A style, with its assets in its own folder.
@@ -80,6 +80,35 @@ pub enum Motion {
 }
 
 impl Motion {
+    /// The key of [`Motion::SETTING`].
+    pub const KEY: &str = "motion";
+
+    /// The setting of a style that offers the choice, the same in each: Follow Reduce Motion by default, On, Off.
+    /// [`Motion::chosen`] reads its value.
+    pub const SETTING: Setting = Setting::new(
+        Motion::KEY,
+        "Motion",
+        Kind::Choice {
+            choices: &[
+                Choice { id: "follow", label: "Follow Reduce Motion" },
+                Choice { id: "on", label: "On" },
+                Choice { id: "off", label: "Off" },
+            ],
+            default: "follow",
+            show: Show::Dropdown,
+        },
+    )
+    .with_keywords(&["theme", "appearance", "animation", "animations", "reduce", "accessibility", "transitions"]);
+
+    /// What [`Motion::SETTING`]'s value says; Follow, the default, is what an unset or unknown value means.
+    pub fn chosen(value: Option<Value>) -> Motion {
+        match value {
+            Some(Value::Choice("on")) => Motion::On,
+            Some(Value::Choice("off")) => Motion::Off,
+            _ => Motion::Follow,
+        }
+    }
+
     /// The reduced motion state a window draws with, given the Mac's own.
     pub fn reduced(self, system: bool) -> bool {
         match self {
