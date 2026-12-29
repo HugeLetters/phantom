@@ -679,7 +679,7 @@ The square and the bar are Phantom's, the same size and colors (`thieves/src/pic
 Phantom Thieves' own icon is the designed pair *Phantom Thief* (decided 2026-12-29; #1702): deep reds in Dark,
 the brighter red in Light ([design/icons](../icons/README.md#pairs-and-theme-icons)).
 
-### Persona 5's App icons on Follow theme
+### The Persona 5 App icons' Primary color
 
 The seven Persona 5 icons ([design/icons](../icons/README.md#picks)) take the theme's primary on Follow theme, which is their default
 (the user, 2026-12-29; #1701): each red is as far from it as it is from `#e60012`, so the icons in deep reds stay deep. Black,
