@@ -159,14 +159,12 @@ impl Core {
     }
 
     /// Undoes the newest settings change: its setting goes back to what it was, as [`rules`]
-    /// decide. Taken off first, so one that fails is gone.
+    /// decide. The change goes once that's saved: an undo that can't be saved can be asked again.
+    /// One whose restart then fails is gone.
     async fn undo(&mut self, service: &impl Effects) -> Result<proto::SettingUndone, Failure> {
         let running = self.engine(service).await?;
         let mut after = self.state.clone();
         let change = after.undo()?;
-        self.state.changes = after.changes.clone();
-        self.published();
-        service.configured();
         let (settings, _) = self.apply(service, running, after).await?;
         Ok(proto::SettingUndone { change, settings })
     }

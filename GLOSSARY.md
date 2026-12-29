@@ -355,7 +355,9 @@ Port Change") takes back the newest, whoever made it, when it's the newest chang
 ("Port undone" in the line and "40001 → 40000" in the list; the CLI prints "Port is back to 40000", "Light Tone is back to Dark" for a style setting split by Appearance, "Port is back to automatic (now 51413)" for a port the service picks). `phantom settings undo`
 takes back the newest of a service setting. While a field is being edited, ⌘Z is the field's
 own. The last 20, in memory only (the app's go when it quits, the service's when it stops), no
-redo; a refused one opens nothing, the status bar says why, and it's gone. The app's 20 are its own and the service's changes together: a
+redo; one that fails opens nothing and the status bar says why. It stays the newest, with **Try again** in
+the app's notice (and ⌘Z, or `phantom settings undo`, does the same), unless it can never be done:
+nothing left to undo, or the torrents didn't start again once the setting was back. The app's 20 are its own and the service's changes together: a
 service change pushed out of the app's 20 by app changes is still the service's, which `phantom
 settings undo` takes. A default folder that can't be reached any more goes back all the same.
 

@@ -977,6 +977,25 @@ mod set_tests {
         drop(taken);
     }
 
+    /// An undo that can't be saved leaves its change, to be undone once it can (#1710).
+    #[tokio::test]
+    async fn an_undo_that_cant_be_saved_keeps_its_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let (service, _running) = with_engine(dir.path()).await;
+        service.set(Setting::KeepAwake(Some(true)), None).await.unwrap();
+        let listed = service.rules().changes.listed();
+        let file = dir.path().join("settings.json");
+        // A folder where the file goes: it can't be written.
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        assert!(matches!(service.undo_setting().await, Err(Failure::Error(_))));
+        assert_eq!(service.rules().changes.listed(), listed, "still there to undo");
+        assert!(service.rules().settings.keep_awake, "as it was");
+        std::fs::remove_dir(&file).unwrap();
+        service.undo_setting().await.unwrap();
+        assert!(!service.rules().settings.keep_awake && service.rules().changes.listed().is_empty());
+    }
+
     /// What a change (an undo for `None`) answers. These services have no loop to restart them, so
     /// one that asks for a restart is refused.
     async fn restarts(

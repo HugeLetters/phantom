@@ -90,6 +90,7 @@ every!(Command {
     Command::Sent { .. } => [Command::Sent { by: 11, name: PORT }],
     Command::Press => [Command::Press],
     Command::Asked { .. } => [Command::Asked { seq: 1 }, Command::Asked { seq: 2 }],
+    Command::PressSetting { .. } => [Command::PressSetting { seq: 1 }, Command::PressSetting { seq: 2 }],
     Command::Acted { .. } => [Command::Acted { id: 21, after: 2, torrents: vec![9] }],
     Command::PressAction { .. } => [Command::PressAction { seq: 1 }, Command::PressAction { seq: 2 }],
     Command::AskedAction { .. } => [Command::AskedAction { seq: 1 }, Command::AskedAction { seq: 2 }],
@@ -117,6 +118,7 @@ every!(Observed {
         Observed::Undid { asked: 3, took: 4, by: Some(11) },
     ],
     Observed::Refused { .. } => [Observed::Refused { asked: 1 }],
+    Observed::Failed { .. } => [Observed::Failed { asked: 1 }, Observed::Failed { asked: 2 }],
     Observed::Listed { .. } => [
         Observed::Listed { at: 7, changes: vec![] },
         Observed::Listed { at: 7, changes: vec![change(1, None)] },
@@ -180,6 +182,10 @@ fn passing(mut list: Vec<Change>, passed: bool) -> Vec<Change> {
         list[i] = list[i].with(Press::Taken);
     }
     list
+}
+
+fn newest_of_service(s: &State) -> Option<&Change> {
+    s.list.iter().rev().find(|c| matches!(c, Change::Sent { .. } | Change::Listed { .. }))
 }
 
 fn pushed(s: &State, r: &Result<State, Nothing>, new: Change) -> bool {
@@ -293,6 +299,27 @@ fn rows() -> Vec<R> {
                     .collect();
                 r.as_ref().is_ok_and(|n| n.list == passing(list, passed) && n.left.contains(took))
             },
+        },
+        Row {
+            says: "an undo that wasn't done, the change still the service's, can be taken again",
+            when: |_, e| matches!(e, O(Observed::Failed { .. })),
+            then: |s, e, r| {
+                let O(Observed::Failed { asked }) = e else { unreachable!() };
+                same_but(s, r, |c| Some(if c.seq() == Some(*asked) && c.press() == Press::Asked { c.with(Press::No) } else { c.clone() }))
+            },
+        },
+        Row {
+            says: "a setting's Try again takes its change while it's the newest of the service settings' and not taken",
+            when: |s, e| matches!(e, C(Command::PressSetting { seq }) if newest_of_service(s) == Some(&listed(*seq, Press::No))),
+            then: |s, e, r| {
+                let C(Command::PressSetting { seq }) = e else { unreachable!() };
+                same_but(s, r, |c| Some(if *c == listed(*seq, Press::No) { listed(*seq, Press::Taken) } else { c.clone() }))
+            },
+        },
+        Row {
+            says: "a setting's Try again behind a newer change of a service setting, on one taken or gone, does nothing",
+            when: |s, e| matches!(e, C(Command::PressSetting { seq }) if newest_of_service(s) != Some(&listed(*seq, Press::No))),
+            then: |_, _, r| *r == Err(Nothing),
         },
         Row {
             says: "a refused undo is dropped",
@@ -634,6 +661,9 @@ enum Op {
     /// refuses it: the entry is gone (ADR 0008), and the refusal comes alone, with no snapshot after
     /// it (`service/socket.rs` takes one only after a command that succeeded).
     Refuse(usize),
+    /// The settings undo on its way at this index (modulo how many) fails: the service keeps the
+    /// change.
+    Fail(usize),
     /// The service sends the app its snapshot: the settings, their changes and the undo stack.
     Stream,
     /// The service stops and another starts: its settings changes gone, the values and the undo
@@ -655,6 +685,7 @@ fn ops() -> impl Strategy<Value = Vec<Op>> {
         4 => (0..6usize).prop_map(Op::ToApp),
         1 => (0..3usize, any::<bool>()).prop_map(|(i, reached)| Op::Lost(i, reached)),
         1 => (0..3usize).prop_map(Op::Refuse),
+        1 => (0..3usize).prop_map(Op::Fail),
         3 => Just(Op::Stream),
         1 => Just(Op::Restart),
     ];
@@ -721,6 +752,9 @@ enum Message {
     Undid {
         asked: u64,
         took: Option<SettingChange>,
+    },
+    Failed {
+        asked: u64,
     },
     Made {
         id: u64,
@@ -1033,6 +1067,15 @@ impl World {
                     self.messages.push(*answer);
                 }
             }
+            Op::Fail(i) => {
+                let at: Vec<usize> = (0..self.requests.len()).filter(|j| matches!(self.requests[*j], Request::Undo { .. })).collect();
+                if at.is_empty() {
+                    return;
+                }
+                if let Request::Undo { asked } = self.requests.remove(at[*i % at.len()]) {
+                    self.messages.push(Message::Failed { asked });
+                }
+            }
             Op::ToApp(i) if !self.messages.is_empty() => {
                 let message = self.messages.remove(*i % self.messages.len());
                 self.deliver(message);
@@ -1115,6 +1158,12 @@ impl World {
                 let made = self.which(&listed(asked, Press::No));
                 self.taken.retain(|t| *t != made);
                 self.decide(Event::Observed(Observed::Refused { asked })).unwrap();
+            }
+            // The press is spent; the change is there to take again.
+            Message::Failed { asked } => {
+                let made = self.which(&listed(asked, Press::No));
+                self.taken.retain(|t| *t != made);
+                self.decide(Event::Observed(Observed::Failed { asked })).unwrap();
             }
             Message::Made { id, seq } => {
                 let pending = self.app.list.iter().find(|c| matches!(c, Change::Pending { id: i, .. } if *i == id)).cloned();

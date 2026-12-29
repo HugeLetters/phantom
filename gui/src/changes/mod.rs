@@ -7,7 +7,8 @@
 //! it was before, kept here in memory; a service setting's it asks the service to undo, which keeps
 //! its own changes and never the app's; a torrent action's it asks the service to undo, which keeps
 //! its undo stack. A setting's undo opens Settings at its tab, focuses its control, and tells what it
-//! went back to ("Port is back to 6881"); a refused one says "Couldn't undo the change" and is gone.
+//! went back to ("Port is back to 6881"); one that fails says "Couldn't undo the change": with Try
+//! again while the service still has the change, else it's gone.
 //! A torrent action's undo brings it back in the list, behind Settings if it's open, and tells
 //! what came back. The list is the main window's; ⌘Z in Settings is posted to it, and what an undo
 //! shows in Settings is posted there ([`crate::windows`]). Edit ▸ Undo names the change it would take ([`menu_title`]). No redo; quitting
@@ -19,11 +20,11 @@ pub mod session;
 use std::collections::BTreeMap;
 
 use client::{Failure, display};
-use proto::{Configured, Refusal, SettingName, SettingUndone};
+use proto::{Configured, Refusal, ServiceError, SettingName, SettingUndone};
 use rune::Tx;
 
-use crate::model::Phantom;
 use crate::model::settings::{self, Side};
+use crate::model::{Phantom, retry};
 use crate::notice::Notice;
 use crate::platform::app_icon::Icons;
 use crate::style::saved::{Name, Saved, SavedTheme};
@@ -354,6 +355,14 @@ pub fn press_action(s: &mut Phantom, seq: u64) {
     }
 }
 
+/// The Try again in the notice of a failed undo of the service setting's change `seq`: that one,
+/// while it's the newest of them and ⌘Z hasn't taken it.
+pub fn press_setting(s: &mut Phantom, seq: u64) {
+    if s.changes.decide(Event::Command(Command::PressSetting { seq })).is_ok() {
+        run(s);
+    }
+}
+
 /// Whether ⌘Z has a change to take back ([`press`]), for the menu bar and the main menu.
 pub fn can_undo(s: &Phantom) -> bool {
     match &s.changes.session {
@@ -436,13 +445,19 @@ fn undid(s: &mut Phantom, asked: u64, undone: Result<SettingUndone, Failure>) {
                 machine::Change::Listed { seq, name, .. } if *seq == asked => Some(display::settings::setting_short(name.key()).to_owned()),
                 _ => None,
             });
-            let _ = s.changes.decide(Event::Observed(Observed::Refused { asked }));
-            // Nothing there: another client undid it first, and the list follows.
-            if !matches!(failure, Failure::Refused(Refusal::NothingToUndo)) {
+            // Gone: nothing there (another client undid it first, and the list follows), or the
+            // torrents didn't start again after the change was saved, which the service keeps no
+            // change of. Any other failure leaves the change with the service.
+            let nothing = matches!(failure, Failure::Refused(Refusal::NothingToUndo));
+            let gone = nothing || matches!(failure, Failure::Failed(ServiceError::NotRestarted { .. }));
+            let answer = if gone { Observed::Refused { asked } } else { Observed::Failed { asked } };
+            let _ = s.changes.decide(Event::Observed(answer));
+            if !nothing {
                 let why = display::sentence(&format!("{failure:#}"));
-                s.bar.tell(
-                    Notice::error(display::undo::undo_failed()).with_listing(display::notice::Listing::new(&of.unwrap_or_default(), &why)),
-                );
+                let notice =
+                    Notice::error(display::undo::undo_failed()).with_listing(display::notice::Listing::new(&of.unwrap_or_default(), &why));
+                let again = (!gone).then(|| retry::setting_undo(asked));
+                s.bar.tell(notice.with_actions(again.into_iter().collect()));
             }
         }
     }
