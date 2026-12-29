@@ -41,6 +41,9 @@ The ghost is never red in the Persona 5 icons. The one red ghost is not one of t
 Tile on Follow theme takes it in Phantom Thieves' Dark half (the user's choice, 2026-12-27;
 [SPEC](../persona5/SPEC.md#the-phantom-ghost-on-follow-theme)).
 
+**A Persona 5 icon's reds are shades of one color** a person can change or have follow the theme (#1701). So a new red in one of
+them goes on the list in `gui/src/style/icon/persona5.rs` (a test checks that none is missing), written `fill="#rrggbb"`.
+
 **The drawing is a full square.** Every `picks/<id>.svg` is drawn to the edges of its 1024 canvas. The round corners and
 the margin are the Mac's form of an icon, added by one clip (`#sq`, 824 with corners of 185) and, on Phantom's, a hem
 along it. A style that frames an icon itself shows the square, made from the same file by

@@ -261,7 +261,12 @@ fn setup(s: &mut SettingsWindow, waker: Waker) {
         for image in s.app_icon.images.iter().map(|(_, image)| image).chain(s.app_icon.drawn_images()) {
             let _ = image.wait();
         }
-        s.app_icon.poll_drawn();
+        // The rest of those drawn start as these are done.
+        while s.app_icon.poll_drawn() || s.app_icon.rendering() {
+            for image in s.app_icon.drawn_images() {
+                let _ = image.wait();
+            }
+        }
     }
 }
 

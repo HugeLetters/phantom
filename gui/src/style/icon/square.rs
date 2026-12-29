@@ -20,6 +20,11 @@ pub const DRAWINGS: [(&str, &str); 14] = [
     ("black-mask", include_str!("../../../../design/icons/picks/black-mask.svg")),
 ];
 
+/// The drawing of the shipped icon `id`, as the system shows it.
+pub fn picture(id: &str) -> Option<&'static str> {
+    DRAWINGS.iter().find(|(i, _)| *i == id).map(|(_, svg)| *svg)
+}
+
 /// The form, as every drawing writes it: the canvas with its margin, the round clip, and the hem only Phantom's has.
 const CANVAS: &str = r#"width="1024" height="1024" viewBox="0 0 1024 1024""#;
 const ROUNDED: &str = r##" clip-path="url(#sq)""##;

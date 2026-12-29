@@ -137,6 +137,19 @@ pub fn oklch(color: Color) -> (f32, f32, f32) {
     (l, a.hypot(b), b.atan2(a).to_degrees().rem_euclid(360.0))
 }
 
+/// What's to `now` as `today` is to `was`: as far of the way to white, or to black, as much stronger or weaker in
+/// proportion, and as far round in hue. So a main color a person changes takes its shades along (ADR 0011).
+pub fn shade(today: Color, was: Color, now: Color) -> Color {
+    if now == was {
+        return today;
+    }
+    let [(l, c, h), (l0, c0, h0), (lt, ct, ht)] = [now, was, today].map(oklch);
+    let (c, h) = (c * ct / c0.max(1e-4), (h + ht - h0).to_radians());
+    let l = if lt > l0 { l + (1.0 - l) * (lt - l0) / (1.0 - l0) } else { l * lt / l0 };
+    let lab = [l, c * h.cos(), c * h.sin(), 1.0];
+    if fits_srgb(now) { Color::from_oklab_mapped(lab) } else { Color::from_oklab_unclamped(lab).map_gamut_p3() }
+}
+
 /// WCAG 2 contrast of `fg` drawn over `bg` (a translucent `fg` blended over it first).
 pub fn contrast(fg: Color, bg: Color) -> f32 {
     let bg = Color { a: 1.0, ..bg };

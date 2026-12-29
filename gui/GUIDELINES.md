@@ -376,9 +376,9 @@ Off macOS the app says what that platform says (`shortcuts.rs`, `client::display
 - **The App icon's row is named as the current theme's**: **Edit…** changes the settings (the theme's, the
   icon's), **Choose…** picks the icon (the user, 2026-12-12). Enforced: the row's keys `app-icon-edit` and
   `app-icon-choose` in `tests/settings/customize.rs` and `tests/settings.rs`.
-- **Customize's rows join and split as the editor's do**: with the same icon in both halves a row
+- **Customize's rows join and split as the editor's do**: with icons of one family in both halves a row
   starts joined where its colors agree, split where they differ, with the editor's Join or Split
-  (Join copies Light's color into Dark); with another icon in each half every row is split and has
+  (Join copies Light's color into Dark); with another family's in each half every row is split and has
   none; only Done keeps a Join. Enforced:
   `a_row_offers_join_or_split_only_with_the_same_icon_in_both_halves`,
   `a_joined_row_sets_both_tints`, `split_then_done_keeps_separate_values`,

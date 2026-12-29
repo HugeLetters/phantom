@@ -1726,6 +1726,19 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
         tint(s, &[(theme::Appearance::Light, Tint::Follow), (theme::Appearance::Dark, Tint::Color(P3_TILE))]);
         model::settings::customize::open(s);
     }),
+    // A Persona 5 pair's Edit… sheet (#1701), Follow theme on in Phantom Thieves with a blue primary, and off in Phantom's look.
+    ("thieves-settings-customize-primary", |s| {
+        settings_scene(s, Tab::Appearance, demo_settings(false));
+        in_thieves(&s.looks);
+        set_colors(s, &[(theme::Appearance::Light, "primary", "#1e5bd8"), (theme::Appearance::Dark, "primary", "#1e5bd8")]);
+        thief_pair(s);
+        model::settings::customize::open_picker(s, model::settings::Side::Both, style::icon::persona5::PRIMARY.key);
+    }),
+    ("settings-customize-primary", |s| {
+        settings_scene(s, Tab::Appearance, demo_settings(false));
+        thief_pair(s);
+        model::settings::customize::open_picker(s, model::settings::Side::Both, style::icon::persona5::PRIMARY.key);
+    }),
     ("thieves-settings-icons", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
         s.app_icon.choice = s.app_icon.manifest.as_ref().and_then(|m| m.pairs().get(1)).map(|p| p.icons());
@@ -2017,7 +2030,7 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
     ("settings-customize-joined-picker", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
         model::settings::customize::open(s);
-        model::settings::customize::open_picker(s, model::settings::Side::Both, style::icon::ghost::TILE);
+        model::settings::customize::open_picker(s, model::settings::Side::Both, style::icon::ghost::TILE.key);
     }),
     // The halves differing: the row is split, with its Join.
     ("settings-customize-split", |s| {
@@ -2748,18 +2761,24 @@ fn set_colors(s: &mut SettingsWindow, colors: &[(theme::Appearance, &str, &str)]
     }
 }
 
+/// A pair of Persona 5's icons, its Edit… open.
+fn thief_pair(s: &mut SettingsWindow) {
+    s.app_icon.choice = Some(platform::app_icon::Icons::Pair { dark: "phantom-thief-alt".into(), light: "phantom-thief".into() });
+    s.app_icon.redraw(&s.looks.borrow());
+    model::settings::customize::open(s);
+}
 /// Phantom's Tile as `tints` set it in each half, drawn (#417).
 fn tint(s: &mut SettingsWindow, tints: &[(theme::Appearance, Tint)]) {
     for (half, tint) in tints {
-        s.app_icon.set_tint("phantom", *half, style::icon::ghost::TILE, *tint);
+        s.app_icon.set_tint("phantom", *half, style::icon::ghost::TILE.key, *tint);
     }
     s.app_icon.redraw(&s.looks.borrow());
 }
 
 /// Customize's Tile row split, its picker open on `half`'s swatch.
 fn split_open(s: &mut SettingsWindow, half: theme::Appearance) {
-    model::settings::customize::split(s, style::icon::ghost::TILE);
-    model::settings::customize::open_picker(s, model::settings::Side::Only(half), style::icon::ghost::TILE);
+    model::settings::customize::split(s, style::icon::ghost::TILE.key);
+    model::settings::customize::open_picker(s, model::settings::Side::Only(half), style::icon::ghost::TILE.key);
 }
 
 /// An orange past sRGB (a hex in P3's space), which only a wide-color screen shows.

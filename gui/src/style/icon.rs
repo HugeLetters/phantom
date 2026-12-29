@@ -1,29 +1,29 @@
-//! The App icons a style draws from settings of their own (#417): Phantom's ghost on a tile of any
-//! color. A style owns its icons and their settings ([`AppStyle::icons`](super::AppStyle::icons)); the App icon's
-//! Edit… sheet shows them, a Light and a Dark value each, and they're kept in `gui.json`
-//! under [`SETTING`], outside any theme, as the App icon is. An icon whose settings are all
-//! their defaults is the shipped picture, untouched.
+//! The settings App icons have of their own (#417, #1701). A family of icons owns them, with how it's drawn, and a style
+//! may give it colors ([`family`]); the App icon's Edit… sheet shows them, a Light and a Dark value each, and they're kept
+//! in `gui.json` under [`SETTING`], outside any theme, as the App icon is.
 
+pub mod family;
 pub mod ghost;
+pub mod persona5;
 pub mod square;
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use super::Look;
+pub use family::{AnyFamily, IconColors, Row};
+
 use super::setting::Rgb;
 use super::theme::Appearance;
 
 /// The key of every icon's settings in `gui.json`.
 pub const SETTING: &str = "app_icon_settings";
 
-/// What an icon's color setting holds in one half: the icon's own colors, the colors of the look
+/// What a family's color setting holds in one half: the icon's own colors, the colors of the look
 /// that half shows, or one set by hand. Kept as `"original"`, `"follow"` or a color as [`Rgb`]
 /// keeps it (`{"srgb": [r, g, b]}` or `{"display_p3": [r, g, b]}`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tint {
-    #[default]
     Original,
     Follow,
     Color(Rgb),
@@ -56,19 +56,10 @@ impl<'de> Deserialize<'de> for Tint {
     }
 }
 
-/// A color setting of an icon.
-#[derive(Debug)]
-pub struct IconSetting {
-    /// Its name in `gui.json`; never changes.
-    pub key: &'static str,
-    /// What the Customize sheet calls it.
-    pub label: &'static str,
-}
-
-/// One half's values of an icon's settings, by key; a key not there holds [`Tint::Original`].
+/// One half's values of a family's settings, by key; a key not there holds its default.
 pub type IconValues = BTreeMap<String, Tint>;
 
-/// An icon's values, a Light and a Dark half, as `gui.json` keeps them.
+/// A family's values, a Light and a Dark half, as `gui.json` keeps them.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct IconHalves {
@@ -94,26 +85,26 @@ impl IconHalves {
     }
 }
 
-/// Every icon's settings, by the icon's id.
+/// Every family's settings, by its id.
 pub type IconSettings = BTreeMap<String, IconHalves>;
 
-/// The value of `key` in `half` of `icon`'s settings: Original unless set.
-pub fn tint(settings: &IconSettings, icon: &str, half: Appearance, key: &str) -> Tint {
-    settings.get(icon).and_then(|h| h.get(half).get(key)).copied().unwrap_or_default()
+/// The value the setting `key` of `family` holds in `half`: its default unless set.
+pub fn tint(settings: &IconSettings, family: &str, half: Appearance, key: &str) -> Tint {
+    let set = settings.get(family).and_then(|h| h.get(half).get(key)).copied();
+    set.or_else(|| default(family, key)).unwrap_or(Tint::Original)
 }
 
-/// `settings` as `gui.json` keeps them: only what isn't Original, of the icons and keys a style
-/// declares; nothing at all for an icon left at its defaults.
+fn default(family: &str, key: &str) -> Option<Tint> {
+    find(family)?.rows().iter().find(|row| row.key == key).map(|row| row.default)
+}
+
+/// `settings` as `gui.json` keeps them: only what isn't at its default, of the families there are and the settings they
+/// have; nothing at all for a family left at its defaults.
 pub fn stored(settings: &IconSettings) -> IconSettings {
     let mut kept = IconSettings::new();
     for (id, halves) in settings {
-        let Some(icon) = find(id) else { continue };
         let keep = |values: &IconValues| -> IconValues {
-            values
-                .iter()
-                .filter(|(k, v)| **v != Tint::Original && icon.settings.iter().any(|s| s.key == k.as_str()))
-                .map(|(k, v)| (k.clone(), *v))
-                .collect()
+            values.iter().filter(|(k, v)| default(id, k).is_some_and(|d| d != **v)).map(|(k, v)| (k.clone(), *v)).collect()
         };
         let halves = IconHalves { light: keep(&halves.light), dark: keep(&halves.dark) };
         if halves != IconHalves::default() {
@@ -123,39 +114,21 @@ pub fn stored(settings: &IconSettings) -> IconSettings {
     kept
 }
 
-/// An App icon a style draws from its settings.
-pub struct StyleIcon {
-    /// Its id in the icons' manifest.
-    pub id: &'static str,
-    pub settings: &'static [IconSetting],
-    /// Whether `look`'s style gives the icon colors in `half`, so Follow theme has something to
-    /// follow.
-    pub follows: fn(look: &Look, half: Appearance) -> bool,
-    /// The icon drawn with `values` in `half`, which shows `look`, as an SVG; `None` for the
-    /// shipped picture as it is.
-    pub draw: fn(values: &IconValues, look: &Look, half: Appearance) -> Option<String>,
-    /// The color the setting `key` comes to with `values` where `look` shows, as its swatch shows it.
-    pub color: fn(key: &str, values: &IconValues, look: &Look, half: Appearance) -> Rgb,
+/// Every icon family there is.
+pub fn families() -> &'static [&'static dyn AnyFamily] {
+    static FAMILIES: [&dyn AnyFamily; 2] = [&ghost::GHOST, &persona5::PERSONA5];
+    &FAMILIES
 }
 
-/// What a style can color of Phantom's ghost, all of it or nothing ([`super::AppStyle::icon_ghost`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct GhostColors {
-    pub tile: Rgb,
-    pub ghost: Rgb,
-    pub eyes: Rgb,
+/// The family `gui.json` names `id`.
+pub fn find(id: &str) -> Option<&'static dyn AnyFamily> {
+    families().iter().copied().find(|family| family.id() == id)
 }
 
-/// What `look`'s style gives the ghost's icon in `half`.
-pub fn ghost_colors(look: &Look, half: Appearance) -> Option<GhostColors> {
-    super::find(look.style)?.icon_ghost(&look.resolved, half)
+/// The family the icon `icon` is of, if it has settings.
+pub fn family_of(icon: &str) -> Option<&'static dyn AnyFamily> {
+    families().iter().copied().find(|family| family.icons().contains(&icon))
 }
-
-/// The icon with settings that's `id`.
-pub fn find(id: &str) -> Option<&'static StyleIcon> {
-    super::styles().iter().flat_map(|style| style.icons()).find(|icon| icon.id == id)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -187,7 +160,7 @@ mod tests {
     }
 
     #[test]
-    fn only_what_is_not_original_is_kept() {
+    fn only_what_is_not_the_default_is_kept() {
         let mut settings = IconSettings::new();
         let mut halves = IconHalves::default();
         halves.light.insert("tile".into(), Tint::Original);
@@ -197,8 +170,27 @@ mod tests {
         settings.insert("dark-hour".into(), IconHalves { light: [("tile".into(), Tint::Follow)].into(), ..Default::default() });
         let kept = stored(&settings);
         assert_eq!(serde_json::to_value(&kept).unwrap(), serde_json::json!({"phantom": {"dark": {"tile": "follow"}}}));
+        let primary = |tint| IconHalves { light: [("primary".into(), tint)].into(), ..Default::default() };
+        assert!(stored(&[("persona5".to_owned(), primary(Tint::Follow))].into()).is_empty(), "Persona 5's follow by default");
+        assert_eq!(stored(&[("persona5".to_owned(), primary(Tint::Original))].into()).len(), 1, "and not by choice alone");
         let mut original = kept.clone();
         original.get_mut("phantom").unwrap().dark.insert("tile".into(), Tint::Original);
         assert!(stored(&original).is_empty(), "an icon at its defaults is kept as nothing");
+    }
+
+    /// A family's names in `gui.json` are its own, and its icons ship and are no other's.
+    #[test]
+    fn every_family_is_well_formed() {
+        let mut seen: Vec<&str> = Vec::new();
+        for (i, family) in families().iter().enumerate() {
+            assert!(families()[..i].iter().all(|other| other.id() != family.id()), "{} twice", family.id());
+            let keys: Vec<_> = family.rows().iter().map(|row| row.key).collect();
+            assert!(keys.iter().enumerate().all(|(i, key)| !keys[..i].contains(key)), "{}: {keys:?}", family.id());
+            for icon in family.icons() {
+                assert!(square::picture(icon).is_some(), "{icon} ships");
+                assert!(!seen.contains(icon), "{icon} is of two families");
+                seen.push(icon);
+            }
+        }
     }
 }

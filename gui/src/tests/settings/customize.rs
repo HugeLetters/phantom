@@ -11,7 +11,8 @@ use super::{appearance_tab, file_id, manifest, scroll_to};
 use crate::model::settings::customize::{can_follow, shown};
 use crate::model::settings::{AppIcon, IconChange};
 use crate::platform::app_icon::Icons;
-use crate::style::icon::{GhostColors, IconSettings, Tint, ghost_colors};
+use crate::style::icon::ghost::{self, GHOST};
+use crate::style::icon::{IconSettings, Tint};
 use crate::style::setting::Rgb;
 use crate::style::theme::{Appearance, Looks, Theme};
 use crate::style::thieves::palette::Palette;
@@ -497,7 +498,7 @@ fn each_half_follows_the_style_it_shows() {
     }
     s.app_icon.redraw(&looks.borrow());
     let [light, dark] = Appearance::BOTH.map(|half| {
-        let colors = ghost_colors(looks.borrow().shown(half), half).expect("its style gives some");
+        let colors = GHOST.colors(looks.borrow().shown(half), half).expect("its style gives some");
         assert_eq!(shown(s, "phantom", half, TILE), Some(colors.tile), "the swatch in {half:?}");
         let svg = s.app_icon.drawing("phantom", half).expect("drawn");
         assert!(svg.contains(&format!(r#"fill="{0}" stroke="{0}""#, colors.ghost.hex())), "the ghost in {half:?}");
@@ -515,7 +516,7 @@ fn phantom_thieves_colors_each_halfs_icon() {
     let look = crate::style::Look::build(&crate::style::ThemeHalf::defaults(&crate::style::thieves::THIEVES));
     let [red, black, paper] = [Palette::default().primary, Palette::default().black, Palette::default().paper].map(Rgb::of);
     for (half, tile, ghost, eyes) in [(Appearance::Light, red, paper, black), (Appearance::Dark, black, red, paper)] {
-        assert_eq!(ghost_colors(&look, half), Some(GhostColors { tile, ghost, eyes }), "{half:?}");
+        assert_eq!(GHOST.colors(&look, half), Some(ghost::Colors { tile, ghost, eyes, dark: true, ghost_by_hand: None }), "{half:?}");
     }
 }
 
@@ -1058,4 +1059,114 @@ fn the_pickers_field_shows_a_whole_code() {
         let button = super::super::generated::rect_of(&rt, "customize-tile-light-original").expect("Original");
         assert_eq!(button[1] >= code.rect[1] + code.rect[3], below, "{at}: Original at {button:?}, the code at {:?}", code.rect);
     }
+}
+
+/// The Phantom Thief pair chosen, in Phantom Thieves or Phantom's own look, its icons drawn and the sheet open.
+fn thief_sheet(thieves: bool, primary: Option<Rgb>) -> Desk {
+    crate::style::BEGUN_LISTED.set(true);
+    let (mut d, _) = tab(960.0);
+    if thieves {
+        paint(&mut d, primary);
+    }
+    let icon = &mut d.settings.state.app_icon;
+    icon.choice = Some(Icons::Pair { dark: "phantom-thief-alt".into(), light: "phantom-thief".into() });
+    icon.redraw(&d.main.state.looks.borrow());
+    d.settle();
+    super::press(&mut d, "app-icon-edit");
+    d
+}
+
+/// Phantom Thieves in both halves, with this primary.
+fn paint(d: &mut Desk, primary: Option<Rgb>) {
+    let mut half = crate::style::ThemeHalf::defaults(&crate::style::thieves::THIEVES);
+    let key = crate::style::thieves::palette::KEY;
+    assert!(half.settings.set(key, crate::style::setting::Value::Color(primary)));
+    *d.main.state.looks.borrow_mut() = Looks::new(Theme { light: half.clone(), dark: half }, |_: &Theme| {});
+    d.settings.state.app_icon.redraw(&d.main.state.looks.borrow());
+    d.settle();
+}
+
+const BLUE: Rgb = Rgb::Srgb([0x1e, 0x5b, 0xd8]);
+
+/// The Persona 5 icons follow Phantom Thieves' Primary color by default, in the sheet, the Dock and the cards' square
+/// drawings: a pair is one family's, so its one row is joined, over each half's own icon.
+#[test]
+fn persona_5s_icons_follow_phantom_thieves_primary_color() {
+    use crate::platform::dock_icon::Shown;
+    let mut d = thief_sheet(true, None);
+    let red = Rgb::of(Palette::default().primary);
+    assert_eq!(element(&d, "customize-primary-both-swatch").fill, red.color());
+    let icon = &d.settings.state.app_icon;
+    assert!(matches!(icon.shown(), Some([Shown::Image(a), Shown::Image(b)]) if a.id == "phantom-thief" && b.id == "phantom-thief-alt"));
+
+    paint(&mut d, Some(BLUE));
+    let swatch = element(&d, "customize-primary-both-swatch");
+    assert_eq!(swatch.fill, BLUE.color());
+    assert_eq!(swatch.help.as_deref(), Some("#1e5bd8 · follows theme"));
+    let icon = &d.settings.state.app_icon;
+    let svg = |id: &str, half| icon.drawing(id, half).unwrap_or_else(|| panic!("{id} is drawn"));
+    let [light, dark] = [svg("phantom-thief", Appearance::Light), svg("phantom-thief-alt", Appearance::Dark)];
+    assert!(light.contains("fill=\"#1e5bd8\"") && light != dark);
+    assert_eq!(icon.shown(), Some([Shown::Drawn(light), Shown::Drawn(dark)]), "the Dock");
+    assert!(icon.tints.is_empty(), "nothing is kept for a default");
+
+    super::press(&mut d, "customize-primary-both-swatch");
+    assert!(!enabled(&d, "customize-primary-both-follow"), "in use");
+    super::press(&mut d, "customize-primary-both-original");
+    let icon = &d.settings.state.app_icon;
+    assert_eq!(icon.drawing("phantom-thief", Appearance::Light), None, "its own red");
+    assert!(enabled(&d, "customize-restore"), "Original isn't their default");
+    super::press(&mut d, "customize-restore");
+    assert!(d.settings.state.app_icon.tints.is_empty());
+    assert!(d.settings.state.app_icon.drawing("phantom-thief", Appearance::Light).is_some(), "following again");
+}
+
+/// In Phantom's look, which gives them nothing, they're the shipped pictures and Follow theme is off, with why; a color by
+/// hand still works.
+#[test]
+fn persona_5s_icons_keep_their_red_in_phantoms_look() {
+    let mut d = thief_sheet(false, None);
+    let swatch = element(&d, "customize-primary-both-swatch");
+    assert_eq!(swatch.fill, Rgb::Srgb([0xe6, 0, 0x12]).color());
+    let why = "Your Light theme\u{2019}s style has no colors for this icon";
+    assert_eq!(swatch.help.as_deref(), Some(format!("Original · {why}").as_str()));
+    assert_eq!(d.settings.state.app_icon.drawing("phantom-thief", Appearance::Light), None);
+    super::press(&mut d, "customize-primary-both-swatch");
+    assert!(!enabled(&d, "customize-primary-both-follow"));
+    assert_eq!(element(&d, "customize-primary-both-follow-why").help.as_deref(), Some(why));
+    d.settings.key(super::select_all());
+    d.settings.paste("#1e5bd8");
+    key(&mut d, Key::Enter);
+    for (id, half) in [("phantom-thief", Appearance::Light), ("phantom-thief-alt", Appearance::Dark)] {
+        assert_eq!(d.settings.state.app_icon.tint("persona5", half, "primary"), Tint::Color(BLUE));
+        assert!(d.settings.state.app_icon.drawing(id, half).is_some(), "{id}");
+    }
+}
+
+/// A color dragged draws every icon of the family, and renders only the two the halves show, one at a time each; the
+/// others once it's let go, in the last color alone.
+#[test]
+fn a_burst_of_primaries_renders_the_icons_shown_first() {
+    let (mut icon, looks, _) = held_icon();
+    icon.choice = Some(Icons::Pair { dark: "phantom-thief-alt".into(), light: "phantom-thief".into() });
+    let primary = |icon: &mut AppIcon, at: u8| {
+        for half in Appearance::BOTH {
+            icon.set_tint("persona5", half, "primary", Tint::Color(Rgb::Srgb([at, 0x7e, 0xd0])));
+        }
+        icon.redraw(&looks);
+    };
+    for at in 0..30 {
+        primary(&mut icon, at * 8);
+        for image in icon.drawn_images() {
+            let _ = image.wait();
+        }
+        icon.poll_drawn();
+        assert!(icon.image_in("phantom-thief", Appearance::Light).is_some(), "the one shown keeps up");
+        assert!(icon.image_in("calling-card", Appearance::Light).is_none(), "one not shown waits");
+    }
+    let dragged = icon.started.get();
+    assert!(dragged <= 2 * 31, "{dragged} renders in 30 steps");
+    settle(&mut icon);
+    assert!(icon.started.get() <= dragged + 14, "the rest once: {} after {dragged}", icon.started.get());
+    assert!(icon.image_in("calling-card", Appearance::Light).is_some());
 }
