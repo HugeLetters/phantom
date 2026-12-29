@@ -296,6 +296,7 @@ pub fn must_hold(note: Option<&Note>, noted: Noted, now: &Stamp, had: u64, share
     let was = note.and_then(|n| n.kept).map(|kept| kept.len).filter(|_| noted == Noted::Same);
     was.map(|was| was.min(had + shared)).filter(|&must| now.len < must).unwrap_or(had)
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -420,6 +421,7 @@ mod tests {
         let short = Note { kept: Some(Kept { len: 80, modified: None }), ..note };
         assert_eq!(must(Some(&short), Noted::Same, 70), 80, "no more than was there");
     }
+
     #[test]
     fn a_note_round_trips() {
         let note = Note { file: id(5, Some(10)), why: Why::Matched, kept: None };
