@@ -1,6 +1,6 @@
 //! Persona 5: Phantom Thieves ([design/persona5/SPEC.md](../../../../design/persona5/SPEC.md)),
 //! begun: its button, the first block a style builds itself ([ADR 0016]), its text field, its switch
-//! and checkbox, its Highlight (rows, items, tabs, segments), its progress bars, the ghost in its status bar, its
+//! and checkbox, its Highlight (rows, items, tabs, segments), its progress bars, its
 //! texts, the poster behind its windows with their panels and plates, what floats over them, and a band tall enough for the
 //! button to swell and tilt in. It draws dark in Light and in Dark, on the kit's neutral basis, and takes
 //! nothing from its parent: its one setting is [`POWER_SAVING`]. In every build,
@@ -19,7 +19,6 @@ mod dropdown;
 pub mod field;
 mod float;
 pub mod fonts;
-mod ghost;
 mod highlight;
 mod icon_button;
 mod icons;
@@ -50,6 +49,8 @@ pub use picture::CUTS as PICTURES_CUT;
 pub use progress::{FINISH, SHUTTER};
 #[cfg(any(test, feature = "harness"))]
 pub use shapes::{Leaned, inflate};
+
+pub use icons::warning_parts;
 
 use std::rc::Rc;
 
@@ -164,7 +165,7 @@ impl Style for Thieves {
                 picker: Rc::new(picker::picker),
                 keys: Some(Rc::new(button::key_chips)),
                 notice: Some(DrawnNotice { draw: Rc::new(notice::draw), room: notice::ROOM }),
-                status_dot: ghost::block(),
+                status_dot: kit::status::plain(),
                 warning_sign: warning::block(Rc::new(kit::warning::plain)),
                 band: Rc::new(kit::blocks::no_band),
             },

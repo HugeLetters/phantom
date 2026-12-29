@@ -625,7 +625,7 @@ mod tests {
                 for title in ["Open 12 files?", LONG] {
                     let d = data(title, win, place);
                     let frame = Frame::of(&d);
-                    let room = room(&Ui::of(crate::style::thieves::built()), &d);
+                    let room = room(&Ui::of(super::super::built()), &d);
                     let body = win.1 - room.taken;
                     assert_eq!(room.width, frame.w);
                     let h = body + frame.around_body();
@@ -672,7 +672,7 @@ mod tests {
     #[test]
     fn a_dialog_has_room_for_a_list_in_the_smallest_window() {
         for title in ["Move poster.jpg to", LONG] {
-            let room = room(&Ui::of(crate::style::thieves::built()), &data(title, (640.0, 320.0), Level::Dialog));
+            let room = room(&Ui::of(super::super::built()), &data(title, (640.0, 320.0), Level::Dialog));
             assert!(320.0 - room.taken >= 90.0, "{} left for the body under {title}", 320.0 - room.taken);
         }
     }

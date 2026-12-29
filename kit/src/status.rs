@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use rune::{Color, El};
+use rune::{Color, El, el};
 
 use super::Ui;
 
@@ -18,6 +18,13 @@ pub enum Tone {
     Warning,
     /// Something's wrong and needs the user: an error, missing files.
     Error,
+}
+
+/// The plain mark: a small disc in the color of its tone.
+pub fn plain() -> StatusDot {
+    const SIZE: f32 = 7.0;
+    let draw = |ui: &Ui, d: &StatusData| el().size(SIZE, SIZE).radius(SIZE / 2.0).fill(ui.tone_color(d.tone));
+    StatusDot { draw: Rc::new(draw), width: SIZE }
 }
 
 impl Ui {
