@@ -1730,18 +1730,8 @@ impl Actor {
         unnoted.before = std::mem::take(&mut found.before);
         let record = &self.torrents.get(&id).context("not in the list")?.record;
         let saved = bitv::path(&self.session_folder(), &record.info_hash);
-        // A file it gets that isn't there is got from nothing once it's added by the person's check:
-        // librqbit checks it (it had some), or it's made as the torrent starts. Its note goes now, so
-        // an add cut short leaves it as one that went on would, not missing (#374). One known missing
-        // isn't added. Any other add keeps it: a file that went stops the torrent, Missing files once
-        // the grant finds it gone (#757).
-        let gone: Vec<usize> = record.normal().into_iter().filter(|i| found.absent.contains(i)).collect();
-        if unnoted.asked && gone.iter().any(|i| record.notes.contains_key(i)) {
-            let torrent = self.torrents.get_mut(&id).expect("just found");
-            torrent.record.notes.retain(|i, _| !gone.contains(i));
-            self.save();
-        }
-        let record = &self.torrents[&id].record;
+        // A file it gets that isn't there keeps its note: only the end of the person's check drops it
+        // (`note_checked`), so one cancelled leaves it missing as it was (rule 5, #1673).
         // Nothing saved, librqbit checks it all: a check like any.
         let resumes = !checks && saved.exists();
         let added = self.add_from_record(record, found).await;
