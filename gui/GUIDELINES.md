@@ -146,6 +146,9 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
   `headings_sit_on_a_band_in_both_layouts`.
 - **Save as…'s buttons stand where the theme rows' do**: Cancel under Edit…, Save or Replace under
   Delete and Save as…, at one right edge; every Edit… is as wide. Enforced: `every_edit_button_is_as_wide`, `save_as_buttons_line_up_with_the_rows_above`.
+- **The App icon row's buttons stand there too**: Edit… and Choose… take the theme rows' two
+  columns, as far apart, and an icon without settings has Choose… alone in its column. Enforced:
+  `the_app_icons_buttons_stand_under_the_current_themes`.
 - **A menu has a gutter only for what it shows.** The column left of a menu's labels, for an icon
   or a ✓, is drawn only where one of that menu's items shows an icon or can be checked; each
   submenu decides for itself. The main menu's top level (File, Edit, Torrent, View, Window,

@@ -1080,11 +1080,13 @@ fn app_icon(icon: &AppIcon, sheet: &SettingsSheet, ui: &Ui, faces: [(rune::Color
     let preview = ui.small_picture("app-icon-preview", shows);
     // Only an icon with settings of its own has them to edit.
     let customize = crate::model::settings::customize::customizable(icon).map(|_| {
-        ui.button("app-icon-edit", "Edit…").accessible("Edit the App icon").on_press(crate::model::settings::customize::open).build()
+        let edit = ui.button("app-icon-edit", "Edit…").accessible("Edit the App icon").fill();
+        ui.theme_edit_column(edit.on_press(crate::model::settings::customize::open).build())
     });
-    let edit = ui
+    let choose = ui
         .button("app-icon-choose", "Choose…")
         .accessible("Choose the App icon")
+        .fill()
         .first_focus(first(sheet, "app_icon"))
         .on_press_tx(|s: &mut SettingsWindow, tx| {
             let keys = tx.focus_visible();
@@ -1104,8 +1106,9 @@ fn app_icon(icon: &AppIcon, sheet: &SettingsSheet, ui: &Ui, faces: [(rune::Color
     // ink reaches into left around it.
     let slack = ui.spacing().s2;
     let caption = row().min_w(0.0).shrink().px(slack).py(slack).mx(-slack).my(-slack).clip_rounded(0.0).child(caption);
-    let controls = row().gap(ui.spacing().s4).center_y().min_w(0.0).shrink().child(caption).child(preview);
-    let controls = controls.children(customize).child(edit);
+    // The theme rows' two columns, as far apart as theirs, so Edit… and Choose… stand under their buttons.
+    let buttons = row().gap(ui.spacing().s3).center_y().children(customize).child(ui.theme_last_column(choose));
+    let controls = row().gap(ui.spacing().s4).center_y().min_w(0.0).shrink().child(caption).child(preview).child(buttons);
     ui.setting_row_in("app_icon", label, controls, Vec::new(), crate::ui::Fit::Compact)
 }
 
