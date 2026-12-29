@@ -9,7 +9,7 @@ use rune::TextEdit;
 use crate::changes::{Target, Themes};
 use crate::style::oklab::{Gamut, Okhsl};
 use crate::style::saved::SavedTheme;
-use crate::style::setting::{Kind, Rgb, Space, Value};
+use crate::style::setting::{Kind, Resolved, Rgb, Space, Value};
 use crate::style::theme::Appearance;
 use crate::style::theme::Theme;
 use crate::ui::Pick;
@@ -192,17 +192,19 @@ pub(super) fn looks_changed(s: &mut SettingsWindow) {
     let icons = s.looks.borrow().app_icons();
     s.app_icon.follow(icons);
     s.app_icon.redraw(&s.looks.borrow());
+    themes::preview(s);
     let themes = Themes::of(&s.looks.borrow(), &s.saved);
     if let Some(sheet) = &mut s.sheet {
         let theme = sheet.target().and_then(|t| themes.get(t).cloned());
         if let (Some(editor), Some(theme)) = (sheet.editor_mut(), theme) {
-            editor.show_colors(&theme);
+            // Both windows show it by now: its looks are built.
+            let looks = s.looks.borrow();
+            editor.show_colors(&theme, Appearance::BOTH.map(|a| &looks.shown(a).resolved));
             // A refusal goes with its field: a new one in its place was refused nothing.
             let shown: Vec<Row> = editor.colors.iter().map(|f| Row::Color(f.side, f.key)).collect();
             sheet.refused.retain(|r| !matches!(r.row, Row::Color(..)) || shown.contains(&r.row));
         }
     }
-    themes::preview(s);
 }
 
 /// The key a change of a half's style is undone by, and its name.
@@ -300,8 +302,7 @@ fn set_by_hand(theme: &Theme, side: Side, key: &str) -> bool {
 pub fn shown_color(theme: &Theme, side: Side, key: &str) -> Option<Rgb> {
     let look = theme.get(side.appearances()[0]);
     match look.settings.get(key)? {
-        Value::Color(Some(rgb)) => Some(rgb),
-        Value::Color(None) => look.resolved().color(key),
+        Value::Color(set) => set.or_else(|| look.resolved().color(key)),
         Value::Toggle(_) | Value::Choice(_) => None,
     }
 }
@@ -647,14 +648,14 @@ impl Editor {
 
     /// A field for each color the sheet shows of `theme`, by its side: one still shown and being
     /// typed in keeps its text, any other shows the color it holds now; each still shown keeps its
-    /// refusal.
-    pub fn show_colors(&mut self, theme: &Theme) {
+    /// refusal. `resolved`: what its halves' settings come to, Light's first.
+    fn show_colors(&mut self, theme: &Theme, resolved: [&Resolved; 2]) {
         let mut fields = Vec::new();
-        for (side, setting, value) in style_rows(theme, self).controls() {
-            let Value::Color(_) = value else { continue };
+        for (side, setting, value) in style_rows(theme, resolved, self).controls() {
+            let Value::Color(set) = value else { continue };
             let picker = &self.picker;
             let hex = |held: &str| {
-                shown_color(theme, side, setting.key)
+                set.or_else(|| resolved[usize::from(side == Side::Only(Appearance::Dark))].color(setting.key))
                     .map(|rgb| {
                         let open = picker.as_ref().filter(|p| p.side == side && p.key == setting.key);
                         rgb.hex_kept(held, open.map_or(rgb.space(), |p| p.space))
@@ -730,19 +731,19 @@ pub fn focused_side(sides: &[Side], wanted: Side) -> Option<Side> {
     }
 }
 
-/// What the editor sheet shows of `theme` ([`StyleRows`]).
-pub fn style_rows(theme: &Theme, editor: &Editor) -> StyleRows {
+/// What the editor sheet shows of `theme` ([`StyleRows`]). `resolved`: what its halves' settings come to
+/// ([`Theme::resolved`]), Light's first.
+pub fn style_rows(theme: &Theme, [lr, dr]: [&Resolved; 2], editor: &Editor) -> StyleRows {
     let (light, dark) = (&theme.light, &theme.dark);
     if light.style.id() != dark.style.id() {
         return StyleRows::Apart { light: light.settings.iter().collect(), dark: dark.settings.iter().collect() };
     }
     // A color compares as it shows: two following their bases are apart if they come to two colors.
-    let (lr, dr) = (light.resolved(), dark.resolved());
     let rows = light.settings.iter().zip(dark.settings.iter()).map(|((setting, l), (_, d))| StyleRow {
         setting,
         light: l,
         dark: d,
-        joined: l.shown(setting.key, &lr) == d.shown(setting.key, &dr) && !editor.split.contains(setting.key),
+        joined: l.shown(setting.key, lr) == d.shown(setting.key, dr) && !editor.split.contains(setting.key),
     });
     StyleRows::Same { style_joined: !editor.split.contains(STYLE), rows: rows.collect() }
 }

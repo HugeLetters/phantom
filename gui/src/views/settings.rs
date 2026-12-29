@@ -11,6 +11,7 @@
 use client::display;
 use proto::{SettingName, Settings};
 use rune::{Cx, El, Key, KeyEvent, Mods, Tx, col, el, row, text};
+use rune_kit::Kit;
 
 mod customize;
 
@@ -28,7 +29,7 @@ use crate::model::settings::{Held, STYLE, StyleRow, StyleRows, focused_side, joi
 use crate::model::settings::{close_picker, escape_picker, follow_color, follow_label, open_picker, pick, set_space, toggle_section};
 use crate::style::oklab::Gamut;
 use crate::style::setting::{Kind, Resolved, Section, Setting, Show, Value};
-use crate::style::theme::{Appearance, Theme};
+use crate::style::theme::{Appearance, Looks, Theme};
 use crate::ui::{
     Art, At as MenuAt, Cut, Entry, FIELD_HEIGHT, Ground, HalfChip, Halves, HalvesOn, Icon, ListRowParts, PageRoom, Pictured, PopupParts,
     Role, Swatch, Tone, Ui,
@@ -141,7 +142,7 @@ pub fn view(s: &SettingsWindow, cx: &mut Cx<SettingsWindow>) -> El {
         }
     }
     edit_sheet(s, sheet, ui, room, window, &mut overlays);
-    icon_sheet(&s.app_icon, sheet, ui, appearance, chip_faces(s.looks().theme()), columns, window, &mut overlays);
+    icon_sheet(&s.app_icon, sheet, ui, appearance, chip_faces(&s.looks()), columns, window, &mut overlays);
     if let Some(open) = sheet.customize() {
         customize::sheet(s, open, ui, window, &mut overlays);
     }
@@ -180,7 +181,7 @@ fn settings(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, appearance: Appe
             .w_full()
             .gap(ui.spacing().s6)
             .child(section(ui, display::settings::setting_label(themes::SETTING), themes(s, sheet, ui, appearance)))
-            .child(ui.card("app-icon-card", |ui| [app_icon(&s.app_icon, sheet, ui, chip_faces(s.looks().theme()))]))
+            .child(ui.card("app-icon-card", |ui| [app_icon(&s.app_icon, sheet, ui, chip_faces(&s.looks()))]))
             .child(ui.card("zoom-card", |ui| [zoom_row(s, ui)])),
         (Tab::Network, Some(settings)) => {
             let rows = ui.card("service-card", |ui| service_rows(Tab::Network, settings, s, sheet, ui, folder_room));
@@ -399,7 +400,7 @@ fn editor(
     layer: &mut Vec<El>,
 ) -> El {
     let looks = halves.map(|h| h.ui);
-    let rows = style_rows(theme, editor);
+    let rows = style_rows(theme, halves.map(|h| h.resolved), editor);
     // Whether the control of `key` on `side`, of those on `sides`, takes the focus an undo gives.
     let wants = |key: &str, side: Side, sides: &[Side]| focus.is_some_and(|(k, s)| k == key && focused_side(sides, s) == Some(side));
     let style_sides: &[Side] = match rows {
@@ -874,11 +875,7 @@ fn themes(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, appearance: Appear
 fn theme_rows(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, appearance: Appearance) -> Vec<El> {
     let looks = s.looks();
     let active = looks.theme();
-    let colors = |half: Appearance, theme: &Theme| {
-        let c = theme.get(half).build().tokens.c;
-        (c.page, c.text_base, c.bg_accent)
-    };
-    let mut rows = vec![active_row(active, sheet, ui, &colors)];
+    let mut rows = vec![active_row(&looks, sheet, ui)];
     rows.extend(save_as(sheet, ui));
     // The first chip takes the focus as the section does: an undo's, or the first theme's ◐.
     let wanted = match (&sheet.chip, first(sheet, themes::SETTING)) {
@@ -888,17 +885,19 @@ fn theme_rows(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, appearance: Ap
     };
     let saved = s.saved.list().iter().enumerate().map(|(i, saved)| {
         let name = saved.name.as_str();
+        let [light, dark] = Appearance::BOTH.map(|half| chip_colors(&saved.theme.get(half).build().tokens));
+        let of = |half: Appearance| if half == Appearance::Dark { dark } else { light };
         let chip = |half: Option<Appearance>| {
             let halves = half.map_or(Appearance::BOTH.to_vec(), |h| vec![h]);
             let in_use = halves.iter().all(|h| saved.theme.get(*h) == active.get(*h));
-            let shown: Vec<_> = halves.iter().map(|h| colors(*h, &saved.theme)).collect();
+            let shown: Vec<_> = halves.iter().map(|h| of(*h)).collect();
             let help = match (half, in_use) {
                 (None, false) => display::settings::apply_both(name),
                 (None, true) => display::settings::both_in_use(name),
                 (Some(half), false) => display::settings::apply_half(name, half.label()),
                 (Some(half), true) => display::settings::half_in_use(name, half.label()),
             };
-            let accent = colors(half.unwrap_or(appearance), &saved.theme).2;
+            let accent = of(half.unwrap_or(appearance)).2;
             let glyph = match half {
                 None => Icon::Both,
                 Some(Appearance::Light) => Icon::Light,
@@ -932,15 +931,15 @@ fn theme_rows(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, appearance: Ap
     rows
 }
 
+/// What a theme's chip shows of a half: its Background, its Text and its Accent.
+fn chip_colors(tokens: &Kit) -> (rune::Color, rune::Color, rune::Color) {
+    (tokens.c.page, tokens.c.text_base, tokens.c.bg_accent)
+}
+
 /// The current theme's row: its chips, which open its Edit…, Edit… and Save as….
-fn active_row(
-    active: &Theme,
-    sheet: &SettingsSheet,
-    ui: &Ui,
-    colors: &dyn Fn(Appearance, &Theme) -> (rune::Color, rune::Color, rune::Color),
-) -> El {
+fn active_row(looks: &Looks, sheet: &SettingsSheet, ui: &Ui) -> El {
     let [light, dark] = Appearance::BOTH.map(|half| {
-        let (page, text, accent) = colors(half, active);
+        let (page, text, accent) = chip_colors(looks.active(half).ui.tokens());
         let glyph = if half == Appearance::Light { Icon::Light } else { Icon::Dark };
         let help = display::settings::edit_active_half(half.label());
         let chip = HalfChip { glyph, pages: vec![page], texts: vec![text], accent, in_use: false, help };
@@ -1114,10 +1113,10 @@ fn art<'a>(icon: &'a AppIcon, id: &'a str, half: Appearance) -> Art<'a> {
 
 /// The faces of the App icon's chips and marks, `(page, text)` of ☀ then ☾: the current theme's
 /// Light look and Dark one, as the themes' own chips draw them, so they follow its colors.
-fn chip_faces(theme: &Theme) -> [(rune::Color, rune::Color); 2] {
+fn chip_faces(looks: &Looks) -> [(rune::Color, rune::Color); 2] {
     Appearance::BOTH.map(|a| {
-        let c = theme.get(a).build().tokens.c;
-        (c.page, c.text_base)
+        let (page, text, _) = chip_colors(looks.active(a).ui.tokens());
+        (page, text)
     })
 }
 

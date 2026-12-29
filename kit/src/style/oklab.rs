@@ -6,6 +6,8 @@
 //! 0–1, which a wide-color window shows. [`Rgb`] holds the color a person picks, sRGB bytes or a
 //! Display P3 color past sRGB.
 
+use std::sync::LazyLock;
+
 use rune::Color;
 
 use super::setting::Rgb;
@@ -50,6 +52,28 @@ pub fn fits_srgb(color: Color) -> bool {
 pub fn encode_extended(x: f64) -> f64 {
     let e = |x: f64| if x <= 0.0031308 { x * 12.92 } else { 1.055 * x.powf(1.0 / 2.4) - 0.055 };
     x.signum() * e(x.abs())
+}
+
+/// The byte of a linear channel, 0 to 1, encoded: `(encode_extended(x) * 255.0).round()`, looked up rather than
+/// worked out, for an image's every pixel.
+pub fn encoded_byte(x: f64) -> u8 {
+    /// The least channel of each byte but 0.
+    static LEAST: LazyLock<[f64; 255]> = LazyLock::new(|| {
+        std::array::from_fn(|below| {
+            // Halved over the numbers themselves, whose bits are in their order.
+            let (mut under, mut least) = (0, 1.0_f64.to_bits());
+            while least - under > 1 {
+                let mid = under + (least - under) / 2;
+                if (encode_extended(f64::from_bits(mid)) * 255.0).round() > below as f64 { least = mid } else { under = mid }
+            }
+            f64::from_bits(least)
+        })
+    });
+    /// The byte each 4096th starts with: narrow enough that at most one more starts in it.
+    static STARTS: LazyLock<[u8; 4097]> =
+        LazyLock::new(|| std::array::from_fn(|i| LEAST.partition_point(|least| *least <= i as f64 / 4096.0) as u8));
+    let byte = STARTS[(x * 4096.0) as usize];
+    byte + u8::from(LEAST.get(usize::from(byte)).is_some_and(|least| *least <= x))
 }
 
 /// The inverse of [`encode_extended`].
@@ -414,29 +438,8 @@ fn cubic_roots([c0, c1, c2, c3]: [f64; 4]) -> Vec<f64> {
     }
 }
 
-/// The lightness and chroma of the most chromatic Display P3 color of the hue, kept per hue: the
-/// picker asks for the same few hundred hues (a column of its square each) over and over.
+/// The lightness and chroma of the most chromatic Display P3 color of the hue.
 fn p3_cusp(a: f64, b: f64) -> (f64, f64) {
-    type Cusps = std::collections::HashMap<(u64, u64), (f64, f64)>;
-    thread_local! {
-        static CUSPS: std::cell::RefCell<Cusps> = std::cell::RefCell::new(Cusps::new());
-    }
-    let key = (a.to_bits(), b.to_bits());
-    if let Some(cusp) = CUSPS.with(|c| c.borrow().get(&key).copied()) {
-        return cusp;
-    }
-    let cusp = p3_cusp_uncached(a, b);
-    CUSPS.with(|c| {
-        let mut c = c.borrow_mut();
-        if c.len() >= 8192 {
-            c.clear();
-        }
-        c.insert(key, cusp);
-    });
-    cusp
-}
-
-fn p3_cusp_uncached(a: f64, b: f64) -> (f64, f64) {
     let s = p3_max_saturation(a, b);
     let rgb = lab_to_linear_in(LMS_TO_P3, 1.0, s * a, s * b);
     let l = (1.0 / rgb[0].max(rgb[1]).max(rgb[2])).cbrt();
@@ -478,40 +481,92 @@ fn p3_gamut_intersection(a: f64, b: f64, l1: f64, c1: f64, l0: f64, cusp: (f64, 
     t
 }
 
-/// The chromas Okhsl's saturation is measured against at lightness `l`: [C_0, C_mid, C_max].
-/// `s_mid` and `t_mid` stay sRGB's fits in P3 too: they only shape the scale, and don't decide
-/// what's in the gamut.
-fn chromas(gamut: Gamut, l: f64, a: f64, b: f64) -> [f64; 3] {
-    let (cu, c_max) = match gamut {
-        Gamut::Srgb => {
-            let cu = cusp(a, b);
-            (cu, gamut_intersection(a, b, l, 1.0, l, cu))
+/// One hue measured against a gamut: what all its colors share, whatever their saturation and
+/// lightness. A column of the picker's square is one, so it's worked out once a column, not once a pixel.
+pub struct Hue {
+    gamut: Gamut,
+    /// The unit hue in OKLab.
+    a: f64,
+    b: f64,
+    cusp: (f64, f64),
+    s_mid: f64,
+    t_mid: f64,
+}
+
+#[cfg(any(test, feature = "harness"))]
+thread_local! {
+    /// How many hues were worked out.
+    pub static HUES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+impl Hue {
+    /// The hue `h`, 0 to 1.
+    pub fn new(gamut: Gamut, h: f32) -> Hue {
+        let h = std::f64::consts::TAU * f64::from(h);
+        Hue::along(gamut, h.cos(), h.sin())
+    }
+
+    fn along(gamut: Gamut, a: f64, b: f64) -> Hue {
+        #[cfg(any(test, feature = "harness"))]
+        HUES.set(HUES.get() + 1);
+        let cusp = match gamut {
+            Gamut::Srgb => cusp(a, b),
+            Gamut::P3 => p3_cusp(a, b),
+        };
+        let s_mid = 0.11516993
+            + 1.0
+                / (7.44778970
+                    + 4.15901240 * b
+                    + a * (-2.19557347
+                        + 1.75198401 * b
+                        + a * (-2.13704948 - 10.02301043 * b + a * (-4.24894561 + 5.38770819 * b + 4.69891013 * a))));
+        let t_mid = 0.11239642
+            + 1.0
+                / (1.61320320 - 0.68124379 * b
+                    + a * (0.40370612
+                        + 0.90148123 * b
+                        + a * (-0.27087943 + 0.61223990 * b + a * (0.00299215 - 0.45399568 * b - 0.14661872 * a))));
+        Hue { gamut, a, b, cusp, s_mid, t_mid }
+    }
+
+    /// The chromas Okhsl's saturation is measured against at lightness `l`: [C_0, C_mid, C_max].
+    /// `s_mid` and `t_mid` stay sRGB's fits in P3 too: they only shape the scale, and don't decide
+    /// what's in the gamut.
+    fn chromas(&self, l: f64) -> [f64; 3] {
+        let Hue { a, b, cusp, .. } = *self;
+        let c_max = match self.gamut {
+            Gamut::Srgb => gamut_intersection(a, b, l, 1.0, l, cusp),
+            Gamut::P3 => p3_gamut_intersection(a, b, l, 1.0, l, cusp),
+        };
+        let (s_max, t_max) = (cusp.1 / cusp.0, cusp.1 / (1.0 - cusp.0));
+        let k = c_max / (l * s_max).min((1.0 - l) * t_max);
+        let (ca, cb) = (l * self.s_mid, (1.0 - l) * self.t_mid);
+        let c_mid = 0.9 * k * (1.0 / (1.0 / ca.powi(4) + 1.0 / cb.powi(4))).sqrt().sqrt();
+        let (ca, cb) = (l * 0.4, (1.0 - l) * 0.8);
+        let c_0 = (1.0 / (1.0 / (ca * ca) + 1.0 / (cb * cb))).sqrt();
+        [c_0, c_mid, c_max]
+    }
+
+    /// Its color at saturation `s` and lightness `l`, as linear RGB of its gamut, each 0 to 1.
+    pub fn linear(&self, s: f32, l: f32) -> [f64; 3] {
+        let (s, l) = (f64::from(s).clamp(0.0, 1.0), f64::from(l).clamp(0.0, 1.0));
+        if l >= 1.0 {
+            return [1.0; 3];
         }
-        Gamut::P3 => {
-            let cu = p3_cusp(a, b);
-            (cu, p3_gamut_intersection(a, b, l, 1.0, l, cu))
+        if l <= 0.0 {
+            return [0.0; 3];
         }
-    };
-    let (s_max, t_max) = (cu.1 / cu.0, cu.1 / (1.0 - cu.0));
-    let k = c_max / (l * s_max).min((1.0 - l) * t_max);
-    let s_mid = 0.11516993
-        + 1.0
-            / (7.44778970
-                + 4.15901240 * b
-                + a * (-2.19557347
-                    + 1.75198401 * b
-                    + a * (-2.13704948 - 10.02301043 * b + a * (-4.24894561 + 5.38770819 * b + 4.69891013 * a))));
-    let t_mid = 0.11239642
-        + 1.0
-            / (1.61320320 - 0.68124379 * b
-                + a * (0.40370612
-                    + 0.90148123 * b
-                    + a * (-0.27087943 + 0.61223990 * b + a * (0.00299215 - 0.45399568 * b - 0.14661872 * a))));
-    let (ca, cb) = (l * s_mid, (1.0 - l) * t_mid);
-    let c_mid = 0.9 * k * (1.0 / (1.0 / ca.powi(4) + 1.0 / cb.powi(4))).sqrt().sqrt();
-    let (ca, cb) = (l * 0.4, (1.0 - l) * 0.8);
-    let c_0 = (1.0 / (1.0 / (ca * ca) + 1.0 / (cb * cb))).sqrt();
-    [c_0, c_mid, c_max]
+        let big_l = toe_inv(l);
+        let [c0, c_mid, c_max] = self.chromas(big_l);
+        let c = if s < 0.8 {
+            let (t, k1) = (1.25 * s, 0.8 * c0);
+            t * k1 / (1.0 - (1.0 - k1 / c_mid) * t)
+        } else {
+            let (t, k1) = (5.0 * (s - 0.8), 0.2 * c_mid * c_mid * 1.25 * 1.25 / c0);
+            c_mid + t * k1 / (1.0 - (1.0 - k1 / (c_max - c_mid)) * t)
+        };
+        lab_to_linear_in(self.gamut.rows(), big_l, c * self.a, c * self.b).map(|x| x.clamp(0.0, 1.0))
+    }
 }
 
 /// A color in Okhsl: hue, saturation and lightness, each 0..1.
@@ -531,24 +586,7 @@ impl Okhsl {
 
     /// The color measured against `gamut`, as linear RGB of that gamut, each 0 to 1.
     pub fn linear(self, gamut: Gamut) -> [f64; 3] {
-        let (h, s, l) = (self.h as f64, (self.s as f64).clamp(0.0, 1.0), (self.l as f64).clamp(0.0, 1.0));
-        if l >= 1.0 {
-            return [1.0; 3];
-        }
-        if l <= 0.0 {
-            return [0.0; 3];
-        }
-        let (a, b) = ((std::f64::consts::TAU * h).cos(), (std::f64::consts::TAU * h).sin());
-        let big_l = toe_inv(l);
-        let [c0, c_mid, c_max] = chromas(gamut, big_l, a, b);
-        let c = if s < 0.8 {
-            let (t, k1) = (1.25 * s, 0.8 * c0);
-            t * k1 / (1.0 - (1.0 - k1 / c_mid) * t)
-        } else {
-            let (t, k1) = (5.0 * (s - 0.8), 0.2 * c_mid * c_mid * 1.25 * 1.25 / c0);
-            c_mid + t * k1 / (1.0 - (1.0 - k1 / (c_max - c_mid)) * t)
-        };
-        lab_to_linear_in(gamut.rows(), big_l, c * a, c * b).map(|x| x.clamp(0.0, 1.0))
+        Hue::new(gamut, self.h).linear(self.s, self.l)
     }
 
     /// The color a pick here stores, measured against `gamut`: sRGB bytes, or a P3 color past sRGB.
@@ -585,7 +623,7 @@ impl Okhsl {
             return Okhsl { h: 0.0, s: 0.0, l: toe(l) as f32 };
         }
         let h = 0.5 + 0.5 * (-b).atan2(-a) / std::f64::consts::PI;
-        let [c0, c_mid, c_max] = chromas(gamut, l, a / c, b / c);
+        let [c0, c_mid, c_max] = Hue::along(gamut, a / c, b / c).chromas(l);
         let s = if c < c_mid {
             let k1 = 0.8 * c0;
             0.8 * (c / (k1 + (1.0 - k1 / c_mid) * c))
@@ -693,7 +731,7 @@ mod tests {
                 let [kl, km, ks] = [0, 1, 2].map(|k| {
                     let (a, b) = ((std::f64::consts::TAU * p3.h as f64).cos(), (std::f64::consts::TAU * p3.h as f64).sin());
                     let big_l = toe_inv(l as f64);
-                    let c_max = chromas(Gamut::P3, big_l, a, b)[2];
+                    let c_max = Hue::along(Gamut::P3, a, b).chromas(big_l)[2];
                     lab_to_linear_in(LMS_TO_P3, big_l, c_max * a, c_max * b)[k]
                 });
                 let unclamped = [kl, km, ks];
@@ -707,17 +745,6 @@ mod tests {
             }
         }
         assert!(past_srgb > 720 * 19 / 2, "only {past_srgb} of P3's edge colors are past sRGB");
-    }
-
-    /// The cusp kept per hue is the one worked out afresh.
-    #[test]
-    fn a_kept_p3_cusp_is_the_cusp() {
-        for i in 0..64 {
-            let h = std::f64::consts::TAU * i as f64 / 64.0;
-            let (a, b) = (h.cos(), h.sin());
-            assert_eq!(p3_cusp(a, b), p3_cusp_uncached(a, b));
-            assert_eq!(p3_cusp(a, b), p3_cusp_uncached(a, b), "kept");
-        }
     }
 
     /// P3's maximum saturation is at least sRGB's true edge everywhere: P3 holds all of sRGB.
@@ -865,6 +892,17 @@ mod tests {
         assert_eq!(Okhsl::of_rgb(Gamut::Srgb, rgb), Okhsl::of(Rgb::Srgb(rgb.srgb()).color()));
         let srgb = Rgb::Srgb([0x3f, 0x7e, 0xd0]);
         assert_eq!(Okhsl::of_rgb(Gamut::Srgb, srgb), Okhsl::of(srgb.color()), "an sRGB color sits where it always has");
+    }
+
+    /// Each byte is the one worked out, where it starts and just before, and between.
+    #[test]
+    fn a_looked_up_byte_is_the_encoded_one() {
+        let worked_out = |x: f64| (encode_extended(x) * 255.0).round() as u8;
+        let starts = (0..255).map(|b| decode_extended((f64::from(b) + 0.5) / 255.0));
+        let near = starts.flat_map(|x| [x - 1e-9, x - 1e-15, x, x + 1e-15, x + 1e-9]);
+        for x in near.chain((0..=100_000).map(|i| f64::from(i) / 100_000.0)) {
+            assert_eq!(encoded_byte(x), worked_out(x), "{x}");
+        }
     }
 
     /// Black on white is 21:1, a color on itself 1:1.

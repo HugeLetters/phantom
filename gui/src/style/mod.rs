@@ -118,9 +118,17 @@ impl fmt::Debug for ThemeHalf {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many times a style half was built, for its look or for a color of it.
+    pub static BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 impl ThemeHalf {
     /// Its style's look with its settings, on Phantom's: every style's parent in this app.
     pub fn build(&self) -> Built {
+        #[cfg(test)]
+        BUILT.set(BUILT.get() + 1);
         self.style.build(&self.settings, phantom::built)
     }
 

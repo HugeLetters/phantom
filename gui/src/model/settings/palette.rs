@@ -45,7 +45,11 @@ impl SettingsWindow {
     fn theme_sheet(&self) -> Option<ThemeSheet> {
         let (_, theme) = self.sheet_theme()?;
         let editor = self.sheet.as_ref()?.editor()?;
-        let rows = match super::style_rows(&theme, editor) {
+        // Both windows show it while the sheet is open, so its looks have what its settings come to: this is asked
+        // before every frame.
+        let looks = self.looks.borrow();
+        let resolved = Appearance::BOTH.map(|a| &looks.shown(a).resolved);
+        let rows = match super::style_rows(&theme, resolved, editor) {
             StyleRows::Same { style_joined, rows } => {
                 let style = (super::STYLE, client::display::settings::style(), style_joined);
                 Some(std::iter::once(style).chain(rows.iter().map(|r| (r.setting.key, r.setting.label, r.joined))).collect())
