@@ -292,7 +292,7 @@ at once, while Phantom still lays them out.
 | item | float | the command palette, a menu's rows (so a dropdown's list too) |
 | tab | ground | the details pane's Files and Info, Settings' pages in a style that draws them itself |
 | segment | ground | Settings' segmented choices (the selection an indicator sliding between them) |
-| segment | float | Hex's color space in the color popup |
+| segment | float | the color popup's sRGB and P3 |
 
 A menu's rows are lit by the focus, which the pointer moves (`HighlightBuilder::lit_by_focus`), so `hovered` is never set.
 The lit row is `selected`: it has the focus, and a key moved it there or the pointer is on it. The row whose submenu is open
@@ -351,9 +351,10 @@ slide on its tabs and went back to a wipe per tab (the user, `fc196a2b`).
 **What the slot gets** ([`SegmentsSlot`](../../kit/src/segments.rs)):
 
 - `draw`, `Fn(&Ui, &SegmentsData, lead: Option<El>, &SegmentsWiring) -> El`: the control's key and name, its
-  segments (each its key and words), the one chosen, whether they're `tabs`, and `lead`, what the screen puts in the
+  segments (each its key and words), the one chosen, whether they're `tabs`, whether it's `small` (as tall as a field
+  beside it), and `lead`, what the screen puts in the
   row before them (the details pane's one-line header), drawn as is. Where it lies is the `ui`'s ground.
-- `width`, `Fn(&Ui, words) -> f32`: how wide a choice of these words is, so a row knows when it no longer fits and
+- `width`, `Fn(&Ui, words, small) -> f32`: how wide a choice of these words is, so a row knows when it no longer fits and
   is a dropdown. The kit can't measure what's drawn: Rune's measure knows no equal columns.
 
 **The wiring** (`SegmentsWiring`) carries the behaviour, Phantom's in every style: `segment(i, el)` puts segment
@@ -384,8 +385,8 @@ every choice, Phantom Thieves' for three or more, where its Highlight lights it.
 `SegmentedControl`, and on a panel (the details pane) labels over an accent line, each a Highlight's tab. Phantom
 Thieves: tabs are Highlights, on plates on the window; a choice of two is its switch.
 
-**Who uses it:** Settings' pages and its choices, and the details pane's Files and Info. The hex's sRGB and P3 switch
-is still the kit's own drawing, through the [`either` slot](#the-hexs-switch).
+**Who uses it:** Settings' pages and its choices, the details pane's Files and Info, and the color popup's sRGB and P3
+(small). The `either` slot, for a choice of two, is gone (#1552): it was a choice with two segments.
 
 **Drawings that keep moving.** A highlight's look may change with time, not only with its state
 (Phantom Thieves' sliver whose corners never rest). A drawing that never rests is drawn as it's
@@ -422,12 +423,6 @@ each of its frames (100 torrents: 21.0 → 3.5 ms a frame). A padding can't be l
 that steps is an element of its own, its place, with the content between two spacers whose widths move.
 The price: three more elements for each row, and the tables tell each row's place in the list themselves,
 as the list would number the outer element.
-
-### The hex's switch
-
-`Fn(&Ui, &EitherData, &EitherWiring) -> El`, and how wide it is with given words
-([`EitherSlot`](../../kit/src/either.rs)): the color popup's sRGB and P3, for a style that draws both as one control,
-with the behaviour of `one(draw)` above. With none, it's the kit's segments.
 
 ## The Surface
 

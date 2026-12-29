@@ -145,7 +145,6 @@ impl Style for Phantom {
                 icons: Rc::new(icons::icon),
                 button: Rc::new(button::button),
                 toggle: Rc::new(toggle::toggle),
-                either: None,
                 highlight: Rc::new(highlight::highlight),
                 field: Rc::new(field::field),
                 progress_bar: Rc::new(progress::bar),

@@ -119,7 +119,7 @@ impl Ui {
 
     /// How wide [`Ui::segments`] draws a choice of `labels` with every label whole.
     pub fn choice_width(&self, labels: &[&str]) -> f32 {
-        (self.blocks.segments.width)(self, labels)
+        (self.blocks.segments.width)(self, labels, false)
     }
 
     /// How wide [`Ui::dropdown`]'s button is showing the longest of `options` whole: the

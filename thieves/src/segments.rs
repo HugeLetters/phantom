@@ -21,7 +21,7 @@ use super::palette::Palette;
 use super::shapes::{inflate, moved, noise};
 use super::two_words;
 
-use kit::{Ground, Role, SegmentsData, SegmentsSlot, SegmentsWiring, Shape, Ui};
+use kit::{FIELD_HEIGHT, Ground, Role, SegmentsData, SegmentsSlot, SegmentsWiring, Shape, Ui};
 
 /// How tall a plate is.
 const PLATE: f32 = 28.0;
@@ -32,9 +32,9 @@ const RIM: [f32; 2] = [2.2, 4.6];
 
 /// The slot of segments ([`kit::blocks::Blocks::segments`]).
 pub fn slot(pal: Palette) -> SegmentsSlot {
-    let width = |ui: &Ui, words: &[&str]| match *words {
-        [first, second] => two_words::width([first, second]),
-        _ => kit::segments::choice_width(ui, words),
+    let width = |ui: &Ui, words: &[&str], small: bool| match *words {
+        [first, second] => two_words::width([first, second]) + if small { ui.spacing().s2 } else { 0.0 },
+        _ => kit::segments::choice_width(ui, words, small),
     };
     let draw = move |ui: &Ui, s: &SegmentsData, lead: Option<El>, wiring: &SegmentsWiring| segments(pal, ui, s, lead, wiring);
     SegmentsSlot { draw: Rc::new(draw), width: Rc::new(width) }
@@ -45,6 +45,8 @@ fn segments(pal: Palette, ui: &Ui, s: &SegmentsData, lead: Option<El>, wiring: &
         return tab_bar(pal, ui, s, lead, wiring);
     }
     match wiring.one(|one| two_words::choice(pal, ui, s, one)) {
+        // Small, its big word breaks out of its end, toward the focus mark of the field beside it.
+        Some(switch) if s.small => row().h(FIELD_HEIGHT).pl(ui.spacing().s2).center_y().child(switch),
         Some(switch) => row().h(ui.spacing().row).center_y().child(switch),
         None => kit::segments::choice(ui, s, wiring),
     }

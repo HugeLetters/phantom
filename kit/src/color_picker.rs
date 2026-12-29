@@ -10,12 +10,11 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use rune::{Align, BoolHandler, Drag, El, Key, KeyEvent, Phase, ScrollSpec, Side, Tx, col, el, row, text};
+use rune::{Align, BoolHandler, Drag, El, Key, KeyEvent, Phase, ScrollSpec, Side, Tx, col, el, row};
 use rune_kit::Placement;
 
-use super::either::{EitherOf, EitherOption};
 use super::float::{At, Beside, Close, Floating, Placing};
-use super::sheet::{natural_width, widest};
+use super::sheet::natural_width;
 use super::wiring::Attach;
 use super::{ButtonData, ButtonWiring, Cut, Float, Ground, PictureData, Pictured, Role, Swatch, Tone, Ui};
 use crate::style::oklab::{Gamut, Hue, Okhsl, encode, encoded_byte};
@@ -133,93 +132,21 @@ impl Ui {
         row().size(PLACE, PLACE).center().child(swatch)
     }
 
-    /// How wide [`Ui::space_switch`] is: equal columns, each the wider word and its padding.
+    /// How wide [`Ui::space_switch`] is, as the look draws it.
     fn space_width(&self) -> f32 {
-        match self.either_width(SPACES) {
-            Some(width) => self.spacing.s2 + width,
-            None => 2.0 * (widest(&SPACES, self.space_font()) + 2.0 * self.spacing.s3),
-        }
-    }
-
-    fn space_font(&self) -> rune::TextStyle {
-        rune::TextStyle { line_height: 13.0, ..self.k.ty.ui }
+        (self.blocks.segments.width)(self, &SPACES, true)
     }
 
     /// The `sRGB | P3` switch beside a picker's hex field, keyed `key`: which space the hex is in,
     /// `space` shown, a press on the other calling `on_pick`. Small, as tall as the field; each
     /// segment is keyed `<key>-srgb` and `<key>-p3`.
     pub fn space_switch<S: 'static>(&self, key: &str, space: Space, on_pick: impl Fn(&mut S, Space) + Clone + 'static) -> El {
-        /// What it chooses, for a screen reader.
-        const LABEL: &str = "Hex is in";
-        let k = &self.k;
-        let c = &k.c;
-        let font = self.space_font();
-        let spaces = [(SPACES[0], Space::Srgb), (SPACES[1], Space::P3)];
-        let either = EitherOf {
-            key: key.to_owned(),
-            label: LABEL,
-            options: spaces.map(|(word, value)| EitherOption { key: format!("{key}-{}", word.to_lowercase()), word, value }),
-            chosen: space,
-            first_focus: false,
-            disabled: false,
-        };
-        if let Some(drawn) = self.either(either, on_pick.clone()) {
-            // Its big word breaks out of its end, toward the field's focus mark.
-            return row().h(FIELD_HEIGHT).pl(self.spacing.s2).center_y().child(drawn);
-        }
-        // The selection: an indicator sliding between the segments, as the segmented choice's. The
-        // popup lands every change at once (rune-kit's `popover::anchored`), so the indicator moves
-        // on its own motion again; it comes with the popup, no fade of its own.
-        let picked = spaces.iter().position(|(_, this)| *this == space).unwrap_or(0);
-        let indicator =
-            el().key("indicator").h(FIELD_HEIGHT).a11y_hidden().grid_cell(picked).animated_changes().transition(rune::Transition::none());
-        let indicator =
-            self.highlight(format!("{key}\u{0}indicator"), super::Shape::Segment).selected(true).slides().indicator().build(|_| indicator);
-        let mut group = row()
-            .key(key.to_owned())
-            .role("radiogroup")
-            .focus_group()
-            .label(LABEL.to_owned())
-            .h(FIELD_HEIGHT)
-            .center_y()
-            .radius(k.radius.md)
-            .fill(c.layer_01)
-            .box_shadow(rune::Shadow { spread: 0.5, color: c.border_base, ..Default::default() })
-            .equal_columns(spaces.len())
-            .child(indicator);
-        for (i, (name, this)) in spaces.into_iter().enumerate() {
-            let on = this == space;
-            let mut label = text(name.to_owned()).key("label").font(font).color(if on { c.text_base } else { c.text_muted }).a11y_hidden();
-            if !on {
-                label = label.group_color(c.text_base);
-            }
-            let on_pick = on_pick.clone();
-            let segment_key = format!("{key}-{}", name.to_lowercase());
-            let segment = row()
-                .key(segment_key.clone())
-                .role("radio")
-                .focusable(true)
-                .focus_selected(on)
-                .label(name.to_owned())
-                .position_in_set(i + 1, 2)
-                .grow(1.0)
-                .shrink()
-                .h(FIELD_HEIGHT)
-                .px(self.spacing.s3)
-                .center()
-                .grid_cell(i)
-                .child(label);
-            let segment = self
-                .highlight(segment_key, super::Shape::Segment)
-                .index(i)
-                .selected(on)
-                .slides()
-                .takes_focus()
-                .on_select(rune::TxHandler::new(move |s: &mut S, _: &mut rune::Tx| on_pick(s, this)))
-                .build(|_| super::tab_stop(segment));
-            group = group.child(segment);
-        }
-        group
+        let spaces = [Space::Srgb, Space::P3];
+        let picked = spaces.iter().position(|this| *this == space).unwrap_or(0);
+        self.segments(key, "Hex is in", &SPACES, picked)
+            .small()
+            .keys(SPACES.map(|word| format!("{key}-{}", word.to_lowercase())))
+            .on_pick(move |s: &mut S, i| on_pick(s, spaces[i]))
     }
 
     /// The picker of `at`, measured against `gamut`, in a popup beside the element keyed `anchor`

@@ -13,13 +13,12 @@ use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use rune::{BoolHandler, El, Tx, TxHandler, el, row, text};
+use rune::{BoolHandler, El, Transition, Tx, TxHandler, el, row, text};
 use rune_kit::SegmentedControl;
 
-use super::either::Either;
 use super::sheet::widest;
-use super::wiring::{EitherWiring, Parts, Tracked};
-use super::{Shape, Ui, keyed};
+use super::wiring::{Attach, Part, Parts, Tracked, Wiring};
+use super::{FIELD_HEIGHT, Shape, Ui, keyed};
 
 /// One segment: what it's found by and its words.
 pub struct Segment {
@@ -31,8 +30,8 @@ pub struct Segment {
 /// `lead`, what the screen puts in the row before them, drawn as is. Phantom's behaviour comes with it
 /// in the [`SegmentsWiring`]: each segment's key, role and pick, and the row's keys.
 pub type DrawSegments = Rc<dyn Fn(&Ui, &SegmentsData, Option<El>, &SegmentsWiring) -> El>;
-/// How wide a choice of these words is, every one whole.
-pub type ChoiceWidth = Rc<dyn Fn(&Ui, &[&str]) -> f32>;
+/// How wide a choice of these words is, every one whole, small or not.
+pub type ChoiceWidth = Rc<dyn Fn(&Ui, &[&str], bool) -> f32>;
 
 /// How a style draws segments, and how wide it draws a choice, for a row that lays out round it (it
 /// is a dropdown where it doesn't fit). Rune can't tell that of an element: its measure knows no
@@ -54,6 +53,8 @@ pub struct SegmentsData<'a> {
     pub selected: usize,
     /// Its segments are tabs; else the values of a choice.
     pub tabs: bool,
+    /// Drawn small, as tall as a field beside it.
+    pub small: bool,
 }
 
 /// What a pick runs, on the window's state `S`, kept apart from its type.
@@ -88,7 +89,7 @@ pub struct SegmentsWiring {
     segmented: ToSegmented,
     handed: Cell<bool>,
     focus: Rc<RefCell<Focus>>,
-    one: Option<EitherWiring>,
+    one: Option<OneWiring>,
 }
 
 impl SegmentsWiring {
@@ -158,12 +159,71 @@ impl SegmentsWiring {
     /// A choice of two drawn as one control, a switch: `draw` gets its wiring, which takes the
     /// pointer and Space for both (a press anywhere picks the other), holds a radio for each, and
     /// has the flags of the whole. `None` for tabs, or another number of segments.
-    pub fn one(&self, draw: impl FnOnce(&EitherWiring) -> El) -> Option<El> {
+    pub fn one(&self, draw: impl FnOnce(&OneWiring) -> El) -> Option<El> {
         let wiring = self.one.as_ref()?;
         #[cfg(feature = "harness")]
         super::wiring::BUILT.with(|b| b.borrow_mut().push((self.key.clone(), wiring.flags())));
         let drawn = draw(wiring);
         Some(if wiring.claimed() { drawn } else { wiring.attach(drawn) })
+    }
+}
+
+/// The part of a choice of two drawn as one control, for its wiring ([`OneWiring`]): its radios'
+/// keys and words, and the one chosen, 0 or 1. The pointer and Space take it as one control, as they do a
+/// switch: a press anywhere on it, or of Space, picks the other. It's still a choice: a screen reader
+/// hears a group of two named options, Tab reaches the one chosen and the arrows pick the other.
+pub struct Pair {
+    options: [(String, String); 2],
+    chosen: usize,
+}
+
+/// The wiring of a choice of two drawn as one control ([`SegmentsWiring::one`]).
+pub type OneWiring = Wiring<Pair>;
+
+impl Part for Pair {
+    fn role(&self) -> &'static str {
+        "radiogroup"
+    }
+
+    /// The option chosen; as the press picks the other, the focus follows it.
+    fn focuses(&self) -> Option<&str> {
+        Some(&self.options[self.chosen].0)
+    }
+
+    /// The group holds two radios nothing draws, for the keys and a screen reader, under `part`,
+    /// which takes the pointer for both. The flags are the group's: the focus going from one option to
+    /// the other never left it, as it never leaves a switch that flips.
+    fn attach(wiring: &Wiring<Pair>, part: El, attach: Attach) -> Result<El, El> {
+        let pair = wiring.part();
+        let press = wiring.press();
+        let mut radios = row().w_full().h_full().absolute(0.0, 0.0);
+        for (i, (key, word)) in pair.options.iter().enumerate() {
+            let on = i == pair.chosen;
+            let radio = el().key(key.clone()).role("radio").label(word.clone()).focus_selected(on).position_in_set(i + 1, 2);
+            let radio = radio.grow(1.0).h_full().no_focus_ring();
+            // The press picks the option not chosen: an arrow or a screen reader presses that one, and
+            // Space the one chosen, which has the focus. Picking that one again changes nothing.
+            let radio = match press.clone() {
+                Some(press) if on => radio.on_press(wiring.by_key(press)),
+                Some(press) => radio.on_press(press),
+                None => radio,
+            };
+            radios = radios.child(wiring.focusable(wiring.track_arrival(radio), on));
+        }
+        let mut part = wiring.track_pointer(part, attach);
+        if let (true, Some(press)) = (attach.press, press) {
+            part = part.on_press(press);
+        }
+        #[cfg(feature = "harness")]
+        let part = part.test_id(super::wiring::WIRED);
+        // Beside a leaning part the pointer is on nothing, rather than on the radios under it.
+        let cover = el().a11y_hidden().preserve_focus_on_press(true).on_press(TxHandler::from_erased(|_, _| {})).child(part);
+        // Apart from the part, whose own handler of a press tracks it: an element holds one.
+        let cover = wiring.focused_by_press(cover);
+        let group =
+            el().role(wiring.part().role()).label(wiring.label().to_owned()).focus_group().focus_follows().child(radios).child(cover);
+        let group = wiring.track_group(group, attach);
+        Ok(if attach.key { group.key(wiring.key().to_owned()) } else { group })
     }
 }
 
@@ -178,6 +238,7 @@ pub struct Segments<'a> {
     radios: Vec<String>,
     selected: usize,
     tabs: bool,
+    small: bool,
     first_focus: bool,
     lead: Option<El>,
 }
@@ -195,6 +256,7 @@ impl Ui {
             radios: (0..words.len()).map(|i| format!("{key}-{i}")).collect(),
             selected,
             tabs: false,
+            small: false,
             first_focus: false,
             lead: None,
         }
@@ -205,6 +267,12 @@ impl Segments<'_> {
     /// The segments are tabs.
     pub fn tabs(mut self) -> Self {
         self.tabs = true;
+        self
+    }
+
+    /// Drawn small, as tall as a field beside it.
+    pub fn small(mut self) -> Self {
+        self.small = true;
         self
     }
 
@@ -231,7 +299,7 @@ impl Segments<'_> {
 
     /// The element: picking a segment calls `on_pick` with its index.
     pub fn on_pick<S: 'static>(self, on_pick: impl Fn(&mut S, usize) + Clone + 'static) -> El {
-        let Segments { ui, key, label, segments, radios, selected, tabs, first_focus, lead } = self;
+        let Segments { ui, key, label, segments, radios, selected, tabs, small, first_focus, lead } = self;
         let picks: Vec<TxHandler> = (0..segments.len())
             .map(|i| {
                 let on_pick = on_pick.clone();
@@ -254,7 +322,7 @@ impl Segments<'_> {
                     default: false,
                     on_part: None,
                 };
-                Some(EitherWiring::new(Either::new(options, selected), parts, ui.local::<Tracked>(&key), ui.locals.clone()))
+                Some(OneWiring::new(Pair { options, chosen: selected }, parts, ui.local::<Tracked>(&key), ui.locals.clone()))
             }
             _ => None,
         };
@@ -276,34 +344,41 @@ impl Segments<'_> {
             focus: ui.local::<Focus>(&format!("{key}\u{0}segments focus")),
             one,
         };
-        let data = SegmentsData { key: &key, label: &label, segments: &segments, selected, tabs };
+        let data = SegmentsData { key: &key, label: &label, segments: &segments, selected, tabs, small };
         (ui.blocks.segments.draw)(ui, &data, lead, &wiring)
     }
 }
 
+/// The height of [`choice`], and the room either side of each word in it.
+fn choice_box(ui: &Ui, small: bool) -> (f32, f32) {
+    if small { (FIELD_HEIGHT, ui.spacing().s3) } else { (ui.spacing().row, ui.spacing().s4) }
+}
+
 /// How wide [`choice`] is with every word whole: equal columns, each the widest word and its padding.
-pub fn choice_width(ui: &Ui, words: &[&str]) -> f32 {
+pub fn choice_width(ui: &Ui, words: &[&str], small: bool) -> f32 {
     let font = rune::TextStyle { line_height: 13.0, ..ui.tokens().ty.ui };
-    words.len() as f32 * (widest(words, font) + 2.0 * ui.spacing().s4)
+    words.len() as f32 * (widest(words, font) + 2.0 * choice_box(ui, small).1)
 }
 
 /// The kit's neutral drawing of a choice: equal columns in one framed row, each a Highlight's
 /// segment, the selection an indicator sliding between them. As narrow as the cell it's in (an
-/// editor's half): a screen shows it only where its words fit whole ([`choice_width`]).
+/// editor's half): a screen shows it only where its words fit whole ([`choice_width`]). Small, it's
+/// keyed itself and keeps its width.
 pub fn choice(ui: &Ui, s: &SegmentsData, wiring: &SegmentsWiring) -> El {
     let k = ui.tokens();
     let c = &k.c;
     let key = s.key;
-    let height = ui.spacing().row;
+    let (height, pad) = choice_box(ui, s.small);
     let font = rune::TextStyle { line_height: 13.0, ..k.ty.ui };
     // The selection: an indicator sliding between the segments, drawn as the selected
     // segment's highlight.
-    let indicator = ui
-        .highlight(format!("{key}\u{0}indicator"), Shape::Segment)
-        .selected(true)
-        .slides()
-        .indicator()
-        .build(|_| el().key("indicator").h(height).a11y_hidden().grid_cell(s.selected));
+    let indicator = ui.highlight(format!("{key}\u{0}indicator"), Shape::Segment).selected(true).slides().indicator().build(|_| {
+        let indicator = el().key("indicator").h(height).a11y_hidden().grid_cell(s.selected);
+        // A small one stands in a popup, which lands every change at once (rune-kit's
+        // `popover::anchored`): so the indicator moves on its own motion again; it comes with the
+        // popup, no fade of its own.
+        if s.small { indicator.animated_changes().transition(Transition::none()) } else { indicator }
+    });
     let group = row()
         .h(height)
         .center_y()
@@ -320,7 +395,7 @@ pub fn choice(ui: &Ui, s: &SegmentsData, wiring: &SegmentsWiring) -> El {
         if !on {
             label = label.group_color(c.text_base);
         }
-        let face = row().grow(1.0).shrink().h(height).px(ui.spacing().s4).center().grid_cell(i).child(label);
+        let face = row().grow(1.0).shrink().h(height).px(pad).center().grid_cell(i).child(label);
         let lit = ui
             .highlight(format!("{key}\u{0}{}", segment.key), Shape::Segment)
             .index(i)
@@ -330,6 +405,9 @@ pub fn choice(ui: &Ui, s: &SegmentsData, wiring: &SegmentsWiring) -> El {
             .on_select(wiring.pick(i))
             .build(|_| wiring.segment(i, face));
         group = group.child(wiring.ordered(i, lit));
+    }
+    if s.small {
+        return group.key(key.to_owned());
     }
     wiring.hand_over(group.min_w(0.0).shrink()).min_w(0.0).shrink()
 }

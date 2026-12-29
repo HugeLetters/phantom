@@ -260,9 +260,6 @@ impl Part for Flip {
 /// A toggle's wiring: the core, its value, and what sets it.
 pub type ToggleWiring = Wiring<Flip>;
 
-/// The wiring of a choice of two ([`super::Ui::either`]): the core, on a group of two radios.
-pub type EitherWiring = Wiring<super::either::Either>;
-
 /// A text field's part: its text, which Phantom keeps, and what changes and submits it, for a kit
 /// component ([`FieldWiring::on_change`], [`FieldWiring::on_submit`]). Phantom attaches nothing to
 /// a field: its editor takes the focus and the keys.
