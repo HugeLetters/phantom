@@ -2188,7 +2188,7 @@ impl Actor {
     /// Whether torrent `id`'s drive is known not to answer: the gate's fact ([`gate::Starting::away`]), waited for by
     /// nobody. Whether its folder is there, what opens its files finds.
     fn away(&self, id: TorrentId) -> bool {
-        self.torrents.get(&id).is_some_and(|t| drives::answers(&t.record.destination).is_err())
+        self.torrents.get(&id).is_some_and(|t| drives::silent(&t.record.destination).is_some())
     }
 
     /// A command that isn't a step, on its torrent's lane.
@@ -2324,7 +2324,7 @@ impl Actor {
         }
     }
 
-    /// Asks each destination's drive one question at every poll, `stat` of the folder: a drive that
+    /// Asks each destination's drive one question at every poll, whether the folder can be reached: a drive that
     /// stops answering is found silent, and its 10 s begin ([`drives`]), within a poll, as they did
     /// when each poll size-checked every torrent (#835). The size checks of every 5 s decide what's seen
     /// of it. Waited for by nobody.
@@ -2332,7 +2332,7 @@ impl Actor {
         let destinations: BTreeSet<_> =
             self.torrents.values().filter(|t| t.record.info.is_some()).map(|t| t.record.destination.clone()).collect();
         for destination in destinations {
-            let _ = drives::answers(&destination);
+            drives::feel(&destination, |_| {});
         }
     }
 

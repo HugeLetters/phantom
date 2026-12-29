@@ -466,7 +466,7 @@ pub fn as_kept_back(noted: Noted, kept: Option<Kept>, now: Option<&Stamp>, gets:
 /// is answered wherever a start is asked about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Starting {
-    /// Its drive doesn't answer (`drives::answers`). Whether its destination is there, the grant finds as it begins.
+    /// Its drive doesn't answer (`drives::silent`). Whether its destination is there, the grant finds as it begins.
     pub away: bool,
     /// A file set Off is gone, and librqbit may offer its pieces: it's let go of first (rule 6).
     pub off_gone: bool,

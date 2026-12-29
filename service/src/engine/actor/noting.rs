@@ -152,7 +152,9 @@ async fn ask(
     wait: Duration,
 ) -> Option<(BTreeMap<usize, Note>, Duration)> {
     // One known not to answer is waited for no more.
-    drives::answers(at).ok()?;
+    if drives::silent(at).is_some() {
+        return None;
+    }
     let (answer, answered) = oneshot::channel();
     let destination = at.clone();
     let asks = move |_: &dyn Fn()| {

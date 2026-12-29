@@ -629,7 +629,7 @@ async fn an_edit_once_removed_isnt_noted_by_a_look_begun_before_it() {
         let again = complete_torrent_in(&dir.path().join("again"), "one", 7).await;
         write(&half.folder, &[0xee; PIECE], 0);
         drop(drive);
-        assert!(eventually(20, || drives::answers(&half.folder).is_ok()).await, "the drive stays silent");
+        assert!(eventually(20, || drives::silent(&half.folder).is_none()).await, "the drive stays silent");
         let id = if undo {
             engine.undo().await.unwrap();
             half.id

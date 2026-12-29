@@ -9,6 +9,9 @@
 //! drive holds up its caller once per silence, for at most that long. A question asked inside one runs
 //! where it is. [`look`] runs what may take long, beside that thread and a few at a time.
 //!
+//! [`feel`] asks a drive over and over, waited for by nobody, whether a folder there can be reached; [`silent`] says
+//! whether it's known not to answer, and asks nothing.
+//!
 //! A drive is what's mounted where a destination is ([`crate::platform::drive_at`]), or on the disk the
 //! system is on the destination itself. What a silent drive means is the
 //! caller's: [`super::files::unavailable`] counts it unavailable, so nothing is written to it or
@@ -22,7 +25,7 @@ use std::sync::mpsc;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
-use proto::TorrentId;
+use proto::{AbsolutePath, TorrentId, Unavailable};
 
 use crate::platform::Names;
 
@@ -67,8 +70,17 @@ struct Drive {
     /// What's run once nothing else is asked of it ([`tell_behind`]).
     behind: Behind,
     stuck: Option<Stuck>,
-    /// The question of [`answers`] it hasn't answered yet.
-    felt: Option<Stuck>,
+    /// The folders [`feel`] asked it of that it hasn't answered yet, since when.
+    felt: HashMap<AbsolutePath, Instant>,
+}
+
+impl Drive {
+    /// Since its oldest question.
+    fn silent(&self, patience: Patience) -> Option<Silent> {
+        let felt = self.felt.values().copied().filter(|since| since.elapsed() >= patience.wait);
+        let since = self.stuck.map(|stuck| stuck.since).into_iter().chain(felt).min()?;
+        Some(Silent { since, patience })
+    }
 }
 
 type Behind = Arc<Mutex<VecDeque<Job>>>;
@@ -139,7 +151,7 @@ pub fn tell_behind(destination: &Path, f: impl FnOnce() + Send + 'static) {
 pub fn finish() {
     let (over, done) = mpsc::channel();
     let mut drives = DRIVES.lock().unwrap();
-    let answer: Vec<PathBuf> = drives.iter().filter(|(_, d)| d.stuck.is_none()).map(|(at, _)| at.clone()).collect();
+    let answer: Vec<PathBuf> = drives.iter().filter(|(at, d)| d.silent(patience(at)).is_none()).map(|(at, _)| at.clone()).collect();
     for drive in &answer {
         let over = over.clone();
         send(
@@ -159,34 +171,35 @@ pub fn finish() {
     }
 }
 
-/// Whether the drive `destination` is on answers, without waiting for it: [`Silent`] once it's stuck on a question,
-/// or didn't answer the one asked here before in [`Patience::wait`]. Asks it another, whose answer the next call knows.
-pub fn answers(destination: &Path) -> Result<(), Silent> {
-    let drive = drive_of(destination);
-    let patience = patience(&drive);
+/// Asks the drive `folder` is on whether that can be reached ([`super::files::reachable`]), waited for by nobody: `found`
+/// is told on the drive's thread. Asks nothing while the last question of `folder` is unanswered; one that stays so for
+/// [`Patience::wait`] makes the drive [`silent`].
+pub fn feel(folder: &AbsolutePath, found: impl FnOnce(Option<Unavailable>) + Send + 'static) {
+    let drive = drive_of(folder);
     let mut drives = DRIVES.lock().unwrap();
-    if let Some(d) = drives.get_mut(&drive) {
-        d.stuck = d.stuck.or(d.felt.filter(|felt| felt.since.elapsed() >= patience.wait));
-        if let Some(stuck) = d.stuck {
-            return Err(Silent { since: stuck.since, patience });
-        }
-        if d.felt.is_some() {
-            return Ok(());
-        }
+    if drives.get(&drive).is_some_and(|d| d.felt.contains_key(folder)) {
+        return;
     }
-    let felt = Stuck { since: Instant::now(), asked: ASKED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) };
-    let (at, folder) = (drive.clone(), destination.to_owned());
+    let (at, of) = (drive.clone(), folder.clone());
     let feels = move || {
-        wait_if_silenced(&folder);
-        let _ = std::fs::metadata(&folder);
+        let unavailable = super::files::reachable(&of);
         if let Some(d) = DRIVES.lock().unwrap().get_mut(&at) {
-            d.felt = None;
-            d.stuck = d.stuck.filter(|stuck| stuck.asked != felt.asked);
+            d.felt.remove(&of);
+            // It answers: the folders it wasn't asked of yet waited for their turn, not for it.
+            d.felt.values_mut().for_each(|since| *since = Instant::now());
         }
+        found(unavailable);
     };
     send(&mut drives, &drive, Box::new(feels));
-    drives.get_mut(&drive).expect("just sent to").felt = Some(felt);
-    Ok(())
+    drives.get_mut(&drive).expect("just sent to").felt.insert(folder.clone(), Instant::now());
+}
+
+/// Whether the drive `destination` is on is known not to answer: it's stuck on a question, or on one of [`feel`]'s for
+/// [`Patience::wait`]. Asks nothing.
+pub fn silent(destination: &Path) -> Option<Silent> {
+    let drive = drive_of(destination);
+    let patience = patience(&drive);
+    DRIVES.lock().unwrap().get(&drive)?.silent(patience)
 }
 
 /// [`tell`], but `next` is run again and again while it says there's more, each time behind what else was asked of the
@@ -214,7 +227,7 @@ fn send(drives: &mut HashMap<PathBuf, Drive>, drive: &Path, job: Job) {
         let behind = drives.remove(drive).map(|d| d.behind).unwrap_or_default();
         let jobs = start(drive.to_owned(), behind.clone());
         jobs.send(job).expect("its thread is waiting");
-        drives.insert(drive.to_owned(), Drive { jobs, behind, stuck: None, felt: None });
+        drives.insert(drive.to_owned(), Drive { jobs, behind, stuck: None, felt: HashMap::new() });
     }
 }
 
@@ -231,7 +244,7 @@ fn put<T: Send + 'static>(destination: &Path, f: impl FnOnce() -> T + Send + 'st
     let since = Instant::now();
     {
         let mut drives = DRIVES.lock().unwrap();
-        let silent = drives.get(&drive).and_then(|d| d.stuck).map(|stuck| Silent { since: stuck.since, patience });
+        let silent = drives.get(&drive).and_then(|d| d.silent(patience));
         if let Some(silent) = silent.filter(|_| !in_turn) {
             return Err(silent);
         }
@@ -686,6 +699,72 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         assert_eq!(answered, Some(3), "answers once the stuck question returned");
+    }
+
+    /// Two folders on one drive, and what holds the mounts pretended for them.
+    #[cfg(target_os = "macos")]
+    fn two_on_a_drive() -> ([AbsolutePath; 2], PathBuf, ()) {
+        // Never mounted: only the name says it's a drive.
+        let drive = PathBuf::from("/Volumes/phantom test, not there");
+        (["films", "music"].map(|folder| AbsolutePath::new(drive.join(folder)).unwrap()), drive, ())
+    }
+
+    #[cfg(target_os = "linux")]
+    fn two_on_a_drive() -> ([AbsolutePath; 2], PathBuf, (tempfile::TempDir, crate::platform::Pretend)) {
+        let dir = tempfile::tempdir().unwrap();
+        let at = dir.path().canonicalize().unwrap();
+        let (drive, mounts) = (at.join("nas"), crate::platform::pretend(&at));
+        mounts.set(&[], &[&drive]);
+        (["films", "music"].map(|folder| AbsolutePath::new(drive.join(folder)).unwrap()), drive, (dir, mounts))
+    }
+
+    /// Of two folders on one drive each has a question of its own under way, one at most. The drive is silent for both
+    /// while either waits too long, and as it answers one the other's wait begins anew.
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_drive_that_doesnt_answer_of_one_folder_is_silent_for_the_other_and_answers_each_once() {
+        let ([films, music], drive, _mounts) = two_on_a_drive();
+        let wait = Duration::from_secs(1);
+        let patience = silence(&drive, Patience { wait, unavailable_after: 2 * wait });
+        patience.answers(true);
+        let gate = Arc::new(super::super::files::Gate::default());
+        gate.hold(true);
+        let waits = gate.clone();
+        tell(&films, move || waits.wait());
+        let (says, said) = mpsc::channel();
+        let asked = Instant::now();
+        let other = music.clone();
+        let first = says.clone();
+        feel(&films, move |found| {
+            // Answered of this one, not of the other yet.
+            first.send(("films", found, silent(&other).is_some())).unwrap();
+        });
+        let second = says.clone();
+        feel(&music, move |found| second.send(("music", found, false)).unwrap());
+        for folder in [&films, &music] {
+            feel(folder, |_| panic!("asked again, its last question unanswered"));
+        }
+        assert!(silent(&films).is_none(), "not silent before it was waited for");
+        let until = |what: &str, holds: &dyn Fn() -> bool| {
+            while !holds() {
+                assert!(asked.elapsed() < Duration::from_secs(20), "{what}");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        until("never silent", &|| silent(&films).is_some());
+        assert!(asked.elapsed() >= wait, "silent too soon");
+        assert_eq!(silent(&films).unwrap().since, silent(&music).unwrap().since, "one drive, since its oldest question");
+        assert!(ask(&music, || ()).is_err(), "nothing waits for it");
+        until("never silent long enough", &|| silent(&music).is_some_and(|silent| silent.unavailable()));
+        gate.hold(false);
+        let next = || said.recv_timeout(Duration::from_secs(20)).unwrap();
+        let away = Some(Unavailable::DriveNotConnected { name: drive.file_name().unwrap().to_string_lossy().into_owned() });
+        assert_eq!(next(), ("films", away.clone(), false));
+        assert_eq!(next(), ("music", away, false));
+        assert!(silent(&films).is_none() && silent(&music).is_none());
+        let again = says.clone();
+        feel(&films, move |found| again.send(("films again", found, false)).unwrap());
+        assert_eq!(next().0, "films again");
     }
 
     /// What's told behind the rest is run once nothing else is asked of the drive, one between two questions at most.
