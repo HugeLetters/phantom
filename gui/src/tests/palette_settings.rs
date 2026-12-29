@@ -6,7 +6,7 @@
 use rune::{Key, KeyEvent, Mods};
 
 use super::*;
-use crate::model::palette::{Group, Kind, Place, SettingRef, name_score};
+use crate::model::palette::{Group, Kind, Place, SettingRef, name_score, row_key};
 use crate::model::settings::{Side, Tab};
 use crate::style::setting::Value;
 use crate::style::theme::Appearance;
