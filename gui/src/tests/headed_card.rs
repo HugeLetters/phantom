@@ -240,6 +240,49 @@ fn a_theme_rows_chips_and_buttons_stay_within_the_card_at_200_percent() {
     assert!(out.is_empty(), "look, dark, window, Save as…: {out:#?}");
 }
 
+/// The App icon row's Edit… and Choose… take the current theme row's two columns, in every look and at every width,
+/// whether that row is on one line or its buttons went under its name. An icon without settings has Choose… alone, in
+/// its column (#1703).
+#[test]
+fn the_app_icons_buttons_stand_under_the_current_themes() {
+    let (_, set) = SETTINGS.iter().find(|(name, _)| *name == "settings-appearance").expect("the scene");
+    let one = |icon: &str| Some(Icons::One { icon: icon.to_owned() });
+    let mut out = Vec::new();
+    let (mut with_edit, mut without) = (false, false);
+    for style in [&PHANTOM as &'static dyn AppStyle, &THIEVES] {
+        for dark in [false, true] {
+            for (size, zoom) in [((480.0, 320.0), 0), ((640.0, 600.0), 0), ((640.0, 600.0), 5), ((760.0, 640.0), 0), ((1200.0, 700.0), 0)] {
+                let mut rt = settings_window(*set, style);
+                rt.set_system_dark(dark);
+                show(&mut rt, (size, 2.0, zoom));
+                for choice in [None, one("memento-mori-dark-hour"), one("file:/Users/me/Pictures/moon.png")] {
+                    rt.update(|s, _| s.app_icon.choice = choice.clone());
+                    settle(&mut rt);
+                    let elements = rt.elements();
+                    let across = |key: &str| {
+                        let found = elements.iter().find(|e| !e.exiting && e.key.as_deref() == Some(key));
+                        found.map(|e| (e.rect[0], e.rect[0] + e.rect[2]))
+                    };
+                    let edit = across("app-icon-edit");
+                    with_edit |= edit.is_some();
+                    without |= edit.is_none();
+                    let pairs = [(edit, "active-edit"), (across("app-icon-choose"), "save-as-open")];
+                    for (own, theme) in pairs {
+                        let theirs = across(theme).unwrap_or_else(|| panic!("no {theme}"));
+                        let Some(own) = own else { continue };
+                        if (own.0 - theirs.0).abs() > 0.5 || (own.1 - theirs.1).abs() > 0.5 {
+                            let at = format!("{} dark {dark} {size:?} zoom {zoom} {choice:?}", style.id());
+                            out.push(format!("{at}: {own:?} under {theme} {theirs:?}"));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(with_edit && without, "an icon with settings and one without");
+    assert!(out.is_empty(), "{out:#?}");
+}
+
 /// The App icon's row in every look, at 200 % zoom and at rest: the setting's name keeps its width, and the value
 /// beside it keeps off it by at least what it keeps off the picture; Choose… stays in the card. The value gives way,
 /// its name cut in the middle (#1549).
