@@ -138,7 +138,7 @@ reads the variant.
 | 12 | **Focus mark** | shape: the control's box, or a shape the slot hands it | focused | every control that takes Tab: buttons, fields, toggles, segments, chips, rows' cursor where a list selects several | — (focus is each slot's in ADR 0016) |
 | 13 | **Text** | kind: title, heading, column, name, text, detail, value, status, key · size: small, regular, large · figures: free, equal, column · cut · tone: error, warning, off · quiet | — | every text a screen sets: [kinds](#text-what-it-is-not-how-it-looks); what's left off: [§3 text](#text) | `text` |
 | 14 | **Icons** | the `Icon` list · size · tone | — | every glyph; rune-kit's glyphs move here | `icons` |
-| 15 | **Speed** | way: down, up · value: a figure, none | — | the torrent list's Down and Up columns | `speed` |
+| 15 | **Speed** | tint: in, out, none while nothing goes that way · key: whose it is | — | the torrent list's Down and Up columns | `text` (`Role::Value`, tinted) |
 | 16 | **Picture** | shows: one icon, a pair as one picture, two side by side with ☀ and ☾, one Appearance's by itself, none yet (the place for one more), a flat color · side: the list's place for it, or none (small, beside a value) | active (its row is hovered, has the keyboard or is chosen; a color: hovered) · a color: by hand, Dark's, pressed, focused, its picker open | the App icon list, the App icon's row in Settings, Edit App icon, color swatches | `picture` ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-picture)) |
 | 17 | **Keys** | the keys pressed together | — | tooltips that list keys (the palette's magnifier, Add file…), in a look that draws its own tooltips; in Phantom's, Rune draws them | `text` (`Role::Key`, a text each) |
 | 18 | **Scroll bar** | — | shown while there's more than fits | menus taller than their window, submenus and dropdown lists too (`Ui::scroll_bar`, `kit/src/scroll_bar.rs`); a look's thumb is painted under what scrolls, a lit row too | the thumb: `backdrop` (`Backing::ScrollThumb`), its width `Backdrop::scroll_thumb`; a look with none has rune-kit's bar. Where it lies, its length, the drag and the paging are the kit's and Rune's |
@@ -546,7 +546,7 @@ The compiler holds the kit to it, and `scripts/check-style-seam.sh` the styles a
 ### How a style implements the kit
 
 1. **One slot per kit part**, the style's or its parent's as a whole. A whole style builds on kit's neutral basis
-   (tokens, lengths, and the plain speed and warning sign) and takes nothing from the parent it's handed; the parent,
+   (tokens, lengths, and the plain warning sign) and takes nothing from the parent it's handed; the parent,
    the app's own look, is for a style that is only partly drawn, whose slot may draw some of its cases as the parent
    does. A style in a crate of its own must be whole, and depends on `kit` and Rune only. What belongs to the app and
    not the look (a mascot as the status mark, the App icon's colors) the app's adapter for that style puts in its slot

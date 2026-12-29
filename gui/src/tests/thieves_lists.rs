@@ -15,7 +15,7 @@ use crate::service::MemoryService;
 use crate::style::phantom::PHANTOM;
 use crate::style::thieves::{THIEVES, palette::Palette};
 use crate::style::{AppStyle, Look, Style, ThemeHalf};
-use crate::ui::{Ground, Locals, Role, Shape, Table, TableColumn, Tone, Ui, Way};
+use crate::ui::{Ground, Locals, Role, Shape, Table, TableColumn, Tint, Tone, Ui};
 
 fn ui(style: &'static dyn AppStyle) -> Ui {
     Look::build(&ThemeHalf::defaults(style)).ui
@@ -85,15 +85,25 @@ fn phantoms_column_titles_are_the_tables_own() {
 }
 
 #[test]
-fn phantoms_speeds_are_its_figures() {
+fn phantom_draws_a_tinted_figure_as_any_other() {
     alike(
         TableState::new,
-        |s| row().gap(8.0).child(s.ui.speed("1", Way::Down, Some("68.0 MiB/s"), None)).child(s.ui.speed("1", Way::Up, None, None)),
-        |s| {
-            let figure = |t: &str| s.ui.text(Role::Value, t).column().in_cell();
-            row().gap(8.0).child(figure("68.0 MiB/s")).child(figure("–"))
-        },
+        |s| s.ui.text(Role::Value, "68.0 MiB/s").column().tint(Tint::In).key("1").in_cell(),
+        |s| s.ui.text(Role::Value, "68.0 MiB/s").column().in_cell(),
     );
+}
+
+/// The plate is cut by whose it is: the same words for another torrent lie on another.
+#[test]
+fn each_torrents_plate_is_cut_its_own_way() {
+    let pixels = |draw: fn(&Drawn) -> El| {
+        let mut rt = drawn(&THIEVES, TableState::new(), 2.0, draw);
+        rt.capture_subtree_pixels("root").expect("the window draws on the CPU").rgba().to_vec()
+    };
+    let one = |s: &Drawn| row().pl(20.0).child(s.ui.text(Role::Value, "68.0 MiB/s").column().tint(Tint::In).key("1").in_cell());
+    let two = |s: &Drawn| row().pl(20.0).child(s.ui.text(Role::Value, "68.0 MiB/s").column().tint(Tint::In).key("2").in_cell());
+    assert!(pixels(one) == pixels(one));
+    assert!(pixels(one) != pixels(two));
 }
 
 /// Grey is what's off, in either list's row: every kind of text, but an error's red stays.
@@ -217,6 +227,14 @@ fn a_speed_lies_on_its_plate_but_on_the_red_band() {
     }
     let totals = rect(&rt, "/totals");
     assert_eq!(share(&mut rt, totals, Palette::default().speed_down), 0.0, "none in the status bar");
+}
+
+/// Each speed is heard as its cell and the figure in it, on a plate or not: the plate is no third thing.
+#[test]
+fn a_plate_is_nothing_to_a_screen_reader() {
+    let rt = busy(68 << 20);
+    let heard = rt.accessibility_json().to_string();
+    assert_eq!(heard.matches("\"name\":\"68.0 MiB/s\"").count(), 4, "{heard}");
 }
 
 /// The widest speed is whole on its plate, which stays off the size before it.

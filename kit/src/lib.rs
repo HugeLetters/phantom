@@ -36,7 +36,6 @@ mod scroll_fade;
 pub mod segments;
 mod sheet;
 pub mod signs;
-pub mod speed;
 pub mod status;
 pub mod style;
 pub mod surface;
@@ -90,13 +89,12 @@ pub use sheet::{NAME_LH, ROW_PAD, ROW_PIC};
 #[cfg(feature = "harness")]
 pub use signs::has_sign;
 pub use signs::signed_size;
-pub use speed::{SpeedData, Way};
 pub use status::{StatusData, StatusDot, Tone};
 pub use surface::Level;
 pub use surface::{Room, ScrimData, Surface, SurfaceData, SurfaceParts, SurfaceWiring};
 pub use table::{Cell, ColumnGrip, GripData, TABLE_ROOM, Table, TableColumn};
 pub use text::{Cut, Role, Text, TextSlot, shorten_middle, shorten_path, tip};
-pub use text::{Figures, Plain, TextData, TextSize};
+pub use text::{Figures, Plain, TextData, TextSize, Tint};
 #[cfg(feature = "harness")]
 pub use text_field::{BUILT as FIELDS_BUILT, FieldFlags, TYPING};
 pub use text_field::{Editor, FieldData, PLACEHOLDER_INSET};
