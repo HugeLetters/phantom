@@ -20,7 +20,7 @@ use serde_json::{Map, Value as Json};
 use super::{Look, ThemeHalf, find};
 use crate::platform::app_icon::Icons;
 use crate::settings::file;
-use crate::style::setting::Values;
+use crate::style::setting::{Resolved, Values};
 
 /// The key of the current theme in `gui.json`.
 pub const SETTING: &str = "look_preset";
@@ -82,6 +82,12 @@ impl Theme {
             Appearance::Light => &mut self.light,
             Appearance::Dark => &mut self.dark,
         }
+    }
+
+    /// What its halves' settings come to, Light's first ([`ThemeHalf::resolved`]). A half's look has its own:
+    /// [`Look::resolved`].
+    pub fn resolved(&self) -> [Resolved; 2] {
+        [self.light.resolved(), self.dark.resolved()]
     }
 
     /// As `gui.json` keeps it.
@@ -240,15 +246,21 @@ impl Looks {
         }
     }
 
-    /// Shows `theme` over the active one, or, `None`, the active one again. Nothing is kept.
+    /// Shows `theme` over the active one, or, `None`, the active one again: only the look of a half it changes
+    /// is built. Nothing is kept.
     pub fn preview(&mut self, theme: Option<&Theme>) {
-        self.preview = match (theme, self.preview.take()) {
-            (None, _) => None,
-            (Some(theme), Some(shown)) if shown.theme == *theme => Some(shown),
-            (Some(theme), _) => {
-                Some(Preview { theme: theme.clone(), light: Rc::new(Look::build(&theme.light)), dark: Rc::new(Look::build(&theme.dark)) })
+        let shown = self.preview.take();
+        self.preview = theme.map(|theme| {
+            let look = |half: &ThemeHalf, was: Option<(&ThemeHalf, &Rc<Look>)>| match was {
+                Some((was, look)) if was == half => look.clone(),
+                _ => Rc::new(Look::build(half)),
+            };
+            Preview {
+                light: look(&theme.light, shown.as_ref().map(|p| (&p.theme.light, &p.light))),
+                dark: look(&theme.dark, shown.as_ref().map(|p| (&p.theme.dark, &p.dark))),
+                theme: theme.clone(),
             }
-        };
+        });
     }
 
     /// The theme shown over the active one, if any.
@@ -258,6 +270,14 @@ impl Looks {
 
     pub fn theme(&self) -> &Theme {
         &self.theme
+    }
+
+    /// The current theme's look in `appearance`, whatever is shown over it.
+    pub fn active(&self, appearance: Appearance) -> &Look {
+        match appearance {
+            Appearance::Light => &self.light,
+            Appearance::Dark => &self.dark,
+        }
     }
 
     /// The look `appearance` shows: the preview's, while there's one.

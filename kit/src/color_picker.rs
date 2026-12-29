@@ -18,8 +18,8 @@ use super::float::{At, Beside, Close, Floating, Placing};
 use super::sheet::{natural_width, widest};
 use super::wiring::Attach;
 use super::{ButtonData, ButtonWiring, Cut, Float, Ground, PictureData, Pictured, Role, Swatch, Tone, Ui};
-use crate::style::oklab::{Gamut, Okhsl, encode_extended};
-use crate::style::setting::{Rgb, Space};
+use crate::style::oklab::{Gamut, Hue, Okhsl, encode, encoded_byte};
+use crate::style::setting::Space;
 
 /// How big a swatch is, and the place it keeps in its row: room for what a style draws round it, so
 /// a row doesn't move when that appears.
@@ -449,14 +449,21 @@ fn phase(d: &Drag, picked: Okhsl) -> Pick {
     }
 }
 
-/// What the square shows at fraction (x, y) from its top left, at saturation `s`.
-fn square_at(s: f32) -> impl Fn(f32, f32) -> Okhsl {
-    move |x, y| Okhsl { h: x, s, l: 1.0 - y }
+/// What a field shows at fraction (x, y) from its top left: a column's hue, by x, and a row's saturation and
+/// lightness, by y.
+struct Shows<H, R> {
+    hue: H,
+    row: R,
 }
 
-/// What the bar shows at fraction (_, y) from its top, at `at`'s hue and lightness.
-fn bar_at(at: Okhsl) -> impl Fn(f32, f32) -> Okhsl {
-    move |_, y| Okhsl { h: at.h, s: 1.0 - y, l: at.l }
+/// What the square shows, at saturation `s`.
+fn square_at(s: f32) -> Shows<impl Fn(f32) -> f32, impl Fn(f32) -> (f32, f32)> {
+    Shows { hue: |x| x, row: move |y| (s, 1.0 - y) }
+}
+
+/// What the bar shows, at `at`'s hue and lightness.
+fn bar_at(at: Okhsl) -> Shows<impl Fn(f32) -> f32, impl Fn(f32) -> (f32, f32)> {
+    Shows { hue: move |_| at.h, row: move |y| (1.0 - y, at.l) }
 }
 
 /// What a pointer at `(x, y)` in a square of `size` picks, at saturation `s`.
@@ -474,18 +481,18 @@ fn quantized(x: f32) -> u32 {
     (x.clamp(0.0, 1.0) * 1000.0).round() as u32
 }
 
-/// The RGBA bytes of an image of `size` pixels whose pixel at fraction (x, y) from the top left is
-/// `at(x, y)`: in sRGB, each the bytes `Rgb::of` makes of the color, as a pick's `#rrggbb` is; in
-/// Display P3, its encoded P3 channels.
-fn rgba(size: (u32, u32), gamut: Gamut, at: impl Fn(f32, f32) -> Okhsl) -> Vec<u8> {
+/// The RGBA bytes of an image of `size` pixels, each what `shows` has at its middle: in sRGB, the bytes `Rgb::of`
+/// makes of the color, as a pick's `#rrggbb` is; in Display P3, its encoded P3 channels.
+fn rgba(size: (u32, u32), gamut: Gamut, shows: Shows<impl Fn(f32) -> f32, impl Fn(f32) -> (f32, f32)>) -> Vec<u8> {
     let (w, h) = size;
+    let hues: Vec<Hue> = (0..w).map(|x| Hue::new(gamut, (shows.hue)((x as f32 + 0.5) / w as f32))).collect();
     let mut rgba = Vec::with_capacity((w * h * 4) as usize);
     for y in 0..h {
-        for x in 0..w {
-            let okhsl = at((x as f32 + 0.5) / w as f32, (y as f32 + 0.5) / h as f32);
+        let (s, l) = (shows.row)((y as f32 + 0.5) / h as f32);
+        for hue in &hues {
             let [r, g, b] = match gamut {
-                Gamut::Srgb => Rgb::of(okhsl.color()).srgb(),
-                Gamut::P3 => okhsl.linear(Gamut::P3).map(|c| (encode_extended(c) * 255.0).round() as u8),
+                Gamut::Srgb => hue.linear(s, l).map(|c| (encode(c as f32) * 255.0).round() as u8),
+                Gamut::P3 => hue.linear(s, l).map(encoded_byte),
             };
             rgba.extend_from_slice(&[r, g, b, 255]);
         }
@@ -493,10 +500,15 @@ fn rgba(size: (u32, u32), gamut: Gamut, at: impl Fn(f32, f32) -> Okhsl) -> Vec<u
     rgba
 }
 
-/// An image of `size` pixels whose pixel at fraction (x, y) from the top left is `at(x, y)`,
-/// measured against `gamut`, generated once for `inputs` and kept while they're the same: the
-/// last few of each `what`.
-fn image(what: &'static str, gamut: Gamut, size: (u32, u32), inputs: (u32, u32, u8), at: impl Fn(f32, f32) -> Okhsl) -> rune::Pixels {
+/// An image of `size` pixels of what `shows` has, measured against `gamut`, generated once for `inputs` and kept
+/// while they're the same: the last few of each `what`.
+fn image(
+    what: &'static str,
+    gamut: Gamut,
+    size: (u32, u32),
+    inputs: (u32, u32, u8),
+    shows: Shows<impl Fn(f32) -> f32, impl Fn(f32) -> (f32, f32)>,
+) -> rune::Pixels {
     type Kept = Vec<((&'static str, Gamut, (u32, u32, u8)), rune::Pixels)>;
     thread_local! {
         static KEPT: RefCell<Kept> = const { RefCell::new(Vec::new()) };
@@ -506,7 +518,7 @@ fn image(what: &'static str, gamut: Gamut, size: (u32, u32), inputs: (u32, u32, 
         return p;
     }
     let (w, h) = size;
-    let rgba = rgba(size, gamut, at);
+    let rgba = rgba(size, gamut, shows);
     let pixels = rune::Pixels::new();
     match gamut {
         Gamut::Srgb => pixels.set(w, h, rgba),
@@ -527,6 +539,7 @@ fn image(what: &'static str, gamut: Gamut, size: (u32, u32), inputs: (u32, u32, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::style::setting::Rgb;
 
     /// The pixel at (px, py) of `rgba`, as `#rrggbb`.
     fn pixel(rgba: &[u8], w: u32, (px, py): (u32, u32)) -> String {

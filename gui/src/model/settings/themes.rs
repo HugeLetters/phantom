@@ -334,7 +334,7 @@ fn control_of(s: &SettingsWindow, key: &str, side: Side) -> Option<String> {
     let themes = Themes::of(&s.looks.borrow(), &s.saved);
     let edit = s.sheet.as_ref().and_then(|sheet| sheet.edit())?;
     let theme = themes.get(&edit.target)?;
-    let controls = super::style_rows(theme, &edit.editor).controls();
+    let controls = super::style_rows(theme, theme.resolved().each_ref(), &edit.editor).controls();
     let sides: Vec<Side> = controls.into_iter().filter(|(_, setting, _)| setting.key == key).map(|(at, ..)| at).collect();
     super::focused_side(&sides, side).map(|at| format!("edit-{key}-{}", at.key()))
 }

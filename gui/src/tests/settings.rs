@@ -7215,6 +7215,7 @@ fn return_presses_done_on_the_app_icons_sheet() {
 }
 
 mod customize;
+mod drag;
 mod ends;
 mod fit;
 mod keys;
