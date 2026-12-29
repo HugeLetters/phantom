@@ -478,7 +478,11 @@ fn a_long_folder_name_is_cut_in_the_middle_and_whole_on_hover() {
             let row = format!("folders-row-{}", index_of(&rt, path));
             let mut said = texts_under(&rt, &row);
             said.retain(|t| !t.ends_with("item"));
-            let shown = said.concat();
+            let mut shown = said.concat();
+            // Phantom Thieves draws the count's figure apart from "item".
+            if shown.ends_with('1') {
+                shown.pop();
+            }
             if cut {
                 let (start, end) = shown.split_once('…').unwrap_or_else(|| panic!("{}: no … in {shown:?}", style.id()));
                 assert!(!start.is_empty() && LONG.starts_with(start), "{}: its start: {shown:?}", style.id());
