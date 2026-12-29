@@ -245,7 +245,7 @@ service says it can't run now. A receipt has none. The bar shows the newest noti
 is never amber), then
 a tiny button: the **pill**, the count of every notice in the tone of the worst severity among them (a
 count, not a place: no "1/7"; it shows from two notices), then ›. The words are its label: a click
-on them presses it. It always opens the list, at the newest, even for a lone notice; only × (or Dismiss all)
+on them presses it, and pointing at them lights the button, not them. It always opens the list, at the newest, even for a lone notice; only × (or Dismiss all)
 dismisses. The list shows one notice at a time: with several, a top row (‹ 2 of 3 › and Dismiss
 all) over a hairline, with none for a lone notice; then the notice, its mark (✓ done, ⓘ nothing was done ("Already in the list"), ⚠, ⛔), its line
 and × on its own line, the names, why, and its buttons, the first the default. The popover is as wide as the widest notice in the list needs, the same

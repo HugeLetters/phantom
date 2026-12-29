@@ -1650,38 +1650,46 @@ fn the_notices_words_light_and_press_its_button() {
     }
 }
 
-/// Phantom's count is a pill, as high as it's round, in the tint of the worst notice, and so is a lone notice's ›; pointed at
-/// and held, on the words, its tint deepens.
+/// Phantom's count is a pill, as high as it's round, in the tint of the worst notice, with › outside it; a lone notice's › has
+/// none. Pointed at or held, on the words, only its button fills, the pill staying as it was, and the words stay clear of the
+/// fill and of the focus's ring round it.
 #[test]
-fn phantoms_count_is_a_pill_whose_tint_deepens() {
+fn phantoms_button_alone_fills_under_the_pointer() {
     let cases = [
-        (Notice::new("Told"), 1, 0.12),
-        (Notice::new("Told"), 24, 0.12),
-        (Notice::warning("Told"), 24, 0.18),
-        (Notice::error("Told"), 24, 0.18),
+        (Notice::new("Told"), 1, None),
+        (Notice::new("Told"), 24, Some(0.12)),
+        (Notice::warning("Told"), 24, Some(0.18)),
+        (Notice::error("Told"), 24, Some(0.18)),
     ];
     for (notice, count, tint) in cases {
         let mut rt = told(&PHANTOM, (960.0, 600.0), &vec![notice; count]);
-        let pill = |rt: &Runtime<Phantom>| {
-            let elements = rt.elements();
-            let more = elements.iter().find(|e| !e.exiting && e.key.as_deref() == Some("more")).expect("›");
-            let pill = &elements[more.parent.expect("the pill")];
-            assert_eq!((pill.rect[3], pill.radius), (16.0, 8.0));
-            assert!(pill.rect[2] >= 26.0);
-            pill.fill.a
+        let part = |rt: &Runtime<Phantom>, key: &str| in_notice(rt, key);
+        let pill = |rt: &Runtime<Phantom>| part(rt, "pill").map(|pill| (pill.rect[3], pill.radius, pill.fill.a));
+        let at_rest = |rt: &Runtime<Phantom>| match (pill(rt), tint) {
+            (None, None) => true,
+            (Some((height, radius, a)), Some(tint)) => (height, radius) == (16.0, 8.0) && (a - tint).abs() < 0.005,
+            _ => false,
         };
-        assert!((pill(&rt) - tint).abs() < 0.005, "at rest: {}", pill(&rt));
+        assert!(at_rest(&rt), "{count}: {:?}", pill(&rt));
+        let (more, area) = (part(&rt, "more").expect("›").rect, part(&rt, "area").expect("the button's area"));
+        if let Some(pill) = part(&rt, "pill") {
+            assert!(pill.rect[0] + pill.rect[2] + 5.5 <= more[0], "{count}: › {more:?} is outside the pill {:?}", pill.rect);
+        }
         let words = rect(&rt, "notice-text");
+        // The ring is 2 wide, outside the area.
+        assert!(words[0] + words[2] + 1.0 <= area.rect[0] - 2.0, "{count}: the words {words:?} and {:?}", area.rect);
+        assert_eq!(area.fill.a, 0.0, "{count}: nothing at rest");
         let (x, y) = (words[0] + 5.0, words[1] + words[3] / 2.0);
         rt.pointer_move(x, y);
         super::wait(&mut rt, 0.5);
-        let hovered = pill(&rt);
+        let hovered = part(&rt, "area").expect("the area").fill.a;
+        assert!(hovered > 0.0 && at_rest(&rt), "{count}: hovered {hovered}, {:?}", pill(&rt));
         rt.pointer_down(x, y);
         super::wait(&mut rt, 0.5);
-        assert!(tint + 0.05 < hovered && hovered + 0.05 < pill(&rt), "{tint}, {hovered}, {}", pill(&rt));
+        let pressed = part(&rt, "area").expect("the area").fill.a;
+        assert!(pressed > hovered && at_rest(&rt), "{count}: pressed {pressed}, {:?}", pill(&rt));
     }
 }
-
 /// In a small window the words give way, and Phantom Thieves' notice keeps the room its plate takes: the line is cut
 /// once, to the room it's given, and isn't cut again to make the plate fit.
 #[test]

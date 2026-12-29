@@ -290,7 +290,10 @@ pub fn slab(pal: Palette, ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El 
         .child(layer(behind, w, h))
         .child(el().size(w, h).pin(Some(0.0), Some(0.0), None, None).child(face).child(labels).child(layer(strike, w, h)));
     let part = wired(ui, b, wiring, amounts, seed, [hit, hit], [w, h], picture);
-    el().size(w + 2.0 * side_room, h + 2.0 * PAD).child(part.pin(Some(side_room + hit.x), Some(PAD + hit.y), None, None))
+    // A plate keeps a little more of the words before it off what it draws past itself.
+    let before = if tiny { ui.spacing().s1 } else { 0.0 };
+    let part = part.pin(Some(before + side_room + hit.x), Some(PAD + hit.y), None, None);
+    el().size(before + w + 2.0 * side_room, h + 2.0 * PAD).child(part)
 }
 
 /// A tiny button ([`Size::Tiny`]) is a plate: a small button's slab, its face [`PLATE`] high and leaning at rest by

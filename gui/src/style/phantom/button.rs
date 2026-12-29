@@ -1,12 +1,12 @@
 //! Phantom's button: rune-kit's, its focus ring 2.5 points out ([`ringed`]). A dropdown is rune-kit's `Select` trigger, and
-//! one whose content is a picture is [`super::chip`]'s. A tiny one is a pill of its own ([`pill`]).
+//! one whose content is a picture is [`super::chip`]'s. A tiny one is a count's pill and ›, its own ([`pill`]).
 
 use rune::{El, el, icon, row, text};
 use rune_kit::{ButtonVariant, IconButton, IconButtonVariant, Kit, Select, State};
 
 use super::chip::chip;
 use kit::style::Colors;
-use kit::{ButtonData, ButtonWiring, Emphasis, Icon, Size, Ui, marked};
+use kit::{ButtonData, ButtonWiring, Emphasis, Icon, Role, Size, Ui, marked};
 
 /// How opaque a table row's button is while it's off.
 const DISABLED: f32 = 0.5;
@@ -16,6 +16,9 @@ const TINT: f32 = 0.18;
 
 /// A tiny button's height.
 const PILL: f32 = 16.0;
+
+/// How far past a tiny button, all round, its fill under the pointer reaches, and so where its focus ring begins.
+const AREA: f32 = 2.0;
 
 /// It leaves the wiring to be attached to all of it, but for a dropdown's.
 pub fn button(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
@@ -84,27 +87,32 @@ pub fn button(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
     if b.fill { built.w_full() } else { built }
 }
 
-/// A tiny button: a pill, tinted by its tone, which deepens under the pointer and more while it's held. Its tint is drawn
-/// from its flags, as the pointer may be on the words that label it, where Rune doesn't light it.
+/// A tiny button: its label in a pill, tinted by its tone, and › beside it, where there's more behind it. It answers the
+/// pointer on its own area alone, with the look's quiet fill there and the focus ring round that. Both are drawn from its
+/// flags, as the pointer may be on the words that label it, where Rune doesn't light it.
 fn pill(ui: &Ui, b: &ButtonData) -> El {
     let k = ui.tokens();
-    let (ink, rest) = b.tone.map_or((k.c.text_base, 0.12), |tone| (ui.tone_color(tone.into()), TINT));
-    let deeper = match (b.flags.hovered, b.flags.pressed) {
-        _ if b.flags.disabled => 0.0,
-        (true, true) => 0.16,
-        (true, false) => 0.08,
-        _ => 0.0,
+    let (ink, tint) = b.tone.map_or((k.c.text_base, 0.12), |tone| (ui.tone_color(tone.into()), TINT));
+    let pill = (!b.label.is_empty()).then(|| {
+        let font = k.ty.text_xsmall_medium.features("'tnum' 1");
+        // The wiring says the label to a screen reader.
+        let label = text(b.label.to_owned()).key("label").font(font).color(ink).a11y_hidden();
+        let pill = el().key("pill").h(PILL).min_w(26.0).px(9.0).radius(k.radius.lg.min(PILL / 2.0)).center();
+        pill.fill(k.alpha(ink, tint)).child(label)
+    });
+    let fill = match (b.flags.pressed, b.flags.hovered) {
+        _ if b.flags.disabled => None,
+        (true, _) => Some(k.c.pressed),
+        (false, true) => Some(k.c.hover),
+        (false, false) => None,
     };
-    let font = k.ty.text_xsmall_medium.features("'tnum' 1");
-    // The wiring says the label to a screen reader.
-    let label = (!b.label.is_empty()).then(|| text(b.label.to_owned()).key("label").font(font).color(ink).a11y_hidden());
-    let more = b.more.then(|| ui.mark_of(Icon::Into, font, ink).key("more"));
-    let pill = row().h(PILL).min_w(26.0).px(9.0).gap(ui.spacing().s2).center().radius(PILL / 2.0).fill(ink.alpha(rest + deeper));
-    let pill = pill.focus_ring(2.0, 2.0, k.c.border_focus).children(label).children(more);
-    let pill = if b.fill { pill.w_full() } else { pill };
-    if b.flags.disabled { pill.opacity(DISABLED) } else { pill }
+    let area = el().key("area").pin(Some(-AREA), Some(-AREA), Some(-AREA), Some(-AREA)).radius(k.radius.sm);
+    let area = fill.into_iter().fold(area, El::fill).focus_ring(2.0, 0.0, k.c.border_focus);
+    let more = b.more.then(|| ui.sign(Icon::Into, &ui.text(Role::Detail, "")).key("more"));
+    let button = row().h(PILL).gap(ui.spacing().s3).center().child(area).children(pill).children(more);
+    let button = if b.fill { button.w_full() } else { button };
+    if b.flags.disabled { button.opacity(DISABLED) } else { button }
 }
-
 /// A dropdown: rune-kit's `Select` trigger, which draws its own hover, press and
 /// focus, so it's handed the press and put in place rather than wired over.
 fn dropdown(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, open: bool) -> El {

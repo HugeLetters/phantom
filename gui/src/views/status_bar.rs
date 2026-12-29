@@ -65,7 +65,7 @@ pub fn status_bar(s: &Phantom, ui: &Ui, width: f32, room: f32, layer: &mut Vec<E
     // its button. A little is left over, so rounding cuts nothing.
     let sp = ui.spacing();
     let taken = words_room + natural_width(&dot) + 4.0 * sp.s4;
-    let beside = 4.0 * sp.s3 + sp.s1 + MARK + notices_button(s, ui, "notice-width").width() + 1.0;
+    let beside = 4.0 * sp.s3 + MARK + notices_button(s, ui, "notice-width").width() + 1.0;
     let line_room = width - taken - beside;
     let line = |n: &crate::notice::Notice| sentence_width(&n.short, ui.tokens().ty.text_small, line_room);
     let left = taken + s.bar.newest().map_or(0.0, |n| beside + line(n));
@@ -118,8 +118,7 @@ fn notices(s: &Phantom, newest: &crate::notice::Notice, ui: &Ui, window: f32, li
     let sp = ui.spacing();
     let line = notices_button(s, ui, "notice").tab_stop().on_press(crate::overlay::press_notices).build_in_label(|button| {
         let row = row().gap(sp.s3).center_y().h(sp.status_line).px(sp.s3).min_w(0.0).shrink();
-        // Clear of the focus's ring.
-        row.children(mark).child(words).child(button.ml(sp.s1))
+        row.children(mark).child(words).child(button)
     });
     let line = line.min_w(0.0).shrink();
     // As wide as the widest notice in the list needs, so it doesn't change from page to page.
