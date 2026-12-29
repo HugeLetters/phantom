@@ -1105,10 +1105,6 @@ impl Pack {
         self.recorded = None;
         self.cut_short = false;
         self.unsaved = false;
-        // The person's check: one gone is got from nothing (#757).
-        if self.asked {
-            self.forget_absent(disk);
-        }
         // Phantom's own, unless the person's Check or Resume says otherwise (`asked_from`).
         self.was = Was::Unchecked;
         self.dont_match.clear();
@@ -1363,11 +1359,6 @@ impl Pack {
             self.noted[f] = Note::Of(inodes[f], 0);
         }
         self.check(disk, folder, inodes, held);
-    }
-
-    /// Added to librqbit: the files it gets that aren't there lose their notes (#374).
-    fn forget_absent(&mut self, disk: &[OnDisk; FILES]) {
-        (0..FILES).filter(|&f| !self.off[f] && disk[f] == OnDisk::Absent).for_each(|f| self.noted[f] = Note::None);
     }
 
     /// Whether it's let run: its files are granted.
@@ -6689,9 +6680,8 @@ fn an_empty_file_put_since_the_check_read_its_path_keeps_no_length_after_a_cance
     use Step::*;
     replay(&[
         Add { pack: Some(0), paused: true },
-        Burst(vec![DeleteFile { pack: 0, file: 1 }, HoldChecks, Check(0), CancelCheck(0), ReleaseChecks]),
-        Delete(0),
-        Undo,
+        DeleteFile { pack: 0, file: 1 },
+        Check(0),
         Put { pack: 0, file: 1, what: OnDisk::Empty },
         Burst(vec![HoldChecks, Resume(0), CancelCheck(0), ReleaseChecks]),
     ]);
@@ -11289,16 +11279,20 @@ fn an_off_file_set_normal_while_away_is_missing_beside_another_that_is() {
 }
 
 /// #1532 one step earlier: set Normal with the drive there, which goes during the check that follows. The quit writes back
-/// what was polled before the check. So it does for a file missing already, which the person's Check gets from nothing.
+/// what was polled before the check. A file missing already stays so however its Check was cut short: only
+/// one that ends gets it from nothing (#1673).
 #[test]
 fn a_file_whose_check_the_drive_cut_short_is_missing_after_a_quit() {
     use Step::*;
     let (delete, back) = (DeleteFile { pack: 0, file: 0 }, DestinationBack { pack: 0 });
     let cut = |check: Step| [delete.clone(), HoldChecks, check, DestinationGone { pack: 0 }, ReleaseChecks];
-    for before in [[&with_a_stub()[..], &cut(NORMAL)].concat(), [&with_a_stub()[..1], &cut(Check(0))].concat()] {
+    for (before, back_or_crashed) in [
+        ([&with_a_stub()[..], &cut(NORMAL)].concat(), Status::Downloading),
+        ([&with_a_stub()[..1], &cut(Check(0))].concat(), Status::MissingFiles),
+    ] {
         ends(&[&before[..], &[Restart, back.clone()]].concat(), &Status::MissingFiles);
-        ends(&[&before[..], std::slice::from_ref(&back)].concat(), &Status::Downloading);
-        ends(&[&before[..], &[Kill, back.clone()]].concat(), &Status::Downloading);
+        ends(&[&before[..], std::slice::from_ref(&back)].concat(), &back_or_crashed);
+        ends(&[&before[..], &[Kill, back.clone()]].concat(), &back_or_crashed);
     }
     // Nothing was had of one in the Trash: the check goes on in full.
     let trashed = [TrashFiles { id: 0, files: vec![0] }, HoldChecks, NORMAL, DestinationGone { pack: 0 }, ReleaseChecks];
@@ -11339,4 +11333,35 @@ fn a_stub_left_on_a_drive_that_was_away_has_no_file_made_at_its_own_path() {
     replay(&with(away.clone(), &[other_off.clone(), Restart, Pause(0), Resume(0)]));
     replay(&with([NORMAL, delete, Undo], &[other_off]));
     ends(&with(away, &[Pause(0), Resume(0), NORMAL]), &Status::Downloading);
+}
+
+/// #1673 (`cc eb999125…`): a file deleted by hand is still missing after its Check is cancelled (rule 5), whatever
+/// brings its torrent back: only the person's Check gets it from nothing (ADR 0014), and a cancelled one didn't. The
+/// Check had dropped the file's note as it began, so the undo's own check had it downloaded again.
+#[test]
+fn a_file_missing_before_a_cancelled_check_is_still_missing_after_an_undo() {
+    use Step::*;
+    let cancelled = |id| Burst(vec![DeleteFile { pack: 0, file: 0 }, HoldChecks, Check(id), CancelCheck(id), ReleaseChecks]);
+    let undone: [&[Step]; 6] = [
+        &[Delete(0), Undo],
+        &[Remove(0), Undo],
+        &[TrashFiles { id: 0, files: vec![1] }, Undo],
+        &[HoldTrash, Delete(0), Undo, ReleaseTrash],
+        &[HoldTrash, Delete(0), Undo, Restart],
+        &[HoldTrash, Delete(0), Undo, Kill],
+    ];
+    for then in undone {
+        ends(&[&[Add { pack: Some(0), paused: false }, cancelled(0)], then].concat(), &Status::MissingFiles);
+    }
+    // As it was found.
+    replay(&[
+        LastFirst(Box::new(Add { pack: Some(1), paused: false })),
+        Add { pack: Some(0), paused: false },
+        cancelled(1),
+        Move(1),
+        HoldTrash,
+        Delete(1),
+        Undo,
+        LastFirst(Box::new(Restart)),
+    ]);
 }

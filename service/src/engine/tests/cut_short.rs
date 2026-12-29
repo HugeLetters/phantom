@@ -425,3 +425,41 @@ ended_as_its_checked! {
     a_file_cut_in_the_check_of_a_drive_back_isnt_filled_after_a_crash: true, DriveBack, false;
     a_file_cut_in_the_check_of_a_drive_back_isnt_filled_after_a_quit: false, DriveBack, false;
 }
+
+/// #1673: a file deleted by hand, its torrent's Check cut short by a crash or a quit: still missing at the next start,
+/// and nothing makes it. Only a Check that ends gets it from nothing (ADR 0014).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_missing_before_a_check_that_a_crash_or_a_quit_cuts_short_is_still_missing() {
+    side_by_side(2, [true, false], |crash| async move {
+        let dir = temp();
+        let dir = dir.path();
+        let reads = Opens(Arc::default());
+        let (_seeder, engine, id, _) = seeding(dir, &reads).await;
+        let at = dir.join("downloads/pack/b.bin");
+        std::fs::remove_file(&at).unwrap();
+        wait_for(&engine, id, Status::MissingFiles).await;
+        reads.0.hold(true);
+        engine.command(id, TorrentCommand::Check).await.unwrap();
+        assert!(eventually(15, || reads.0.waiting()).await, "crash {crash}: never checked");
+        wait_for(&engine, id, Status::Checking).await;
+        if crash {
+            engine.kill().await;
+            reads.0.hold(false);
+        } else {
+            let gate = engine.stop_gate();
+            gate.hold(true);
+            tokio::join!(engine.stop(), async {
+                stop_begun(&engine).await;
+                reads.0.hold(false);
+                gate.hold(false);
+            });
+        }
+        drop(engine);
+        let engine = super::engine(dir).await;
+        settled(&engine).await;
+        assert_eq!(find(&engine, id).await.status, Status::MissingFiles, "crash {crash}");
+        assert!(!at.exists(), "crash {crash}: made again");
+        engine.stop().await;
+    })
+    .await;
+}

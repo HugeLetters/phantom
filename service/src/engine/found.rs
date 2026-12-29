@@ -10,7 +10,6 @@
 //!
 //! [`Factory::for_add`]: super::files::Factory::for_add
 
-use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -49,8 +48,6 @@ pub struct FoundFiles {
     files: Vec<(Option<PathBuf>, Opened)>,
     /// Each file as it was just before it was opened.
     pub before: notes::Before,
-    /// The files with nothing at their paths.
-    pub absent: BTreeSet<usize>,
     /// The folder at the destination as the first slice began.
     folder: Option<Folder>,
     /// Why the destination can't be reached, or went as they were opened: the storage touches nothing.
@@ -59,17 +56,7 @@ pub struct FoundFiles {
 
 impl FoundFiles {
     pub(super) fn new(slots: Arc<Slots>, init_in: InitIn, destination: AbsolutePath, paths: Vec<Option<PathBuf>>) -> Self {
-        Self {
-            slots,
-            init_in,
-            destination,
-            paths,
-            files: Vec::new(),
-            before: notes::Before::new(),
-            absent: BTreeSet::new(),
-            folder: None,
-            away: None,
-        }
+        Self { slots, init_in, destination, paths, files: Vec::new(), before: notes::Before::new(), folder: None, away: None }
     }
 
     /// Whether its files are looked for at `paths`, padding's aside.
@@ -106,10 +93,6 @@ impl FoundFiles {
         if !done {
             return Ok(Slice::More);
         }
-        // With its destination gone meanwhile every file seems gone, and is missing once it's back (#385).
-        if files::reachable(&self.destination).is_some() {
-            self.absent.clear();
-        }
         Ok(Slice::Done)
     }
 
@@ -125,7 +108,6 @@ impl FoundFiles {
 
     fn gone(&mut self, reason: Unavailable) -> Slice {
         self.away = Some(reason);
-        self.absent.clear();
         Slice::Done
     }
 
@@ -136,10 +118,8 @@ impl FoundFiles {
             let opened = match path {
                 None => Opened::Closed(None),
                 Some(path) => {
-                    match files::stamp(path) {
-                        Some(stamp) => drop(self.before.insert(index, stamp)),
-                        None if std::fs::symlink_metadata(path).is_err() => drop(self.absent.insert(index)),
-                        None => {}
+                    if let Some(stamp) = files::stamp(path) {
+                        self.before.insert(index, stamp);
                     }
                     super::storage::open_closed(&self.slots, path)?
                 }
