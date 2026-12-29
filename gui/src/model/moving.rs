@@ -463,27 +463,8 @@ struct Unmoved {
     why: display::notice::Reason,
 }
 
-/// The selected torrents, in the list's order.
-fn selection(s: &Phantom) -> Vec<TorrentId> {
-    let selected = super::selected_torrents(&s.table);
-    s.torrents.iter().filter(|t| selected.contains(&t.id)).map(|t| t.id).collect()
-}
-
-/// Move to ▸ a folder it offers (the default, a recent one): moves the selected torrents that can
-/// into `to`, with no picker.
-pub fn move_selection_to(s: &mut Phantom, to: AbsolutePath) {
-    let ids = selection(s);
-    start(s, ids, to);
-}
-
-/// Other…: asks where the selected torrents go, starting at the folder of the first that can
-/// move, and moves those that can.
-pub fn move_to(s: &mut Phantom, tx: &mut Tx) {
-    let ids = selection(s);
-    pick_folder(s, ids, None, tx);
-}
-
-/// [`move_to`] for `ids`; the notice `leaves` goes once the Move is sent. While a picker is open
+/// Other…: asks where the torrents of `ids` go, starting at the folder of the first that can move, and
+/// moves those that can; the notice `leaves` goes once the Move is sent. While a picker is open
 /// no second opens; while another Move is asked about, this one waits its turn.
 pub fn pick_folder(s: &mut Phantom, ids: Vec<TorrentId>, leaves: Option<NoticeId>, tx: &mut Tx) {
     if step(s, Command::Pick(Pick { ids, leaves }).into()) {

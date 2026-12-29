@@ -386,7 +386,13 @@ fn info(ui: &Ui, t: &TorrentInfo) -> El {
         let label = ui.text(Role::Detail, label).build().w(INFO_LABEL);
         let line = row().w_full().h(INFO_LINE).gap(ui.spacing().s6).center_y().child(label).child(value);
         if key == "info-magnet" {
-            line.child(el().grow(1.0)).child(ui.button("copy-magnet", display::app::copy()).tab_stop().on_press_tx(copy_magnet).build())
+            let id = t.id;
+            line.child(el().grow(1.0)).child(
+                ui.button("copy-magnet", display::app::copy())
+                    .tab_stop()
+                    .on_press_tx(move |s: &mut Phantom, tx: &mut rune::Tx| copy_magnet(s, &[id], tx))
+                    .build(),
+            )
         } else {
             line
         }

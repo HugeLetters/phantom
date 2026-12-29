@@ -6,7 +6,7 @@
 
 use rune::{El, Key, KeyEvent, Tx};
 
-use crate::model::palette::{self, Host, heading, listed, row_key};
+use crate::model::palette::{self, Host, heading, listed_and_cut, row_key};
 use crate::ui::{PaletteRow, Ui};
 
 /// The palette of either window, over its page: the same panel, rows and keys. `window` is the
@@ -25,7 +25,8 @@ pub fn overlay<H: Host>(s: &H, ui: &Ui, window: Option<(f32, f32)>, layer: &mut 
             .build()
     };
     let mut group = None;
-    let rows = listed(s)
+    let (rows, cut) = listed_and_cut(s);
+    let rows = rows
         .into_iter()
         .map(|e| {
             let first = group != Some(e.group);
@@ -52,6 +53,7 @@ pub fn overlay<H: Host>(s: &H, ui: &Ui, window: Option<(f32, f32)>, layer: &mut 
         field,
         choices,
         rows,
+        cut,
         palette::highlighted(s),
         "No command matches",
         window.map(|(w, _)| w),

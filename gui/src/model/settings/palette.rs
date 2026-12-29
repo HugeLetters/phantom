@@ -81,7 +81,7 @@ pub fn show_setting_ref(s: &mut SettingsWindow, of: SettingRef, tx: &mut Tx) {
     match of {
         SettingRef::Service(key) => super::show_service(s, key, tx),
         SettingRef::Themes => super::show_themes(s, tx),
-        SettingRef::MoveTo | SettingRef::SortBy => {}
+        SettingRef::MoveTo(_) | SettingRef::SortBy => {}
     }
 }
 
@@ -118,6 +118,7 @@ impl Host for SettingsWindow {
             group: Group::Sheet,
             label: command.wording(row),
             keywords: command.spec().keywords,
+            tag: None,
             hint: None,
             icon: command.spec().icon,
             place: None,
@@ -184,7 +185,7 @@ impl Host for SettingsWindow {
 
     fn opened(&mut self) {}
 
-    fn run_command(&mut self, command: Command, _: Option<proto::AbsolutePath>, tx: &mut Tx) {
+    fn run_command(&mut self, command: Command, _: Option<proto::TorrentId>, _: Option<proto::AbsolutePath>, tx: &mut Tx) {
         let Command::Sheet(command) = command else { unreachable!("Settings offers only the sheet's commands") };
         (command.decl().run)(self, command, tx)
     }

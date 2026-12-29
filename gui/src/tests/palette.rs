@@ -75,7 +75,7 @@ fn field_focused(rt: &Runtime<Phantom>) -> bool {
 }
 
 /// Selects torrent `id` alone, its details in.
-fn select(rt: &mut Runtime<Phantom>, id: TorrentId) {
+pub(super) fn select(rt: &mut Runtime<Phantom>, id: TorrentId) {
     tap(rt, &format!("rows/{id}"));
     settle(rt);
 }
@@ -632,7 +632,7 @@ fn the_palette_asks_before_opening_eleven_torrents() {
 }
 
 /// The headings the open palette draws, top to bottom, with the labels of the commands under each.
-fn drawn_groups(rt: &Runtime<Phantom>) -> Vec<(String, Vec<String>)> {
+pub(super) fn drawn_groups(rt: &Runtime<Phantom>) -> Vec<(String, Vec<String>)> {
     let elements = rt.elements();
     let Some(panel) = elements.iter().find(|e| !e.exiting && e.key.as_deref() == Some("palette-panel")) else { return Vec::new() };
     let inside = format!("{}/", panel.path);
@@ -1007,7 +1007,7 @@ fn a_typo_finds_a_command_only_where_nothing_matches_as_typed() {
     assert!(!found.iter().any(|l| l == "Pause"), "3 letters, no typo: {found:?}");
     search(&mut rt, "stop");
     for e in crate::model::palette::listed(&rt.state) {
-        let typo = crate::model::palette::matched("stop", &e.label, e.keywords, &e.section());
+        let typo = crate::model::palette::matched("stop", &e.label, e.keywords, &e.section(), None);
         assert_eq!(typo.map(|(_, typo)| typo), Some(false), "{} matches as typed", e.label);
     }
 }

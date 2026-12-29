@@ -138,10 +138,7 @@ pub fn rename(s: &Phantom, id: TorrentId) -> NoticeAction {
         if applicable(s, &of, Action::Rename).is_empty() {
             return;
         }
-        s.table.clear_selection();
-        s.table.select(id.to_string());
-        s.table.reveal(id.to_string(), tx);
-        crate::model::renaming::open(s, id);
+        crate::model::renaming::select_and_open(s, id, tx);
         s.rename.leaves = Some(notice);
         s.bar.close();
     })

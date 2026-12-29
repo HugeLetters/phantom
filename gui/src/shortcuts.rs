@@ -39,7 +39,7 @@ use rune::{ChordKey, ChordMod, Key, KeyEvent, KeyPlatform, Mods, Tx};
 
 use crate::commands::{Command, Context, Focus, OnFiles, OnTorrents, TOGGLE_KEY, on_files, on_torrents, toggle};
 use crate::menu::{Menu, Open};
-use crate::model::opening::{open_torrents, press_torrents};
+use crate::model::opening::{ask_torrents, press_torrents};
 use crate::model::{Phantom, look_at_file};
 use crate::overlay::{self, Shortcuts};
 use crate::platform::Show;
@@ -309,7 +309,7 @@ fn showing(entries: &[Entry], hint: &str) -> Option<(String, bool)> {
 /// (#312).
 pub fn open_by_return(s: &mut Phantom) {
     if Context::main(s, Focus::List).any(OnTorrents::Open) {
-        open_torrents(s);
+        ask_torrents(s, &crate::model::selection(s), Show::Open);
     }
 }
 
@@ -320,7 +320,7 @@ pub fn on_list_key(s: &mut Phantom, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     }
     if let Some(command) = toggle(s).filter(|c| on_torrents(s).contains(c) && !tx.key_repeat()) {
-        crate::commands::run_on_torrents(s, command, tx);
+        crate::commands::run_on_torrents(s, command, &crate::model::selection(s), tx);
     }
     true
 }
@@ -347,7 +347,7 @@ fn run(s: &mut Phantom, command: OnTorrents, tx: &mut Tx) {
     match command {
         OnTorrents::Open => press_torrents(s, Show::Open),
         OnTorrents::Reveal => press_torrents(s, Show::Reveal),
-        other if on_torrents(s).contains(&other) => crate::commands::run_on_torrents(s, other, tx),
+        other if on_torrents(s).contains(&other) => crate::commands::run_on_torrents(s, other, &crate::model::selection(s), tx),
         _ => {}
     }
 }

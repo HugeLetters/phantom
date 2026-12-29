@@ -1076,13 +1076,26 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.palette.query.focused = true;
     }),
     // Demo (#87): the palette with a query, on a second step, with several torrents selected.
+    // Commands of torrents that aren't selected, by their required tag (#1669).
+    ("tags-p", |s| tagged_query(s, MemoryService::new().with_torrents(tagged_example()), "p")),
+    ("tags-p-a", |s| tagged_query(s, MemoryService::new().with_torrents(tagged_example()), "p a")),
+    ("tags-pause-deb", |s| tagged_query(s, library(), "pause deb")),
+    ("tags-deb", |s| tagged_query(s, library(), "deb")),
+    ("tags-spring", |s| tagged_query(s, library(), "check spring")),
+    ("tags-long", |s| tagged_query(s, library(), "resume long")),
+    ("tags-library", |s| {
+        listed(s, library());
+        s.table.select("1");
+    }),
+    ("tags-300-p", |s| tagged_query(s, MemoryService::new().with_torrents(crowd()), "p")),
+    ("tags-300-mov", |s| tagged_query(s, MemoryService::new().with_torrents(crowd()), "mov")),
     ("palette-q-col", |s| palette_query(s, "col")),
     ("palette-q-appe", |s| palette_query(s, "appe")),
     ("palette-q-sort", |s| palette_query(s, "sort")),
     ("palette-q-mov", |s| palette_query(s, "mov")),
     ("palette-move-step", |s| {
         palette_query(s, "");
-        model::palette::enter_step(s, model::palette::SettingRef::MoveTo, "Move to");
+        model::palette::enter_step(s, model::palette::SettingRef::MoveTo(None), "Move to");
     }),
     ("palette-sort-step", |s| {
         palette_query(s, "");
@@ -1378,21 +1391,21 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
     ("removed", |s| {
         listed(s, demo_service());
         s.table.select("4");
-        model::remove_selected(s, false);
+        remove_selected(s);
     }),
     // Two Removes: Undo and the pill, both.
     ("removed-two", |s| {
         listed(s, demo_service());
         for row in ["4", "3"] {
             s.table.select(row);
-            model::remove_selected(s, false);
+            remove_selected(s);
         }
     }),
     // The same while the app was replaced by a newer build: Undo beside Restart.
     ("removed-outdated", |s| {
         listed(s, demo_service());
         s.table.select("4");
-        model::remove_selected(s, false);
+        remove_selected(s);
         s.connection = Connection::Outdated;
     }),
     // The list, for a script to remove a torrent in and undo it from the bar, then drop
@@ -1499,7 +1512,7 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
     ("notice-undo-failed", |s| {
         listed(s, demo_service().losing_undos(1));
         s.table.select("4");
-        model::remove_selected(s, false);
+        remove_selected(s);
     }),
     ("notice-undo-failed-before", |s| undo_failed_notice(s, false)),
     // A failed Open of a file of torrent 1: Show folder, then Check.
@@ -2303,6 +2316,68 @@ fn recent_demo(s: &mut Phantom) {
     for inside in ["/Clash", "/Isos", "/Films"] {
         s.recent.record(archive(inside));
     }
+}
+
+/// The palette over `torrents`, Ubuntu selected, `query` typed.
+fn tagged_query(s: &mut Phantom, service: MemoryService, query: &str) {
+    listed(s, service);
+    s.table.select("1");
+    // What the list and the pane offer, as their first frame registers it.
+    s.mounted.offer(commands::OnTorrents::ALL);
+    model::palette::open(s);
+    s.palette.query = rune::TextEdit::new(query);
+    s.palette.query.focused = true;
+}
+
+/// Ubuntu, and three torrents with an A in their names (#1669).
+pub(crate) fn tagged_example() -> Vec<TorrentInfo> {
+    let named = |(i, name)| at(t(i, name, Status::Downloading, 300 * MIB, 700 * MIB, 0, 0, 3), "/Users/me/Downloads");
+    [(1, "Ubuntu"), (2, "A"), (3, "BA"), (4, "Debian")].map(named).into()
+}
+
+fn at(t: TorrentInfo, folder: &str) -> TorrentInfo {
+    let path = AbsolutePath::new(format!("{folder}/{}", t.display_name())).expect("a path");
+    TorrentInfo { location: Some(path), ..t }
+}
+
+/// A library with two torrents of one name, two Debians, long names and one fetching its info.
+pub(crate) fn library() -> MemoryService {
+    let here = "/Users/me/Downloads";
+    let of = |id, name: &str, status, had: u64, size: u64| at(t(id, name, status, had * MIB, size * MIB, 0, 0, 5), here);
+    let torrents = vec![
+        of(4, "Big Buck Bunny (2008)", Status::Downloading, 700, 1700),
+        of(1, "ubuntu-24.04.3-desktop-amd64.iso", Status::Seeding, 6100, 6100),
+        of(2, "archlinux-2026.11.01-x86_64.iso", Status::Paused, 300, 1200),
+        t(3, "Sintel (4K)", Status::FetchingInfo, 0, 0, 0, 0, 0),
+        of(6, "Spring (2019)", Status::Seeding, 1100, 1100),
+        at(t(7, "Spring (2019)", Status::Paused, 300 * MIB, 4100 * MIB, 0, 0, 0), "/Users/me/Movies"),
+        of(8, "Cosmos Laundromat (2015)", Status::Seeding, 900, 900),
+        of(11, "fedora-43-workstation-x86_64.iso", Status::Seeding, 2300, 2300),
+        of(13, "debian-13.7.0-amd64-netinst.iso", Status::Downloading, 112, 756),
+        of(14, "debian-12.11.0-amd64-DVD-1.iso", Status::Seeding, 3900, 3900),
+        of(15, "The Long Way Home (2011) Complete Series [1080p BluRay x265]", Status::Paused, 90, 6100),
+    ];
+    MemoryService::new().with_torrents(torrents).with_destination(7, "/Users/me/Movies".into())
+}
+
+/// 300 torrents, most of them films with their resolution in the name.
+fn crowd() -> Vec<TorrentInfo> {
+    let names = ["Movie Night", "Tears of Steel", "Lecture", "The Movie Collection", "Album", "Season"];
+    let of = |i: u64| {
+        let name = if i == 1 {
+            "Ubuntu".to_owned()
+        } else {
+            format!("{} {i} (20{:02}) [{}p]", names[i as usize % 6], i % 25, [720, 1080, 2160][i as usize % 3])
+        };
+        at(t(i, &name, Status::Seeding, 900 * MIB, 900 * MIB, 0, 0, 2), "/Users/me/Movies")
+    };
+    (1..=300).map(of).collect()
+}
+
+/// Remove, as the row menu's does it.
+fn remove_selected(s: &mut Phantom) {
+    let ids = model::selection(s);
+    model::remove(s, &ids, false);
 }
 
 fn palette_query(s: &mut Phantom, query: &str) {

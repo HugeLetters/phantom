@@ -433,6 +433,12 @@ pub fn choices_of(setting: &str, n: usize) -> String {
     format!("{setting}, {n} choice{}", if n == 1 { "" } else { "s" })
 }
 
+/// What the command palette says under its list where it holds only the first of the torrents that match:
+/// "4 of 312 torrents".
+pub fn torrents_listed(shown: usize, of: usize) -> String {
+    format!("{shown} of {of} torrents")
+}
+
 /// The action that undoes it.
 pub fn undo() -> &'static str {
     "Undo"

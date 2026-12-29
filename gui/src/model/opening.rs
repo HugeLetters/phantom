@@ -305,12 +305,11 @@ fn cant_show(s: &mut Phantom, path: &Path, how: Show, e: ShowError, of: Option<T
     s.bar.tell(notice.with_actions(folder.map(crate::notice::NoticeAction::folder).into_iter().chain(check).collect()));
 }
 
-/// The selected torrents, in the list's order, the service lists `how` for, each with the item its
+/// The torrents of `ids`, in the list's order, the service lists `how` for, each with the item its
 /// location is. One of a single file is that file, number 0; one of several is a folder, which no
 /// player opens.
-fn locations(s: &Phantom, how: Show) -> Vec<(TorrentId, Item)> {
-    let selected = crate::model::selected_torrents(&s.table);
-    let listed = s.torrents.iter().filter(|t| selected.contains(&t.id) && t.actions.does(how.action()));
+fn locations(s: &Phantom, ids: &[TorrentId], how: Show) -> Vec<(TorrentId, Item)> {
+    let listed = s.torrents.iter().filter(|t| ids.contains(&t.id) && t.actions.does(how.action()));
     let item = |t: &proto::TorrentInfo| {
         let whole = t.content.is_some_and(|c| c.progress_bytes.is_some_and(|had| had >= c.full_size_bytes));
         Some((t.id, Item { path: reveal_target(t)?.to_owned(), of: Some(t.id), unfinished: (!whole).then_some(0), how }))
@@ -318,24 +317,27 @@ fn locations(s: &Phantom, how: Show) -> Vec<(TorrentId, Item)> {
     listed.filter_map(item).collect()
 }
 
-/// Opens or reveals the selected torrents' locations that were on disk at the last look
+/// What `item`, a torrent's location, is shown as: of a Reveal, [`reveal_place`].
+fn placed(s: &Phantom, item: Item) -> Item {
+    match item.how {
+        Show::Open => item,
+        Show::Reveal => {
+            let (path, how) = reveal_place(&*s.desktop, &item.path);
+            Item { path, unfinished: None, how, ..item }
+        }
+    }
+}
+
+/// Opens or reveals the locations of the torrents of `ids` that were on disk at the last look
 /// ([`crate::model::look_at_disk`]) and the service lists the action for, the others skipped; a
 /// Reveal of one that isn't there shows its destination, if that was ([`reveal_place`]). A failure
 /// shows in the status bar, one notice for all.
-pub fn show_torrents(s: &mut Phantom, how: Show) {
-    let places = locations(s, how).into_iter().filter(|(id, _)| match how {
+pub fn show_torrents(s: &mut Phantom, ids: &[TorrentId], how: Show) {
+    let places = locations(s, ids, how).into_iter().filter(|(id, _)| match how {
         Show::Open => s.looked.opens(*id),
         Show::Reveal => s.looked.reveals(*id),
     });
-    let items: Vec<Item> = places
-        .map(|(_, item)| match how {
-            Show::Open => item,
-            Show::Reveal => {
-                let (path, how) = reveal_place(&*s.desktop, &item.path);
-                Item { path, unfinished: None, how, ..item }
-            }
-        })
-        .collect();
+    let items: Vec<Item> = places.map(|(_, item)| placed(s, item)).collect();
     show_all(s, items, how, What::Torrents);
 }
 
@@ -349,15 +351,16 @@ pub fn press_torrents(s: &mut Phantom, how: Show) {
         Show::Reveal => crate::commands::OnTorrents::Reveal,
     };
     if crate::commands::on_torrents(s).contains(&command) {
-        show_torrents(s, how);
+        show_torrents(s, &crate::model::selection(s), how);
     }
 }
 
-/// Return's or a double-click's Open for the selected torrents: a direct request, so each location
-/// that's gone is said so, as a failed Open says it (#312), in one notice with any other failure.
-pub fn open_torrents(s: &mut Phantom) {
-    let items = locations(s, Show::Open).into_iter().map(|(_, item)| item);
+/// Opens or reveals the torrents of `ids` with no look taken before, for Return, a double-click and a
+/// torrent's group in the palette: a direct request, so each location that's gone is said so, as a
+/// failed Open says it (#312), in one notice with any other failure.
+pub fn ask_torrents(s: &mut Phantom, ids: &[TorrentId], how: Show) {
+    let items = locations(s, ids, how).into_iter().map(|(_, item)| placed(s, item));
     let (there, gone): (Vec<Item>, Vec<Item>) = items.partition(|item| s.desktop.exists(&item.path));
-    let failed = gone.into_iter().map(|item| Failure { item, error: ShowError::NotOnDisk, folder: false }).collect();
-    show_items(s, there, Show::Open, What::Torrents, failed);
+    let failed = gone.into_iter().map(|item| Failure { folder: item.how != how, item, error: ShowError::NotOnDisk }).collect();
+    show_items(s, there, how, What::Torrents, failed);
 }

@@ -163,10 +163,12 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
         let shape = PaneShape { header: pane.header, width };
         // Keyed by the torrent: another one's pane takes this marker away, and the focus that was
         // in the pane (its files, its Rename field, Copy on Info) goes to the list's selected row
-        // instead of nowhere (#364). Focus elsewhere, and a pane that stays, are left alone.
+        // instead of nowhere (#364). Focus elsewhere, and a pane that stays, are left alone. Gone already
+        // while a Rename… field waits for its torrent's pane, or the field's own focus would go too (#1676).
         let marker = el().key(format!("pane-of-{}", torrent.id)).w(0.0).h(0.0).focus_return("table");
+        let marker = (!s.rename.waits).then_some(marker);
         let gap = divider(ui, pane.height, limits, further);
-        let details = (look.screens.details)(s, ui, torrent, shape).h(pane.height).child(marker);
+        let details = (look.screens.details)(s, ui, torrent, shape).h(pane.height).children(marker);
         piece = Some((col().key("pane-piece").w_full().child(gap).child(details), sp.divider + pane.height));
         // Under the rename field, while what was typed in it isn't a name, until the next keystroke.
         if let Some(why) = s.rename.note().filter(|_| s.rename.editing(torrent.id)) {

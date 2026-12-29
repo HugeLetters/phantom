@@ -422,5 +422,10 @@ Off macOS the app says what that platform says (`shortcuts.rs`, `client::display
   "Copy file path"), only where it applies: a person who types "copy" wants the thing at once, and
   there's no value to pick after it. Enforced: `the_palette_lists_each_copy_only_where_it_applies` in
   `gui/src/tests/copying.rs`.
+- **Another torrent's commands need a word of its name** (the user, 2026-12-29): with nothing typed the palette
+  has none of them, however many torrents there are, so that browsing what can be done stays possible. The
+  rule is a required tag any entry may have (`Entry::tag`), not one about torrents. No key is shown there, as
+  it would act on the selection. Past 50 rows no other torrent is listed, and the list says how many it holds.
+  Enforced: `gui/src/tests/palette_tags.rs`.
 - **Ten rows show at a time** (`VISIBLE_ROWS` in `kit/src/palette.rs`); the rest scroll.
   *The code differs:* ten is the panel's height, not a cap on the entries.

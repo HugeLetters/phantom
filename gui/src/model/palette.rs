@@ -21,6 +21,12 @@
 //! option, or the one under the pointer, is *previewed* in both windows (`Looks::preview`, nothing
 //! kept); Return keeps it as one undo step, Escape or leaving the list puts the look back.
 //!
+//! An entry may have a **required tag** ([`Entry::tag`]): it's listed only once a word typed is in the
+//! tag, so with nothing typed never ([`matched`]). Each torrent of the main window but the one selected
+//! alone is a group of its own that way, its name the tag of every command that can be done to it now
+//! ([`Group::Of`]). These groups come after all the others, the best match first, then in the list's
+//! order. A command there acts on that torrent and leaves the list's selection alone.
+//!
 //! Each group is under a muted heading naming what it acts on ([`heading`]); the headings aren't
 //! rows: ↑ and ↓ and Return only know the entries. Its field has the focus; typing filters: each
 //! word must match the entry's name, its keywords or its section ([`matching`]), best matches first, ↑ and ↓ move (round the ends). Escape goes
@@ -58,14 +64,17 @@
 //! Typing leaves the state as it is: the highlight is on the first match again whenever the text
 //! changed since an arrow last moved it ([`Palette::at`]).
 
+use std::collections::HashMap;
+
 use rune::{TextEdit, Tx};
 
-use proto::Settings;
+use proto::{Settings, TorrentId, TorrentInfo};
 
 use super::settings::{self as st, Control, SERVICE, Switch, Tab};
-use super::{Phantom, look_at_disk, look_at_file, selected_in_pane};
+use super::{Looked, Phantom, details_torrent, look_at_disk, look_at_file, selected_in_pane};
 use crate::changes::Target;
 use crate::commands::{Command, Context, Focus, InApp, Offer, OnFiles, OnTorrents, Scope, Selected, Sheet, on_files, on_torrents};
+use crate::platform::Show;
 use crate::shortcuts::{Chord, Named, chord};
 use crate::style::saved::{Name, SavedTheme};
 use crate::style::theme::{Appearance, Theme};
@@ -192,6 +201,8 @@ pub enum Group {
     /// In Settings, with no sheet open: the settings of the tab shown.
     Here,
     Settings,
+    /// One torrent, by its name: after all the others, as its entries have a required tag.
+    Of(TorrentId),
 }
 
 /// The heading over `group`'s entries, naming the actual selection: the torrent's name or "3
@@ -199,7 +210,7 @@ pub enum Group {
 /// a setting's choices the setting's name, and in Settings the sheet's title or the tab's name.
 pub fn heading<H: Host>(s: &H, group: Group) -> String {
     match group {
-        Group::Sheet | Group::Here | Group::Torrents | Group::Files => s.heading_of(group),
+        Group::Sheet | Group::Here | Group::Torrents | Group::Files | Group::Of(_) => s.heading_of(group),
         Group::App => "Phantom".to_owned(),
         Group::Recent => "Recent".to_owned(),
         Group::Settings => "Settings".to_owned(),
@@ -224,7 +235,23 @@ fn main_heading(s: &Phantom, group: Group) -> String {
             Some(files) => format!("{} files", files.len()),
             None => String::new(),
         },
+        Group::Of(id) => s.torrents.iter().find(|t| t.id == id).map(|t| name_apart(s, t)).unwrap_or_default(),
         _ => String::new(),
+    }
+}
+
+/// Torrent `t`'s name, with its folder where another torrent has the name too: "Spring (2019) — Movies".
+fn name_apart(s: &Phantom, t: &TorrentInfo) -> String {
+    let name = t.display_name();
+    let folder = |t: &TorrentInfo| proto::AbsolutePath::new(t.location.as_deref()?.parent()?).ok();
+    let twins = s.torrents.iter().filter(|o| o.id != t.id && o.display_name() == name);
+    let folders: Vec<_> = std::iter::once(t).chain(twins).map(folder).collect();
+    match folders.as_slice() {
+        [Some(_), _, ..] => {
+            let offered: Vec<_> = folders.into_iter().flatten().map(|folder| super::recent::Offered { folder, default: false }).collect();
+            format!("{name} — {}", super::recent::names(&offered)[0])
+        }
+        _ => name.to_owned(),
     }
 }
 
@@ -235,8 +262,8 @@ pub enum SettingRef {
     Service(&'static str),
     /// The saved themes: its choices apply one, its ☀ or ☾ half or both.
     Themes,
-    /// Move to…'s second step, the folders to move to.
-    MoveTo,
+    /// Move to…'s second step, the folders to move to: the selected torrents, or this one.
+    MoveTo(Option<TorrentId>),
     /// Sort by…'s second step, the columns.
     SortBy,
 }
@@ -266,6 +293,8 @@ const _: fn(Place) = |place| match place {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
     Action(Command),
+    /// A command on one torrent, whatever is selected.
+    On(OnTorrents, TorrentId),
     Setting(SettingRef),
     Place(Place),
     /// One of the choices of the setting whose choices are listed.
@@ -288,6 +317,9 @@ pub struct Entry {
     pub label: String,
     /// Other names a setting is found by, never shown.
     pub keywords: &'static [&'static str],
+    /// Its required tag: it's listed only once a word typed is in it. The torrent's name, for a command
+    /// on a torrent that isn't the selection.
+    pub tag: Option<String>,
     pub hint: Option<String>,
     pub icon: Option<Icon>,
     /// Where a setting or place lives: "Appearance ▸ Edit… ▸ Details".
@@ -310,13 +342,14 @@ impl Entry {
     }
 
     /// What assistive technology reads: the name, the value and where it lives, "Corners, Small,
-    /// Appearance, Edit…, Look", then "has choices".
+    /// Appearance, Edit…, Look", then "has choices"; of an entry with a tag, that: "Pause, Debian".
     pub fn read(&self) -> Option<String> {
-        if self.value.is_none() && self.place.is_none() && !self.has_choices {
+        if self.value.is_none() && self.place.is_none() && self.tag.is_none() && !self.has_choices {
             return None;
         }
         let place = self.place.as_deref().map(|p| p.replace(" ▸ ", ", "));
         let mut parts = vec![self.label.clone()];
+        parts.extend(self.tag.clone());
         parts.extend(self.value.clone());
         parts.extend(place);
         if self.has_choices {
@@ -355,8 +388,14 @@ pub trait Host: Sized + 'static {
     fn opening(&mut self);
     /// The palette is open: asks for what it shows, the service's settings and the saved themes.
     fn opened(&mut self);
-    /// Runs a command; `to` is the folder Move to… was given in its second step.
-    fn run_command(&mut self, command: Command, to: Option<proto::AbsolutePath>, tx: &mut Tx);
+    /// The groups whose entries have a required tag, for a `query` that isn't empty. Beside [`Host::commands`],
+    /// as there may be a thousand: only what's listed is made.
+    fn tagged(&self, _query: &str) -> Tagged {
+        Tagged::default()
+    }
+    /// Runs a command, on torrent `on` if it's one's rather than the selection's; `to` is the folder Move
+    /// to… was given in its second step.
+    fn run_command(&mut self, command: Command, on: Option<TorrentId>, to: Option<proto::AbsolutePath>, tx: &mut Tx);
     /// A place: Settings there. From Settings itself, it goes there in place.
     fn open_place(&mut self, place: Place, tx: &mut Tx);
     /// The setting's control, focused, in Settings: the main window opens Settings there, Settings
@@ -382,18 +421,79 @@ pub trait Host: Sized + 'static {
     fn sort_by_column(&mut self, _id: &'static str) {}
 }
 
-/// The actions available now, in the list's order: the selected torrents', the selected files'
-/// (while the Files list shows some selected), then the app's. Move to… (which asks for a folder)
-/// is followed by "Move to <folder>" for each folder Move to ▸ offers.
-pub fn offered(s: &Phantom) -> Vec<Entry> {
-    let selected = Selected::of(&s.table, &s.torrents);
-    let offered = on_torrents(s);
-    let can_delete = offered.contains(&OnTorrents::Delete);
-    let entry = |command: Command, group: Group, label: String| Entry {
+/// What of the [`Host::tagged`] groups is listed: best match first.
+#[derive(Default)]
+pub struct Tagged {
+    pub entries: Vec<Entry>,
+    /// They match as typed, with no typo ([`matched`]).
+    pub exact: bool,
+    /// Said under the list where it holds only the first of the groups that match: "4 of 312 torrents".
+    pub cut: Option<String>,
+}
+
+/// Past this many rows, no other tagged group is listed: more of its name finds it sooner.
+const TAGGED_ROWS: usize = 50;
+
+/// The torrents' own groups: each torrent whose name a word of `query` is in, but the one selected alone,
+/// with the commands that match and can be done to it now. Whether Open and Reveal find anything is
+/// looked at once they're picked. The names are matched first, the commands once for each way the words
+/// are in a name, and entries made only for the groups listed.
+fn torrents_tagged(s: &Phantom, query: &str) -> Tagged {
+    let alone = details_torrent(&s.table, &s.torrents).map(|t| t.id);
+    // Rename… is the details pane's to offer, which only shows with one torrent selected (ADR 0013).
+    let offers = |c: &OnTorrents| s.mounted.offers(*c) || (*c == OnTorrents::Rename && alone.is_none());
+    let shown: Vec<OnTorrents> = OnTorrents::ALL.into_iter().filter(offers).collect();
+    let mut found: HashMap<InTag, Vec<(i64, bool, OnTorrents)>> = HashMap::new();
+    let mut ctx = Context { files: None, mounted: None, ..Context::main(s, Focus::List) };
+    ctx.looked = Looked::default().assuming_there(s.torrents.iter().map(|t| t.id));
+    let mut groups = Vec::new();
+    for t in s.torrents.iter().filter(|t| Some(t.id) != alone) {
+        let Some(tag) = in_tag(query, t.display_name()) else { continue };
+        let commands = found.entry(tag).or_insert_with_key(|tag| {
+            let ranked = shown.iter().filter_map(|c| {
+                let (rank, typo) = matched(query, &c.wording(1, true), c.spec().keywords, TORRENT_WORDS, Some(tag))?;
+                Some((rank, typo, *c))
+            });
+            let mut ranked: Vec<_> = ranked.collect();
+            ranked.sort_by_key(|(rank, ..)| -rank);
+            ranked
+        });
+        ctx.selected.torrents = vec![t];
+        let can: Vec<_> = commands.iter().filter(|(.., c)| Command::from(*c).enabled(&ctx)).copied().collect();
+        groups.extend((!can.is_empty()).then_some((t, can)));
+    }
+    let exact = groups.iter().any(|(_, can)| can.iter().any(|(_, typo, _)| !typo));
+    if exact {
+        groups.iter_mut().for_each(|(_, can)| can.retain(|(_, typo, _)| !typo));
+        groups.retain(|(_, can)| !can.is_empty());
+    }
+    groups.sort_by_key(|(_, can)| -can[0].0);
+    let (mut entries, mut listed) = (Vec::new(), 0);
+    for (t, can) in &groups {
+        if entries.len() >= TAGGED_ROWS {
+            break;
+        }
+        listed += 1;
+        let (name, can_delete) = (name_apart(s, t), t.actions.does(proto::Action::Delete));
+        entries.extend(can.iter().map(|(.., c)| Entry {
+            kind: Kind::On(*c, t.id),
+            tag: Some(name.clone()),
+            // Its key would act on the selection.
+            hint: None,
+            ..command_entry(Command::Torrents(*c), Group::Of(t.id), c.wording(1, can_delete))
+        }));
+    }
+    Tagged { entries, exact, cut: (listed < groups.len()).then(|| client::display::app::torrents_listed(listed, groups.len())) }
+}
+
+/// `command` as the palette lists it, worded `label`.
+fn command_entry(command: Command, group: Group, label: String) -> Entry {
+    Entry {
         kind: Kind::Action(command),
         group,
         label,
         keywords: command.spec().keywords,
+        tag: None,
         hint: command.spec().hint(),
         icon: command.spec().icon,
         place: None,
@@ -402,7 +502,17 @@ pub fn offered(s: &Phantom) -> Vec<Entry> {
         selected: false,
         scope: command.scope(),
         tab: None,
-    };
+    }
+}
+
+/// The actions available now, in the list's order: the selected torrents', the selected files'
+/// (while the Files list shows some selected), then the app's. Move to… (which asks for a folder)
+/// is followed by "Move to <folder>" for each folder Move to ▸ offers.
+pub fn offered(s: &Phantom) -> Vec<Entry> {
+    let selected = Selected::of(&s.table, &s.torrents);
+    let offered = on_torrents(s);
+    let can_delete = offered.contains(&OnTorrents::Delete);
+    let entry = command_entry;
     let mut entries = Vec::new();
     for c in offered {
         entries.push(entry(Command::Torrents(c), Group::Torrents, c.wording(selected.counted(c), can_delete)));
@@ -444,6 +554,7 @@ fn setting_entry(label: String, kind: Kind, place: String, value: Option<String>
         group: Group::Settings,
         label,
         keywords,
+        tag: None,
         hint: None,
         icon: None,
         place: Some(place),
@@ -668,7 +779,7 @@ fn how(of: SettingRef) -> How {
             Some(Control::Switch(_)) => How::Flip,
             _ => How::Show,
         },
-        SettingRef::Themes | SettingRef::MoveTo | SettingRef::SortBy => How::Choose,
+        SettingRef::Themes | SettingRef::MoveTo(_) | SettingRef::SortBy => How::Choose,
     }
 }
 
@@ -679,6 +790,7 @@ fn choices<H: Host>(s: &H, sub: &Sub) -> Vec<Entry> {
         group: Group::Choices,
         label: label.to_owned(),
         keywords: &[],
+        tag: None,
         hint: hint.map(str::to_owned),
         icon: selected.then_some(Icon::Check),
         place: None,
@@ -699,7 +811,7 @@ fn choices<H: Host>(s: &H, sub: &Sub) -> Vec<Entry> {
             })
             .collect(),
         SettingRef::Service(_) => return Vec::new(),
-        SettingRef::MoveTo => {
+        SettingRef::MoveTo(_) => {
             let mut out: Vec<Entry> = s
                 .move_folders()
                 .into_iter()
@@ -728,17 +840,26 @@ pub fn choices_count<H: Host>(s: &H, sub: &Sub) -> usize {
 /// within a group, in the list's order among equals; while typing, the group with the best match
 /// first. With nothing typed: Recent, then the window's own groups (the selection's commands, or in
 /// Settings the sheet's, or the tab's settings), then every setting and place. A group with no match
-/// has no heading. In a setting's choices ([`Sub`]): its choices that match, best first.
+/// has no heading. Then the groups with a required tag ([`Host::tagged`]), once something's typed. In a
+/// setting's choices ([`Sub`]): its choices that match, best first.
 pub fn listed<H: Host>(s: &H) -> Vec<Entry> {
+    listed_and_cut(s).0
+}
+
+/// [`listed`], and what's said under it where it isn't all ([`Tagged::cut`]).
+pub fn listed_and_cut<H: Host>(s: &H) -> (Vec<Entry>, Option<String>) {
     let query = s.palette().query.text.trim();
     if let Some(sub) = &s.palette().sub {
         let mut scored: Vec<(i64, usize, Entry)> =
             choices(s, sub).into_iter().enumerate().filter_map(|(i, e)| score(query, &e.label).map(|sc| (sc as i64, i, e))).collect();
         scored.sort_by_key(|(sc, i, _)| (-sc, *i));
-        return scored.into_iter().map(|(_, _, e)| e).collect();
+        return (scored.into_iter().map(|(_, _, e)| e).collect(), None);
     }
     let all = entries(s);
-    let matches = |e: &Entry| matched(query, &e.label, e.keywords, &e.section());
+    let matches = |e: &Entry| {
+        let tag = e.tag.as_deref().map(|tag| in_tag(query, tag));
+        if tag == Some(None) { None } else { matched(query, &e.label, e.keywords, &e.section(), tag.flatten().as_ref()) }
+    };
     if query.is_empty() {
         let recent: Vec<Entry> = s
             .palette()
@@ -748,17 +869,25 @@ pub fn listed<H: Host>(s: &H) -> Vec<Entry> {
             .map(|e| Entry { group: Group::Recent, ..e.clone() })
             .collect();
         // What Recent lists isn't listed again: one entry, one row.
-        let mut scored: Vec<(i64, usize, Entry)> =
-            all.into_iter().enumerate().filter(|(_, e)| !recent.iter().any(|r| r.kind == e.kind)).map(|(i, e)| (0, i, e)).collect();
+        let mut scored: Vec<(i64, usize, Entry)> = all
+            .into_iter()
+            .enumerate()
+            .filter(|(_, e)| matches(e).is_some() && !recent.iter().any(|r| r.kind == e.kind))
+            .map(|(i, e)| (0, i, e))
+            .collect();
         scored.splice(0..0, recent.into_iter().map(|e| (0, 0, e)));
         scored.sort_by_key(|(sc, i, e)| (e.group, -sc, *i));
-        return scored.into_iter().map(|(_, _, e)| e).collect();
+        return (scored.into_iter().map(|(_, _, e)| e).collect(), None);
     }
+    let mut tagged = s.tagged(query);
     let mut found: Vec<(i64, bool, usize, Entry)> =
         all.into_iter().enumerate().filter_map(|(i, e)| matches(&e).map(|(sc, typo)| (sc, typo, i, e))).collect();
     // A typo is only forgiven where nothing matches as typed: "stop" lists no entry one edit away.
-    if found.iter().any(|(_, typo, ..)| !typo) {
+    if found.iter().any(|(_, typo, ..)| !typo) || tagged.exact {
         found.retain(|(_, typo, ..)| !typo);
+        if !tagged.exact {
+            tagged = Tagged::default();
+        }
     }
     let mut scored: Vec<(i64, usize, Entry)> = found.into_iter().map(|(sc, _, i, e)| (sc, i, e)).collect();
     // The group with the best match first.
@@ -767,13 +896,39 @@ pub fn listed<H: Host>(s: &H) -> Vec<Entry> {
         [Group::Sheet, Group::Torrents, Group::Files, Group::App, Group::Here, Group::Settings].into_iter().map(|g| (g, best(g))).collect();
     let rank = |g: Group| -ranks.iter().find(|(x, _)| *x == g).map_or(0, |(_, b)| *b);
     scored.sort_by_key(|(sc, i, e)| (rank(e.group), e.group, -sc, *i));
-    scored.into_iter().map(|(_, _, e)| e).collect()
+    (scored.into_iter().map(|(_, _, e)| e).chain(tagged.entries).collect(), tagged.cut)
 }
 
 /// [`matched`]'s rank alone, for the tests.
 #[cfg(test)]
 pub fn matching(query: &str, name: &str, keywords: &[&str], section: &str) -> Option<i64> {
-    matched(query, name, keywords, section).map(|(rank, _)| rank)
+    matched(query, name, keywords, section, None).map(|(rank, _)| rank)
+}
+
+/// How each word of a query is in a required tag, wherever it is there: the whole of a word, the start of
+/// one, or inside one (the second to the fourth of [`matched`]'s tiers).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct InTag(Vec<Option<usize>>);
+
+/// How `query`'s words are in `tag`; none where none is, and so for an empty query: an entry with that tag
+/// isn't listed.
+pub fn in_tag(query: &str, tag: &str) -> Option<InTag> {
+    let tag = tag.to_lowercase();
+    let word_ends = |c: Option<char>| c.is_none_or(|c| !c.is_alphanumeric());
+    let tier = |word: &str| {
+        let word = word.to_lowercase();
+        let at = tag.match_indices(&word).map(|(at, _)| {
+            let (before, after) = (&tag[..at], &tag[at + word.len()..]);
+            match (word_ends(before.chars().next_back()), word_ends(after.chars().next())) {
+                (true, true) => 1,
+                (true, false) => 2,
+                (false, _) => 3,
+            }
+        });
+        at.min()
+    };
+    let words: Vec<Option<usize>> = query.split_whitespace().map(tier).collect();
+    words.iter().any(Option::is_some).then_some(InTag(words))
 }
 
 /// How `query` matches an entry, if it does: the one function for commands and settings.
@@ -789,11 +944,17 @@ pub fn matching(query: &str, name: &str, keywords: &[&str], section: &str) -> Op
 ///    a word): "start" in Stop seeding at ratio;
 /// 5. a typo ([`typo`]) of the start or the whole of a name word, keyword or section word.
 ///
+/// An entry with a required tag (`tag`: how the words are in it, [`in_tag`]) has it to match too, in tiers
+/// 2, 3 and 4 by the whole of a word, its start, and anywhere inside one; a word of the query has to.
+/// Where only the tag matched, entries of one tag rank alike, and so keep their order.
+///
 /// The rank, higher first: how many query words were of tier 1, then 2, 3, 4; then how many were
 /// whole words; then the name's letters score ([`score`]), then the shorter name. A typo adds
 /// nothing: it never outranks a real match. `Some((0, false))` for no words. The bool says whether
 /// a word took a [`typo`].
-pub fn matched(query: &str, name: &str, keywords: &[&str], section: &str) -> Option<(i64, bool)> {
+pub fn matched(query: &str, name: &str, keywords: &[&str], section: &str, tag: Option<&InTag>) -> Option<(i64, bool)> {
+    #[cfg(test)]
+    MATCHED.set(MATCHED.get() + 1);
     let words = |text: &str| -> Vec<String> {
         text.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_lowercase).collect()
     };
@@ -801,8 +962,8 @@ pub fn matched(query: &str, name: &str, keywords: &[&str], section: &str) -> Opt
     let others: Vec<String> = keywords.iter().flat_map(|k| words(k)).chain(section_words).collect();
     let (mut tiers, mut whole, mut letters, mut typos) = ([0i64; 4], 0i64, 0i64, false);
     let mut by_name = 0;
-    let count = query.split_whitespace().count();
-    for word in query.split_whitespace() {
+    let (count, mut by_tag) = (query.split_whitespace().count(), 0);
+    for (at, word) in query.split_whitespace().enumerate() {
         let word = word.to_lowercase();
         let in_name = name_score(&word, name);
         let tier = if in_name.is_some() && anchored(&word, name) {
@@ -816,7 +977,12 @@ pub fn matched(query: &str, name: &str, keywords: &[&str], section: &str) -> Opt
         } else {
             None
         };
-        match tier {
+        let in_tag = tag.and_then(|InTag(words)| words[at]).filter(|t| tier.is_none_or(|tier| *t < tier));
+        match in_tag.or(tier) {
+            Some(t) if in_tag.is_some() => {
+                (tiers[t], by_tag) = (tiers[t] + 1, by_tag + 1);
+                whole += (t == 1) as i64;
+            }
             Some(t) => {
                 tiers[t] += 1;
                 whole += (name_words.contains(&word) || others.contains(&word)) as i64;
@@ -835,7 +1001,7 @@ pub fn matched(query: &str, name: &str, keywords: &[&str], section: &str) -> Opt
         letters = name_score(query, name).map_or(letters, |sc| 200 + sc as i64);
     }
     // Under the same letters, the shorter name first.
-    let shorter = 99 - name.chars().count().min(99) as i64;
+    let shorter = if count > 0 && by_tag == count { 0 } else { 99 - name.chars().count().min(99) as i64 };
     let rank = tiers[0] * 100_000_000_000_000
         + tiers[1] * 1_000_000_000_000
         + tiers[2] * 10_000_000_000
@@ -844,6 +1010,12 @@ pub fn matched(query: &str, name: &str, keywords: &[&str], section: &str) -> Opt
         + letters.min(999) * 1_000
         + shorter;
     Some((rank, typos))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How often [`matched`] ran.
+    pub static MATCHED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// Whether `word` is a typo of `target`: within the edits its length allows (under 4 letters none, 4
@@ -883,12 +1055,15 @@ fn distance(a: &[char], b: &[char]) -> usize {
     d[a.len()][b.len()]
 }
 
+/// The section of a torrent's commands.
+const TORRENT_WORDS: &str = "torrent torrents";
+
 impl Entry {
     /// The words of what it's under, which a query word can match: a command's group ("torrent",
     /// "file", "Phantom"), a setting's or place's place ("Appearance ▸ Edit… ▸ Details") and "settings".
     pub fn section(&self) -> String {
         match self.group {
-            Group::Torrents => "torrent torrents".to_owned(),
+            Group::Torrents | Group::Of(_) => TORRENT_WORDS.to_owned(),
             Group::Files => "file files".to_owned(),
             Group::App => "phantom app".to_owned(),
             Group::Sheet => "theme look".to_owned(),
@@ -1186,19 +1361,29 @@ fn pick_entry<H: Host>(s: &mut H, entry: Entry, pick: Pick, tx: &mut Tx) {
     let show = pick == Pick::Show;
     match entry.kind.clone() {
         // Move to… is a second step, whose rows are the folders.
-        Kind::Action(Command::Torrents(OnTorrents::MoveTo)) => enter(s, SettingRef::MoveTo, "Move to".to_owned(), tx),
-        Kind::Folder(to) => {
-            dismiss(s, tx);
-            s.run_command(Command::Torrents(OnTorrents::MoveTo), to, tx);
+        Kind::Action(Command::Torrents(OnTorrents::MoveTo)) => enter(s, SettingRef::MoveTo(None), "Move to".to_owned(), tx),
+        Kind::On(OnTorrents::MoveTo, id) => {
+            let title = client::display::moving::move_picker(&entry.tag.unwrap_or_default());
+            enter(s, SettingRef::MoveTo(Some(id)), title, tx)
         }
-        Kind::Action(command) => {
+        Kind::Folder(to) => {
+            let on = s.palette().sub.as_ref().and_then(|sub| if let SettingRef::MoveTo(on) = sub.of { on } else { None });
+            dismiss(s, tx);
+            s.run_command(Command::Torrents(OnTorrents::MoveTo), on, to, tx);
+        }
+        Kind::Action(_) | Kind::On(..) => {
+            let (command, on) = match entry.kind {
+                Kind::On(c, id) => (Command::Torrents(c), Some(id)),
+                Kind::Action(command) => (command, None),
+                _ => return,
+            };
             // One that asks for more (its name ends with "…") opens its flow: the palette leaves.
             if command.spec().name.ends_with('…') {
                 dismiss(s, tx);
             } else {
                 done(s, pick, tx);
             }
-            s.run_command(command, None, tx);
+            s.run_command(command, on, None, tx);
         }
         Kind::Place(place) => {
             s.palette_mut().remember(&entry.kind);
@@ -1268,7 +1453,7 @@ fn flip<H: Host>(s: &mut H, of: SettingRef, name: &str) {
             let Some(Control::Switch(switch)) = st::service_setting(key).map(|setting| setting.control) else { return };
             s.flip_switch(switch, name);
         }
-        SettingRef::Themes | SettingRef::MoveTo | SettingRef::SortBy => {}
+        SettingRef::Themes | SettingRef::MoveTo(_) | SettingRef::SortBy => {}
     }
 }
 
@@ -1361,12 +1546,21 @@ impl Host for Phantom {
         }));
     }
 
-    fn run_command(&mut self, command: Command, to: Option<proto::AbsolutePath>, tx: &mut Tx) {
+    fn tagged(&self, query: &str) -> Tagged {
+        torrents_tagged(self, query)
+    }
+
+    fn run_command(&mut self, command: Command, on: Option<TorrentId>, to: Option<proto::AbsolutePath>, tx: &mut Tx) {
+        // Another torrent than the selection's: the list's selection stays as it is (the user, 2026-12-29).
+        let ids = on.map_or_else(|| super::selection(self), |id| vec![id]);
         if let Some(to) = to {
-            return super::moving::move_selection_to(self, to);
+            return super::moving::start(self, ids, to);
         }
         match command {
-            Command::Torrents(c) => crate::commands::run_on_torrents(self, c, tx),
+            // The look at the disk as the palette opened was only at the selection's.
+            Command::Torrents(OnTorrents::Open) if on.is_some() => super::opening::ask_torrents(self, &ids, Show::Open),
+            Command::Torrents(OnTorrents::Reveal) if on.is_some() => super::opening::ask_torrents(self, &ids, Show::Reveal),
+            Command::Torrents(c) => crate::commands::run_on_torrents(self, c, &ids, tx),
             Command::App(c) => crate::commands::run_in_app(self, c, tx),
             Command::Files(c) => c.run(self, tx),
             Command::Sheet(_) => unreachable!("the main window has no sheet"),
@@ -1553,19 +1747,42 @@ mod tests {
         assert_eq!(delete("delete zzz"), None, "a word that matches nothing leaves it out");
         assert!(delete("torrent").is_some(), "the section");
         assert!(delete("delete") > delete("erase"), "more of the name first");
-        let typed = matched("delte", "Delete", &[], "");
+        let typed = matched("delte", "Delete", &[], "", None);
         assert_eq!(typed.map(|(_, typo)| typo), Some(false), "delte is still its letters in order");
         let (pause, kws) = ("Pause", &["stop", "halt"][..]);
-        let exact = matched("pause", pause, kws, "").unwrap();
-        let typo_only = matched("pasue", pause, kws, "").unwrap();
+        let exact = matched("pause", pause, kws, "", None).unwrap();
+        let typo_only = matched("pasue", pause, kws, "", None).unwrap();
         assert!(!exact.1 && typo_only.1, "only the second is a typo");
         assert!(exact.0 > typo_only.0, "an exact match over a typo");
-        let kw_exact = matched("stop", pause, kws, "").unwrap().0;
-        let kw_prefix = matched("sto", pause, kws, "").unwrap().0;
+        let kw_exact = matched("stop", pause, kws, "", None).unwrap().0;
+        let kw_prefix = matched("sto", pause, kws, "", None).unwrap().0;
         assert!(kw_exact > kw_prefix && kw_prefix > typo_only.0);
-        assert!(matched("stpo", pause, kws, "").is_some_and(|(_, typo)| typo), "a swap in a keyword");
-        assert_eq!(matched("stp", pause, kws, ""), None, "3 letters: no typo");
-        assert!(matched("pasue", "Pause", &[], "").unwrap().0 < matched("pa", "Pause", &[], "").unwrap().0);
+        assert!(matched("stpo", pause, kws, "", None).is_some_and(|(_, typo)| typo), "a swap in a keyword");
+        assert_eq!(matched("stp", pause, kws, "", None), None, "3 letters: no typo");
+        assert!(matched("pasue", "Pause", &[], "", None).unwrap().0 < matched("pa", "Pause", &[], "", None).unwrap().0);
+    }
+
+    /// A required tag: some word has to be in it, whatever else the words match, each still matching
+    /// something; so nothing typed, or nothing of the tag, leaves the entry out. A word is in it whole, then by
+    /// its start, then inside a word, and never by scattered letters or a typo.
+    #[test]
+    fn an_entry_with_a_required_tag_is_found_only_by_a_word_in_it() {
+        let boil = |query: &str, tag: &str| {
+            let tag = in_tag(query, tag)?;
+            matched(query, "Boil water", &["heat"], "kitchen", Some(&tag))
+        };
+        for left_out in ["", " ", "boil", "heat", "kitchen boil", "boil rd", "boil kettel", "red zzz"] {
+            assert_eq!(boil(left_out, "Red kettle"), None, "{left_out:?}");
+        }
+        for found in ["red", "RED", "ett", "boil red", "red boil", "heat ket", "kitchen red", "red kettle", "b k"] {
+            assert!(boil(found, "Red kettle").is_some_and(|(_, typo)| !typo), "{found:?}");
+        }
+        assert!(boil("biol kettle", "Red kettle").is_some_and(|(_, typo)| typo), "the name's own typo is one still");
+        assert!(boil("boil red", "Red") > boil("boil red", "Redder") && boil("boil red", "Redder") > boil("boil red", "Bored"));
+        assert_eq!(boil("boil red", "Red"), boil("boil red", "The red one"), "a tag's length says nothing");
+        let (short, long) = (in_tag("red", "Red"), in_tag("red", "Red"));
+        assert_eq!(matched("red", "Boil", &[], "", short.as_ref()), matched("red", "Boil the water", &[], "", long.as_ref()));
+        assert_eq!(in_tag("été", "L'ÉTÉ"), in_tag("ete", "l'ete"), "any case, any letters");
     }
 
     /// Within a name match: letters on word starts, then runs, then the shorter name; a name over a
@@ -1588,7 +1805,7 @@ mod tests {
         let start = |name: &str, keywords: &[&str]| matching("start", name, keywords, "").unwrap();
         assert!(start("Resume", &["start"]) > start("Stop seeding at ratio", &[]), "a keyword over scattered letters");
         assert!(
-            start("Stop seeding at ratio", &[]) > matched("strat", "Resume", &["start"], "").unwrap().0,
+            start("Stop seeding at ratio", &[]) > matched("strat", "Resume", &["start"], "", None).unwrap().0,
             "scattered letters over a typo"
         );
         assert!(matching("sto", "Pause", &["stop"], "").unwrap() > matching("sto", "Pause", &["stopper"], "").unwrap() - 1);

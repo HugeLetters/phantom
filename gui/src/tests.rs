@@ -36,6 +36,7 @@ mod page_cut;
 mod palette;
 mod palette_in_settings;
 mod palette_settings;
+mod palette_tags;
 mod pane_motion;
 mod pictures;
 mod placing;
@@ -84,7 +85,7 @@ use rune_kit::{SortDir, TableState};
 
 use crate::commands::{InApp, OnTorrents};
 use crate::model::settings::{AppIcon, SettingsWindow};
-use crate::model::{Phantom, details_torrent, reveal_target, selected_for, selected_torrents, shown_torrent, sort};
+use crate::model::{Phantom, applying, details_torrent, reveal_target, selected_torrents, shown_torrent, sort};
 use crate::platform::{open_files, open_link, open_torrent_files, open_url};
 use crate::service::{DiskChange, MemoryService, Probe};
 use crate::shortcuts;
@@ -725,9 +726,9 @@ fn an_action_applies_to_the_selected_torrents_the_service_lists_it_for() {
     let torrents = [running, fetching];
     let mut table = TableState::new().multi_select(true);
     table.select("1");
-    assert_eq!(selected_for(&table, &torrents, Action::Pause), [] as [TorrentId; 0]);
+    assert_eq!(applying(&torrents, &selected_torrents(&table), Action::Pause), [] as [TorrentId; 0]);
     table.select("0");
-    assert_eq!(selected_for(&table, &torrents, Action::Pause), [0]);
+    assert_eq!(applying(&torrents, &selected_torrents(&table), Action::Pause), [0]);
 }
 
 #[test]
@@ -1765,7 +1766,7 @@ fn copying_says_so_in_the_status_bar() {
 
 /// A copied magnet link's notice, told with the first torrent selected; one frame on, so its clock has started.
 fn copy_magnet_notice(rt: &mut Runtime<Phantom>) {
-    rt.update(crate::model::copy_magnet);
+    rt.update(|s, tx| crate::model::copy_magnet(s, &crate::model::selection(s), tx));
     rt.frame(FRAME);
 }
 
@@ -2765,7 +2766,7 @@ fn a_removed_torrent_leaves_the_focus_on_the_list_if_one_is_left() {
     settle(&mut rt);
     tap(&mut rt, "files/viewport/rows/0");
     assert!(focused(&rt).iter().any(|p| p.contains("files")), "the files have the focus");
-    rt.update(|s, tx| crate::commands::run_on_torrents(s, OnTorrents::Remove, tx));
+    rt.update(|s, tx| crate::commands::run_on_torrents(s, OnTorrents::Remove, &crate::model::selection(s), tx));
     settle(&mut rt);
     assert_eq!(rt.state.table.selected_len(), 0, "no torrent is selected");
     assert_eq!(focused(&rt), ["kit-root/app/body/list/table"], "the list has the focus");
@@ -2816,7 +2817,7 @@ fn what_leaves_with_the_focus_hands_it_to_no_neighbour() {
 
     for key in [Key::Enter, Key::Escape] {
         let mut rt = open();
-        rt.update(|s, tx| crate::commands::run_on_torrents(s, OnTorrents::Rename, tx));
+        rt.update(|s, tx| crate::commands::run_on_torrents(s, OnTorrents::Rename, &crate::model::selection(s), tx));
         settle(&mut rt);
         assert!(focused(&rt).iter().any(|p| p.contains("rename-field")), "the field has the focus");
         rt.key(KeyEvent { key: key.clone(), mods: Mods::default() });

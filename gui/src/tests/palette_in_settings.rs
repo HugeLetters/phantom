@@ -51,6 +51,15 @@ fn type_in(d: &mut Desk, text: &str) {
     d.settle();
 }
 
+/// Torrents aren't Settings': their names find nothing there (#1669).
+#[test]
+fn a_torrents_name_finds_nothing_in_settings() {
+    let mut d = in_settings_with(MemoryService::new().with_torrents(crate::scenes::tagged_example()));
+    open(&mut d);
+    type_in(&mut d, "debian");
+    assert!(d.settings.state.palette.is_open() && palette::listed(&d.settings.state).is_empty());
+}
+
 /// ⌘P in Settings.
 fn open(d: &mut Desk) {
     d.front(Which::Settings);
