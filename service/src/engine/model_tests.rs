@@ -1821,7 +1821,7 @@ impl Model {
             // Replace: what's there goes to the Trash first. Use Existing: the torrent's own at the old
             // place does, once the one there is taken.
             let at_f = if clash[f] && replace(f) {
-                let n = self.to_trash(pack, Item::File(f), &[(f, at[f], at_inodes[f])], false).expect("refused above, if at all");
+                let n = self.send_to_trash(pack, Item::File(f), &[(f, at[f], at_inodes[f])], false).expect("refused above, if at all");
                 // Finder would put it back at its other path, which the model's `disk` doesn't follow.
                 if placing {
                     self.left_place.insert(n);
@@ -1833,7 +1833,7 @@ impl Model {
             // The trash refusing the file leaves it at the old place, as a warning (`remove_old`).
             let old_f = if taken[f]
                 && own_old[f]
-                && let Some(n) = self.to_trash(pack, Item::File(f), &[(f, old[f], old_inodes[f])], false)
+                && let Some(n) = self.send_to_trash(pack, Item::File(f), &[(f, old[f], old_inodes[f])], false)
             {
                 self.left_place.insert(n);
                 (OnDisk::Absent, 0)
@@ -2124,7 +2124,7 @@ impl Model {
     /// The one way into the trash: `item` of pack `k`, with each file it takes (its bytes and number),
     /// is the trash's from now on, unless the trash refuses it (`None`, and nothing changes). What
     /// leaving its path does is the caller's.
-    fn to_trash(&mut self, k: usize, item: Item, files: &[(usize, OnDisk, u32)], litter: bool) -> Option<usize> {
+    fn send_to_trash(&mut self, k: usize, item: Item, files: &[(usize, OnDisk, u32)], litter: bool) -> Option<usize> {
         if self.refuses(k, item) {
             return None;
         }
@@ -2147,7 +2147,7 @@ impl Model {
         };
         let litter = item == Item::Folder && self.litter[pack];
         let taking: Vec<_> = files.iter().map(|&f| (f, self.disk[pack][f], self.inodes[pack][f])).collect();
-        let Some(n) = self.to_trash(pack, item, &taking, litter) else {
+        let Some(n) = self.send_to_trash(pack, item, &taking, litter) else {
             pending.kept.push(item);
             return;
         };
@@ -2364,7 +2364,7 @@ impl Model {
         if self.disk[pack][f] == OnDisk::Absent {
             return;
         }
-        let Some(n) = self.to_trash(pack, Item::File(f), &[(f, self.disk[pack][f], self.inodes[pack][f])], false) else {
+        let Some(n) = self.send_to_trash(pack, Item::File(f), &[(f, self.disk[pack][f], self.inodes[pack][f])], false) else {
             run.kept += 1;
             return;
         };
@@ -2662,6 +2662,7 @@ impl Model {
     /// A Move to Trash's undo of torrent `id`, item `n` in the Trash and its path taken by a file the
     /// torrent's note names (its new copy, #1032): that file goes to the Trash first, closed as it goes,
     /// so the item goes back. The person's file there stays (rule 1), as does one the Trash refuses.
+    /// Whether it asked the Trash, refused or not: a held gate holds the undo after that.
     fn clear_for(&mut self, id: TorrentId, n: usize) -> bool {
         let went = &self.went[&n];
         let (k, Item::File(f)) = (went.pack, went.item) else { return false };
@@ -2669,10 +2670,11 @@ impl Model {
             return false;
         }
         let Some(Torrent::Pack(p)) = self.torrents.get(&id) else { return false };
-        if !p.noted[f].names(self.inodes[k][f])
-            || self.to_trash(k, Item::File(f), &[(f, self.disk[k][f], self.inodes[k][f])], false).is_none()
-        {
+        if !p.noted[f].names(self.inodes[k][f]) {
             return false;
+        }
+        if self.send_to_trash(k, Item::File(f), &[(f, self.disk[k][f], self.inodes[k][f])], false).is_none() {
+            return true;
         }
         if let Some(Torrent::Pack(p)) = self.torrents.get_mut(&id) {
             p.open[f] = None;
@@ -2780,7 +2782,7 @@ impl Model {
         let mut waits = false;
         for &n in self.items(&undo).iter().rev() {
             // Of a Move to Trash, the torrent's new copy at the path goes to the Trash first (rule 9, #1032):
-            // that's its first item, and the gate holds the next.
+            // that's its first item, refused or not, and the gate holds the next.
             if undo.files.is_some() && self.clear_for(undo.id, n) {
                 waits = true;
                 break;
@@ -11462,5 +11464,20 @@ fn a_new_copy_the_trash_refuses_keeps_the_old_one_in_the_trash() {
         Refuse(Some((0, Some(2)))),
         Undo,
         Undo,
+    ]);
+}
+
+/// #1704, the undo cut short: the gate holds it after the file the Trash refused, so the other file of the
+/// Move to Trash isn't back yet, and a crash there leaves it in the Trash.
+#[test]
+fn an_undo_cut_short_at_a_file_the_trash_refuses_puts_nothing_back() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        TrashFiles { id: 0, files: vec![1, 2] },
+        SetPriority { id: 0, file: 2, priority: Priority::High },
+        Refuse(Some((0, Some(2)))),
+        Undo,
+        UndoCutShort,
     ]);
 }
