@@ -14,6 +14,14 @@ folder. A field edited in place is the field block (`Blocks::field`), so a theme
 
 Themes are built into the app (Rust code with their assets in their own folder). User-made themes loaded at runtime, as herdr-app does with layout files and scripted mods, are out of scope.
 
+## Settings a style doesn't have
+
+(#417)
+
+- **No Editions or conditional settings.** No setting turns a style into a variant of itself, with other settings or other defaults. Close variants (Persona 5 and Persona 5 Royal) are separate styles that share code.
+- **The colors in the kit's `Colors` are derived only:** a style works them out from its palette, and none is a setting.
+- **No type, shadow or tempo settings.** Text size is the app-wide zoom.
+
 ## Considered options
 
 - **Color tokens only**: can't express themes that differ in shape and motion, not just palette.

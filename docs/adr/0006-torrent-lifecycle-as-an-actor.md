@@ -18,3 +18,4 @@ The first version (#22) kept one enum of states (Downloading, Paused, `Checking 
 ## Considered options
 
 - **The `statig` crate** (hierarchical state machines with superstates and entry/exit actions). A spike showed its async machine can't be used inside `tokio::spawn` (rustc can't prove its futures `Send` because events are passed by higher-ranked reference), and it has no notion of replying, so an unhandled command silently drops its reply.
+- **A hand-written hierarchy** (phases grouped under shared parents). A prototype ([PR #203](https://github.com/HugeLetters/phantom/pull/203)) had a third fewer match arms and about 40% more lines, its shared rules cut across any one grouping, and an answer took two places to read. `decide` stays flat.

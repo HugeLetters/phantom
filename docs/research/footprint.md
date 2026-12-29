@@ -91,6 +91,8 @@ Each torrent librqbit runs has a `speed_estimator_updater` task: a snapshot of i
 
 **Fix (our fork):** sample at 1 s, which is what Phantom shows. Better, park the task while the torrent has no live peers and wake it on the first connection. **Gain:** ≈90 wakeups/s for 10 idle seeds (≈9 per torrent), about 55% of the seeding service's wakeups. With finding 1, 10 idle seeds would cost about what 0 do.
 
+**Status: done ([#928](https://github.com/HugeLetters/phantom/issues/928)).** The fork samples a torrent only while its counters can move, at the same 100 ms then ([librqbit.md](librqbit.md)).
+
 ### 3. The file watcher's debouncer ticks 16 times a second, always
 
 `Watcher` uses `notify_debouncer_full::new_debouncer_opt(DEBOUNCE, None, …)` with a 250 ms timeout ([files.rs:57](../../service/src/engine/files.rs#L57), [files.rs:810](../../service/src/engine/files.rs#L810)). With no tick rate given, the debouncer's thread sleeps a quarter of that, 62.5 ms, in a loop, with or without events or watched folders (notify-debouncer-full 0.6.0 `lib.rs:643-668`). strace shows `clock_nanosleep(62500000)` back to back. That is 16 of the idle service's 27 wakeups/s, in every state.
@@ -187,11 +189,15 @@ The workspace has no `[profile.release]`, and `scripts/package-mac.sh` builds wi
 
 **Fix:** `[profile.release]` with `lto = "fat"`, `codegen-units = 1` and `strip = "symbols"`, keeping symbols separately (dSYM) for crash reports. Weigh against the longer release build: packaging only, CI unaffected. **Gain:** ≈30–40% smaller binaries and ≈10 MB less resident code in the GUI. Measure it. Builds with `headless` off are already smaller, by an amount not measured here.
 
+**Status: done ([#936](https://github.com/HugeLetters/phantom/issues/936)).** `[profile.release]` has fat LTO, one codegen unit and stripped symbols; `scripts/package-mac.sh` keeps the symbols in `dist/dSYMs/`.
+
 ### 10. 16 runtime workers for a service that needs 2
 
 `#[tokio::main]` ([service/src/run.rs:222](../../service/src/run.rs#L222)) starts a worker per core: 16 here, 8 on the user's Mac. Measured with `TOKIO_WORKER_THREADS=2`: no change in CPU or wakeups, 14 fewer threads, 1–5 MB less RSS. At high download speeds, tokio's blocking pool grew the service to 58 threads; those idle out after 10 s.
 
 **Fix:** `#[tokio::main(flavor = "multi_thread", worker_threads = 2)]`. Check the stalled-drive tests: the engine keeps blocking calls off the actor, but confirm none of them counts on a free worker. **Gain:** ≈3 MB RSS and 14 threads; no CPU.
+
+**Status: done ([#937](https://github.com/HugeLetters/phantom/issues/937)).** The service runs 2 runtime workers (`service/src/run.rs`).
 
 ### 11. GUI: two `zbus` pool threads that never sleep for long (Linux)
 
@@ -199,17 +205,21 @@ The GUI's only idle wakeups, 2 + 2 per second, are the `blocking` crate's thread
 
 **Fix:** upstream (`blocking`: retire idle threads), or set `BLOCKING_MAX_THREADS` low at start. **Gain:** 4 wakeups/s, the whole of the Linux GUI's idle wakeups.
 
+**Status: done ([#938](https://github.com/HugeLetters/phantom/issues/938)).** `gui/Cargo.toml` holds `blocking` at 1.6, whose idle threads exit; the pin goes once a release has smol-rs/blocking#84.
+
 ### 12. GUI: one redraw per snapshot while downloading
 
 The service sends a changed snapshot at most every 100 ms (`proto::SNAPSHOTS_EVERY`, [proto/src/snapshot.rs:12](../../proto/src/snapshot.rs#L12); [service/src/run.rs:644](../../service/src/run.rs#L644)). While anything downloads, the GUI redraws about 10 times a second: 18 wakeups/s and 0.9–1.2% CPU with software painting. What changes on screen is speed, progress and ETA, which people read about once a second.
 
 **Fix:** a user-visible choice (smoothness against cost), so it's for the user. 250 ms or 500 ms would keep the progress bar moving. Also, send nothing while no client's window is visible, which the GUI would have to tell the service. **Gain:** ≈60–80% of the GUI's CPU while downloading. On macOS with the GPU this is smaller in CPU and similar in wakeups.
 
-### 13. GUI threads parked for good (Rune)
+**Status: not changing ([#939](https://github.com/HugeLetters/phantom/issues/939)).** Progress, speeds and ETA keep updating 10 times a second, by the user's choice.
 
-Of the GUI's 55 threads, 16 are `rune-gpu-warm` (one per core, from `render/warm.rs:125` and `:157` at Rune rev `0e48b55`), parked after warm-up with 0 wakeups. Another 5 are `rune-cpu-paint-*` and 16 are lavapipe's `llvmpipe-*` (Linux software rendering only). They cost no CPU while parked, but each has a stack and may hold a malloc arena. Those arenas are a likely part of the 140 MB anonymous memory, given that it once fell to 11 MB by itself.
+### 13. GUI threads parked for good (lavapipe)
 
-**Fix:** upstream in Rune: end the warm threads once warm-up is done, and size the pool to the work, not the core count. Find out what released the 130 MB in the run where it fell, and whether `malloc_trim` after start does the same. **Gain:** unknown until measured on macOS. The Linux figure isn't representative.
+Of the GUI's 55 threads here, 16 are named `rune-gpu-warm`, one per core, parked with 0 wakeups, and 16 are `llvmpipe-*`. Both sets are lavapipe's (Mesa's software Vulkan): a Linux thread inherits its creator's name, and Rune starts one warm-up thread, which returns. This run had no GPU access; with one, the idle GUI on the same laptop had 16 threads in all. The 140 MB of anonymous memory likely comes from the same setup.
+
+**Status: nothing to fix in Phantom or Rune ([#940](https://github.com/HugeLetters/phantom/issues/940)).** On macOS there's no lavapipe.
 
 ## What would differ on macOS
 

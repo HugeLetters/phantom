@@ -76,8 +76,8 @@ pub fn fs_kind(path: &Path) -> Option<String> {
 
 /// How coarse the modified times of the file system `path` is on are ([`fs_kind`]): a write within
 /// this of the last can leave a file's time as it was. Where the file system keeps nanoseconds
-/// (ext4, tmpfs, Btrfs, XFS) none: the kernel stamps them from a coarse clock, one timer tick
-/// (1 to 10 ms), which the engine's rules (`notes::seen`) don't yet allow for. ext2 and ext3, which
+/// (ext4, tmpfs, Btrfs, XFS) none, on purpose (#1157): the kernel stamps them from a coarse clock,
+/// one timer tick (1 to 10 ms), which is taken as exact. ext2 and ext3, which
 /// may keep seconds, a second; HFS+ a second; FAT two, exFAT's finer field isn't relied on, and any
 /// other, or one that can't be reached, two.
 pub fn tick(path: &Path) -> std::time::Duration {

@@ -139,3 +139,8 @@ session in a temp dir.
 Known and kept (#1532): an Off file set Normal while its drive is away, then a quit, can be Missing files, though the
 torrent never had it at its path: the quit writes back what the last poll had of its stub. The model follows the
 engine there (`Pack::counts_as_polled`), not rule 3.
+
+Known and kept (#1532): a person's file that starts with the torrent's bytes and is cut short can be written over, as
+the piece its new end cuts through reads as not downloaded yet. It takes a check that has nothing had of the file: the
+person's Check or Resume, a file set Normal from its stub (⌘Z too), an add, or any check of one Phantom never had any
+of. Telling such a file apart needs a stored fact per file. The oracle excuses it (`CutEdit` in `KNOWN_OPEN`).
