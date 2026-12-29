@@ -58,6 +58,7 @@ pub fn backdrop(ui: &Ui, d: &BackdropData, el: El) -> El {
             let (seed, ground) = (key_seed(d.key), if ui.ground() == Ground::Secondary { surface() } else { black() });
             el.child(kept(ui, d.key, move |w, h| cut(w, h, top, seed, ground)))
         }
+        Backing::ScrollThumb => el.child(kept(ui, d.key, scroll_thumb)),
         Backing::Float(kind) => super::float::float(ui, d, kind, el),
         Backing::Search => super::float::search(ui, d, el),
         Backing::Row => {
@@ -69,6 +70,15 @@ pub fn backdrop(ui: &Ui, d: &BackdropData, el: El) -> El {
             el.child(kept(ui, &format!("{}\u{0}{first} {last}", d.key), move |w, h| tooth(w, h, first, last)))
         }
     }
+}
+
+/// How wide a scroll bar's thumb is.
+pub const SCROLL_THUMB: f32 = 6.0;
+
+/// A scroll bar's thumb: a slip of off-white paper, its ends on the slant, with no track.
+fn scroll_thumb(w: f32, h: f32) -> Shape {
+    const LEAN: f32 = 4.0;
+    Shape::new().cut(vec![[0.0, LEAN], [w, 0.0], [w, h - LEAN], [0.0, h]], paper())
 }
 
 /// A drawing behind the element it's put in, as large as it, that takes no pointer. The same element

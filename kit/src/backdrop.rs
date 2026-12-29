@@ -38,6 +38,9 @@ pub enum Backing {
     Cut {
         top: bool,
     },
+    /// The thumb of a scroll bar ([`Ui::scroll_bar`]), in a look that draws its own ([`Backdrop::scroll_thumb`]), at the
+    /// size it's to be. It takes no pointer: the bar under it does.
+    ScrollThumb,
     /// Something over the window's page ([`Ui::floats`]).
     Float(Float),
     /// The command palette's search row, in its [`Float::Palette`]: the field, on [`Ground::Slip`](super::Ground::Slip).
@@ -97,6 +100,8 @@ pub struct Backdrop {
     /// What scrolls in a dialog, a sheet, a popover or a menu is cut hard at its edges, each a [`Backing::Cut`]; else a list
     /// fades out there, and a sheet's body and a popover's head have a hairline under them.
     pub cuts_scroll: bool,
+    /// The kit's scroll bars have this look's thumb ([`Backing::ScrollThumb`]), this wide; else they're rune-kit's.
+    pub scroll_thumb: Option<f32>,
 }
 
 impl Ui {

@@ -104,7 +104,7 @@ switches when the new bar shows. Neither has an effect of its own.
 - **Scrolling:** in Phantom Thieves no fade: its panels (2026-12-25 and 26) cut the rows along their uneven rim.
   So does what scrolls in a dialog, a sheet or the notices (2026-12-28, `cut` in `gui/src/style/thieves/backdrop.rs`): it
   ends at an off-white line that climbs to the right, 1.6 thick at one end and 3.8 at the other, a little past the rows on both
-  sides. It's there only while 7 points or more are hidden past it, at once as the tabs' line is. A menu's rows are cut by the panel's own rim.
+  sides. It's there only while 7 points or more are hidden past it, at once as the tabs' line is. A menu's rows are cut by the panel's own rim, and it has a [scroll bar](#floating).
   Jose's shop still has the first design's, over the last 30 points at the list's top and bottom.
 - **Multi-select:** each selected row gets its own band, the same as a single selection.
 
@@ -200,6 +200,9 @@ What floats over the page (`gui/src/style/thieves/float.rs`; numbers from the ap
     (`p5-popups-r1`), all of it: its point 16 points out of the panel's left edge, its end about 12 out of the right. So does
     a row whose submenu is open. The band's sliver stands still here.
   - Ticks and submenu arrows are red, off-white on the band. A greyed item is grey all over, with no strike.
+  - **Scroll bar** (the user's pick of two, 2026-12-28), while the menu is taller than its window: an off-white slip of paper
+    6 points wide with its ends on the slant, no track, inside the panel 3 points from its edge and over the lit row. At least
+    24 long. The rows leave it 6 points. It takes the pointer 14 points in from the edge.
   - It grows out of its top left corner in 0.22 s; a submenu slides 14 points out over its item in 0.14, from the item's side:
     one with no room on the right opens to the left and slides leftward. Both fade away in 0.12, a submenu sliding back.
 
