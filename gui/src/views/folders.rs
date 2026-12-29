@@ -272,7 +272,7 @@ fn rows(f: &Folders, ui: &Ui, label: &str, room: f32) -> Vec<El> {
                 .pl(pad)
                 .pr(pad)
                 .cursor(rune::Cursor::Pointer)
-                .child(ui.text(Role::Text, &f.folders[i].name).cut(Cut::End).room(room).whole_on_hover().build().max_w(room))
+                .child(ui.text(Role::Text, &f.folders[i].name).cut(Cut::Middle).room(room).whole_on_hover().build().max_w(room))
                 .child(el().grow(1.0))
                 .child(ui.text(Role::Value, &items).quiet().build())
                 // Quiet on the chosen row too, where Phantom doesn't quiet a detail by itself.

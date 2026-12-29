@@ -10,7 +10,7 @@ use rune::{BoolHandler, El, TextStyle, Transition, Tx, TxHandler, col, el, icon,
 use super::float::{At, Close, Dismiss, Float, Floating};
 use super::ground::marked;
 use super::hover_tip::KeyLine;
-use super::text::{Cut, Role, Text};
+use super::text::{Cut, Role, Text, tip};
 use super::{Backing, Ground, Icon, Shape, Ui};
 
 /// One command as the palette lists it.
@@ -35,7 +35,7 @@ pub struct PaletteRow {
 /// The narrowest the panel is, however short its commands: it's placed so that, at this width, it's
 /// centred in the window, and it keeps its left edge as it widens, so only its right edge moves.
 const MIN_WIDTH: f32 = 440.0;
-/// The widest it grows to, for a long name; a longer label is cut.
+/// The widest it grows to, for a long name; a longer label is cut in its middle.
 const MAX_WIDTH: f32 = 720.0;
 /// How many rows the list shows before it scrolls: the panel's height is capped here, not at a
 /// share of the window.
@@ -86,7 +86,7 @@ impl Ui {
     /// `empty` in their place when there are none. It's modal: the window under it takes nothing; Escape and a press outside
     /// call `on_close`, a press on a row `on_pick` with its index. The rows scroll when the window
     /// is too short for them; row `i` is keyed by `row_key(i)`. `choices`: the list's label while it
-    /// lists one setting's choices ("Corners, 3 choices"). `cut`: said under the rows where they aren't all. It is as wide as its widest row, between
+    /// lists one setting's choices ("Corners, 3 choices"). It is as wide as its widest row, between
     /// [`MIN_WIDTH`] and [`MAX_WIDTH`], inside the `window` (its width, when known), left edge fixed.
     #[allow(clippy::too_many_arguments)]
     pub fn palette<S: 'static>(
@@ -95,7 +95,6 @@ impl Ui {
         field: impl FnOnce(&Ui) -> El,
         choices: Option<String>,
         rows: Vec<PaletteRow>,
-        cut: Option<String>,
         at: usize,
         empty: &str,
         window: Option<f32>,
@@ -116,7 +115,7 @@ impl Ui {
             let layer = if ui.blocks.backdrop.exit.is_some() { layer.transition(Transition::none()) } else { layer };
             el().absolute(0.0, 0.0).w_full().h_full().children(scrim).child(layer.child(panel))
         };
-        let content = |ui: &Ui| ui.palette_content(key, field, choices, rows, cut, at, empty, width, height, row_key, on_pick, on_hover);
+        let content = |ui: &Ui| ui.palette_content(key, field, choices, rows, at, empty, width, height, row_key, on_pick, on_hover);
         self.floats(Floating { key, kind: Float::Palette, at: At::Own(Rc::new(place)) }, Close::Dismiss(close), content, layer);
     }
     /// The panel, `width` wide: the search row, then the rows ([`PaletteParts::of`] takes them apart).
@@ -127,7 +126,6 @@ impl Ui {
         field: impl FnOnce(&Ui) -> El,
         choices: Option<String>,
         rows: Vec<PaletteRow>,
-        cut: Option<String>,
         at: usize,
         empty: &str,
         width: f32,
@@ -155,7 +153,7 @@ impl Ui {
             .child(field(&bar).grow(1.0).min_w(0.0));
         let search = marked(bar.backdrop(&format!("{key}-search"), Backing::Search, true, search), Ground::Slip);
         // The list ends at a whole row, however short the window: no row is cut in half.
-        let whole = height.map(|h| self.whole_rows(&rows, if cut.is_some() { h - self.spacing.palette_row } else { h }));
+        let whole = height.map(|h| self.whole_rows(&rows, h));
         let mut list = col().key("rows").role("listbox").w_full().items_stretch();
         list = list.pl(room.rows.left).pr(room.rows.right).pt(room.rows.top).pb(room.rows.bottom);
         if let Some(label) = choices {
@@ -189,7 +187,7 @@ impl Ui {
                         .pt(pad.top + over)
                         .pb(pad.bottom)
                         .center_y()
-                        .child(self.text(Role::Heading, &heading).cut(Cut::Middle).build().grow(1.0).shrink()),
+                        .child(self.text(Role::Heading, &heading).cut(Cut::Middle).whole_on_hover().build().grow(1.0).shrink()),
                 );
             }
             let pick = on_pick.clone();
@@ -213,7 +211,7 @@ impl Ui {
                         // An empty slot the icon's size.
                         None => el().w(ui.spacing.palette_icon).h(ui.spacing.palette_icon),
                     })
-                    .child(ui.signed(&r.label, label.font(), label.ink()).key("label").truncate().shrink());
+                    .child(tip(ui.signed(&r.label, label.font(), label.ink()).truncate_middle(), &r.label, &r.label).key("label").shrink());
                 // What's left of the row is the place, which gives way first; the value and the key
                 // keep their width.
                 item = item.child(match r.place {
@@ -251,18 +249,7 @@ impl Ui {
             .max_h(whole.unwrap_or(f32::MAX).min(VISIBLE_ROWS * self.spacing.palette_row + room.rows.top + room.rows.bottom))
             .scroll(rune::ScrollSpec { stick_bottom: false })
             .child(list);
-        let at = if cut.is_some() { "cut-list/scroll" } else { "scroll" };
-        let rows = self.leaves_scrolled(rows, &format!("{key}-panel/{at}"));
-        // Under the list, not at its end, where only scrolling with the pointer would reach it.
-        let rows = match cut {
-            Some(cut) => {
-                let words = self.palette_small(&cut).build();
-                let inset = room.rows.left + self.spacing.s5;
-                let line = row().key("cut").h(self.spacing.palette_row).px(inset).center_y().child(words);
-                col().key("cut-list").w_full().shrink().min_h(0.0).child(rows).child(line)
-            }
-            None => rows,
-        };
+        let rows = self.leaves_scrolled(rows, &format!("{key}-panel/scroll"));
         col().key(format!("{key}-panel")).role("dialog").label("Commands").w(width).shrink().min_h(0.0).child(search).child(rows)
     }
 

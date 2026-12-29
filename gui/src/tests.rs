@@ -2874,3 +2874,14 @@ fn a_restarts_snapshot_is_not_held() {
     assert!(probe.streamed() > before, "the restart's snapshot was held");
     assert_ne!(probe.latest().map(|s| s.epoch), epoch, "it is of a new epoch");
 }
+
+/// What the tooltip says once the pointer rests on the middle of `rect`, if there's one.
+fn hovered(rt: &mut Runtime<Phantom>, [x, y, w, h]: [f32; 4]) -> Option<String> {
+    rt.pointer_leave();
+    settle(rt);
+    rt.pointer_move(x + w / 2.0, y + h / 2.0);
+    for _ in 0..60 {
+        rt.frame(FRAME);
+    }
+    rt.help_tooltip().map(|(text, _)| text.to_owned())
+}

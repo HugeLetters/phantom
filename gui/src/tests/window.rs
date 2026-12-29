@@ -8,7 +8,7 @@
 use proptest::prelude::*;
 use rune::{Key, KeyEvent, Mods, Runtime};
 
-use super::{FRAME, MIB, app, on_screen, settle, tap, toggle, toggle_of, torrent};
+use super::{FRAME, MIB, app, hovered, on_screen, settle, tap, toggle, toggle_of, torrent};
 use crate::model::Phantom;
 use crate::model::layout::{
     self, COLUMN_ORDER, COLUMN_WIDTHS, Column, ColumnOrder, ColumnWidths, HIDDEN_COLUMNS, Header, INFO_LINE, INFO_PAD, Kept, NAME_MIN,
@@ -1816,6 +1816,36 @@ fn the_widest_size_and_speed_are_finer_on_hover() {
                 let expected = if cell.path.contains("/size/") { finer.clone() } else { format!("{finer}/s") };
                 assert_eq!(rt.help_tooltip().map(|(t, _)| t), Some(expected.as_str()), "{} {name}: {}", style.id(), cell.path);
             }
+        }
+    }
+}
+
+/// Info's values are cut in the middle where the pane is too narrow for them, and whole on hover only then (#1706).
+#[test]
+fn infos_long_values_are_cut_in_the_middle_and_whole_on_hover() {
+    let original = "tears_of_steel_2012_4096x1716_60fps_remastered_by_the_blender_foundation_from_the_original_footage_final.mkv";
+    let torrent = TorrentInfo { original_name: Some(original.into()), ..torrent(1, "Tears of Steel") };
+    let magnet = client::magnet_link(&torrent);
+    let hash = torrent.info_hash.clone();
+    let mut rt = app(MemoryService::new().with_torrents(vec![torrent]));
+    resize(&mut rt, 640.0, 700.0);
+    tap(&mut rt, "rows/1");
+    settle(&mut rt);
+    tap(&mut rt, "tab-info");
+    settle(&mut rt);
+    for (width, cut) in [(640.0, true), (2000.0, false)] {
+        resize(&mut rt, width, 700.0);
+        for (key, whole, cut) in [("info-hash", hash.as_str(), false), ("info-magnet", &magnet, cut), ("info-original", original, cut)] {
+            let value = element(&rt, key);
+            let shown = rt.element_details(&value.path).and_then(|d| d.displayed_text().map(str::to_owned)).expect("drawn");
+            if cut {
+                let (start, end) = shown.split_once('…').unwrap_or_else(|| panic!("{width} {key}: no … in {shown:?}"));
+                assert!(!start.is_empty() && whole.starts_with(start), "{width} {key}: its start: {shown:?}");
+                assert!(!end.is_empty() && whole.ends_with(end), "{width} {key}: its end: {shown:?}");
+            } else {
+                assert_eq!(shown, whole, "{width} {key}");
+            }
+            assert_eq!(hovered(&mut rt, value.rect), cut.then(|| whole.to_owned()), "{width} {key}");
         }
     }
 }

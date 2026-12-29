@@ -374,7 +374,7 @@ const BOX_OUT: f32 = 2.0;
 pub const RENAME_FIELD: &str = "rename-over";
 
 /// The Info tab: a line for each of [`info_lines`], what it is on the left, its text after, cut
-/// with all of it on hover, scrolling where the pane is short; the magnet link's with a Copy
+/// in the middle with all of it on hover, scrolling where the pane is short; the magnet link's with a Copy
 /// button, which tells the bar as the row menu's Copy magnet link does.
 fn info(ui: &Ui, t: &TorrentInfo) -> El {
     let lines = info_lines(t).into_iter().map(|(label, text, key)| {
@@ -382,7 +382,7 @@ fn info(ui: &Ui, t: &TorrentInfo) -> El {
             "info-uploaded" | "info-ratio" => ui.text(Role::Value, &text).quiet(),
             _ => ui.text(Role::Detail, &text),
         };
-        let value = value.cut(Cut::End).whole_on_hover().build().key(key).min_w(0.0).shrink();
+        let value = value.cut(Cut::Middle).whole_on_hover().build().key(key).min_w(0.0).shrink();
         let label = ui.text(Role::Detail, label).build().w(INFO_LABEL);
         let line = row().w_full().h(INFO_LINE).gap(ui.spacing().s6).center_y().child(label).child(value);
         if key == "info-magnet" {

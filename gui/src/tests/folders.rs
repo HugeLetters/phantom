@@ -444,8 +444,10 @@ fn a_cut_name_stays_as_it_is_under_the_pointer() {
             let row = format!("folders-row-{i}");
             let name = |rt: &Runtime<Phantom>| {
                 let elements = rt.elements();
-                let name =
-                    elements.iter().find(|e| !e.exiting && e.path.contains(&row) && e.text_cut).unwrap_or_else(|| panic!("{row} is cut"));
+                let name = elements
+                    .iter()
+                    .find(|e| !e.exiting && e.path.contains(&row) && e.text.as_deref().is_some_and(|t| t.contains('…')))
+                    .unwrap_or_else(|| panic!("{row} is cut"));
                 name.rect[2]
             };
             let idle = name(&rt);
@@ -457,6 +459,36 @@ fn a_cut_name_stays_as_it_is_under_the_pointer() {
             }
             rt.pointer_leave();
             rest(&mut rt);
+        }
+    }
+}
+
+/// In every style a folder's name too long for its row is cut in the middle, its start and its end kept, and whole on
+/// hover; one that fits says nothing on hover (#1706).
+#[test]
+fn a_long_folder_name_is_cut_in_the_middle_and_whole_on_hover() {
+    const LONG: &str = "Season 1 - The Winter Campaign (Director's Cut, Extended Edition, Remastered from the Negatives)";
+    for style in every_style() {
+        let mut rt = selected(holding("Pack", vec!["poster.jpg".into(), format!("{LONG}/e01.mkv"), "Season 2/e01.mkv".into()]), 0, 1);
+        in_style(&mut rt, style);
+        file_pick(&mut rt, 0, MOVE_TO_FOLDER);
+        rt.set_viewport(WIDE, 2.0);
+        rest(&mut rt);
+        for (path, cut) in [(LONG, true), ("Season 2", false)] {
+            let row = format!("folders-row-{}", index_of(&rt, path));
+            let mut said = texts_under(&rt, &row);
+            said.retain(|t| !t.ends_with("item"));
+            let shown = said.concat();
+            if cut {
+                let (start, end) = shown.split_once('…').unwrap_or_else(|| panic!("{}: no … in {shown:?}", style.id()));
+                assert!(!start.is_empty() && LONG.starts_with(start), "{}: its start: {shown:?}", style.id());
+                assert!(!end.is_empty() && LONG.ends_with(end), "{}: its end: {shown:?}", style.id());
+            } else {
+                assert_eq!(shown, path, "{}", style.id());
+            }
+            let elements = rt.elements();
+            let words = elements.iter().find(|e| !e.exiting && e.path.contains(&row) && e.text.is_some()).expect("its name");
+            assert_eq!(hovered(&mut rt, words.rect), cut.then(|| path.to_owned()), "{}: {path:?}", style.id());
         }
     }
 }
