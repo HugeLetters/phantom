@@ -147,7 +147,7 @@ impl Style for Thieves {
             tokens: window.kit,
             colors: window.colors,
             blocks: Blocks {
-                icons: Rc::new(move |icon| icons::icon(pal, icon)),
+                icons: Rc::new(icons::icon),
                 button: Rc::new(move |ui, b, wiring| button::slab(pal, ui, b, wiring)),
                 field: Rc::new(move |ui, d, editor, wiring| field::slab(pal, ui, d, editor, wiring)),
                 toggle: Rc::new(move |ui, t, wiring| toggle::toggle(pal, ui, t, wiring)),

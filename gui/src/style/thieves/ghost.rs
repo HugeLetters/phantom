@@ -154,7 +154,7 @@ fn draw(pal: Palette, p: Pose, shape: Shape) -> Shape {
         let x = 960.0 - 820.0 * p.lost;
         let side = [[x + 60.0, -FAR], [FAR, -FAR], [FAR, FAR], [x - 60.0 - 0.06 * FAR, FAR]];
         let part = if p.lost > 0.99 { body.clone() } else { clip_convex(&body, &side) };
-        sh = put(sh, &posed(&part), pal.wrong_on_black);
+        sh = put(sh, &posed(&part), pal.wrong);
     }
     if p.full < 0.999 {
         // Thicker at the foot than at the head, as the icons' strokes are.

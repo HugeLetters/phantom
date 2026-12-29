@@ -50,7 +50,7 @@ pub fn slip(pal: Palette, tokens: Tokens) -> Tokens {
     let c = &mut t.kit.c;
     (c.text_strong, c.text_base, c.icon_base) = (pal.black, pal.black, pal.black);
     (c.text_weak, c.text_muted, c.text_faint) = (pal.slip_muted, pal.slip_muted, pal.slip_muted);
-    (c.danger.icon, c.danger.fg) = (pal.wrong_on_paper, pal.error_on_paper);
+    (c.danger.icon, c.danger.fg) = (pal.wrong, pal.error_on_paper);
     // The yellow can't be read on off-white.
     (c.warning.icon, c.warning.fg) = (pal.black, pal.black);
     t

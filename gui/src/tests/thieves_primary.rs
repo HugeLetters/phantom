@@ -35,11 +35,12 @@ fn turns_blue<W: 'static>(name: &str, scenes: &[Scene<W>], open: super::grounds:
     let (_, set) = scenes.iter().find(|(scene, _)| *scene == name).expect("the scene");
     let mut rt = open(*set, &THIEVES);
     rt.update(|s, _| paint(looks(s), None));
-    let [red, blue] = reds_and_blues(&mut rt);
-    assert!(red > 5000 && blue == 0, "{name}: {red} red pixels and {blue} blue ones by default");
+    let [was, blue] = reds_and_blues(&mut rt);
+    assert!(was > 5000 && blue == 0, "{name}: {was} red pixels and {blue} blue ones by default");
     rt.update(|s, _| paint(looks(s), Some(BLUE)));
     let [red, blue] = reds_and_blues(&mut rt);
-    assert!(red == 0 && blue > 5000, "{name}: {red} red pixels and {blue} blue ones once it's blue");
+    // What's left red warns ([`a_new_primary_leaves_what_is_wrong_red`]), a small part of what was.
+    assert!(red * 10 < was && blue > 5000, "{name}: {red} of {was} red pixels and {blue} blue ones once it's blue");
 }
 
 #[test]
@@ -49,6 +50,15 @@ fn a_new_primary_reaches_all_that_is_drawn() {
     turns_blue("thieves-settings-themes", SETTINGS, settings_window, |s| &s.looks);
 }
 
+/// What warns doesn't follow: a failed torrent's bar and words are as red with a blue primary.
+#[test]
+fn a_new_primary_leaves_what_is_wrong_red() {
+    let (_, set) = MAIN.iter().find(|(scene, _)| *scene == "states").expect("the scene");
+    let mut rt = main_window(*set, &THIEVES);
+    rt.update(|s, _| paint(&s.looks, Some(BLUE)));
+    let [red, _] = reds_and_blues(&mut rt);
+    assert!(red > 200, "{red} red pixels beside the failed torrent once the primary is blue");
+}
 #[test]
 fn the_ghosts_icon_follows_it_on_follow_theme() {
     crate::style::BEGUN_LISTED.set(true);

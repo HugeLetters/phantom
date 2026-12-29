@@ -114,7 +114,7 @@ fn number(pal: Palette, d: Drawing, selected: bool) -> (String, Paint) {
     } else if selected {
         pal.ink_on(pal.primary_deep)
     } else if d.design == Design::Error {
-        pal.wrong_on_paper
+        pal.wrong
     } else if d.value.is_none() {
         pal.unknown_number
     } else {
@@ -424,7 +424,7 @@ fn draw(pal: Palette, d: Drawing, value: f32, t: f64, selected: bool, w: f32, sh
     let sh = match d.design {
         Design::Seeding => sh,
         // Its shadow is red, but off-white on the red band.
-        Design::Error if !selected => sh.fill(moved(&track, 2.5, 2.5), pal.wrong_on_black),
+        Design::Error if !selected => sh.fill(moved(&track, 2.5, 2.5), pal.wrong),
         _ => sh.fill(moved(&track, 2.5, 2.5), d.paper(pal)),
     };
     patterned(pal, d, value, t, sh.fill(track.clone(), pal.black), &track, [w, fill])
@@ -539,9 +539,9 @@ fn patterned(pal: Palette, d: Drawing, p: f32, t: f64, mut sh: Shape, quad: &[[f
             torn.extend((0..5).map(|k| [xt + (noise(50 + k) - 0.3) * 8.0, h * k as f32 / 4.0]));
             torn.push([0.0, h]);
             let dx = place([xt, h / 2.0])[0];
-            sh = sh.fill(region(torn), pal.wrong_on_black);
+            sh = sh.fill(region(torn), pal.wrong);
             let bolt = moved(&[[6.0, 0.0], [12.0, 6.0], [9.0, 8.0], [16.0, h]], dx, 0.0);
-            sh = sh.stroke(bolt.clone(), 1.6, pal.wrong_on_black);
+            sh = sh.stroke(bolt.clone(), 1.6, pal.wrong);
             let stretch = 1.25 * (fw - xt).max(0.0);
             if stretch > 0.0 {
                 for leg in bolt.windows(2) {
@@ -549,7 +549,7 @@ fn patterned(pal: Palette, d: Drawing, p: f32, t: f64, mut sh: Shape, quad: &[[f
                     let leg = [[a[0] - 0.8, a[1]], [b[0] - 0.8, b[1]], [b[0] + stretch + 0.8, b[1]], [a[0] + stretch + 0.8, a[1]]];
                     let r = clip_convex(&leg, quad);
                     if r.len() >= 3 {
-                        sh = sh.fill(r, pal.wrong_on_black);
+                        sh = sh.fill(r, pal.wrong);
                     }
                 }
             }
@@ -695,7 +695,7 @@ mod tests {
             assert_eq!((d.design, d.moves), (design, moves), "{doing:?}");
             assert_eq!(d.value, (!unknown).then_some(0.4), "{doing:?}");
             let ink = match design {
-                Error => pal.primary,
+                Error => pal.wrong,
                 Fetching => pal.unknown_number,
                 _ => pal.black,
             };

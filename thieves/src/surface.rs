@@ -36,7 +36,7 @@ pub fn block(pal: Palette) -> Surface {
 /// primary.
 pub fn signed(pal: Palette, mut t: Tokens) -> Tokens {
     (t.kit.c.warning.icon, t.kit.c.warning.fg) = (pal.yellow, pal.yellow);
-    t.kit.c.danger.icon = pal.wrong_on_black;
+    t.kit.c.danger.icon = pal.wrong;
     t.colors.count_fill[Tone::Warning as usize] = pal.yellow.alpha(0.18);
     t
 }

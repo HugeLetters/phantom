@@ -4,7 +4,6 @@
 
 use rune::Icon as Drawing;
 
-use super::palette::Palette;
 use kit::Icon;
 
 /// One filled path, even-odd: a ring inside another is a hole.
@@ -165,24 +164,15 @@ cut_out!(
     "thieves-info",
     "M0.24 21.4L20.3 22L23.16 1.2L2.62 3.2ZM10.42 4.6L14.14 4.3L13.71 7.6L10.29 7.8ZM9.95 9.8L13.98 9.4L12.74 18.6L9.72 18.8Z"
 );
-/// The star in the color it's given, which is the primary on every ground ([`super::surface::signed`]), its "!" in the one
-/// that reads on it: white, or black.
-macro_rules! error {
-    ($static:ident, $name:literal, $mark:literal) => {
-static $static: Drawing = Drawing {
-    name: $name,
+/// The star in the color it's given, which is the default's red on every ground ([`super::surface::signed`]), its "!" white.
+static ERROR: Drawing = Drawing {
+    name: "thieves-error",
     view: 24.0,
     body: concat!(
         r#"<path fill="currentColor" d="M18.53 11.02L21.61 5.46L15.3 6.29L12.81 1.33L9.59 5.85L4.12 4.68L5.69 10.05L1 13.65L6.54 15.71L6.54 21.43L11.5 18.58L16 22.21L16.83 16.49L22.4 15.22Z"/>"#,
-        r#"<path fill=""#,
-        $mark,
-        r#"" d="M10.3 6.4L13.9 6.1L13 13.4L11.1 13.5ZM10.9 15L13.2 14.8L13.1 17.2L11 17.3Z"/>"#
+        r##"<path fill="#ffffff" d="M10.3 6.4L13.9 6.1L13 13.4L11.1 13.5ZM10.9 15L13.2 14.8L13.1 17.2L11 17.3Z"/>"##
     ),
 };
-    };
-}
-error!(ERROR, "thieves-error", "#ffffff");
-error!(DARK_ERROR, "thieves-error-dark", "#0b0b0b");
 cut_out!(
     CLOSE,
     "thieves-close",
@@ -212,7 +202,7 @@ cut_out!(BECOMES, "thieves-becomes", "M1.2 10L13 10.7L12.4 4.8L23 12.2L13.4 19.2
 cut_out!(INTO, "thieves-into", "M9.9 4.6L7.4 7L10.9 12.2L6.8 17.2L8.9 19.9L17.2 11.9Z");
 
 /// Phantom Thieves draws every icon.
-pub fn icon(pal: Palette, icon: Icon) -> &'static Drawing {
+pub fn icon(icon: Icon) -> &'static Drawing {
     match icon {
         Icon::Copy => &COPY,
         Icon::Warning => &WARNING,
@@ -241,7 +231,6 @@ pub fn icon(pal: Palette, icon: Icon) -> &'static Drawing {
         Icon::ActualSize => &ACTUAL_SIZE,
         Icon::Done => &DONE,
         Icon::Info => &INFO,
-        Icon::Error if pal.ink_on(pal.wrong_on_black) == pal.black => &DARK_ERROR,
         Icon::Error => &ERROR,
         Icon::Close => &CLOSE,
         Icon::Minus => &MINUS,

@@ -265,7 +265,8 @@ and the list's foot rides on them.
 
 Seven main colors; every other color is worked out from one of them (`thieves/src/palette.rs`). Only the primary can be
 changed, in the theme's **Primary color** setting (the user, #1690). Wherever this spec says red, it means the primary, and the
-reds it gives by value are what they come to with the default.
+reds it gives by value are what they come to with the default. But what's wrong or takes something away is the default's red
+whatever the primary (the user, #1690): a green Delete warns of nothing.
 
 | main color | value |
 |---|---|
@@ -281,10 +282,10 @@ reds it gives by value are what they come to with the default.
 |---|---|
 | **of the primary:** deep red | `#a8000c` |
 | poster red, its shade | `#8a0009`, `#720007` |
-| error text on black, on a dialog, on paper | `#ff4a55`, `#ff9aa0`, `#dc0011` |
-| destructive slab, its hatch, the hatch pressed | `#c8000f`, `#8a0a12`, `#e3c4bf` |
 | **of paper:** poster off-white | `#e4e1da` |
 | star lines, four | `#33302f`, `#383534`, `#3e3b39`, `#44403f` |
+| **of the default red, whatever the primary:** error text on black, on a dialog, on paper | `#ff4a55`, `#ff9aa0`, `#dc0011` |
+| destructive slab, its hatch, the hatch pressed | `#c8000f`, `#8a0a12`, `#e3c4bf` |
 
 - **A shade** keeps its place beside its main color, in OKLab: the same share of the way to white or to black, the same
   proportion of its strength, and the same turn in hue. With the default it's the value above, exactly.
@@ -292,9 +293,12 @@ reds it gives by value are what they come to with the default.
   of paper.
 - **The primary as letters or a mark** keeps 4:1 with the black or the paper it's on: where it doesn't,
   it gets lighter on black until it does, and darker on paper until it has 6:1. Error text keeps 4.5:1.
-- **Near black,** the chosen row's band and the destructive slab get lighter until they show on the black (1.6:1) and on a
+- **Near black,** the chosen row's band gets lighter until it shows on the black (1.6:1) and on a
   dialog's grey. The poster keeps a least lightness, its shadows darker than its wall. The setting's swatch shows the color as it was set.
-- **Unchanged by the primary:** the cyan, the pink and the warning yellow, whatever it is.
+- **Unchanged by the primary,** as their meaning is fixed: the cyan and the pink of the speeds, the warning yellow, and
+  the red of what's wrong or takes something away: error text and signs, a failed bar, a refused field's copy, the status
+  bar's lost ghost, and Delete and Replace with their hatch, copy and shortcut chip. The strike over what's off is no
+  warning, and follows the primary.
 
 ### Type
 

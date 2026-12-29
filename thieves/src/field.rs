@@ -159,7 +159,7 @@ fn frame(pal: Palette, of: &Frame, w: f32, h: f32, refd: f32, foc: f32, off: f32
     let slab = moved(&loose(w - x, h - 2.0 * y, of.slant, 41), x, y);
     let mut parts = Vec::new();
     if refd > 0.001 {
-        parts.push((moved(&slab, of.refused.0 * refd, of.refused.1 * refd), pal.primary_on_black.alpha(refd)));
+        parts.push((moved(&slab, of.refused.0 * refd, of.refused.1 * refd), pal.wrong.alpha(refd)));
     }
     // Off, the shadow stays where it was, and it and the rim take the grey of an off button's.
     let shadow = pal.black.mix(pal.cyan, foc).mix(pal.grey(pal.black), off);

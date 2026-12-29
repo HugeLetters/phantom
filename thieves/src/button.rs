@@ -193,9 +193,10 @@ pub fn slab(pal: Palette, ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El 
     let (rest_fill, rest_edge, ink) = rest_colors(pal, b.emphasis);
     let ground = if primary { pal.paper } else { rest_fill };
     let (press_ink, press_ground) = (press_colors(pal, b.emphasis).2, if trashes { pal.paper } else { pal.primary });
-    // The hint's chips: red, black on the wipe's red; off, they grey out too.
+    // The hint's chips: the primary, black on the wipe's (a destructive slab's are red, as it is); off, they grey out too.
     let keys = |chip: Color, ink: Color| Keys { chip: off(chip), ink: off(ink) };
-    let rest = lettered(b.label, hint.map(|(h, _)| (h, keys(pal.primary, pal.bright_on_primary))), off(ink), off(ground), k);
+    let (chip, chip_ink) = if trashes { (pal.wrong, pal.white) } else { (pal.primary, pal.bright_on_primary) };
+    let rest = lettered(b.label, hint.map(|(h, _)| (h, keys(chip, chip_ink))), off(ink), off(ground), k);
     let pressed = lettered(b.label, hint.map(|(h, _)| (h, keys(pal.black, pal.white))), off(press_ink), off(press_ground), k);
     let cut = Cut { shape: slab, size: [w, h], k, rim: RIM, drop: 4.0, colors: [rest_fill, rest_edge] };
     let picture = picture(pal, ui, amounts, seed, cut, b.emphasis, [rest, pressed]);
@@ -325,8 +326,9 @@ pub(super) fn copies(pts: &[[f32; 2]], k: f32, a: Amounts, t: f32, (far, near): 
 }
 
 /// The two copies' colors: the cyan one (pressed, a destructive slab is paper, so its paper copy
-/// goes red), then `near`.
+/// goes red), then `near`, which is red too where it would be a destructive slab's primary one.
 pub(super) fn copy_colors(pal: Palette, emphasis: Emphasis, prs: f32, near: Color) -> (Color, Color) {
+    let near = if emphasis == Emphasis::Destructive && near == pal.primary { pal.wrong } else { near };
     (if emphasis == Emphasis::Destructive { pal.paper.mix(pal.destructive, prs) } else { pal.cyan }, near)
 }
 
@@ -341,11 +343,7 @@ pub(super) fn rest_colors(pal: Palette, emphasis: Emphasis) -> (Color, Color, Co
 
 /// The face, rim and letters the press's wipe brings.
 pub(super) fn press_colors(pal: Palette, emphasis: Emphasis) -> (Color, Color, Color) {
-    if emphasis == Emphasis::Destructive {
-        (pal.paper, pal.paper, pal.destructive_on_paper)
-    } else {
-        (pal.primary, pal.black, pal.on_primary)
-    }
+    if emphasis == Emphasis::Destructive { (pal.paper, pal.paper, pal.destructive) } else { (pal.primary, pal.black, pal.on_primary) }
 }
 
 /// The face `pts` over its `rim`, the press's colors wiped in over both from the right as far as
