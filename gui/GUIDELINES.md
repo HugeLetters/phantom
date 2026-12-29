@@ -34,6 +34,9 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
 
 ## Layout
 
+- **Every theme holds up from 50% to 200% zoom** (#87). No theme limits the zoom: its text, decorations
+  and spacing scale without looking broken at 50% or crowding at 200% in a window's minimum size. Check
+  each theme's stills at 50%, 100% and 200%.
 - **A dynamic value takes one line, cut in the middle, with the whole value on hover** (#87). A path,
   and any text that can be long (a torrent, folder, theme or icon name), is one line: cut with "…" in
   its middle when it doesn't fit, its whole text in a tooltip while it's cut. A path is cut by

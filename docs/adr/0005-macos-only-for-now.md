@@ -1,3 +1,3 @@
-# macOS only, for now
+# macOS and Linux
 
-Phantom targets macOS only: the app is installed as an `.app` bundle by `scripts/install-mac.sh`, opens magnet links and files through macOS Apple events, and reveals files in Finder. The service, protocol and CLI are portable Rust and would run elsewhere; other platforms would mainly need their own installer and platform integration in the GUI.
+Phantom runs on macOS and Linux (#506). On the Mac it's an `.app` bundle, installed by `scripts/install-mac.sh` and shared as built by `scripts/package-mac.sh`. On Linux it's installed by `scripts/install-linux.sh`, and shared as a tarball (`scripts/package-linux.sh`) that runs once and is then in the app menu. Windows has no build, only a type-check. What Linux lacks or does differently on purpose is in [platform-parity.md](../platform-parity.md).

@@ -90,7 +90,7 @@ Springs: `overlay` (palette, dialog, sheet scrim and layer: 4 uses), `control` (
 
 | Wish | Why it can't |
 |---|---|
-| Set one of the 13 `Colors` by hand ("Every color" lists 18 derived colors; these 13 aren't in it) | They are computed from the *final* Kit after `apply`, and aren't `Setting`s. Either list them in `DERIVED`-like form (a rule and a follow, as the rest) or accept that they follow. |
+| Set one of the 13 `Colors` by hand ("Every color" lists 18 derived colors; these 13 aren't in it) | They are computed from the *final* Kit after `apply`, and aren't `Setting`s. Settled: they stay derived only ([ADR 0004](../adr/0004-themes-override-building-blocks.md#settings-a-style-doesnt-have)). |
 | `scrim`, `info` | not in the list; fine until a theme needs them. |
 | A Tone-specific default for a **base** (Background #f0f1f4 vs #121314) | A `Kind::Color` holds `None` until set, and the theme's own default stands in. Works, but a setting can't *declare* its default for Settings to show. `Resolved` carries it. |
 | Alpha in a picked color | `Rgb` has none; translucent tokens are picked "as seen on the Surface" and drawn as the matching ink. Settled; no change. |
@@ -160,6 +160,6 @@ The seam that keeps the two apart: **`colors.rs` never matches on `Rgb`'s varian
 ## 6. What I'd decide next (for the stills step)
 
 1. Corners' loose ends (§3.1 item 1, §4.3): which radii are *shape* (squircle, pill) and so follow Corners, and which don't.
-2. Whether the 13 `Colors` get a place in "Every color" (the user decided on 8 bases and "every token for fine-tuning"; these are tokens).
-3. Whether Motion stays a gate or gets a tempo.
+2. **Settled:** the 13 `Colors` get no place in "Every color"; they stay derived only.
+3. **Settled:** Motion stays a gate; there's no type, shadow or tempo setting ([ADR 0004](../adr/0004-themes-override-building-blocks.md#settings-a-style-doesnt-have)).
 4. The two unwarned Light defaults (faint text 3.8:1, §3.2) stay as they are, or Phantom's defaults change.

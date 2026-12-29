@@ -1,8 +1,7 @@
 # Linux and Windows next to the Mac
 
 What the Mac build has and the Linux build doesn't yet, and, last, the **Windows gaps**: Windows
-has no build, only a type-check. [ADR 0005](adr/0005-macos-only-for-now.md) is out of date; this
-is where the state is.
+has no build, only a type-check ([ADR 0005](adr/0005-macos-only-for-now.md)).
 
 **Keeping it true:** a PR that changes what Linux does (adds, fixes or deliberately differs) updates
 this file in the same PR. An item moves to *Carried over* only with the test or code that shows it
@@ -65,6 +64,7 @@ works there.
 | Traffic lights at the band's left | GNOME's window buttons where its `button-layout` puts them, in its order; the ☰ at the other end | `gui/src/platform/band.rs` |
 | Word of anything mounted or unmounted: a kernel queue's `EVFILT_FS` | Waiting on `/proc/self/mountinfo` | `platform::mounts` |
 | A volume's name and free space from Finder | The mount's name and `statvfs`'s free space | `platform::disk` (`Disk`) |
+| A file system that keeps nanoseconds stamps them as finely as it says | Linux stamps them from a coarse clock (1 to 10 ms), which is taken as exact on purpose (#1157): a file rewritten at the same size within that of its note keeps its time, and is taken for the noted one | `platform::tick` |
 | Names compared Unicode-composed (NFC), `F_FULLFSYNC` | Names as they are, `fsync` | `platform::Names` and the GUI's `platform::names`, `platform::full_fsync` |
 | One process per bundle, by macOS | One per app id on the session bus, by Rune | `platform::instance::claim` |
 | `~/Downloads` as the default download folder and the folder picker's start | The desktop's `XDG_DOWNLOAD_DIR` (environment, else `user-dirs.dirs`), `~/Downloads` if it names none | `proto::platform::downloads` |
