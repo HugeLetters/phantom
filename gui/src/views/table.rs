@@ -17,7 +17,7 @@ use super::row_motion::{self, Left};
 use super::{columns_menu, row_menu, saying_finer, sentences, space, speed, speed_finer, status_reason};
 use crate::model::layout::{self, Column, Fitted};
 use crate::model::{Phantom, follow_selection, sort};
-use crate::ui::{Cell, Cut, GripData, Ground, HighlightBuilder, Role, Shape, TABLE_ROOM, Table, TableColumn, Text, Tone, Ui, Way};
+use crate::ui::{Cell, Cut, GripData, Ground, HighlightBuilder, Role, Shape, TABLE_ROOM, Table, TableColumn, Text, Tint, Tone, Ui};
 
 /// The room the space warning's icon takes in a Status cell.
 const SPACE_ICON: f32 = 18.0;
@@ -148,8 +148,12 @@ fn cell(s: &Phantom, plain: &Ui, t: &TorrentInfo, column: &str) -> Cell {
             saying_finer(size, display::bytes_finer(c.size_bytes))
         }
         ("down" | "up", _) => {
-            let (way, rate) = if column == "down" { (Way::Down, t.download_bytes_per_sec) } else { (Way::Up, t.upload_bytes_per_sec) };
-            cui.speed(&id.to_string(), way, speed(rate).as_deref(), speed_finer(rate).as_deref())
+            let (way, rate) = if column == "down" { (Tint::In, t.download_bytes_per_sec) } else { (Tint::Out, t.upload_bytes_per_sec) };
+            let (words, key) = (speed(rate), id.to_string());
+            // A dash counts nothing: it has no tint.
+            let tint = words.is_some().then_some(way);
+            let figure = cui.text(Role::Value, words.as_deref().unwrap_or("–")).column().tint(tint).key(&key).in_cell();
+            saying_finer(figure, speed_finer(rate))
         }
         ("peers", _) => cui.text(Role::Value, &t.live_peers.to_string()).column().in_cell(),
         _ => {

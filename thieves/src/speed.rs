@@ -1,7 +1,6 @@
 //! Phantom Thieves' speeds ([SPEC: List](../../design/persona5/SPEC.md#list)): black figures on a slanted
-//! plate, cyan down and magenta up. A dash, and a speed on the red band, is the plain one in this look's type.
-
-use std::rc::Rc;
+//! plate, cyan coming in and magenta going out, as its text block draws a tinted text ([`super::text`]). A dash,
+//! which has no tint, and a speed on the red band are figures like any other.
 
 use rune::{El, Family, Shape, TextStyle, canvas_with, el, row, text};
 
@@ -9,8 +8,7 @@ use super::backdrop::behind;
 use super::fonts;
 use super::palette::Palette;
 use super::shapes::{activation_seed, living};
-use kit::speed::DrawSpeed;
-use kit::{Ground, SpeedData, Way};
+use kit::{TextData, Tint};
 
 /// The plate's height, and the room each side of its figure, which gives way before the figure does.
 const HEIGHT: f32 = 18.0;
@@ -38,33 +36,26 @@ fn cut(w: f32, h: f32, seed: u32, room: f32) -> Vec<[f32; 2]> {
     corners.into_iter().map(|[x, y]| [across(x), y + 1.5]).collect()
 }
 
-/// The slot, over the `plain` speed.
-pub fn block(pal: Palette, plain: DrawSpeed) -> DrawSpeed {
-    Rc::new(move |ui, d| match d.value {
-        Some(value) if ui.ground() != Ground::Chosen => speed(pal, d, value),
-        _ => plain(ui, d),
-    })
+/// How wide the plate is, and tall, with `words` on it.
+pub fn size(words: &str) -> (f32, f32) {
+    (rune::text::measure(words, &[], face(), None).0 + 2.0 * ROOM[1], HEIGHT)
 }
 
-fn speed(pal: Palette, d: &SpeedData, value: &str) -> El {
-    let (color, seed) = match d.way {
-        Way::Down => (pal.speed_down, activation_seed(d.key, 1)),
-        Way::Up => (pal.speed_up, activation_seed(d.key, 2)),
+/// The text `d`, on its plate. The plate is nothing to a screen reader, which hears the figure on it: the words and
+/// the hover put on what's returned make no element of their own.
+pub fn plate(pal: Palette, d: &TextData, tint: Tint) -> El {
+    let (color, seed) = match tint {
+        Tint::In => (pal.speed_down, activation_seed(d.key, 1)),
+        Tint::Out => (pal.speed_up, activation_seed(d.key, 2)),
     };
-    let words = rune::text::measure(value, &[], face(), None).0;
+    let [least, most] = ROOM;
+    let width = size(d.text).0;
+    let words = width - 2.0 * most;
     let plate = canvas_with(move |[w, h], _| Shape::new().fill(cut(w, h, seed, (w - words) / 2.0), color));
     let plate = behind(plate.pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)));
-    let [least, most] = ROOM;
     let room = || el().grow(1.0).min_w(least);
-    let width = words + 2.0 * most;
-    let figure = text(value.to_owned()).font(face()).color(pal.black).truncate().min_w(0.0).shrink();
-    // A tooltip of the figure's own would win over the plate's, which says more.
-    let figure = if d.finer.is_none() { figure.help_when_truncated(value.to_owned()) } else { figure };
-    let speed = row().w(width).h(HEIGHT).min_w(0.0).shrink().ml(-OUT).child(plate).child(room()).child(figure).child(room());
-    match d.finer {
-        Some(finer) => speed.help(finer),
-        None => speed,
-    }
+    let figure = text(d.text.to_owned()).font(face()).color(pal.black).truncate().min_w(0.0).shrink();
+    row().w(width).h(HEIGHT).min_w(0.0).shrink().ml(-OUT).role("none").child(plate).child(room()).child(figure).child(room())
 }
 
 #[cfg(test)]

@@ -13,7 +13,7 @@ use super::setting::harness::{SAMPLE as SAMPLE_SETTINGS, values_of};
 use super::setting::{Kind, Setting, Value};
 use super::theme::{Appearance, Looks, SETTING, Stored, StoredHalf, Theme};
 use super::*;
-use crate::ui::{Blocks, Icon, StatusDot};
+use crate::ui::{Blocks, Icon, StatusDot, Warns};
 
 /// A style other than Phantom, with a setting of every kind: it draws its own status dot and
 /// copy icon, a progress bar that follows its Motion setting, and its App icon follows its Shape.
@@ -112,39 +112,39 @@ impl Style for Extends {
 
 thread_local!(static CALLED: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) });
 
-/// A speed's slot, noted as `name`, that draws one that has a value and leaves a dash to its parent's.
-fn dash_from_the_parent(built: &mut Built, name: &'static str) {
-    let parent = built.blocks.speed.clone();
-    built.blocks.speed = Rc::new(move |ui, d| {
+/// A warning sign's slot, noted as `name`, that draws a status's and leaves a line's to its parent's.
+fn lines_from_the_parent(built: &mut Built, name: &'static str) {
+    let parent = built.blocks.warning_sign.clone();
+    built.blocks.warning_sign = Rc::new(move |ui, d| {
         CALLED.with_borrow_mut(|c| c.push(name));
-        if d.value.is_some() { rune::el() } else { parent(ui, d) }
+        if d.warns == Warns::Status { rune::el() } else { parent(ui, d) }
     });
 }
 
 /// A slot draws as its parent does by calling the slot it was handed: the next style's down, once each, to the
-/// app's. What that one draws with is the look's own, its texts here, not the parent's.
+/// app's. What that one draws with is the look's own, its icons here, not the parent's.
 #[test]
 fn a_slot_draws_as_its_parent_does_down_to_the_apps() {
-    static GRANDPARENT: Extends = Extends(None, |b| dash_from_the_parent(b, "grandparent"));
-    // Leaves its speeds alone.
+    static GRANDPARENT: Extends = Extends(None, |b| lines_from_the_parent(b, "grandparent"));
+    // Leaves its warning signs alone.
     static PARENT: Extends = Extends(Some(&GRANDPARENT), |b| b.spacing.s1 = 3.0);
     static STYLE: Extends = Extends(Some(&PARENT), |b| {
-        dash_from_the_parent(b, "style");
-        let texts = b.blocks.text.draw.clone();
-        b.blocks.text.draw = Rc::new(move |ui, d, shown| {
-            CALLED.with_borrow_mut(|c| c.push("its texts"));
-            texts(ui, d, shown)
+        lines_from_the_parent(b, "style");
+        let icons = b.blocks.icons.clone();
+        b.blocks.icons = Rc::new(move |icon| {
+            CALLED.with_borrow_mut(|c| c.push("its icons"));
+            icons(icon)
         });
     });
     let ui = Look::build(&ThemeHalf::defaults(&STYLE)).ui;
     assert_eq!(ui.spacing().s1, 3.0);
-    let called = |value| {
+    let called = |warns| {
         CALLED.take();
-        ui.speed("1", crate::ui::Way::Down, value, None);
+        ui.warning_sign("sign", warns, 14.0);
         CALLED.take()
     };
-    assert_eq!(called(Some("1 MiB/s")), ["style"]);
-    assert_eq!(called(None), ["style", "grandparent", "its texts"]);
+    assert_eq!(called(Warns::Status), ["style"]);
+    assert_eq!(called(Warns::Line), ["style", "grandparent", "its icons"]);
 }
 
 proptest! {

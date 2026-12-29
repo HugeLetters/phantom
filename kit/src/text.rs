@@ -60,6 +60,13 @@ pub enum TextSize {
     Large,
 }
 
+/// Which way what a figure counts goes: coming in or going out. A look may color a figure by it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tint {
+    In,
+    Out,
+}
+
 /// How a text gives way where it's too long for its place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cut {
@@ -96,6 +103,11 @@ pub struct TextData<'a> {
     pub plain: bool,
     /// Its place among the texts it lies in a row with, from 0: a key's ([`Role::Key`]).
     pub index: usize,
+    /// Which way what it counts goes; `None` for a text that counts nothing moving, or nothing now.
+    pub tint: Option<Tint>,
+    /// Whose it is, the same however its words change: what a look seeds a drawing of its own by. Empty where no
+    /// one is named. Not an element's key.
+    pub key: &'a str,
 }
 
 /// A text in one face and one ink.
@@ -147,6 +159,8 @@ impl Ui {
             line: None,
             plain: false,
             index: 0,
+            tint: None,
+            key: "",
         };
         Text { ui: self, data, tip: None }
     }
@@ -207,6 +221,18 @@ impl<'a> Text<'a> {
     /// Its place in its row ([`TextData::index`]).
     pub fn index(mut self, index: usize) -> Self {
         self.data.index = index;
+        self
+    }
+
+    /// Which way what it counts goes ([`TextData::tint`]).
+    pub fn tint(mut self, tint: impl Into<Option<Tint>>) -> Self {
+        self.data.tint = tint.into();
+        self
+    }
+
+    /// Whose it is ([`TextData::key`]).
+    pub fn key(mut self, key: &'a str) -> Self {
+        self.data.key = key;
         self
     }
 

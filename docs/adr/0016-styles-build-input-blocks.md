@@ -196,7 +196,7 @@ The kit never decides how a thing looks: it says what the thing is, and the styl
 
 ## What a style builds on
 
-A whole style builds on kit's neutral basis (tokens, lengths, and the plain speed and warning sign) and takes nothing from the parent it's handed. The parent, the app's own look, is for a style that is only partly drawn. A style in a crate of its own must be whole, and depends on `kit` and Rune only.
+A whole style builds on kit's neutral basis (tokens, lengths, and the plain warning sign) and takes nothing from the parent it's handed. The parent, the app's own look, is for a style that is only partly drawn. A style in a crate of its own must be whole, and depends on `kit` and Rune only.
 
 What belongs to the app and not the look, such as a mascot as the status mark or the App icon's colors, the app's adapter for that style puts in its slot.
 
@@ -209,7 +209,7 @@ fn build(&self, settings: &Values, parent: Parent) -> Built {
     Built {
         blocks: Blocks {
             button: Rc::new(button::slab),                        // its own
-            speed: speed::block(parent.blocks.speed.clone()),     // its own, some cases its parent's
+            warning_sign: warning::block(pal, parent.blocks.warning_sign.clone()), // its own, some cases its parent's
             ..parent.blocks                                       // the rest its parent's
         },
         ..parent

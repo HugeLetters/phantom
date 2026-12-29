@@ -148,7 +148,6 @@ impl Style for Phantom {
                 highlight: Rc::new(highlight::highlight),
                 field: Rc::new(field::field),
                 progress_bar: Rc::new(progress::bar),
-                speed: Rc::new(kit::speed::plain),
                 status_dot: kit::status::plain(),
                 warning_sign: Rc::new(kit::warning::plain),
                 segments: segments::slot(),

@@ -45,8 +45,6 @@
 //! The page cut ([`PageCut`]) is how a window's page of settings ends under its tabs: the slot erases the rows past
 //! an edge of its own and draws along it.
 //!
-//! The Speed ([`DrawSpeed`]), a torrent's down or up, takes no input: the slot gets which way and the figure.
-//!
 //! The Picture ([`Picture`]), a preview of an image, takes no input: the slot gets an App icon or the two, and whether
 //! its row is active, or a color, a swatch the kit puts a button's wiring on.
 //!
@@ -73,7 +71,6 @@ use super::divider::Divider;
 use super::notice::DrawnNotice;
 use super::page_cut::PageCut;
 use super::picture::Picture;
-use super::speed::DrawSpeed;
 use super::status::StatusDot;
 use super::table::ColumnGrip;
 use super::text_field::{Editor, FieldData};
@@ -116,7 +113,6 @@ pub struct Blocks {
     pub highlight: Highlight,
     pub field: Field,
     pub progress_bar: ProgressBar,
-    pub speed: DrawSpeed,
     pub status_dot: StatusDot,
     pub warning_sign: DrawWarningSign,
     pub segments: SegmentsSlot,
