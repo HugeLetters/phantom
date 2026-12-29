@@ -19,7 +19,7 @@ use crate::bar::machine::{Entry, Way};
 use crate::model::Phantom;
 use crate::notice::{Listing, NoticeAction, Severity};
 use crate::service::Connection;
-use crate::ui::{Button, Icon, NoticeData, NoticeParts, Role, Tone, Ui};
+use crate::ui::{Button, Icon, Mark, MarkData, NoticeData, NoticeParts, Role, Tone, Ui, natural_width};
 
 /// `room`: how tall the popover may be, above the bar; `width`: how wide the bar is.
 pub fn status_bar(s: &Phantom, ui: &Ui, width: f32, room: f32, layer: &mut Vec<El>) -> El {
@@ -60,12 +60,13 @@ pub fn status_bar(s: &Phantom, ui: &Ui, width: f32, room: f32, layer: &mut Vec<E
     } else {
         String::new()
     };
-    let connection_room = CONNECTION_ROOM + ui.status_dot_width();
+    let dot = ui.mark(MarkData { key: "status-dot", mark: Mark::Dot, tone, live: true });
+    let connection_room = CONNECTION_ROOM + natural_width(&dot);
     let line_room = width - words_room - connection_room - MARK_ROOM - ui.notice_extra();
     let left = words_room + connection_room + s.bar.newest().map_or(0.0, |n| notice_need(ui, n, line_room));
     let totals = if left + ui.text(Role::Value, &speeds).figures().width() <= width { speeds } else { String::new() };
 
-    let mut bar = row().key("status").w_full().gap(ui.spacing().s4).center_y().child(ui.status_dot("status-dot", tone)).child(words);
+    let mut bar = row().key("status").w_full().gap(ui.spacing().s4).center_y().child(dot).child(words);
     if let Some(newest) = s.bar.newest() {
         // Its button is taller than the bar's words: past them, it takes no room, so a notice that comes (a
         // rename done) doesn't move what's over the bar.

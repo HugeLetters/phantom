@@ -12,7 +12,8 @@ use std::rc::Rc;
 
 use rune::{El, Path, Shape, canvas, el};
 
-use kit::{Glide, Moves, Spring, StatusData, StatusDot, Tone, Ui};
+use kit::mark::DrawMark;
+use kit::{Glide, Mark, MarkData, Moves, Spring, Tone, Ui};
 use thieves::palette::Palette;
 use thieves::shapes::{circle, clip_convex, inflate, moved, turned};
 use thieves::warning_parts;
@@ -192,12 +193,15 @@ fn held(pal: Palette, amount: f32, shape: Shape) -> Shape {
     put(put(sh, &set(&bar), pal.black), &set(&dot), pal.black)
 }
 
-/// The block, whole.
-pub fn block(pal: Palette) -> StatusDot {
-    StatusDot { draw: Rc::new(move |ui, d| ghost(pal, ui, d)), width: LEAD + SIZE }
+/// The mark's slot: the ghost for a dot, and `rest` for the other marks.
+pub fn block(pal: Palette, rest: DrawMark) -> DrawMark {
+    Rc::new(move |ui, d| match d.mark {
+        Mark::Dot => ghost(pal, ui, d),
+        Mark::Icon { .. } => rest(ui, d),
+    })
 }
 
-fn ghost(pal: Palette, ui: &Ui, d: &StatusData) -> El {
+fn ghost(pal: Palette, ui: &Ui, d: &MarkData) -> El {
     let doing = Doing { tone: d.tone, still: ui.reduced_motion() };
     let moving = ui.moves::<Ghost>(d.key, |g| g.doing = doing);
     // On its way, it's drawn from its springs as it's painted, and the view isn't built for it.

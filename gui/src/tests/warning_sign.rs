@@ -12,8 +12,7 @@ use crate::service::MemoryService;
 use crate::style::phantom::PHANTOM;
 use crate::style::thieves::{THIEVES, palette::Palette};
 use crate::style::{AppStyle, Look, ThemeHalf};
-use crate::ui::warning::Warns;
-use crate::ui::{Ground, Role, Tone, Ui};
+use crate::ui::{Ground, Icon, Mark, MarkData, Role, Tone, Ui};
 
 /// Its disk is short of space for the first `count` torrents.
 fn warn(rt: &mut Runtime<Phantom>, count: u64) {
@@ -109,18 +108,21 @@ fn a_warning_is_yellow_wherever_that_can_be_read() {
     assert_eq!(ink(Ground::Slip, Role::Detail), Palette::default().black);
 }
 
-/// Only a status has the star: what goes with a line or a notice is the look's icon, as Phantom draws it.
+/// Only a live warning has the star: what goes with words to read is the look's icon, as Phantom draws it.
 #[test]
 fn a_line_and_a_notice_keep_the_icon() {
     for (style, stars) in [(&PHANTOM as &'static dyn AppStyle, 0), (&THIEVES, 1)] {
         let ui = Look::build(&ThemeHalf::defaults(style)).ui;
         // A view is a plain function: what it draws is its state.
-        let view = |(ui, warns): &(Ui, Warns), _: &mut rune::Cx<(Ui, Warns)>| ui.warning_sign("sign", *warns, 14.0);
-        let signs = [Warns::Status, Warns::Line, Warns::Notice].map(|warns| {
-            let mut rt = Runtime::new((ui.clone(), warns), view, (100.0, 100.0), rune::Env { system_dark: true, scale: 1.0 });
+        let view = |(ui, live): &(Ui, bool), _: &mut rune::Cx<(Ui, bool)>| {
+            let mark = Mark::Icon { icon: Icon::Warning, size: 14.0 };
+            ui.mark(MarkData { key: "sign", mark, tone: Tone::Warning, live: *live })
+        };
+        let signs = [true, false].map(|live| {
+            let mut rt = Runtime::new((ui.clone(), live), view, (100.0, 100.0), rune::Env { system_dark: true, scale: 1.0 });
             rt.frame(0.0);
             rt.elements().iter().any(|e| e.role == "icon")
         });
-        assert_eq!(signs, [stars == 0, true, true], "{}", style.id());
+        assert_eq!(signs, [stars == 0, true], "{}", style.id());
     }
 }

@@ -13,9 +13,9 @@ use super::setting::harness::{SAMPLE as SAMPLE_SETTINGS, values_of};
 use super::setting::{Kind, Setting, Value};
 use super::theme::{Appearance, Looks, SETTING, Stored, StoredHalf, Theme};
 use super::*;
-use crate::ui::{Blocks, Icon, StatusDot, Warns};
+use crate::ui::{Blocks, Icon, Mark, MarkData, Tone};
 
-/// A style other than Phantom, with a setting of every kind: it draws its own status dot and
+/// A style other than Phantom, with a setting of every kind: it draws its own
 /// copy icon, a progress bar that follows its Motion setting, and its App icon follows its Shape.
 pub struct Sample;
 
@@ -61,7 +61,6 @@ impl Style for Sample {
             blocks: Blocks {
                 icons: Rc::new(move |icon| if icon == Icon::Copy { &SAMPLE_COPY } else { icons(icon) }),
                 progress_bar: Rc::new(move |_: &Ui, _: &crate::ui::ProgressData| rune::el().key(sample_bar_key(motion))),
-                status_dot: StatusDot { draw: Rc::new(|_: &Ui, _| rune::el()), width: 0.0 },
                 ..parent.blocks
             },
             resolved,
@@ -112,12 +111,12 @@ impl Style for Extends {
 
 thread_local!(static CALLED: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) });
 
-/// A warning sign's slot, noted as `name`, that draws a status's and leaves a line's to its parent's.
-fn lines_from_the_parent(built: &mut Built, name: &'static str) {
-    let parent = built.blocks.warning_sign.clone();
-    built.blocks.warning_sign = Rc::new(move |ui, d| {
+/// A mark's slot, noted as `name`, that draws a live one and leaves the others to its parent's.
+fn the_rest_from_the_parent(built: &mut Built, name: &'static str) {
+    let parent = built.blocks.mark.clone();
+    built.blocks.mark = Rc::new(move |ui, d| {
         CALLED.with_borrow_mut(|c| c.push(name));
-        if d.warns == Warns::Status { rune::el() } else { parent(ui, d) }
+        if d.live { rune::el() } else { parent(ui, d) }
     });
 }
 
@@ -125,11 +124,11 @@ fn lines_from_the_parent(built: &mut Built, name: &'static str) {
 /// app's. What that one draws with is the look's own, its icons here, not the parent's.
 #[test]
 fn a_slot_draws_as_its_parent_does_down_to_the_apps() {
-    static GRANDPARENT: Extends = Extends(None, |b| lines_from_the_parent(b, "grandparent"));
-    // Leaves its warning signs alone.
+    static GRANDPARENT: Extends = Extends(None, |b| the_rest_from_the_parent(b, "grandparent"));
+    // Leaves its marks alone.
     static PARENT: Extends = Extends(Some(&GRANDPARENT), |b| b.spacing.s1 = 3.0);
     static STYLE: Extends = Extends(Some(&PARENT), |b| {
-        lines_from_the_parent(b, "style");
+        the_rest_from_the_parent(b, "style");
         let icons = b.blocks.icons.clone();
         b.blocks.icons = Rc::new(move |icon| {
             CALLED.with_borrow_mut(|c| c.push("its icons"));
@@ -138,13 +137,14 @@ fn a_slot_draws_as_its_parent_does_down_to_the_apps() {
     });
     let ui = Look::build(&ThemeHalf::defaults(&STYLE)).ui;
     assert_eq!(ui.spacing().s1, 3.0);
-    let called = |warns| {
+    let called = |live| {
         CALLED.take();
-        ui.warning_sign("sign", warns, 14.0);
+        let mark = Mark::Icon { icon: Icon::Warning, size: 14.0 };
+        ui.mark(MarkData { key: "sign", mark, tone: Tone::Warning, live });
         CALLED.take()
     };
-    assert_eq!(called(Warns::Status), ["style"]);
-    assert_eq!(called(Warns::Line), ["style", "grandparent", "its icons"]);
+    assert_eq!(called(true), ["style"]);
+    assert_eq!(called(false), ["style", "grandparent", "its icons"]);
 }
 
 proptest! {
