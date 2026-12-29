@@ -18,7 +18,7 @@ Themes are built into the app (Rust code with their assets in their own folder).
 
 (#417)
 
-- **No Editions or conditional settings.** No setting turns a style into a variant of itself, with other settings or other defaults. Close variants (Persona 5 and Persona 5 Royal) are separate styles that share code.
+- **No Editions or conditional settings.** A setting may change a style's colors, as Persona 3's two looks do, but never which settings there are or their defaults. Close variants that need that (Persona 5 and Persona 5 Royal) are separate styles that share code.
 - **The colors in the kit's `Colors` are derived only:** a style works them out from its palette, and none is a setting.
 - **No type, shadow or tempo settings.** Text size is the app-wide zoom.
 
