@@ -790,10 +790,15 @@ impl Actor {
                         let _ = reply.send(());
                         return;
                     }
-                    // Looks without changing anything, so publishes nothing.
+                    // A look, which publishes nothing: what the actor failed to publish stays so. What a test's setup
+                    // changes itself is published, as the event it stands for would be: a quiet poll wouldn't notice.
                     #[cfg(test)]
                     Some(Message::Inspect(f)) => {
+                        let before = self.snapshot();
                         f(&mut self);
+                        if self.snapshot() != before {
+                            self.publish();
+                        }
                         continue;
                     }
                     #[cfg(test)]
