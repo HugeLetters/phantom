@@ -7,7 +7,7 @@ use std::ops::Add;
 use std::rc::Rc;
 
 use super::float::{At, Beside, Close, Floating};
-use super::{Float, Icon, Mark, MarkData, Role, Tone, Ui};
+use super::{Float, Icon, Mark, MarkData, Tone, Ui};
 use crate::style::Sides;
 
 /// Of the popover's padding (the look's `s5`), what's inside the scrolling body, so a focused
