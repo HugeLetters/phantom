@@ -995,6 +995,7 @@ mod set_tests {
         service.undo_setting().await.unwrap();
         assert!(!service.rules().settings.keep_awake && service.rules().changes.listed().is_empty());
     }
+
     /// What a change (an undo for `None`) answers. These services have no loop to restart them, so
     /// one that asks for a restart is refused.
     async fn restarts(
