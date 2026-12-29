@@ -146,6 +146,7 @@ impl Style for Thieves {
                     draws_tips: true,
                     header_lines: false,
                     cuts_scroll: true,
+                    scroll_thumb: Some(backdrop::SCROLL_THUMB),
                 },
                 divider: Rc::new(divider::divider),
                 column_grip: Rc::new(column_grip::column_grip),

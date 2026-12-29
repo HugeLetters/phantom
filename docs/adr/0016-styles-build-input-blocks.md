@@ -532,6 +532,12 @@ closes it and the focus; the style draws only what's behind it.
   is a word too, not a keycap. Rune's headless runs (`--snap`, `--script`) have no such moment after a frame, so
   they show none in such a look; `HeadlessStepper` and the tests call `drawn` themselves.
 
+**A scroll bar is the kit's part** (`Ui::scroll_bar`; a menu taller than its window has one). Scrolling, dragging, paging and
+the thumb's place and length are Rune's and the kit's. A look that draws its own says how wide its thumb is
+(`Backdrop::scroll_thumb`) and draws it (`Backing::ScrollThumb`) inside the box's right side, where what scrolls leaves it
+that much room. The thumb is painted under what scrolls, so a row's highlight covers it; the pointer still reaches the bar
+there. A look that says nothing has rune-kit's bar.
+
 ## The Divider
 
 The Divider is a slot of the Rule part ([design/ui-kit.md](../../design/ui-kit.md) §2, part 10): the gap

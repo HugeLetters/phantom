@@ -117,7 +117,7 @@ says: the menu bar, the folder picker, the Dock icon and an App icon's own art.
 
 ## 2. The kit
 
-Seventeen kit parts in seven groups, and a set of motion primitives. Each takes **variants as
+Eighteen kit parts in seven groups, and a set of motion primitives. Each takes **variants as
 parameters**, a small set per part, so things that look different but have one role are one part
 (a primary and a secondary button are one Button with an emphasis). A style draws a part once and
 reads the variant.
@@ -141,6 +141,7 @@ reads the variant.
 | 15 | **Speed** | way: down, up · value: a figure, none | — | the torrent list's Down and Up columns | `speed` |
 | 16 | **Picture** | shows: one icon, a pair as one picture, two side by side with ☀ and ☾, one Appearance's by itself, none yet (the place for one more), a flat color · side: the list's place for it, or none (small, beside a value) | active (its row is hovered, has the keyboard or is chosen; a color: hovered) · a color: by hand, Dark's, pressed, focused, its picker open | the App icon list, the App icon's row in Settings, Edit App icon, color swatches | `picture` ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-picture)) |
 | 17 | **Keys** | the keys pressed together | — | tooltips that list keys (the palette's magnifier, Add file…), in a look that draws its own tooltips; in Phantom's, Rune draws them | `keys` |
+| 18 | **Scroll bar** | — | shown while there's more than fits | menus taller than their window, submenus and dropdown lists too (`Ui::scroll_bar`, `kit/src/scroll_bar.rs`); a look's thumb is painted under what scrolls, a lit row too | the thumb: `backdrop` (`Backing::ScrollThumb`), its width `Backdrop::scroll_thumb`; a look with none has rune-kit's bar. Where it lies, its length, the drag and the paging are the kit's and Rune's |
 | — | **Motion primitives** | appear and leave (per Surface level), highlight move, press, value change, status change, list add and remove, reveal on hover | — | every part reads them; see [§5](#motion-primitives) | — (`k.motion`) |
 
 ### Grounds: what a part sits on

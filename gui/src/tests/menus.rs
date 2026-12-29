@@ -798,3 +798,76 @@ fn a_menu_that_scrolls_fades_only_where_the_look_fades() {
         assert_eq!(fades, style.id() == PHANTOM.id(), "{}", style.id());
     }
 }
+
+fn keyed(d: &Desk, key: &str) -> Vec<[f32; 4]> {
+    d.0.elements().into_iter().filter(|e| !e.exiting && e.key.as_deref() == Some(key)).map(|e| e.rect).collect()
+}
+
+/// `n` items with keys, after one with a submenu.
+fn hinted(n: usize) -> Vec<Entry> {
+    let item =
+        |i| Entry::Choice { id: format!("{i}").into(), label: format!("Item {i}"), hint: Some("⌘⌫".into()), icon: None, checked: None };
+    std::iter::once(sub("sub", "More", false, Vec::new())).chain((0..n).map(item)).collect()
+}
+
+fn forty(_: &dyn Fn(&str) -> bool) -> Vec<Entry> {
+    hinted(40)
+}
+
+fn three_hundred(_: &dyn Fn(&str) -> bool) -> Vec<Entry> {
+    hinted(300)
+}
+
+/// Phantom Thieves' menu too tall for its window has its scroll bar inside it, clear of what's in its rows, and takes
+/// the pointer 14 points in from the menu's edge; the thumb follows the pointer that drags it. A menu that fits has none.
+#[test]
+fn a_menus_scroll_bar_lies_inside_it_and_drags() {
+    let mut fits = thieves(false);
+    fits.rest();
+    assert_eq!(keyed(&fits, "look-thumb"), [[0.0; 4]; 0]);
+
+    let mut d = Desk::new(&THIEVES, true, forty, false);
+    d.opens(At::Point(200.0, 20.0));
+    let [mx, my, mw, mh] = keyed(&d, "m-menu")[0];
+    let [x, y, w, h] = keyed(&d, "look-thumb")[0];
+    assert!(x > mx && x + w < mx + mw && y > my && y + h < my + mh, "{:?} in {:?}", [x, y, w, h], [mx, my, mw, mh]);
+    for key in ["label", "shortcut", "chevron"] {
+        let ends = keyed(&d, key).into_iter().map(|[x, _, w, _]| x + w).fold(0.0, f32::max);
+        assert!(ends > 0.0 && ends <= x, "{key} ends at {ends}, the thumb starts at {x}");
+    }
+    // A lit row's band is painted over it, the menu's own paper under it.
+    d.key(Key::Home);
+    d.rest();
+    let lit = d.0.elements().into_iter().find(|e| e.focused).expect("lit").rect;
+    let across = x + w / 2.0;
+    let seen = painted(&mut d.0, &[(across, lit[1] + lit[3] / 2.0), (across, y + h - 8.0)]);
+    let paper = |[r, g, b, _]: [u8; 4]| r > 200 && g > 200 && b > 190;
+    assert!(is_red(seen[0]) && paper(seen[1]), "{seen:?}");
+    // By the thumb, and by the strip's far side from the edge.
+    for from in [x + w / 2.0, mx + mw - 13.0] {
+        let top = |d: &Desk| (keyed(d, "look-thumb")[0][1], d.item("Item 0").expect("built").rect[1]);
+        let (thumb, row) = top(&d);
+        let grip = thumb + h / 2.0;
+        d.0.pointer_move(from, grip);
+        d.frames(1);
+        d.0.button_down(from, grip, PointerButton::Primary);
+        d.frames(1);
+        d.0.pointer_move(from, grip + 40.0);
+        d.rest();
+        let (dragged, scrolled) = top(&d);
+        assert!((dragged - thumb - 40.0).abs() < 1.0, "from {from}: the thumb went from {thumb} to {dragged}");
+        assert!(scrolled < row - 40.0, "from {from}: the rows went from {row} to {scrolled}");
+        d.0.button_up(from, grip + 40.0, PointerButton::Primary);
+        d.0.wheel(mx + 20.0, my + 20.0, 4000.0);
+        d.rest();
+        assert_eq!(top(&d).0, thumb, "back at the top");
+    }
+    assert_eq!(d.told(), [""; 0], "a drag picks nothing and closes nothing");
+    let mut window = super::asleep::Asleep::new(d.0, 0.5, |s| &s.locals);
+    assert_eq!(window.pass(2.0), 0, "at rest");
+
+    let mut long = Desk::new(&THIEVES, true, three_hundred, false);
+    // Under its trigger, as a dropdown's list is.
+    long.opens(At::Below);
+    assert_eq!(keyed(&long, "look-thumb")[0][3], 24.0, "as short as a thumb gets");
+}

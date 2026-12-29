@@ -18,7 +18,7 @@ use std::time::Duration;
 
 use rune::{Direction, El, HasPopup, Key, KeyEvent, Mods, Pick, PointerButton, PointerEvent, TextStyle, Tx, TxHandler, col, el, row};
 use rune_kit::headless::{self, MenuAimTracker};
-use rune_kit::{Placement, popover, scroll_bar};
+use rune_kit::{Placement, popover};
 
 use super::backdrop::Backing;
 use super::float::{At as FloatAt, Beside, Close, Floating};
@@ -153,20 +153,22 @@ struct Columns {
     /// The one at the right edge ([`ARROW`]): a menu with a submenu, or with ticks, whose keys end before it.
     right: bool,
     ticks: bool,
+    /// The room at the rows' right ends for a look's scroll bar ([`Ui::scroll_bar_room`]).
+    bar: f32,
 }
 
 impl Columns {
     fn of(entries: &[Entry]) -> Columns {
         let ticks = entries.iter().any(|e| e.checked().is_some());
         let subs = entries.iter().any(|e| matches!(e, Entry::Sub { .. }));
-        Columns { gutter: gutter(entries), right: ticks || subs, ticks }
+        Columns { gutter: gutter(entries), right: ticks || subs, ticks, bar: 0.0 }
     }
 
     /// What of a menu's width isn't an item's label or what's after it ([`Ui::after_label`]).
     fn width(self) -> f32 {
         let gutter = if self.gutter { ICON + GAP } else { 0.0 };
         let ticks = if self.ticks { 2.0 * GAP + ARROW } else { 0.0 };
-        ENDS[0] + ENDS[1] + gutter + ticks + 2.0 * PAD + SPARE
+        ENDS[0] + ENDS[1] + self.bar + gutter + ticks + 2.0 * PAD + SPARE
     }
 }
 
@@ -323,7 +325,9 @@ impl Ui {
         least: f32,
         over: &mut Over,
     ) -> El {
-        let columns = Columns::of(&entries);
+        let area = format!("{key}-scroll-area");
+        let mut columns = Columns::of(&entries);
+        columns.bar = self.scroll_bar_room(&area);
         // The rows hear the pointer rest on them only where one of them has a submenu it opens.
         let has_subs = menu.on_sub.is_some() && entries.iter().any(|e| matches!(e, Entry::Sub { .. }));
         let open: OpenSubs = entries
@@ -346,8 +350,8 @@ impl Ui {
             item => self.menu_row(menu, key, i, item, columns, has_subs.then(|| open.clone()), over),
         });
         let rows = col().key("rows").items_stretch().px(PAD).py(self.spacing.menu_pad).children(rows.collect::<Vec<_>>());
-        let rows = self.leaves_scrolled(self.menu_scroll(rows), &format!("{key}-scroll-area/scroll"));
-        let rows = scroll_bar(&self.k, &format!("{key}-scroll-area"), "scroll", rows);
+        let rows = self.leaves_scrolled(self.menu_scroll(rows), &self.scroll_bar_viewport(&area));
+        let rows = self.scroll_bar(&area, self.spacing.menu_bleed, rows);
         let frame = col().min_w(least).items_stretch().key(format!("{key}-menu")).role("menu").focus_group();
         let frame = match parent {
             Some((_, name)) if !name.trim().is_empty() => frame.label(name.to_owned()),
@@ -439,7 +443,7 @@ impl Ui {
             }
             // The menu opens on its checked item.
             let row = of(item).build_menu_item(key.to_owned(), checked == Some(true));
-            row.h(ROW).pl(ENDS[0]).pr(ENDS[1])
+            row.h(ROW).pl(ENDS[0]).pr(ENDS[1] + columns.bar)
         };
         let lit = |key: &str| self.highlight(key, Shape::Item).index(i).over_edge(self.spacing.menu_bleed).lit_by_focus();
         match entry {

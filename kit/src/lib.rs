@@ -32,6 +32,7 @@ mod palette;
 pub mod picture;
 mod popover;
 mod progress;
+mod scroll_bar;
 mod scroll_fade;
 mod sheet;
 pub mod signs;
