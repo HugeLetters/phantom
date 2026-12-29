@@ -2,6 +2,7 @@
 //! (design/persona5/SPEC.md, Ground and window): nothing shows through where two rows meet, and the field is right
 //! from the first frame after a theme comes or goes.
 
+use kit::style::Style as _;
 use rune::{ElementInfo, Pixels, Runtime};
 
 use super::grounds::settings_window;
