@@ -1137,7 +1137,8 @@ fn a_word_that_begins_a_name_ranks_over_a_whole_word_further_in() {
     };
     assert_eq!(first("the"), "Themes");
     assert_eq!(first("color"), "Colors");
-    assert_eq!(first("files"), "Show in Files");
+    // Elsewhere the reveal command is "Show in Files".
+    assert_eq!(first("files"), if cfg!(target_os = "macos") { "Remove (keep files)" } else { "Show in Files" });
     assert_eq!(first("h"), "Copy info hash");
     assert_eq!(first("move"), "Move to…");
     assert_eq!(first("trash"), "Delete (files to the Trash)");
