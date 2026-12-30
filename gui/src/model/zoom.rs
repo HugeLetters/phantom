@@ -155,18 +155,31 @@ pub fn apply(s: &mut Phantom, step: Step, _: &mut Tx) {
     }
 }
 
-/// The zoom a window last showed, so its view can tell its size in window points from the view's
+/// The zoom a window's view is laid out at, so the view can tell the window's size from its own
 /// (`Cx::window_size` is in view points, the window's over the zoom).
 #[derive(Default)]
-pub struct Applied(Cell<Option<f32>>);
+pub struct Applied(Cell<Option<Built>>);
+
+/// How the view was last built.
+#[derive(Clone, Copy)]
+struct Built {
+    /// The display's scale times the zoom (`Cx::env`).
+    scale: f32,
+    /// The zoom it was laid out at.
+    at: f32,
+    /// The zoom it asked for. Rune lays the view out at it once it's done building, and may first
+    /// build again at the old one (a list whose rows in sight changed): `scale` tells which it is.
+    asked: f32,
+}
 
 impl Applied {
-    /// The factor for the window whose view is `view` points across, kept for the next frame.
-    pub fn factor(&self, zooms: &Shared<Zooms>, view: (f32, f32), min: (f32, f32)) -> f32 {
-        let was = self.0.get().unwrap_or(1.0);
-        let k = zooms.borrow().get().shown((view.0 * was, view.1 * was), min);
-        self.0.set(Some(k));
-        k
+    /// The factor for the window whose view is `view` points across at `scale` pixels a point, kept
+    /// for the next build.
+    pub fn factor(&self, zooms: &Shared<Zooms>, view: (f32, f32), scale: f32, min: (f32, f32)) -> f32 {
+        let at = self.0.get().map_or(1.0, |last| if last.scale == scale { last.at } else { last.asked });
+        let asked = zooms.borrow().get().shown((view.0 * at, view.1 * at), min);
+        self.0.set(Some(Built { scale, at, asked }));
+        asked
     }
 }
 
@@ -239,10 +252,26 @@ mod tests {
         let zooms: Shared<Zooms> = Shared::default();
         while zooms.borrow_mut().step(Step::In) {}
         let applied = Applied::default();
-        let first = applied.factor(&zooms, (960.0, 600.0), MAIN_MIN);
+        let first = applied.factor(&zooms, (960.0, 600.0), 2.0, MAIN_MIN);
         assert_eq!(first, 1.5, "the first frame is unzoomed: the view is the window");
-        let next = applied.factor(&zooms, (960.0 / first, 600.0 / first), MAIN_MIN);
+        let next = applied.factor(&zooms, (960.0 / first, 600.0 / first), 2.0 * first, MAIN_MIN);
         assert_eq!(next, first, "and it holds as the view shrinks to what the zoom leaves");
+    }
+
+    #[test]
+    fn a_view_built_twice_at_the_old_zoom_asks_for_the_same_one_again() {
+        let zooms: Shared<Zooms> = Shared::default();
+        while zooms.borrow_mut().step(Step::In) {}
+        let applied = Applied::default();
+        let build = |window: f32, at: f32, display: f32| applied.factor(&zooms, (window / at, 1000.0 / at), display * at, MAIN_MIN);
+        build(1280.0, 1.0, 2.0);
+        build(1280.0, 2.0, 2.0);
+        for _ in 0..3 {
+            assert_eq!(build(960.0, 2.0, 2.0), 1.5);
+        }
+        assert_eq!(build(960.0, 1.5, 2.0), 1.5, "and laid out at it");
+        assert_eq!(build(960.0, 1.5, 1.0), 1.5, "on a display of another scale, too");
+        assert_eq!(build(800.0, 1.5, 1.0), 1.25, "and dragged on there");
     }
 
     #[test]

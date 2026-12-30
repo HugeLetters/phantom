@@ -132,7 +132,7 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
     let sp = ui.spacing();
     cx.help_look(ui.help_look());
     ui.motion(cx);
-    let zoom = s.screen.zoomed.factor(&s.zoom, cx.window_size(), crate::model::zoom::MAIN_MIN);
+    let zoom = s.screen.zoomed.factor(&s.zoom, cx.window_size(), cx.env().scale, crate::model::zoom::MAIN_MIN);
     cx.zoom(zoom);
     ui.in_room(cx.window_size());
     let mut overlays = Vec::new();

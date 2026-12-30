@@ -81,7 +81,7 @@ pub fn view(s: &SettingsWindow, cx: &mut Cx<SettingsWindow>) -> El {
     let ui = &look.ui.in_window(&s.locals);
     cx.help_look(ui.help_look());
     ui.motion(cx);
-    let zoom = s.zoomed.factor(&s.zoom, cx.window_size(), crate::model::zoom::SETTINGS_MIN);
+    let zoom = s.zoomed.factor(&s.zoom, cx.window_size(), cx.env().scale, crate::model::zoom::SETTINGS_MIN);
     cx.zoom(zoom);
     ui.in_room(cx.window_size());
     cx.set_titlebar(crate::ui::titlebar(crate::ui::HEADER, zoom));
