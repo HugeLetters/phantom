@@ -391,9 +391,12 @@ pub(super) mod tests {
         add(4.5, of!(skin: ink), &boxes);
         add(1.95, of!(skin: sorted), &[list]);
         add(3.0, vec![("the pane's grip", over(divider::ink(p).alpha(divider::REST), list.1))], &[list]);
-        // A modal's texts lie partly on its slabs, and a menu's on the one under the pointer. Only buttons lie on the brick one,
-        // and an error is said in a tooltip, a notice or a sheet's row, clear of any slab.
+        // A modal's texts lie partly on its slabs, a notice's too, and a menu's on the one under the pointer. Only buttons lie on
+        // the brick one, and words that say an error are in a tooltip or a sheet's row, clear of any slab.
         add(4.5, of!(skin: ink name muted warning success), &floats);
+        // A notice's line, and its sign where it went wrong.
+        add(4.5, of!(skin: strip_ink), &floats[..1]);
+        add(3.0, of!(gauge: failing_mark), &floats[..1]);
         add(4.5, of!(skin: danger), &floats[1..]);
         add(4.5, of!(skin: on_bar word_on_bar), &[("bar", s.bar)]);
         add(4.5, of!(skin: ink muted danger warning success), &cards);
@@ -410,6 +413,14 @@ pub(super) mod tests {
         add(3.0, of!(controls: glyph_on_bar), &[("on_chosen", c.on_chosen), ("on_row_pressed", c.on_row_pressed)]);
         add(3.0, of!(controls: unlit edge_on_scenery wrong), &[("pill", c.pill)]);
         add(3.0, of!(controls: chosen outline), &[("deep", s.deep)]);
+        // Settings' round buttons: under an App icon they're on its sheet or the strip of what's in use, where a sign, read on
+        // its pill, tells the button and not its edge; and one in use on the white bar is dark. The tight ring and a changed
+        // color's white frame are told from the dark hairline by them.
+        add(3.0, of!(controls: edge chosen outline), &[("panel", s.panel)]);
+        add(3.0, of!(controls: chosen outline), &[("strip", s.strip)]);
+        add(3.0, of!(controls: edge chosen outline), &[("pill", c.pill)]);
+        add(3.0, of!(controls: outline), &cards);
+        add(3.0, of!(controls: on_chosen), &[("bar", s.bar)]);
         if p.light {
             // Not a white trough's own: by night a bar's dark is told by the line round it.
             add(3.0, of!(gauge: live finished paused failed rim), &[("trough", p.gauge.dark)]);

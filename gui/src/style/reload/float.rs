@@ -1,5 +1,6 @@
 //! What floats over a window: a flat panel with a thin edge, its corners all but square, and a dark shadow under it. The
-//! parent draws all of them, from these tokens; a menu's edge is this style's ([`super::backdrop`]).
+//! parent draws them from these tokens; a menu's edge is this style's ([`super::backdrop`]), and the open notice is its
+//! own ([`super::notice`]). It and the command palette come and go by the wipe ([`super::wipe`]).
 //!
 //! A menu's row under the pointer or the keys is in a modal's slab color, not on the list's white bar, and keeps its
 //! ink. A notice's line is white, dark by day, over the rest it says.
@@ -12,10 +13,12 @@ use kit::style::Colors;
 use kit::{Grounds, Tokens};
 
 /// How round the corners are.
-const ROUND: f32 = 2.0;
+pub const ROUND: f32 = 2.0;
 /// A menu's room over its first row and under its last, and that over and under a line in it.
 pub const MENU_PAD: f32 = 4.0;
 pub const MENU_RULE: [f32; 2] = [4.0, 0.0];
+/// How wide the scroll bar of a menu taller than its window is.
+pub const SCROLL_BAR: f32 = 4.0;
 /// How opaque a line is.
 const RULE: f32 = 0.75;
 

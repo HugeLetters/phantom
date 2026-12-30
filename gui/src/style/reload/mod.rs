@@ -8,10 +8,11 @@
 //! What's here is only what everything else lies on: the scenery behind their windows, the open list, the nearly opaque
 //! details pane, how a row shows it's selected, the progress bars and status words, the controls ([`capsule`]), the modals
 //! ([`surface`]) and how they open ([`opening`]), how the details pane comes and goes ([`plunge`], [`way`]), the list's column
-//! titles ([`columns`]) and the grip over the pane ([`divider`]), what floats ([`float`]) and how the open
-//! notice comes and goes ([`notice`]), the icons and the signs. Every other block is still Phantom's, their parent, in these
-//! colors. `design/persona3/SPEC.md` says what each part looks like and why. Listed in Settings while they're begun; tests meet
-//! them only through `style::begun`.
+//! titles ([`columns`]) and the grip over the pane ([`divider`]), Settings' small round buttons and swatches ([`disc`]) and its
+//! color picker ([`picker`]), what floats ([`float`]), the open notice ([`notice`]), how it and the command palette come and go
+//! ([`wipe`]), the icons and the signs. Every other block is still Phantom's, their parent, in these colors.
+//! `design/persona3/SPEC.md` says what each part looks like and why. Listed in Settings while they're begun; tests meet them
+//! only through `style::begun`.
 
 mod backdrop;
 mod button;
@@ -19,6 +20,7 @@ mod capsule;
 mod circles;
 mod columns;
 mod dark_hour;
+mod disc;
 mod divider;
 mod field;
 mod float;
@@ -28,10 +30,12 @@ pub mod fonts;
 pub(crate) mod full_moon;
 mod highlight;
 mod icons;
+mod keys;
 mod motion;
 mod notice;
 mod opening;
 mod palette;
+mod picker;
 mod plunge;
 mod progress;
 mod rule;
@@ -40,6 +44,7 @@ mod segments;
 mod shades;
 mod shutter;
 mod signs;
+mod slabs;
 mod surface;
 mod text;
 mod toggle;
@@ -47,6 +52,7 @@ mod tokens;
 mod tris;
 mod water;
 mod way;
+mod wipe;
 
 use std::rc::Rc;
 
@@ -187,23 +193,25 @@ impl Style for Reload {
         let parent = parent(!pal.light);
         let tokens = tokens::tokens(parent.tokens, &pal);
         let colors = Colors::of(&tokens);
-        let (buttons, backdrops) = (parent.blocks.button.clone(), parent.blocks.backdrop.draw.clone());
+        let backdrops = parent.blocks.backdrop.draw.clone();
+        let (pictures, pickers) = (parent.blocks.picture.clone(), parent.blocks.picker.clone());
         // One for each block that draws.
-        let [rows, grounds, bars, presses, fields, flips, grips, gaps, chosen] = [(); 9].map(|()| pal.clone());
+        let [rows, grounds, bars, presses, fields, flips, grips, gaps, chosen, discs, picks] = [(); 11].map(|()| pal.clone());
         Built {
             blocks: Blocks {
                 highlight: Rc::new(move |ui, h, content, wiring| highlight::highlight(ui, h, content, wiring, &rows)),
                 backdrop: Backdrop {
                     draw: Rc::new(move |ui, d, el| backdrop::backdrop(ui, d, el, &grounds, water, &backdrops)),
-                    exit: Some(notice::LEAVES),
-                    draws_tips: false,
+                    exit: Some(wipe::LEAVES),
+                    // Its own, so a shortcut in one is in rings ([`keys`]).
+                    draws_tips: true,
                     table_lines: Color::TRANSPARENT,
                     cuts_scroll: false,
-                    scroll_thumb: None,
+                    scroll_thumb: Some(float::SCROLL_BAR),
                 },
                 text: text::block(&pal, parent.blocks.text.plain.clone()),
                 progress_bar: Rc::new(move |ui, d| progress::bar(ui, d, &bars)),
-                button: Rc::new(move |ui, b, wiring| button::button(ui, b, wiring, &presses, &buttons)),
+                button: Rc::new(move |ui, b, wiring| button::button(ui, b, wiring, &presses)),
                 field: Rc::new(move |ui, d, editor, wiring| field::field(ui, d, editor, wiring, &fields)),
                 toggle: Rc::new(move |ui, t, wiring| toggle::toggle(ui, t, wiring, &flips)),
                 segments: segments::slot(&pal),
@@ -212,6 +220,8 @@ impl Style for Reload {
                 divider: Rc::new(move |ui, d, gap| divider::divider(ui, d, gap, &gaps)),
                 icons: Rc::new(icons::icon),
                 mark: signs::block(&pal),
+                picture: Rc::new(move |ui, d| disc::picture(ui, d, &discs, &pictures)),
+                picker: Rc::new(move |ui, d, field| picker::picker(ui, d, field, &picks, &pickers)),
                 ..parent.blocks
             },
             grounds: float::grounds(

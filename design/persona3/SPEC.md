@@ -174,7 +174,7 @@ contrast.
   of its top. One with only an icon is round.
 - **Tiny button** (the status bar's notice): the bare arrow alone; the count, once there are several, in a small pill: yellow
   while a warning waits, red while an error does.
-- **Dropdown:** a dark pill with a chevron.
+- **Dropdown:** a dark pill with a chevron; white with the chevron turned up while its list is open.
 - **Switch:** says ON and OFF, a white part over the one it's on; the part is greyer while it's off.
 - **Checkbox:** fills white from its middle, then the tick is drawn.
 - **Tabs and segments:** one dark pill with all the words in it, and a white part that slides under the one picked in 0.16 s. The
@@ -189,6 +189,22 @@ contrast.
 - **The status dot** has a shape for each state, so it reads without color: a disc when all is well, a ring while it's at it, a
   triangle for a warning, a "!" for an error.
 
+## Shortcut keys
+
+Each key of a shortcut is in a **thin ring of its own with nothing inside**: in menus, the palette, tooltips and buttons (Undo).
+
+- **Ring:** 17 points high (16 in a button), its line 0.75 points and never under one pixel, 2 points from the next. A sign's or a
+  letter's ring is round; a word's ("Return", "Ctrl") is long, the word's width and 12 points more. A tooltip's box is
+  sized for the keys as words: where that leaves too little, words' rings draw in, and keys with no word among them are
+  set smaller (Add file's ⇧⌘A, about 15 points).
+- **Letters:** Alegreya Sans Bold, upright, 12.2 points (12 in a button), capitals centered on the ring's middle.
+- **Signs:** the style's own for ⌘ ⇧ ⌫ ⌦ ⌥ ⌃ ↩ and the arrows, in a line as heavy as a small capital's; the face lacks most of
+  them.
+- **One ink** for ring, letters and signs: white on dark grounds, dark on white ones. An off item's row dims them with its words.
+- **Where they end:** on the menu's right line with the tip of a submenu's arrow.
+
+The sentence under "No torrents" keeps plain letters.
+
 ## What floats
 
 Menus, the palette, dropdowns' lists and tooltips are **square** panels in a thin edge over a dark shadow; they aren't slabbed like
@@ -196,19 +212,28 @@ the dialogs, so a small window never looks like one that needs an answer.
 
 - **A lit row in a menu** is in the slabs' color and keeps its ink. The white bar is for lists.
 - **The palette's** highlighted row is the list's white bar.
-- **The open notice** is uncovered from its left by a leaning bright edge (0.15 s) and closes as a dialog does, by two circles
-  (0.15 s), both cut to its outline. The others fade, as in Phantom.
+- **The open notice** has the dialogs' two slabs, smaller (170 and 118 points long, as steep), and a leaning point down to the
+  bar. The top slab ends where a sign or the count lies wholly on it.
+- **The notice and the palette open** uncovered from their left by a leaning bright edge, and close as a dialog does, by two
+  circles, each in 0.15 s and cut to its outline. Typing and clicks don't wait for either. Menus, lists and tooltips fade, as in
+  Phantom: they're opened too often for more.
+- **A menu taller than its window** has a plain upright white bar at its right, 4 points wide, with no track. It lies over a lit
+  row.
+
+## The Settings window
+
+Its page is cut by a plain edge under the tabs, as in Phantom.
+
+- **Boxes** are square with a thin edge, as menus and dialogs are.
+- **Sun, moon and both,** beside a saved theme and an App icon, are round buttons, white when in use. A saved theme's has the
+  theme's own page and ink in its middle; *both* is split down the middle, each half in its side's colors.
+- **A color's swatch** is round: the color, whole, in a frame that's white once it's set by hand or its picker is open.
+- **With the keyboard** these small ones have a tight white ring right outside them.
+- **The color picker:** a ring marks the color on the square, and a small white triangle left of the bar points at the height
+  picked on it.
 
 ## Not built yet
 
-Drawn as Phantom draws them, in these colors, until each is designed and built:
-
-- the white bar's slide from row to row;
-- the shape of the open notice;
-- shortcut keys on buttons, in menus, the palette and tooltips;
-- the fading of menus, the palette and tooltips;
-- in Settings: the edge the page is cut along, the small squares of an App icon, color swatches and the picker, an open
-  dropdown's trigger, the saved themes' rows;
-- the folder dialog's path, and the scroll bar of a tall menu;
-- colors for App icons that follow the theme;
+- the white bar's slide from row to row: it jumps (phantom#1781);
+- the triangle and the box of column titles in the Files list: only the torrent list hands its titles to a style (phantom#1787);
 - settings for Motion and Power saving, as Phantom Thieves has.

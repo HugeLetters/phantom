@@ -23,6 +23,7 @@ use super::motion::{Doing, Motion, drawn, smooth};
 use super::opening::{self, Modal, Opening};
 use super::palette::Palette;
 use super::shutter::{self, Place, Train, When};
+use super::slabs::Slabs;
 use kit::wiring::Flags;
 use kit::{Cut, Icon, Level, ModalKind, Role, Room, ScrimData, Surface, SurfaceData, SurfaceParts, SurfaceWiring, Ui, shorten_middle};
 
@@ -298,10 +299,14 @@ fn corners([w, h]: [f32; 2], sheet: bool, trashes: bool, pal: &Palette) -> Shape
     let rise = (0.3 * h).min(48.0);
     let slope = rise / foot;
     let along = ((wide * high * 0.52 + (wide - 34.0) * high) / slope).sqrt().min(w).min(h / slope);
-    Shape::new()
-        .fill([[0.0, 0.0], [along, 0.0], [0.0, along * slope]], c.slab)
-        .fill([[w - foot, h], [w, h - rise], [w, h]], if trashes { c.brick } else { c.slab })
-        .stroke_with([[0.5, 0.5], [w - 0.5, 0.5], [w - 0.5, h - 0.5], [0.5, h - 0.5]], true, 1.0, LineCap::Butt, c.edge)
+    let slabs = Slabs { along, foot, slope };
+    slabs.on(Shape::new(), [w, h], c.slab, if trashes { c.brick } else { c.slab }).stroke_with(
+        [[0.5, 0.5], [w - 0.5, 0.5], [w - 0.5, h - 0.5], [0.5, h - 0.5]],
+        true,
+        1.0,
+        LineCap::Butt,
+        c.edge,
+    )
 }
 
 /// A mark's shape: each contour's start, then its curves, a point they lean to and their end. In thousandths of
