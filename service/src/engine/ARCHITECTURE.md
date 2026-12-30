@@ -137,8 +137,10 @@ down across a restart (`engine/race_tests.rs`). The rest go through `tests/` aga
 session in a temp dir.
 
 Known and kept (#1532): an Off file set Normal while its drive is away, then a quit, can be Missing files, though the
-torrent never had it at its path: the quit writes back what the last poll had of its stub. The model follows the
-engine there (`Pack::counts_as_polled`), not rule 3.
+torrent never had it at its path: the quit writes back what the last poll had of its stub. So can one set Normal beside
+a file missing already, once the check that starts is cancelled (#773). The model follows the engine there
+(`Pack::counts_as_polled`), not rule 3. Clearing that count would have the next check write over a cut-short file (below)
+where it now stops at Files don't match.
 
 Known and kept (#1532): a person's file that starts with the torrent's bytes and is cut short can be written over, as
 the piece its new end cuts through reads as not downloaded yet. It takes a check that has nothing had of the file: the
