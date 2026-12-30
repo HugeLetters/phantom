@@ -311,7 +311,7 @@ impl Ui {
         let search = p.search - p.search_past.top + p.list.top + p.list.bottom;
         let room = height - TOP - p.under - search - 2.0;
         if rows.is_empty() {
-            return p.rows.top + p.none;
+            return p.rows.top + self.spacing.palette_row + p.rows.bottom;
         }
         let mut used = p.rows.top;
         let mut fit = used;

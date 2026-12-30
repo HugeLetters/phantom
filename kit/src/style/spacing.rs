@@ -141,7 +141,6 @@ impl Spacing {
                 rows: Sides { left: 4.0, top: 4.0, right: 4.0, bottom: 4.0 },
                 heading: Sides { left: 10.0, top: 6.0, right: 10.0, bottom: 0.0 },
                 heading_over: 0.0,
-                none: 32.0,
                 under: 16.0,
             },
             menu_pad: 2.0,
@@ -188,8 +187,6 @@ pub struct PaletteRoom {
     /// Around a heading's words in its row, and over every heading but the first.
     pub heading: Sides,
     pub heading_over: f32,
-    /// The room for "No command matches".
-    pub none: f32,
     /// What stays free under the palette in a low window.
     pub under: f32,
 }
