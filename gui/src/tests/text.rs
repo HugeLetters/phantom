@@ -63,7 +63,7 @@ fn plain(_: &Ui, d: &TextData) -> Plain {
 /// `shown`, a letter after another, on lines `wrap` wide if it wraps, and how much room they take.
 fn lay(ui: &Ui, d: &TextData, shown: &str, wrap: Option<f32>) -> (Vec<Letter>, (f32, f32)) {
     let Plain { font, .. } = plain(ui, d);
-    let caps = matches!(d.role, Role::Heading | Role::Status);
+    let caps = matches!(d.role, Role::Heading | Role::Message | Role::Status);
     let (mut letters, mut at, mut wide): (Vec<Letter>, _, f32) = (Vec::new(), (0.0, 0.0), 0.0);
     let mut n = 0;
     for word in shown.split_inclusive(' ') {
@@ -170,6 +170,14 @@ struct Asks {
     grounds: BTreeSet<(String, String)>,
     /// Each text, and what was said of it: `"off"`, `"quiet"`, both or neither.
     said: BTreeSet<(String, &'static str)>,
+    /// Each [`Role::Message`] and its size, by its words.
+    messages: Vec<(String, TextSize)>,
+}
+
+impl Asks {
+    const fn new() -> Self {
+        Asks { grounds: BTreeSet::new(), said: BTreeSet::new(), messages: Vec::new() }
+    }
 }
 
 type Asked = Mutex<Asks>;
@@ -203,6 +211,11 @@ impl Style for Noting {
             let mut asked = asked.lock().unwrap();
             asked.grounds.insert((format!("{:?}", d.role), format!("{:?}", ui.ground())));
             asked.said.insert((d.text.to_owned(), said));
+            if d.role == Role::Message {
+                asked.messages.push((d.text.to_owned(), d.size));
+                asked.messages.sort_by(|a, b| a.0.cmp(&b.0));
+                asked.messages.dedup();
+            }
             drop(asked);
             draws(ui, d, shown)
         });
@@ -222,15 +235,15 @@ fn holds(wrong: BTreeSet<String>, asked: &Asked, expected: &[(&str, &str)]) {
 /// were measured in, in every scene.
 #[test]
 fn a_styles_own_lettering_fits_the_main_window() {
-    static ASKED: Asked = Mutex::new(Asks { grounds: BTreeSet::new(), said: BTreeSet::new() });
+    static ASKED: Asked = Mutex::new(Asks::new());
     static NOTING: Noting = Noting(&ASKED);
     let expected = [
         ("Column", "Panel"),
         ("Detail", "Panel"),
         ("Detail", "Raised"),
         ("Detail", "Secondary"),
-        ("Heading", "Panel"),
         ("Heading", "Raised"),
+        ("Message", "Panel"),
         ("Name", "Chosen"),
         ("Name", "Panel"),
         ("Name", "Secondary"),
@@ -262,7 +275,7 @@ fn a_styles_own_lettering_fits_the_main_window() {
 /// Settings' too.
 #[test]
 fn a_styles_own_lettering_fits_settings() {
-    static ASKED: Asked = Mutex::new(Asks { grounds: BTreeSet::new(), said: BTreeSet::new() });
+    static ASKED: Asked = Mutex::new(Asks::new());
     static NOTING: Noting = Noting(&ASKED);
     let expected = [
         ("Detail", "Panel"),
@@ -285,6 +298,49 @@ fn a_styles_own_lettering_fits_settings() {
     // The zoom is quiet, not off.
     let asked = ASKED.lock().unwrap();
     assert!(asked.said.contains(&("100%".into(), "quiet")) && asked.said.iter().all(|(_, said)| *said != "off"), "{:?}", asked.said);
+}
+
+/// Both looks draw a message, whatever its size, as they drew the large heading it was: Phantom in its body's
+/// medium, Phantom Thieves 17 on 22 in a heading's letters, each in a heading's ink. On a float Phantom set
+/// that as any heading there.
+#[test]
+fn a_message_looks_as_a_large_heading_did() {
+    for style in [&PHANTOM as &'static dyn AppStyle, &crate::style::thieves::THIEVES] {
+        let base = crate::style::Look::build(&crate::style::ThemeHalf::defaults(style)).ui;
+        for ground in [Ground::Main, Ground::Panel, Ground::Secondary, Ground::Raised, Ground::Slip, Ground::Chosen] {
+            let ui = base.on(ground);
+            let heading = ui.text(Role::Heading, "No torrents");
+            let font = match (style.id() == PHANTOM.id(), ground) {
+                (true, Ground::Raised) => heading.font(),
+                (true, _) => ui.tokens().ty.body_medium,
+                (false, _) => TextStyle { size: 17.0, ..heading.font() }.lh(22.0),
+            };
+            let [large, regular] = [TextSize::Large, TextSize::Regular].map(|size| ui.text(Role::Message, "No torrents").size(size));
+            for message in [&large, &regular] {
+                assert_eq!((message.font(), message.ink()), (font, heading.ink()), "{} on {ground:?}", style.id());
+            }
+            assert_eq!((large.width(), large.height()), (regular.width(), regular.height()), "{} on {ground:?}", style.id());
+        }
+    }
+}
+
+/// The window's message is large and the pane's regular: a style is told so.
+#[test]
+fn a_style_is_told_a_messages_size() {
+    static ASKED: Asked = Mutex::new(Asks::new());
+    static NOTING: Noting = Noting(&ASKED);
+    let scene = |name: &str| MAIN.iter().find(|(n, _)| *n == name).expect("the scene").1;
+    let none: fn(&mut Phantom) = |_| {};
+    for set in [none, scene("fetching"), scene("outdated")] {
+        let mut rt = main_window(set, &NOTING);
+        for _ in 0..3 {
+            settle(&mut rt);
+        }
+    }
+    let outdated = client::display::connection::connection(&crate::service::Connection::Outdated);
+    let asked = ASKED.lock().unwrap();
+    let messages: Vec<(&str, TextSize)> = asked.messages.iter().map(|(text, size)| (text.as_str(), *size)).collect();
+    assert_eq!(messages, [("No files yet", TextSize::Regular), ("No torrents", TextSize::Large), (outdated, TextSize::Large)]);
 }
 
 struct Sample {
@@ -317,7 +373,8 @@ fn samples(ui: &Ui) -> Vec<Text<'_>> {
     vec![
         ui.text(Role::Title, LONG).cut(Cut::Wrap).room(ROOM),
         ui.text(Role::Heading, "Icons"),
-        ui.text(Role::Heading, "Icons").large(),
+        ui.text(Role::Message, "Empty").large(),
+        ui.text(Role::Message, "No files"),
         ui.text(Role::Name, LONG).cut(Cut::Middle).room(ROOM),
         ui.text(Role::Title, LONG).cut(Cut::Middle).room(ROOM),
         ui.text(Role::Title, LONG).cut(Cut::Middle).room(ROOM).plain(),

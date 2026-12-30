@@ -135,7 +135,7 @@ reads the variant.
 | 10 | **Rule** | kind: hairline, grip · on: ground, card, float | grip: hovered, dragging | tab bar's rule, card hairlines, popover and palette rules, a menu's separators, the divider, column grips | the divider: `divider` ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-divider)); column grips: `column_grip`; a menu's separators: `backdrop` (`Backing::Rule`); the line that cuts what scrolls: `backdrop` (`Backing::Cut`) |
 | 11 | **Bar** | place: band (top), status bar (bottom), sheet header · side (free room) | — | toolbar band, status bar, settings' tab band | — |
 | 12 | **Focus mark** | shape: the control's box, or a shape the slot hands it | focused | every control that takes Tab: buttons, fields, toggles, segments, chips, rows' cursor where a list selects several | — (focus is each slot's in ADR 0016) |
-| 13 | **Text** | kind: title, heading, column, name, text, detail, value, status, key · size: small, regular, large · figures: free, equal, column · cut · tone: error, warning, off · quiet | — | every text a screen sets: [kinds](#text-what-it-is-not-how-it-looks); what's left off: [§3 text](#text) | `text` |
+| 13 | **Text** | kind: title, heading, message, column, name, text, detail, value, status, key · size: small, regular, large · figures: free, equal, column · cut · tone: error, warning, off · quiet | — | every text a screen sets: [kinds](#text-what-it-is-not-how-it-looks); what's left off: [§3 text](#text) | `text` |
 | 14 | **Icons** | the `Icon` list · size · tone | — | every glyph; rune-kit's glyphs move here | `icons` |
 | 15 | **Speed** | tint: in, out, none while nothing goes that way · key: whose it is | — | the torrent list's Down and Up columns | `text` (`Role::Value`, tinted) |
 | 16 | **Picture** | shows: one icon, a pair as one picture, two side by side with ☀ and ☾, one Appearance's by itself, none yet (the place for one more), a flat color · side: the list's place for it, or none (small, beside a value) | active (its row is hovered, has the keyboard or is chosen; a color: hovered) · a color: by hand, Dark's, pressed, focused, its picker open | the App icon list, the App icon's row in Settings, Edit App icon, color swatches | `picture` ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-picture)) |
@@ -165,7 +165,7 @@ reads the variant.
 
 `tests::grounds` holds every text and icon in the headless scenes to it, so a new surface needs a scene.
 The Ground part of the table above draws the backgrounds of the first two, in a style's `backdrop` slot. So a style can tell
-a text straight on the window (a Settings heading) from the same text on a panel ("No torrents").
+a heading straight on the window (Settings') from one on a float (the palette's).
 
 ### Text: what it is, not how it looks
 
@@ -179,7 +179,8 @@ ui.text(Role::Title, name).cut(Cut::Middle).room(room).build()
 | `Role` | What it is | Where |
 |---|---|---|
 | `Title` | what all of the dialog, the sheet or the panel it's on is about; the ground says which | every Surface in Phantom's frame; the details pane's name |
-| `Heading` | over a section; large: all an area has to say | Settings' sections, the App icon's Pairs and Icons, the theme editor's sections; the empty and the unavailable list |
+| `Heading` | a section's title, over it | Settings' sections, the App icon's Pairs and Icons, the theme editor's sections, the palette's groups |
+| `Message` | the one thing an area with nothing in it has to say; large: it fills the window's list | the empty and the unavailable list (large); the details pane's "No files yet" |
 | `Column` | a list's column's title; quiet but for the one the list is sorted by | the torrent list, the Files list (`Ui::table`) |
 | `Name` | a torrent's, an App icon's, the folder shown, the app's state | the torrent list, the App icon list, torrents to open, the folder browser's path bar, the status bar's "Connected" |
 | `Text` | the plain text of a list or a form; large: a setting's name | the Files list, the folder browser's rows, files to open, settings' rows, tooltips, a color picker's warnings |
@@ -236,7 +237,7 @@ These are built from kit parts and need no slot of their own:
 | Tooltip, note, refusal | Surface (tip) + Text + Mark (refusal: error) |
 | Setting row | Text (text, detail) + a control + Mark for its note |
 | Path | Text (detail) + Icons (folder, drive) |
-| Empty state, unavailable | Text (heading, detail) + Button |
+| Empty state, unavailable | Text (message, detail) + Button |
 | Look Preset row, halves | Text + Button (chips) + Rule |
 | Color popup | Surface (float) + Field + Segments + two sliders (Phantom's only, see below) |
 
@@ -354,7 +355,7 @@ tooltips (Rune's help and Phantom's note) differ in edge and shadow.
 
 ### Text
 
-The [Text part](#text-what-it-is-not-how-it-looks)'s eight kinds cover what screens set. Not on it:
+The [Text part](#text-what-it-is-not-how-it-looks)'s kinds cover what screens set. Not on it:
 
 | Text | Why |
 |---|---|

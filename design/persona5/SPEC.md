@@ -320,7 +320,7 @@ whatever the primary (the user, #1690): a green Delete warns of nothing.
 
 ### Type
 
-- **Ransom lettering** for dialog titles, buttons, column and section headings, and names (torrents,
+- **Ransom lettering** for dialog titles, buttons, column and section headings, an empty area's message, and names (torrents,
   App icons, the folder shown: as [Names](#names) says) and the connection state. The first letter is large in Besley, some vowels
   are small in Besley, a few letters take another face, and one letter (never the first) is set
   inverted in a box. The rest is Nunito Bold in names and Jost Heavy in titles and headings. The

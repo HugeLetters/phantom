@@ -48,12 +48,13 @@ fn measure(ui: &Ui, d: &TextData, shown: &str, wrap: Option<f32>) -> (f32, f32) 
 fn plain(ui: &Ui, d: &TextData) -> Plain {
     let ty = &ui.tokens().ty;
     // The palette's: a heading over a group, and a row's place and key.
-    if (d.role, d.size) == (Role::Detail, TextSize::Small) || (d.role == Role::Heading && ui.ground() == Ground::Raised) {
+    let raised = matches!(d.role, Role::Heading | Role::Message) && ui.ground() == Ground::Raised;
+    if (d.role, d.size) == (Role::Detail, TextSize::Small) || raised {
         let font = ty.small_medium;
         return Plain { font: d.line.map_or(font, |line| font.lh(line)), ink: ui.tokens().c.text_faint };
     }
     let font = match (d.role, d.size) {
-        (Role::Heading, TextSize::Large) => ty.body_medium,
+        (Role::Message, _) => ty.body_medium,
         (Role::Title | Role::Heading, _) => ty.ui_medium,
         (Role::Text, TextSize::Large) => ty.ui,
         (Role::Column, _) => ui.table_style().header_font,

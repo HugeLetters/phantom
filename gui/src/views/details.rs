@@ -31,7 +31,7 @@ use crate::commands::OnTorrents;
 use crate::model::layout::{Header, HeaderRoom, INFO_LINE, INFO_PAD, LINE, NAME_LINE, NO_FILES, PaneContent, PaneTab, TABS};
 use crate::model::{Phantom, copy_magnet, cycle_priority, placing, renaming, reveal_target, size_label, sort_files};
 use crate::shortcuts;
-use crate::ui::{Cut, Ground, Icon, Mark, MarkData, PanelPlace, Role, TABLE_ROOM, Table, TableColumn, Text, Tone, Ui};
+use crate::ui::{Cut, Ground, Icon, Mark, MarkData, PanelPlace, Role, TABLE_ROOM, Table, TableColumn, Text, TextSize, Tone, Ui};
 
 /// How the pane is drawn: its header's shape and its width, for fitting the header's sides.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -253,7 +253,7 @@ fn pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
     let body = match tab {
         PaneTab::Files if fetching => {
             // The header's line already says why: not on disk until its info arrives.
-            ui.empty_state("No files yet", "").key("no-files").h(NO_FILES)
+            ui.empty_state(TextSize::Regular, "No files yet", "").key("no-files").h(NO_FILES)
         }
         PaneTab::Files if s.pane.details.is_some() => file_table(s, ui, t.actions.does(Action::SetPriority)),
         PaneTab::Files => el().grow(1.0),
