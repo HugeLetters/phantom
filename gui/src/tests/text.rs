@@ -374,7 +374,6 @@ fn samples(ui: &Ui) -> Vec<Text<'_>> {
         ui.text(Role::Title, LONG).cut(Cut::Wrap).room(ROOM),
         ui.text(Role::Heading, "Icons"),
         ui.text(Role::Message, "Empty").large(),
-        ui.text(Role::Message, "No files"),
         ui.text(Role::Name, LONG).cut(Cut::Middle).room(ROOM),
         ui.text(Role::Title, LONG).cut(Cut::Middle).room(ROOM),
         ui.text(Role::Title, LONG).cut(Cut::Middle).room(ROOM).plain(),
