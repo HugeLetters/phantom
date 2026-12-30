@@ -38,7 +38,7 @@ mod palette;
 mod picker;
 mod plunge;
 mod progress;
-mod rule;
+pub(super) mod rule;
 mod scenery;
 mod segments;
 mod shades;
@@ -62,8 +62,9 @@ use full_moon::Water;
 use kit::style::setting::{Choice, Kind, Setting, Show, Value, Values};
 use kit::style::{Built, Colors, Motion, PaneMotion, Parent, PowerSaving, RowMotion, Sides, Spacing, Style};
 use kit::{Backdrop, Blocks, Ground, Grounds, HighlightFlags, Pace, Ui};
+pub use palette::PRIMARY;
 #[cfg(test)]
-pub use palette::{DARK, LIGHT, PRIMARY, SECONDARY, TONE};
+pub use palette::{DARK, LIGHT, SECONDARY, TONE};
 use palette::{Look, Palette};
 /// How far the title bar reaches past the name over the details.
 #[cfg(test)]

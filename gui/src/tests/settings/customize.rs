@@ -195,7 +195,7 @@ fn escape_discards_a_join() {
 }
 
 /// Edit… is on the App icon's row only while the icon shown has settings of its own:
-/// Phantom's, following the style or chosen, in either half; not another icon, nor an image added.
+/// Phantom's, following the style or chosen, in either half, or another's; not an image added.
 #[test]
 fn customize_shows_only_for_an_icon_with_settings() {
     let (mut d, _) = tab(960.0);
@@ -211,7 +211,7 @@ fn customize_shows_only_for_an_icon_with_settings() {
     assert!(shown(&mut d, None), "following the theme, Phantom's");
     assert!(shown(&mut d, Some(Icons::One { icon: "phantom".into() })), "Phantom's chosen");
     assert!(shown(&mut d, Some(Icons::Pair { dark: "phantom".into(), light: "full-moon".into() })), "Phantom's in Dark");
-    assert!(!shown(&mut d, Some(Icons::One { icon: "full-moon".into() })), "an icon without settings");
+    assert!(shown(&mut d, Some(Icons::One { icon: "full-moon".into() })), "another with settings");
     assert!(!shown(&mut d, Some(Icons::One { icon: file_id(0) })), "an image added");
 }
 
@@ -1122,6 +1122,41 @@ fn persona_5s_icons_follow_phantom_thieves_primary_color() {
     let icon = &d.settings.state.app_icon;
     assert_eq!(icon.drawing("phantom-thief", Appearance::Light), None, "its own red");
     assert!(icon.drawing("phantom-thief-alt", Appearance::Dark).is_some(), "the other icon follows still");
+}
+
+/// The Persona 3 icons follow Full Moon's and Dark Hour's Primary color by default, in the sheet and the Dock, and so does the
+/// styles' own icon on Follow theme; each is the shipped picture until a color is picked.
+#[test]
+fn persona_3s_icons_follow_their_styles_primary_color() {
+    use crate::platform::dock_icon::Shown;
+    use crate::style::reload::{DARK_HOUR, FULL_MOON, PRIMARY};
+    let (mut d, _) = icons_sheet("full-moon", "dark-hour", None);
+    let paint = |d: &mut Desk, primary: Option<Rgb>| {
+        let [light, dark] = [&FULL_MOON, &DARK_HOUR].map(|style| {
+            let mut half = crate::style::ThemeHalf::defaults(style);
+            assert!(half.settings.set(PRIMARY, crate::style::setting::Value::Color(primary)));
+            half
+        });
+        *d.main.state.looks.borrow_mut() = Looks::new(Theme { light, dark }, |_: &Theme| {});
+        let icons = d.main.state.looks.borrow().app_icons();
+        d.settings.state.app_icon.follow(icons);
+        d.settings.state.app_icon.redraw(&d.main.state.looks.borrow());
+        d.settle();
+    };
+    for choice in [d.settings.state.app_icon.choice.clone(), None] {
+        d.settings.state.app_icon.choice = choice;
+        paint(&mut d, None);
+        let icon = &d.settings.state.app_icon;
+        assert!(matches!(icon.shown(), Some([Shown::Image(a), Shown::Image(b)]) if a.id == "full-moon" && b.id == "dark-hour"));
+
+        paint(&mut d, Some(BLUE));
+        assert_eq!(element(&d, "customize-primary-light-swatch").help.as_deref(), Some("#1e5bd8 · follows theme"));
+        let icon = &d.settings.state.app_icon;
+        let svg = |id: &str, half| icon.drawing(id, half).unwrap_or_else(|| panic!("{id} is drawn"));
+        let [light, dark] = [svg("full-moon", Appearance::Light), svg("dark-hour", Appearance::Dark)];
+        assert_eq!(icon.shown(), Some([Shown::Drawn(light), Shown::Drawn(dark)]), "the Dock");
+        assert!(icon.tints.is_empty(), "nothing is kept for a default");
+    }
 }
 
 /// In Phantom's look, which gives them nothing, they're the shipped pictures and Follow theme is off, with why; a color by

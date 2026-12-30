@@ -9,6 +9,7 @@
 //! as the App icon is.
 
 pub mod ghost;
+pub mod persona3;
 pub mod persona5;
 pub mod square;
 
@@ -26,7 +27,9 @@ pub const SETTING: &str = "app_icon_settings";
 
 /// Every App icon with settings of its own.
 pub fn icons() -> impl Iterator<Item = &'static dyn AnyIcon> {
-    std::iter::once(&ghost::GHOST as &dyn AnyIcon).chain(persona5::ICONS.iter().map(|icon| icon as &dyn AnyIcon))
+    std::iter::once(&ghost::GHOST as &dyn AnyIcon)
+        .chain(persona3::ICONS.iter().map(|icon| icon as &dyn AnyIcon))
+        .chain(persona5::ICONS.iter().map(|icon| icon as &dyn AnyIcon))
 }
 
 /// The icon with settings that's `id`.
