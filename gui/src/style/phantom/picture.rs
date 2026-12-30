@@ -1,33 +1,29 @@
 //! Phantom's App icon pictures: the icons as they are, a pair's split with nothing between.
 
-use rune::{Color, El, Image, el, icon, row, text};
+use rune::{Color, El, Image, el, icon, text};
 
-use kit::{Ground, Icon, PictureData, Pictured, Swatch, Ui, icon_radius, marked};
+use kit::{Ground, Icon, InAppearance, PictureData, Pictured, Swatch, Ui, icon_radius, marked};
 
 /// How big a picture beside a setting's value is.
 const PREVIEW: f32 = 24.0;
 
 pub fn picture(ui: &Ui, d: &PictureData) -> El {
     match d.shows {
-        Pictured::One(art) => match d.side {
-            Some(side) => one(ui, art.image, side),
-            None => previews(ui, &[(art.image, None)]),
+        Pictured::One(art, of) => match (d.side, of) {
+            (Some(side), None) => one(ui, art.image, side),
+            // Where it's edited. As large as it's drawn here, an icon has round corners of its own.
+            (Some(side), Some(_)) => {
+                let tile = el().size(side, side);
+                match art.image {
+                    Some(image) => tile.pixels(image.pixels()),
+                    None => tile.radius(icon_radius(side)).fill(ui.tokens().c.layer_02),
+                }
+            }
+            (None, of) => preview(ui, art.image, of),
         },
         Pictured::Color(swatch) => color(ui, swatch, d.side.unwrap_or(PREVIEW)),
         Pictured::Vacant => vacant(ui, d.side.unwrap_or(PREVIEW)),
-        // As large as it's drawn here, an icon has round corners of its own.
-        Pictured::Half { art, .. } => {
-            let side = d.side.unwrap_or(PREVIEW);
-            let tile = el().size(side, side);
-            match art.image {
-                Some(image) => tile.pixels(image.pixels()),
-                None => tile.radius(icon_radius(side)).fill(ui.tokens().c.layer_02),
-            }
-        }
         Pictured::Pair { light, dark } => pair(ui, light.image, dark.image, d.side.unwrap_or(PREVIEW)),
-        Pictured::Sides { light, dark, faces: [on_light, on_dark] } => {
-            previews(ui, &[(light.image, Some((false, on_light))), (dark.image, Some((true, on_dark)))])
-        }
     }
 }
 
@@ -83,33 +79,26 @@ fn one(ui: &Ui, image: Option<&Image>, side: f32) -> El {
     }
 }
 
-/// An image, and its mark if it has one: dark or not, and its page and text.
-type Side<'a> = (Option<&'a Image>, Option<(bool, (Color, Color))>);
-
-/// Small ones, each with its mark, keyed `mark`, its glyph `glyph`. Each keyed `one`, `light` or `dark`.
-fn previews(ui: &Ui, sides: &[Side]) -> El {
+/// A small one beside a setting's value, with a mark, keyed `mark`, its glyph `glyph`, where it's one Appearance's.
+fn preview(ui: &Ui, image: Option<&Image>, of: Option<InAppearance>) -> El {
     let k = ui.tokens();
-    let drawings = sides.iter().map(|(image, half)| {
-        let tile = el().key("icon").absolute(0.0, 0.0).size(PREVIEW, PREVIEW).radius(icon_radius(PREVIEW));
-        let tile = match image {
-            Some(image) => tile.pixels(image.pixels()),
-            None => tile.fill(k.c.layer_04),
-        };
-        // The mark overlaps the icon's bottom-right corner, so the preview is as tall as the icon.
-        let mark = half.map(|(dark, (page, ink))| {
-            let glyph = icon(ui.icon(if dark { Icon::Dark } else { Icon::Light }), 9.0).key("glyph").color(ink);
-            el().key("mark")
-                .absolute(PREVIEW - 8.0, PREVIEW - 8.0)
-                .size(14.0, 14.0)
-                .radius(k.radius.sm)
-                .fill(page)
-                .border(1.0, k.c.border_base)
-                .center()
-                .child(marked(glyph, Ground::Main))
-        });
-        let width = if half.is_some() { PREVIEW + 6.0 } else { PREVIEW };
-        let name = half.map_or("one", |(dark, _)| if dark { "dark" } else { "light" });
-        el().key(name).size(width, PREVIEW).child(tile).children(mark)
+    let tile = el().key("icon").absolute(0.0, 0.0).size(PREVIEW, PREVIEW).radius(icon_radius(PREVIEW));
+    let tile = match image {
+        Some(image) => tile.pixels(image.pixels()),
+        None => tile.fill(k.c.layer_04),
+    };
+    // The mark overlaps the icon's bottom-right corner, so the preview is as tall as the icon.
+    let mark = of.map(|InAppearance { dark, face: (page, ink) }| {
+        let glyph = icon(ui.icon(if dark { Icon::Dark } else { Icon::Light }), 9.0).key("glyph").color(ink);
+        el().key("mark")
+            .absolute(PREVIEW - 8.0, PREVIEW - 8.0)
+            .size(14.0, 14.0)
+            .radius(k.radius.sm)
+            .fill(page)
+            .border(1.0, k.c.border_base)
+            .center()
+            .child(marked(glyph, Ground::Main))
     });
-    row().gap(ui.spacing().s2).center_y().children(drawings.collect::<Vec<_>>())
+    let width = if of.is_some() { PREVIEW + 6.0 } else { PREVIEW };
+    el().size(width, PREVIEW).child(tile).children(mark)
 }

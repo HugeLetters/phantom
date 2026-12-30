@@ -11,11 +11,11 @@
 //! A picture is cut out of its icon once, into pixels already turned ([`Cutting`]), and kept until the icon changes. So
 //! a card is a shape and an image: a turned element would cost a layer each while the sheet scrolls.
 
-use rune::{Color, ColorGamut, El, FillRule, Image, Live, Path, Pixels, Shape, canvas, el, icon, row};
+use rune::{Color, ColorGamut, El, FillRule, Image, Live, Path, Pixels, Shape, canvas, el, icon};
 
 use super::palette::Palette;
 use super::shapes::{clip_convex, inflate, key_seed, moved, noise, turned};
-use kit::{Art, Glide, Icon, Moves, PictureData, Pictured, Spring, Swatch, Ui};
+use kit::{Art, Glide, Icon, InAppearance, Moves, PictureData, Pictured, Spring, Swatch, Ui};
 
 type Pts = Vec<[f32; 2]>;
 
@@ -46,24 +46,24 @@ const MEET: f32 = 0.12;
 /// the two are, its box's height, and where its tag is and how large.
 const SMALL: f32 = 0.92;
 const LEANS: [f32; 2] = [10.0, -7.5];
-const GAP: f32 = 6.0;
+/// How much more than the row's gap stands between the two, which the light one's box takes: they're 6 apart.
+const APART_MORE: f32 = 2.0;
 const SMALL_H: f32 = 54.0;
 const TAG: [f32; 2] = [44.5, 44.0];
 const TAG_K: f32 = 0.66;
 
 /// The Picture's slot ([`kit::picture::Picture`]).
 pub fn picture(pal: Palette, ui: &Ui, d: &PictureData) -> El {
-    let small = |art: &Art, half: Option<bool>| {
+    let small = |art: &Art, of: Option<InAppearance>| {
         let seed = key_seed(art.id);
-        let angle = half.map_or_else(|| lean(seed), |dark| LEANS[usize::from(dark)].to_radians());
+        let dark = of.map(|of| of.dark);
+        let angle = dark.map_or_else(|| lean(seed), |dark| LEANS[usize::from(dark)].to_radians());
         let card = Card::new(seed, SMALL, angle);
-        let drawn = whole(pal, ui, &format!("{}\u{0}{half:?}", d.key), &card, &[*art]);
-        let tag = half.map(|dark| tag(pal, ui, dark, seed));
+        let drawn = whole(pal, ui, d.key, &card, &[*art]);
+        let width = if dark == Some(false) { CARD + APART_MORE } else { CARD };
+        let tag = dark.map(|dark| tag(pal, ui, dark, seed));
         // The one icon and either of two are other cards, not one that changes.
-        el().key(half.map_or("one", |dark| if dark { "dark" } else { "light" }))
-            .size(CARD, SMALL_H)
-            .child(at(drawn, 2.0, 1.0))
-            .children(tag)
+        el().size(width, SMALL_H).child(at(drawn, 2.0, 1.0)).children(tag)
     };
     // In the middle of a row's place for it, a little past which it reaches.
     let placed = |card: El| match d.side {
@@ -76,20 +76,20 @@ pub fn picture(pal: Palette, ui: &Ui, d: &PictureData) -> El {
             let seed = key_seed(d.key);
             placed(vacant(pal, ui, d, &Card::new(seed, 1.0, lean(seed))))
         }
-        Pictured::One(art) if d.side.is_none() => row().child(small(art, None)),
-        Pictured::Sides { light, dark, .. } => row().gap(GAP).child(small(light, Some(false))).child(small(dark, Some(true))),
-        Pictured::One(art) => {
-            let seed = key_seed(art.id);
-            placed(whole(pal, ui, d.key, &Card::new(seed, 1.0, lean(seed)), &[*art]))
-        }
-        // Where it's edited: as beside a setting, but as large as its place has room for, and with no tag, as the heading
-        // over it says which it is. Its paper starts where what's under it does.
-        Pictured::Half { art, dark } => {
-            let side = d.side.unwrap_or(CARD);
-            let card = Card::new(key_seed(art.id), side / CARD, LEANS[usize::from(*dark)].to_radians());
-            let left = card.paper.iter().fold(f32::MAX, |left, p| left.min(p[0]));
-            el().size(side, side).child(at(whole(pal, ui, d.key, &card, &[*art]), -left, 0.0))
-        }
+        Pictured::One(art, of) => match (d.side, of) {
+            (None, of) => small(art, *of),
+            (Some(_), None) => {
+                let seed = key_seed(art.id);
+                placed(whole(pal, ui, d.key, &Card::new(seed, 1.0, lean(seed)), &[*art]))
+            }
+            // Where it's edited: as beside a setting, but as large as its place has room for, and with no tag, as the
+            // heading over it says which it is. Its paper starts where what's under it does.
+            (Some(side), Some(of)) => {
+                let card = Card::new(key_seed(art.id), side / CARD, LEANS[usize::from(of.dark)].to_radians());
+                let left = card.paper.iter().fold(f32::MAX, |left, p| left.min(p[0]));
+                el().size(side, side).child(at(whole(pal, ui, d.key, &card, &[*art]), -left, 0.0))
+            }
+        },
         Pictured::Pair { light, dark } => {
             let seed = key_seed(light.id) ^ key_seed(dark.id).rotate_left(7);
             placed(pair(pal, ui, d, &Card::new(seed, 1.0, lean(seed)), [*light, *dark]))
@@ -229,10 +229,10 @@ fn color(pal: Palette, ui: &Ui, d: &PictureData, c: &Swatch) -> El {
         let to = f32::from(u8::from(on));
         if ui.reduced_motion() { to } else { ui.spring(d.key, name, to, spring) }
     };
-    let lit = d.active || c.open;
+    let lit = d.active || d.open;
     let hovered = spring("hovered", lit, if lit { PARTS } else { CLOSES }).max(0.0);
-    let pressed = spring("pressed", c.pressed || c.open, CLOSES).clamp(0.0, 1.0);
-    let focused = spring("focused", c.focused, PARTS).max(0.0) * (1.0 - hovered.min(1.0));
+    let pressed = spring("pressed", d.pressed || d.open, CLOSES).clamp(0.0, 1.0);
+    let focused = spring("focused", d.focused, PARTS).max(0.0) * (1.0 - hovered.min(1.0));
     let by_hand = spring("by hand", c.by_hand, PARTS).max(0.0);
     let (name, lean) = if c.dark { ("dark", -COLOR_LEAN) } else { ("light", COLOR_LEAN) };
     let card = Card::new(key_seed(name), COLOR_K, 0.6 * lean);

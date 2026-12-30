@@ -31,8 +31,8 @@ use crate::style::oklab::Gamut;
 use crate::style::setting::{Kind, Resolved, Section, Setting, Show, Value};
 use crate::style::theme::{Appearance, Looks, Theme};
 use crate::ui::{
-    Art, At as MenuAt, Cut, Entry, FIELD_HEIGHT, Ground, HalfChip, Halves, HalvesOn, Icon, ListRowParts, PageRoom, Pictured, PopupParts,
-    Role, Swatch, Tone, Ui,
+    Art, At as MenuAt, Cut, Entry, FIELD_HEIGHT, Ground, HalfChip, Halves, HalvesOn, Icon, InAppearance, ListRowParts, PageRoom, Pictured,
+    PopupParts, Role, Swatch, Tone, Ui,
 };
 
 /// Where the tests look for them; they're the model's ([`crate::model::settings::SERVICE`]).
@@ -802,16 +802,11 @@ fn style_control(
                 (None, None) => format!("{} · style default", rgb.text()),
             };
             let swatch_key = format!("{control_key}-swatch");
-            let color = Swatch {
-                color: rgb.color(),
-                by_hand: set.is_some(),
-                dark: side == Side::Only(Appearance::Dark),
-                pressed: false,
-                focused: false,
-                open: editor.picker.as_ref().is_some_and(|p| p.side == side && p.key == key),
-            };
-            let swatch =
-                ui.color_swatch(swatch_key.clone(), color, setting.label, help, move |s: &mut SettingsWindow| open_picker(s, side, key));
+            let color = Swatch { color: rgb.color(), by_hand: set.is_some(), dark: side == Side::Only(Appearance::Dark) };
+            let open = editor.picker.as_ref().is_some_and(|p| p.side == side && p.key == key);
+            let swatch = ui.color_swatch(swatch_key.clone(), color, open, setting.label, help, move |s: &mut SettingsWindow| {
+                open_picker(s, side, key)
+            });
             let swatch = if focus { swatch.tab_index(1) } else { swatch };
             if let (Some(picker), Some(field)) =
                 (editor.picker.as_ref().filter(|p| p.side == side && p.key == key), editor.color(side, key))
@@ -1078,8 +1073,19 @@ fn app_icon(icon: &AppIcon, sheet: &SettingsSheet, ui: &Ui, faces: [(rune::Color
     // One icon while both halves draw the same.
     let same = dark == light && icon.drawing(&light, Appearance::Light) == icon.drawing(&dark, Appearance::Dark);
     let (on_light, on_dark) = (art(icon, &light, Appearance::Light), art(icon, &dark, Appearance::Dark));
-    let shows = if same { Pictured::One(on_light) } else { Pictured::Sides { light: on_light, dark: on_dark, faces } };
-    let preview = ui.small_picture("app-icon-preview", shows);
+    let one = |name: &str, art: Art, of: Option<InAppearance>| {
+        ui.small_picture(&format!("app-icon-preview-{name}"), Pictured::One(art, of)).key(name.to_owned())
+    };
+    let [light_face, dark_face] = faces;
+    let previews = if same {
+        vec![one("one", on_light, None)]
+    } else {
+        vec![
+            one("light", on_light, Some(InAppearance { dark: false, face: light_face })),
+            one("dark", on_dark, Some(InAppearance { dark: true, face: dark_face })),
+        ]
+    };
+    let preview = row().key("app-icon-preview").gap(ui.spacing().s2).center_y().children(previews).a11y_hidden();
     // Only an icon with settings of its own has them to edit.
     let customize = crate::model::settings::customize::customizable(icon).then(|| {
         let edit = ui.button("app-icon-edit", "Edit…").accessible("Edit the App icon").fill();
@@ -1228,7 +1234,7 @@ fn icon_sheet(
                         .on_press(move |s: &mut SettingsWindow| remove_image(s, &gone))
                         .build()
                 });
-                let picture = ui.row_picture(&key, Pictured::One(shows), active);
+                let picture = ui.row_picture(&key, Pictured::One(shows, None), active);
                 ListRowParts { picture, chips: chips.to_vec(), remove }
             };
             let tile =

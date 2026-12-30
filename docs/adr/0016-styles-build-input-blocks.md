@@ -601,12 +601,13 @@ its edge and draws over them, under the tabs. Phantom has none: its page ends in
 ## The Picture
 
 The Picture ([design/ui-kit.md](../../design/ui-kit.md) §2, part 16) draws the App icon's pictures (the user,
-2026-12-26): `Fn(&Ui, &PictureData) -> El`. It takes no wiring, since its row takes the input.
+2026-12-26): `Fn(&Ui, &PictureData) -> El`. It takes no wiring: its row takes the input, or a button round it.
 
-- **`shows` says what, never where:** one icon, a designed pair as one picture, the light one and the dark one side by side,
-  or one of those two by itself where it's edited, under a heading that says which.
+- **`shows` says what, never where:** one icon, a designed pair as one picture, the place for one more, or a flat color.
+  Two icons side by side are two pictures. One that's of one Appearance alone says which: beside a setting's value, or
+  where it's edited, under a heading that says which.
   `side` is how big the list's or the sheet's place for it is; none beside a setting's value.
-- **`active` is its row's:** under the pointer, with the keyboard or chosen. A row's content is told by
+- **`active` is its row's:** under the pointer, with the keyboard or chosen (a swatch's: its button's, under the pointer). A row's content is told by
   `HighlightBuilder::build_with`, which hands it the highlight's flags, so a part in a row can move with it.
 - **The size is the style's** beside a setting: the row grows with it. In the list a picture has a place as tall as
   the row's content, and may draw a little past it.
@@ -619,11 +620,13 @@ The Picture ([design/ui-kit.md](../../design/ui-kit.md) §2, part 16) draws the 
   ([Windows](https://learn.microsoft.com/en-us/windows/apps/design/iconography/app-icon-design),
   [GNOME](https://developer.gnome.org/hig/guidelines/app-icons.html)). Linux shows the Mac's form today.
 
-The Picture also draws a color swatch (`Pictured::Color`). A swatch is pressed itself, so the kit puts a button's wiring on
-what the slot returns. `Blocks::picker` draws a color picker field's frame, marks and focus, and `Spacing::picker_apart`
+The Picture also draws a color swatch (`Pictured::Color`). A swatch is pressed itself, so a **headless button** is round
+it (`Button::headless`): the button slot isn't asked, the content is all there is to see, and Phantom's behaviour goes on
+it. The picture is told what the button is doing (`active`, `pressed`, `focused`, `open`). Any preview can be made
+pressable so. `Blocks::picker` draws a color picker field's frame, marks and focus, and `Spacing::picker_apart`
 says how far the popup stands off its swatch.
 
-Phantom's slot draws what it always did, whatever `active` is. Phantom Thieves cuts each picture out of its icon once,
+Phantom's slot draws the same whatever is being done to a picture. Phantom Thieves cuts each picture out of its icon once,
 into pixels already turned. An element turned with an image in it costs Rune a layer: 17 for the 17 cards on the
 sheet, against none.
 
