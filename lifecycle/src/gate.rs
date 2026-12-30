@@ -214,15 +214,29 @@ pub fn judged(files: &BTreeMap<usize, Read>) -> Judged {
     judged
 }
 
-/// What Replace takes of a torrent in `phase`: its files that don't match, by index.
-/// Refused, naming the first, if another torrent's note names the file at one's path (`others`, by
-/// index: that torrent, and the path): the file is that one's own, and trashing it would take it
+/// What a Replace does with each of a torrent's files that don't match, by index: each is in one of the two.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Over {
+    /// Those that go to the Trash.
+    pub trash: BTreeSet<usize>,
+    /// Those the person keeps: set Off, and left where they are.
+    pub off: BTreeSet<usize>,
+}
+
+/// What a Replace takes of a torrent in `phase`: its files that don't match, but for those the person
+/// chose to `keep` (by index, #1332).
+/// Refused, naming the first, if another torrent's note names the file at the path of one to trash (`others`,
+/// by index: that torrent, and the path): the file is that one's own, and trashing it would take it
 /// from it. Then nothing moves, not even the person's own files beside it.
-pub fn over(phase: &Phase, others: &BTreeMap<usize, (proto::Named, proto::AbsolutePath)>) -> Result<BTreeSet<usize>, crate::Refusal> {
-    let theirs = phase.mismatched();
-    match theirs.iter().find_map(|i| others.get(i)) {
+pub fn over(
+    phase: &Phase,
+    others: &BTreeMap<usize, (proto::Named, proto::AbsolutePath)>,
+    keep: &BTreeSet<usize>,
+) -> Result<Over, crate::Refusal> {
+    let (off, trash): (BTreeSet<usize>, _) = phase.mismatched().into_iter().partition(|i| keep.contains(i));
+    match trash.iter().find_map(|i| others.get(i)) {
         Some((other, path)) => Err(crate::Refusal::UsedBy { other: other.clone(), path: path.clone() }),
-        None => Ok(theirs),
+        None => Ok(Over { trash, off }),
     }
 }
 
@@ -756,19 +770,27 @@ mod tests {
         }
     }
 
-    /// Replace takes the files that don't match, unless one is another torrent's own: then
-    /// it's refused, naming the first, and takes none.
+    /// Replace takes the files that don't match, but for those kept, unless one it takes is another torrent's
+    /// own: then it's refused, naming the first, and takes none.
     #[test]
-    fn replace_takes_the_files_that_dont_match_unless_another_torrent_uses_one() {
-        let phase = Phase::FilesDontMatch { files: BTreeSet::from([0, 2]), gone: BTreeMap::new(), resume_checks: false };
-        assert_eq!(over(&phase, &BTreeMap::new()), Ok(BTreeSet::from([0, 2])));
+    fn replace_takes_the_files_that_dont_match_unless_kept_or_another_torrent_uses_one() {
+        let set = |of: &[usize]| of.iter().copied().collect::<BTreeSet<usize>>();
+        let phase = Phase::FilesDontMatch { files: set(&[0, 2]), gone: BTreeMap::new(), resume_checks: false };
         let named = |id| (proto::Named { id, name: format!("t{id}") }, proto::AbsolutePath::new(format!("/d/{id}")).unwrap());
-        let others = BTreeMap::from([(1, named(7)), (2, named(8)), (3, named(9))]);
-        assert_eq!(
-            over(&phase, &others),
-            Err(crate::Refusal::UsedBy { other: named(8).0, path: named(8).1 }),
-            "file 2 is t8's; file 1 is t7's but matches, so it's no matter"
-        );
+        let over = |used: &[usize], keep: &[usize]| {
+            let others = used.iter().map(|&i| (i, named(i as u64))).collect();
+            over(&phase, &others, &set(keep)).map(|Over { trash, off }| (trash, off))
+        };
+        let takes = |trash: &[usize], off: &[usize]| Ok((set(trash), set(off)));
+        let used_by = |id| Err(crate::Refusal::UsedBy { other: named(id).0, path: named(id).1 });
+        assert_eq!(over(&[], &[]), takes(&[0, 2], &[]));
+        assert_eq!(over(&[], &[2]), takes(&[0], &[2]));
+        assert_eq!(over(&[], &[0, 2]), takes(&[], &[0, 2]), "all kept");
+        assert_eq!(over(&[], &[1]), takes(&[0, 2], &[]), "file 1 matches: kept or not, it's no matter");
+        assert_eq!(over(&[1, 2, 3], &[]), used_by(2), "file 1 is another's too, but matches");
+        assert_eq!(over(&[0, 2], &[]), used_by(0), "the first");
+        assert_eq!(over(&[2], &[2]), takes(&[0], &[2]), "kept, it goes nowhere, whoever uses it");
+        assert_eq!(over(&[0, 2], &[0]), used_by(2), "the other still would");
     }
 
     #[test]

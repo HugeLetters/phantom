@@ -276,6 +276,10 @@ fn each_of_the_persons_files_is_asked_about_and_those_kept_are_sent_by_index() {
     }
     assert!(rt.find("replace-dialog").is_none());
     assert_eq!(replaces_with_keep(&probe), [(vec![1], vec![1, 3])]);
+    wait(&mut rt, 1.0);
+    let files = &rt.state.pane.details.as_ref().expect("its details").files;
+    let off: Vec<usize> = files.iter().filter(|f| f.priority == Priority::Off).map(|f| f.index).collect();
+    assert_eq!(off, [1, 3], "those kept are set Off, the rest replaced and got");
 }
 
 /// "Apply to the remaining N" gives every file left the answer; Cancel after some answers sends nothing.
