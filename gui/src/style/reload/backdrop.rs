@@ -11,7 +11,7 @@ use super::full_moon::Water;
 use super::palette::Palette;
 use super::scenery::scenery;
 use super::wipe::Form;
-use super::{columns, float, notice, opening, plunge, wipe};
+use super::{float, notice, opening, plunge, wipe};
 use kit::backdrop::DrawBackdrop;
 use kit::{BackdropData, Backing, Float, PanelPlace, Ui, WindowPlace};
 
@@ -28,8 +28,7 @@ pub fn backdrop(ui: &Ui, d: &BackdropData, el: El, pal: &Rc<Palette>, water: Wat
         }
         // The list is open: the scenery is its ground.
         Backing::Panel(PanelPlace::Above) => plunge::list_drawn(ui, el),
-        Backing::Header => columns::header(ui, el, pal),
-        Backing::Panel(PanelPlace::Foot) | Backing::Row | Backing::UnderHead { .. } | Backing::Cut { .. } => el,
+        Backing::Header | Backing::Panel(PanelPlace::Foot) | Backing::Row | Backing::UnderHead { .. } | Backing::Cut { .. } => el,
         // Upright and square, with no track, over the light of the row beside it.
         Backing::ScrollThumb => el.fill(pal.controls.chosen).paint_order(1),
         Backing::Panel(PanelPlace::Below) => plunge::pane(ui, d.key, el, pal),

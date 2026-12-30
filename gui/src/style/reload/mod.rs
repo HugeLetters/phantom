@@ -216,7 +216,7 @@ impl Style for Reload {
                 toggle: Rc::new(move |ui, t, wiring| toggle::toggle(ui, t, wiring, &flips)),
                 segments: segments::slot(&pal),
                 surface: surface::block(&pal),
-                column_grip: Rc::new(move |ui, d, hovered, grip| columns::column_grip(ui, d, hovered, grip, &grips)),
+                column_title: Rc::new(move |ui, d, place| columns::column_title(ui, d, place, &grips)),
                 divider: Rc::new(move |ui, d, gap| divider::divider(ui, d, gap, &gaps)),
                 icons: Rc::new(icons::icon),
                 mark: signs::block(&pal),

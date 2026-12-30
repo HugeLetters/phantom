@@ -114,7 +114,7 @@ only in the window in front.
 
 - The one the list is **sorted by** has a flat triangle behind its word, which points the way it sorts, and the small arrow.
 - **Under the pointer, pressed, dragged:** Phantom's soft box in the look's light, stronger with each (15, 23, 31 %).
-- No lines between them. The files in the details pane have no triangle.
+- No lines between them. The files' titles in the details pane are drawn the same way.
 
 ### Status and progress
 
