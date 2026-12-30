@@ -12,7 +12,7 @@ no key match in `shortcuts.rs`, no `when` rule in a view.
 1. **Declare it** in `gui/src/commands.rs`: a variant of the `listed_enum!` of its kind
    (`OnTorrents`, `OnFiles`, `InApp`, `OnSheet`) and its arm in that kind's `decl`. Keys go in a
    const beside `OPEN_KEYS`. `run` calls a function in `model`, never view code. Its `scope` says where
-   it belongs and, with `hidden_until_named()`, that the palette hides it until one of its words is typed. A kind that
+   it belongs and, with `triggered_by_name()`, that the palette lists it only once a trigger word is typed. A kind that
    acts on torrents or files also takes its arm in `action` (a new `proto::Action` is
    [proto/RECIPES.md](../proto/RECIPES.md)) and in `group`; one worded for a selection, its arm in `wording`.
 2. **Its icon**, if it has one: a variant of `Icon` in `kit/src/icon.rs` with its row in that

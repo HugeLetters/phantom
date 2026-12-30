@@ -140,34 +140,34 @@ listed_enum! {
 ///
 /// What the palette lists at once acts on what's selected or current, or on the app as a whole. What's
 /// one of a set (a tab, a page, a priority, a saved theme), an on or off setting or a button of the page
-/// or sheet in front is [`Scope::hidden_until_named`]. An entry that would replace a sheet over Settings has no
+/// or sheet in front is [`Scope::triggered_by_name`]. An entry that would replace a sheet over Settings has no
 /// sheet but [`Sheet::Closed`] in its scope, so neither window offers it while one's open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Scope {
     pub windows: &'static [Which],
     pub sheets: &'static [Sheet],
-    /// Hidden in the palette until a word typed is in its name or a keyword ([`Entry::hidden_until`](
-    /// crate::model::palette::Entry::hidden_until)).
-    pub hidden_until_named: bool,
+    /// The palette lists it only once a trigger word is typed: its name and keywords are its triggers
+    /// ([`Entry::triggers`](crate::model::palette::Entry::triggers)).
+    pub triggered_by_name: bool,
 }
 
 impl Scope {
     /// The main window, whatever is open over Settings: the selection's commands, and Settings….
-    pub const MAIN: Scope = Scope { windows: &[Which::Main], sheets: &Sheet::ALL, hidden_until_named: false };
+    pub const MAIN: Scope = Scope { windows: &[Which::Main], sheets: &Sheet::ALL, triggered_by_name: false };
     /// Both windows, with nothing over Settings: what picking it would replace a sheet.
-    pub const CLOSED: Scope = Scope { windows: &Which::ALL, sheets: &[Sheet::Closed], hidden_until_named: false };
+    pub const CLOSED: Scope = Scope { windows: &Which::ALL, sheets: &[Sheet::Closed], triggered_by_name: false };
     /// Anywhere: the app's commands that leave a sheet as it is.
-    pub const EVERYWHERE: Scope = Scope { windows: &Which::ALL, sheets: &Sheet::ALL, hidden_until_named: false };
+    pub const EVERYWHERE: Scope = Scope { windows: &Which::ALL, sheets: &Sheet::ALL, triggered_by_name: false };
 
     /// Settings, with one of `sheets` open over it (or, with `Closed`, none): a button of that sheet or
     /// of the page.
     pub const fn over(sheets: &'static [Sheet]) -> Scope {
-        Scope { windows: &[Which::Settings], sheets, hidden_until_named: true }
+        Scope { windows: &[Which::Settings], sheets, triggered_by_name: true }
     }
 
-    /// The same, hidden until a word of it is typed.
-    pub const fn hidden_until_named(self) -> Scope {
-        Scope { hidden_until_named: true, ..self }
+    /// The same, its name and keywords its triggers.
+    pub const fn triggered_by_name(self) -> Scope {
+        Scope { triggered_by_name: true, ..self }
     }
 
     pub fn holds(&self, window: Which, sheet: Sheet) -> bool {
@@ -977,7 +977,7 @@ impl OnFiles {
                 icon: None,
                 keys: Keys::NONE,
                 keywords: &["first", "sooner", "before"],
-                scope: scope.hidden_until_named(),
+                scope: scope.triggered_by_name(),
                 when: Some(|ctx, c| ctx.pane(c)),
                 run: |s, _, _| set_selected_files(s, Priority::High),
             },
@@ -988,7 +988,7 @@ impl OnFiles {
                 icon: None,
                 keys: Keys::NONE,
                 keywords: &["download", "include", "default"],
-                scope: scope.hidden_until_named(),
+                scope: scope.triggered_by_name(),
                 when: Some(|ctx, c| ctx.pane(c)),
                 run: |s, _, _| set_selected_files(s, Priority::Normal),
             },
@@ -999,7 +999,7 @@ impl OnFiles {
                 icon: None,
                 keys: Keys::NONE,
                 keywords: &["last", "later", "after"],
-                scope: scope.hidden_until_named(),
+                scope: scope.triggered_by_name(),
                 when: Some(|ctx, c| ctx.pane(c)),
                 run: |s, _, _| set_selected_files(s, Priority::Low),
             },
@@ -1010,7 +1010,7 @@ impl OnFiles {
                 icon: None,
                 keys: Keys::NONE,
                 keywords: &["skip", "exclude", "ignore", "disable"],
-                scope: scope.hidden_until_named(),
+                scope: scope.triggered_by_name(),
                 when: Some(|ctx, c| ctx.pane(c)),
                 run: |s, _, _| set_selected_files(s, Priority::Off),
             },
@@ -1222,7 +1222,7 @@ impl InApp {
                     PaneTab::Files => &["details", "contents"],
                     PaneTab::Info => &["details", "about", "properties"],
                 },
-                scope: Scope::MAIN.hidden_until_named(),
+                scope: Scope::MAIN.triggered_by_name(),
                 when: Some(|ctx, c| {
                     ctx.live() && ctx.selected.torrents.len() == 1 && matches!(c, InApp::ShowTab(tab) if ctx.tab_in_sight != Some(tab))
                 }),

@@ -436,12 +436,12 @@ Off macOS the app says what that platform says (`shortcuts.rs`, `client::display
   `gui/src/tests/copying.rs`.
 - **What's listed as ⌘P opens** (the user, 2026-12-29, #1685): what acts on what's selected or current,
   or on the app. One of a set (a tab, a page, a priority, a saved theme), an on or off setting and a
-  button of the page or sheet in front are hidden until one of their words is typed; a
+  button of the page or sheet in front have trigger words, and are listed once one is typed; a
   control inside an editor has no row. Enforced: `gui/src/tests/palette_places.rs`.
 - **Another torrent's commands need a word of its name** (the user, 2026-12-29): with nothing typed the palette
   has none of them, however many torrents there are, so that browsing what can be done stays possible. The
-  rule is that any entry may be hidden until typed (`Entry::hidden_until`), not one about torrents. No key is shown there, as
+  rule is trigger words any entry may have (`Entry::triggers`), not one about torrents. No key is shown there, as
   it would act on the selection. Past 50 rows no other torrent is listed, and the list says how many it holds.
-  Enforced: `gui/src/tests/palette_hidden_until.rs`.
+  Enforced: `gui/src/tests/palette_triggers.rs`.
 - **Ten rows show at a time** (`VISIBLE_ROWS` in `kit/src/palette.rs`); the rest scroll.
   *The code differs:* ten is the panel's height, not a cap on the entries.

@@ -1076,19 +1076,19 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.palette.query.focused = true;
     }),
     // Demo (#87): the palette with a query, on a second step, with several torrents selected.
-    // Commands of torrents that aren't selected, hidden until its name is typed (#1669).
-    ("hidden-until-p", |s| hidden_query(s, MemoryService::new().with_torrents(hidden_example()), "p")),
-    ("hidden-until-p-a", |s| hidden_query(s, MemoryService::new().with_torrents(hidden_example()), "p a")),
-    ("hidden-until-pause-deb", |s| hidden_query(s, library(), "pause deb")),
-    ("hidden-until-deb", |s| hidden_query(s, library(), "deb")),
-    ("hidden-until-spring", |s| hidden_query(s, library(), "check spring")),
-    ("hidden-until-long", |s| hidden_query(s, library(), "resume long")),
-    ("hidden-until-library", |s| {
+    // Commands of torrents that aren't selected, listed once its name, their trigger, is typed (#1669).
+    ("triggers-p", |s| trigger_query(s, MemoryService::new().with_torrents(triggers_example()), "p")),
+    ("triggers-p-a", |s| trigger_query(s, MemoryService::new().with_torrents(triggers_example()), "p a")),
+    ("triggers-pause-deb", |s| trigger_query(s, library(), "pause deb")),
+    ("triggers-deb", |s| trigger_query(s, library(), "deb")),
+    ("triggers-spring", |s| trigger_query(s, library(), "check spring")),
+    ("triggers-long", |s| trigger_query(s, library(), "resume long")),
+    ("triggers-library", |s| {
         listed(s, library());
         s.table.select("1");
     }),
-    ("hidden-until-300-p", |s| hidden_query(s, MemoryService::new().with_torrents(crowd()), "p")),
-    ("hidden-until-300-mov", |s| hidden_query(s, MemoryService::new().with_torrents(crowd()), "mov")),
+    ("triggers-300-p", |s| trigger_query(s, MemoryService::new().with_torrents(crowd()), "p")),
+    ("triggers-300-mov", |s| trigger_query(s, MemoryService::new().with_torrents(crowd()), "mov")),
     ("palette-q-col", |s| palette_query(s, "col")),
     ("palette-q-appe", |s| palette_query(s, "appe")),
     ("palette-q-sort", |s| palette_query(s, "sort")),
@@ -2344,7 +2344,7 @@ fn recent_demo(s: &mut Phantom) {
 }
 
 /// The palette over `torrents`, Ubuntu selected, `query` typed.
-fn hidden_query(s: &mut Phantom, service: MemoryService, query: &str) {
+fn trigger_query(s: &mut Phantom, service: MemoryService, query: &str) {
     listed(s, service);
     s.table.select("1");
     // What the list and the pane offer, as their first frame registers it.
@@ -2355,7 +2355,7 @@ fn hidden_query(s: &mut Phantom, service: MemoryService, query: &str) {
 }
 
 /// Ubuntu, and three torrents with an A in their names (#1669).
-pub(crate) fn hidden_example() -> Vec<TorrentInfo> {
+pub(crate) fn triggers_example() -> Vec<TorrentInfo> {
     let named = |(i, name)| at(t(i, name, Status::Downloading, 300 * MIB, 700 * MIB, 0, 0, 3), "/Users/me/Downloads");
     [(1, "Ubuntu"), (2, "A"), (3, "BA"), (4, "Debian")].map(named).into()
 }

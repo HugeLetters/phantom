@@ -2314,42 +2314,42 @@ fn check_palette(s: &Phantom, listed: &[String], query: &str) {
     }
     // What `matching` says, from each label's command: its keywords, and the section of its list.
     use crate::commands::Command;
-    use crate::model::palette::{UntilMet, until_met};
+    use crate::model::palette::{TriggerMatch, trigger_match};
     let command_of = |label: &str| {
         let exact = |c: &Command| label == c.spec().name || label == format!("Priority: {}", c.spec().name);
         let worded = |c: &Command| label.starts_with(&format!("{} ", c.spec().name.trim_end_matches('…')));
         Command::all().find(exact).or_else(|| Command::all().find(worded))
     };
-    let matched = |l: &String, until: Option<&UntilMet>| {
+    let matched = |l: &String, trigger: Option<&TriggerMatch>| {
         let command = command_of(l);
         let section = match command {
             Some(Command::Torrents(_)) => "torrent torrents",
             Some(Command::Files(_)) => "file files",
             _ => "phantom app",
         };
-        crate::model::palette::matched(query, l, command.map_or(&[], |c| c.spec().keywords), section, until)
+        crate::model::palette::matched(query, l, command.map_or(&[], |c| c.spec().keywords), section, trigger)
     };
-    // The priorities and the details' tabs are hidden until one of their words is typed.
-    let hidden_until_typed = |l: &str| l.starts_with("Priority: ") || l == "Show Files" || l == "Show Info";
+    // The priorities and the details' tabs are listed only once one of their trigger words is typed.
+    let needs_trigger = |l: &str| l.starts_with("Priority: ") || l == "Show Files" || l == "Show Info";
     let found: Vec<(&String, bool)> = offered
         .iter()
         .filter_map(|l| {
-            let met = match hidden_until_typed(l) {
+            let hit = match needs_trigger(l) {
                 true => {
                     let keywords = command_of(l).map_or(&[][..], |c| c.spec().keywords);
                     let words: Vec<&str> = std::iter::once(l.as_str()).chain(keywords.iter().copied()).collect();
-                    Some(until_met(query, &words).and_then(UntilMet::at_word_starts)?)
+                    Some(trigger_match(query, &words).and_then(TriggerMatch::at_word_starts)?)
                 }
                 false => None,
             };
-            matched(l, met.as_ref()).map(|(_, typo)| (l, typo))
+            matched(l, hit.as_ref()).map(|(_, typo)| (l, typo))
         })
         .collect();
     // Each other torrent's commands, by its name (#1669).
     let mut others: Vec<(u64, String, bool)> = Vec::new();
     for t in s.torrents.iter().filter(|t| one.is_none_or(|one| one.id != t.id)) {
-        let Some(met) = until_met(query, &[t.display_name()]) else { continue };
-        others.extend(of(t, true, true).into_iter().filter_map(|l| matched(&l, Some(&met)).map(|(_, typo)| (t.id, l, typo))));
+        let Some(hit) = trigger_match(query, &[t.display_name()]) else { continue };
+        others.extend(of(t, true, true).into_iter().filter_map(|l| matched(&l, Some(&hit)).map(|(_, typo)| (t.id, l, typo))));
     }
     // A typo is forgiven only where nothing matches as typed.
     let any_exact = found.iter().any(|(_, typo)| !typo) || others.iter().any(|(.., typo)| !typo);

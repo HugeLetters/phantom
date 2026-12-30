@@ -1,5 +1,5 @@
 //! What ⌘P lists in every place (#1685), as the agreed table reads: what's listed as soon as it opens,
-//! and what's listed only once a word typed is one of the words it's hidden until. Each place names everything, so a
+//! and what's listed only once one of its trigger words is typed. Each place names everything, so a
 //! new entry fails here until it has its row. Then those words themselves, Torrent list columns… by the keyboard,
 //! and that nothing picked anywhere replaces a sheet over Settings.
 
@@ -101,9 +101,9 @@ fn found(d: &mut Desk, window: Which, text: &str) -> Vec<String> {
     found
 }
 
-/// `window`'s palette lists `at_once` as it opens, and `hidden` only once typed: nothing else.
+/// `window`'s palette lists `at_once` as it opens, and `triggered` only once typed: nothing else.
 #[track_caller]
-fn lists(d: &mut Desk, window: Which, place: &str, at_once: &[&str], hidden: &[&str]) {
+fn lists(d: &mut Desk, window: Which, place: &str, at_once: &[&str], triggered: &[&str]) {
     search(d, window, "");
     assert!(is_open(d, window), "{place}: ⌘P always opens");
     let opened = listed(d, window);
@@ -119,8 +119,8 @@ fn lists(d: &mut Desk, window: Which, place: &str, at_once: &[&str], hidden: &[&
     let want = |names: &[&str]| sorted(names.iter().map(|n| (*n).to_owned()).collect());
     let of = |entries: Vec<&Entry>| sorted(entries.into_iter().map(|e| e.label.clone()).collect());
     assert_eq!(of(opened.iter().collect()), want(at_once), "{place}: listed at once");
-    assert_eq!(of(all.iter().filter(|e| !e.hidden_until.is_empty()).collect()), want(hidden), "{place}: listed once typed");
-    assert_eq!(of(all.iter().filter(|e| e.hidden_until.is_empty()).collect()), want(at_once), "{place}: nothing else");
+    assert_eq!(of(all.iter().filter(|e| !e.triggers.is_empty()).collect()), want(triggered), "{place}: listed once typed");
+    assert_eq!(of(all.iter().filter(|e| e.triggers.is_empty()).collect()), want(at_once), "{place}: nothing else");
 }
 
 /// The app's, the same in both windows: at once, over any sheet.
@@ -278,10 +278,10 @@ fn a_sheet_lists() {
     }
 }
 
-/// Any one of the words an entry is hidden until lets it in, and every word typed still has to match something of it.
-/// No typos: it's typed as it is.
+/// Any one of an entry's trigger words lets it in, and every word typed still has to match something of it.
+/// No typos: a trigger is typed as it is.
 #[test]
-fn any_one_of_its_words_lets_an_entry_in() {
+fn any_one_trigger_word_lets_an_entry_in() {
     let mut d = everything();
     tap(&mut d.main, "files/viewport/rows/0");
     let has = |d: &mut Desk, typed: &str, want: &[&str]| {

@@ -331,13 +331,14 @@ Settings**; ⌘Return shows any setting in Settings, with its control focused; �
 closing the palette. A command that asks for more starts its usual flow (Rename… the header's name
 field, Move to… the folder picker). With nothing typed, **Recent**, the last 3 settings or places
 picked (kept in memory only), comes first.
-Some entries are **hidden until** one of their words is typed, so never listed with nothing typed
-(Recent apart). They are what's one of a set (a tab of the details, a page, a priority, a saved theme,
-another torrent), an on or off setting, and a button of the page or sheet in front; the rest, what acts
-on what's selected or current or on the app, are listed at once. The words are the entry's name and
-keywords, and any one of them is enough ("off" lists Priority: Off), none forgiving a typo. Each torrent
-but the one selected alone is a group of its own that way, hidden until its name is typed: "pause deb"
-lists Pause under Debian, "deb" all of its commands.
+Some entries have **trigger words**: such an entry is listed once one of them is typed, so never with
+nothing typed (Recent apart); one with none is always listed. Those with them are what's one of a set
+(a tab of the details, a page, a priority, a saved theme, another torrent), an on or off setting, and a
+button of the page or sheet in front; the rest act on what's selected or current or on the app. The
+triggers are the entry's name and keywords, matched from a word's start, and any one of them is enough
+("off" lists Priority: Off), none forgiving a typo. Each torrent but the one selected alone is a group of
+its own that way, its name the trigger, matched anywhere in it: "pause deb" lists Pause under Debian,
+"deb" all of its commands.
 _Avoid_: launcher, quick open, command bar
 
 **Copy ▸**:

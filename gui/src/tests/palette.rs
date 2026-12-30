@@ -266,7 +266,7 @@ fn the_palette_lists_the_selected_files_commands_as_the_file_menu_words_them() {
     let in_palette: Vec<(String, Option<String>)> = file_menu
         .iter()
         .flat_map(|(l, k)| match l.as_str() {
-            // The menu's Priority ▸ is the palette's four, hidden until typed.
+            // The menu's Priority ▸ is the palette's four, listed only once typed.
             "Priority" => Vec::new(),
             // Copy ▸ is a command each in the palette (#87), the path with ⌘C.
             "Copy" => vec![
@@ -906,7 +906,7 @@ fn the_magnifier_tooltip_lists_the_keys_inside_the_window() {
     }
 }
 
-/// With nothing typed the palette lists every entry that isn't hidden until typed: Recent, then the
+/// With nothing typed the palette lists every entry without trigger words: Recent, then the
 /// selection's commands, then the app's, then the places and Themes, scrolling; typing filters as before.
 #[test]
 fn nothing_typed_lists_every_entry_recent_and_the_selection_first() {
@@ -917,7 +917,7 @@ fn nothing_typed_lists_every_entry_recent_and_the_selection_first() {
     assert_eq!(headings(&rt), ["Album", "Phantom", "Settings"]);
     assert_eq!(labels(&rt).len(), listed.len(), "every entry is a row");
     assert!(labels(&rt).iter().any(|l| l == "Settings…"), "a place, found by scrolling");
-    assert!(!labels(&rt).iter().any(|l| l.starts_with("Keep awake")), "a switch is hidden until typed");
+    assert!(!labels(&rt).iter().any(|l| l.starts_with("Keep awake")), "a switch has triggers");
     let mut seen = Vec::new();
     for e in &listed {
         assert!(!seen.contains(&e.kind), "one row each: {}", e.label);

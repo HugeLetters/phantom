@@ -34,9 +34,9 @@ enum Kind {
   the order is today's.
 - With nothing typed, **Recent** comes first: the last 3 settings or places picked. Actions
   don't go into Recent: the selection already lists them.
-- An entry may be **hidden until** one of its words is typed (below), but for Recent, which lists what was
-  last picked either way. Every torrent but the one selected alone is a group after all the others, hidden
-  until its name is typed (#1669).
+- An entry may have **trigger words**: it's listed only once one of them is typed (below), but for
+  Recent, which lists what was last picked either way. Every torrent but the one selected alone is a
+  group after all the others, its name the trigger (#1669).
 - Settings match more strictly than commands: each letter starts a word or follows the one before
   it. Otherwise "tone" also finds "Stop seeding after" (see the still).
 
@@ -109,10 +109,10 @@ The user's rule (2026-12-29, #1685):
 
 - **Listed at once:** what acts on what's selected or current, or on the app as a whole. The app's
   commands work from Settings too. Themes and the current theme's editor are current things.
-- **Hidden until one of its words is typed:** one of a set (a tab of the details, a page, a priority,
+- **Listed once a trigger word is typed:** one of a set (a tab of the details, a page, a priority,
   another torrent, a saved theme), an on or off setting, a button of the page or sheet in front. Any one
-  of an entry's words is enough; a torrent's and a saved theme's is its name, the others' their name and
-  keywords. Such a word forgives no typos.
+  of an entry's triggers is enough. A torrent's and a saved theme's is its name, matched anywhere in it;
+  the others' are their name and keywords, matched from a word's start. A trigger forgives no typos.
 - **Not listed:** controls inside an editor. ⌘P takes you to the editor.
 
 | Where | At once | Only after typing |
@@ -126,7 +126,7 @@ The user's rule (2026-12-29, #1685):
 | A theme's or the App icon's sheet | the app's commands that don't close it | Done, Cancel, Restore Defaults, Add image… |
 
 ```rust
-struct Scope { windows: &[Which], sheets: &[Sheet], hidden_until_named: bool }   // on every entry, as data
+struct Scope { windows: &[Which], sheets: &[Sheet], triggered_by_name: bool }   // on every entry, as data
 enum Sheet { Closed, Theme, AppIcon, Customize }                    // what's open over Settings
 // a command's Decl also has when: Option<fn(&Context, C) -> bool>; offer() grades Hidden | Disabled | Enabled
 fn entries(host) -> Vec<Entry>   // registry(host) in its scope here, commands Enabled (#486)

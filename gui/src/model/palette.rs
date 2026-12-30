@@ -20,10 +20,10 @@
 //! option, or the one under the pointer, is *previewed* in both windows (`Looks::preview`, nothing
 //! kept); Return keeps it as one undo step, Escape or leaving the list puts the look back.
 //!
-//! An entry may be **hidden until** one of its words is typed ([`Entry::hidden_until`]), so with nothing
-//! typed it's never listed, but for Recent ([`matched`]). Each torrent of the main window but the one
-//! selected alone is a group of its own that way, with every command that can be done to it now, hidden
-//! until its name is typed ([`Group::Of`]). These groups come after all the others, the best match
+//! An entry may have **trigger words** ([`Entry::triggers`]): it's listed once one of them is typed, so
+//! with nothing typed never, but for Recent ([`matched`]). Each torrent of the main window but the one
+//! selected alone is a group of its own that way, with every command that can be done to it now, its name
+//! the trigger of each ([`Group::Of`]). These groups come after all the others, the best match
 //! first, then in the list's order. A command there acts on that torrent and leaves the list's selection
 //! alone.
 //!
@@ -213,7 +213,7 @@ pub enum Group {
     /// In Settings, with no sheet open: the settings of the tab shown.
     Here,
     Settings,
-    /// One torrent, by its name: after all the others, as its entries are hidden until its name is typed.
+    /// One torrent, by its name: after all the others, as its name triggers its entries.
     Of(TorrentId),
 }
 
@@ -329,11 +329,11 @@ pub struct Entry {
     pub label: String,
     /// Other names a setting is found by, never shown.
     pub keywords: &'static [&'static str],
-    /// The words it's hidden until: with any, it's listed only once a word typed is in one of them
-    /// ([`until_met`]). The torrent's name, for a command on a torrent that isn't the selection; a saved
-    /// theme's, for its editor; else, where the entry's [`Scope`] says so, its name and keywords
-    /// ([`registry`]).
-    pub hidden_until: Vec<String>,
+    /// Its trigger words: with any, it's listed only once a word typed is in one of them
+    /// ([`trigger_match`]); with none, always. The torrent's name, for a command on a torrent that isn't
+    /// the selection; a saved theme's, for its editor; else, where the entry's [`Scope`] says so, its
+    /// name and keywords ([`registry`]).
+    pub triggers: Vec<String>,
     pub hint: Option<String>,
     pub icon: Option<Icon>,
     /// Where a setting or place lives: "Appearance ▸ Edit… ▸ Details".
@@ -358,7 +358,7 @@ impl Entry {
     /// What assistive technology reads: the name, the value and where it lives, "Corners, Small,
     /// Appearance, Edit…, Look", then "has choices"; of a torrent's own, its name: "Pause, Debian".
     pub fn read(&self) -> Option<String> {
-        let torrent = matches!(self.group, Group::Of(_)).then(|| self.hidden_until.first()).flatten();
+        let torrent = matches!(self.group, Group::Of(_)).then(|| self.triggers.first()).flatten();
         if self.value.is_none() && self.place.is_none() && torrent.is_none() && !self.has_choices {
             return None;
         }
@@ -403,10 +403,10 @@ pub trait Host: Sized + 'static {
     fn opening(&mut self);
     /// The palette is open: asks for what it shows, the service's settings and the saved themes.
     fn opened(&mut self);
-    /// The groups whose entries are hidden until typed, for a `query` that isn't empty. Beside [`Host::commands`],
+    /// The groups whose entries have triggers, for a `query` that isn't empty. Beside [`Host::commands`],
     /// as there may be a thousand: only what's listed is made.
-    fn revealed(&self, _query: &str) -> Revealed {
-        Revealed::default()
+    fn triggered(&self, _query: &str) -> Triggered {
+        Triggered::default()
     }
     /// Runs a command, on torrent `on` if it's one's rather than the selection's; `to` is the folder Move
     /// to… was given in its second step.
@@ -442,9 +442,9 @@ pub trait Host: Sized + 'static {
     fn sort_by_column(&mut self, _id: &'static str) {}
 }
 
-/// What of the [`Host::revealed`] groups is listed: best match first.
+/// What of the [`Host::triggered`] groups is listed: best match first.
 #[derive(Default)]
-pub struct Revealed {
+pub struct Triggered {
     pub entries: Vec<Entry>,
     /// They match as typed, with no typo ([`matched`]).
     pub exact: bool,
@@ -452,27 +452,27 @@ pub struct Revealed {
     pub cut: Option<String>,
 }
 
-/// Past this many rows, no other group hidden until typed is listed: more of its name finds it sooner.
-const REVEALED_ROWS: usize = 50;
+/// Past this many rows, no other triggered group is listed: more of its name finds it sooner.
+const TRIGGERED_ROWS: usize = 50;
 
 /// The torrents' own groups: each torrent whose name a word of `query` is in, but the one selected alone,
 /// with the commands that match and can be done to it now. Whether Open and Reveal find anything is
 /// looked at once they're picked. The names are matched first, the commands once for each way the words
 /// are in a name, and entries made only for the groups listed.
-fn torrents_revealed(s: &Phantom, query: &str) -> Revealed {
+fn torrents_triggered(s: &Phantom, query: &str) -> Triggered {
     let alone = details_torrent(&s.table, &s.torrents).map(|t| t.id);
     // Rename… is the details pane's to offer, which only shows with one torrent selected (ADR 0013).
     let offers = |c: &OnTorrents| s.mounted.offers(*c) || (*c == OnTorrents::Rename && alone.is_none());
     let shown: Vec<OnTorrents> = OnTorrents::ALL.into_iter().filter(offers).collect();
-    let mut found: HashMap<UntilMet, Vec<(i64, bool, OnTorrents)>> = HashMap::new();
+    let mut found: HashMap<TriggerMatch, Vec<(i64, bool, OnTorrents)>> = HashMap::new();
     let mut ctx = Context { files: None, mounted: None, ..Context::main(s, Focus::List) };
     ctx.looked = Looked::default().assuming_there(s.torrents.iter().map(|t| t.id));
     let mut groups = Vec::new();
     for t in s.torrents.iter().filter(|t| Some(t.id) != alone) {
-        let Some(met) = until_met(query, &[t.display_name()]) else { continue };
-        let commands = found.entry(met).or_insert_with_key(|met| {
+        let Some(hit) = trigger_match(query, &[t.display_name()]) else { continue };
+        let commands = found.entry(hit).or_insert_with_key(|hit| {
             let ranked = shown.iter().filter_map(|c| {
-                let (rank, typo) = matched(query, &c.wording(1, true), c.spec().keywords, TORRENT_WORDS, Some(met))?;
+                let (rank, typo) = matched(query, &c.wording(1, true), c.spec().keywords, TORRENT_WORDS, Some(hit))?;
                 Some((rank, typo, *c))
             });
             let mut ranked: Vec<_> = ranked.collect();
@@ -491,20 +491,20 @@ fn torrents_revealed(s: &Phantom, query: &str) -> Revealed {
     groups.sort_by_key(|(_, can)| -can[0].0);
     let (mut entries, mut listed) = (Vec::new(), 0);
     for (t, can) in &groups {
-        if entries.len() >= REVEALED_ROWS {
+        if entries.len() >= TRIGGERED_ROWS {
             break;
         }
         listed += 1;
         let (name, can_delete) = (name_apart(s, t), t.actions.does(proto::Action::Delete));
         entries.extend(can.iter().map(|(.., c)| Entry {
             kind: Kind::On(*c, t.id),
-            hidden_until: vec![name.clone()],
+            triggers: vec![name.clone()],
             // Its key would act on the selection.
             hint: None,
             ..command_entry(Command::Torrents(*c), Group::Of(t.id), c.wording(1, can_delete))
         }));
     }
-    Revealed { entries, exact, cut: (listed < groups.len()).then(|| client::display::app::torrents_listed(listed, groups.len())) }
+    Triggered { entries, exact, cut: (listed < groups.len()).then(|| client::display::app::torrents_listed(listed, groups.len())) }
 }
 
 /// `command` as the palette lists it, worded `label`.
@@ -514,7 +514,7 @@ pub(crate) fn command_entry(command: Command, group: Group, label: String) -> En
         group,
         label,
         keywords: command.spec().keywords,
-        hidden_until: Vec::new(),
+        triggers: Vec::new(),
         hint: command.spec().hint(),
         icon: command.spec().icon,
         place: None,
@@ -577,7 +577,7 @@ fn setting_entry(label: String, kind: Kind, place: String, value: Option<String>
         group: Group::Settings,
         label,
         keywords,
-        hidden_until: Vec::new(),
+        triggers: Vec::new(),
         hint: None,
         icon: None,
         place: Some(place),
@@ -655,15 +655,7 @@ fn fixed() -> Vec<Fixed> {
         None,
     )];
     out.extend(Tab::ALL.into_iter().map(|tab| {
-        place(
-            Kind::Place(Place::Tab(tab)),
-            tab.label(),
-            Some("Settings"),
-            None,
-            tab_keywords(tab),
-            Scope::CLOSED.hidden_until_named(),
-            None,
-        )
+        place(Kind::Place(Place::Tab(tab)), tab.label(), Some("Settings"), None, tab_keywords(tab), Scope::CLOSED.triggered_by_name(), None)
     }));
     out.push(place(
         Kind::Place(Place::AppIcon),
@@ -701,7 +693,7 @@ fn fixed() -> Vec<Fixed> {
 /// Every entry the palette can list anywhere, whatever the context: the window's commands
 /// ([`Host::commands`], from `commands`), the places, a saved theme's editor for each, then the on and
 /// off settings from their table ([`SERVICE`]). Each says where it applies, and one that's
-/// [hidden until named](Scope::hidden_until_named) has its words.
+/// [triggered by its name](Scope::triggered_by_name) has its triggers.
 pub(crate) fn registry<H: Host>(s: &H) -> Vec<Entry> {
     let mut out = s.commands();
     out.extend(fixed().into_iter().map(|f| Entry {
@@ -720,7 +712,7 @@ pub(crate) fn registry<H: Host>(s: &H) -> Vec<Entry> {
         let value = s.service_settings().map(|settings| service_value(setting, settings));
         out.push(Entry {
             tab: Some(setting.tab),
-            scope: setting.scope.hidden_until_named(),
+            scope: setting.scope.triggered_by_name(),
             ..setting_entry(
                 setting.label().to_owned(),
                 Kind::Setting(SettingRef::Service(setting.key)),
@@ -733,14 +725,14 @@ pub(crate) fn registry<H: Host>(s: &H) -> Vec<Entry> {
     out.extend(s.saved_themes().into_iter().map(|saved| {
         let name = saved.name.as_str().to_owned();
         Entry {
-            scope: Scope::CLOSED.hidden_until_named(),
-            hidden_until: vec![name.clone()],
+            scope: Scope::CLOSED.triggered_by_name(),
+            triggers: vec![name.clone()],
             tab: Some(Tab::Appearance),
             ..setting_entry(client::display::app::edit_theme(&name), Kind::EditSaved(saved.name), "Appearance".to_owned(), None, &[])
         }
     }));
-    for e in out.iter_mut().filter(|e| e.scope.hidden_until_named && e.hidden_until.is_empty()) {
-        e.hidden_until = std::iter::once(e.label.as_str()).chain(e.keywords.iter().copied()).map(str::to_owned).collect();
+    for e in out.iter_mut().filter(|e| e.scope.triggered_by_name && e.triggers.is_empty()) {
+        e.triggers = std::iter::once(e.label.as_str()).chain(e.keywords.iter().copied()).map(str::to_owned).collect();
     }
     out
 }
@@ -799,7 +791,7 @@ fn choices<H: Host>(s: &H, sub: &Sub) -> Vec<Entry> {
         group: Group::Choices,
         label: label.to_owned(),
         keywords: &[],
-        hidden_until: Vec::new(),
+        triggers: Vec::new(),
         hint: hint.map(str::to_owned),
         icon: selected.then_some(Icon::Check),
         place: None,
@@ -852,13 +844,13 @@ pub fn choices_count<H: Host>(s: &H, sub: &Sub) -> usize {
 /// within a group, in the list's order among equals; while typing, the group with the best match
 /// first. With nothing typed: Recent, then the window's own groups (the selection's commands, or in
 /// Settings the sheet's, or the tab's settings), then every setting and place. A group with no match
-/// has no heading. Then the groups hidden until typed ([`Host::revealed`]), once something's typed. In a
+/// has no heading. Then the triggered groups ([`Host::triggered`]), once something's typed. In a
 /// setting's choices ([`Sub`]): its choices that match, best first.
 pub fn listed<H: Host>(s: &H) -> Vec<Entry> {
     listed_and_cut(s).0
 }
 
-/// [`listed`], and what's said under it where it isn't all ([`Revealed::cut`]).
+/// [`listed`], and what's said under it where it isn't all ([`Triggered::cut`]).
 pub fn listed_and_cut<H: Host>(s: &H) -> (Vec<Entry>, Option<String>) {
     let query = s.palette().query.text.trim();
     if let Some(sub) = &s.palette().sub {
@@ -869,16 +861,16 @@ pub fn listed_and_cut<H: Host>(s: &H) -> (Vec<Entry>, Option<String>) {
     }
     let all = entries(s);
     let matches = |e: &Entry| {
-        let met = (!e.hidden_until.is_empty()).then(|| {
-            let met = until_met(query, &e.hidden_until);
+        let hit = (!e.triggers.is_empty()).then(|| {
+            let hit = trigger_match(query, &e.triggers);
             // A torrent's and a saved theme's name is found by any part of it; an entry's own words
             // only from a word's start, else "ren" would list each page by "preferences".
             match e.kind {
-                Kind::EditSaved(_) => met,
-                _ => met.and_then(UntilMet::at_word_starts),
+                Kind::EditSaved(_) => hit,
+                _ => hit.and_then(TriggerMatch::at_word_starts),
             }
         });
-        if met == Some(None) { None } else { matched(query, &e.label, e.keywords, &e.section(), met.flatten().as_ref()) }
+        if hit == Some(None) { None } else { matched(query, &e.label, e.keywords, &e.section(), hit.flatten().as_ref()) }
     };
     if query.is_empty() {
         let recent: Vec<Entry> = s
@@ -899,14 +891,14 @@ pub fn listed_and_cut<H: Host>(s: &H) -> (Vec<Entry>, Option<String>) {
         scored.sort_by_key(|(sc, i, e)| (e.group, -sc, *i));
         return (scored.into_iter().map(|(_, _, e)| e).collect(), None);
     }
-    let mut revealed = s.revealed(query);
+    let mut triggered = s.triggered(query);
     let mut found: Vec<(i64, bool, usize, Entry)> =
         all.into_iter().enumerate().filter_map(|(i, e)| matches(&e).map(|(sc, typo)| (sc, typo, i, e))).collect();
     // A typo is only forgiven where nothing matches as typed: "stop" lists no entry one edit away.
-    if found.iter().any(|(_, typo, ..)| !typo) || revealed.exact {
+    if found.iter().any(|(_, typo, ..)| !typo) || triggered.exact {
         found.retain(|(_, typo, ..)| !typo);
-        if !revealed.exact {
-            revealed = Revealed::default();
+        if !triggered.exact {
+            triggered = Triggered::default();
         }
     }
     let mut scored: Vec<(i64, usize, Entry)> = found.into_iter().map(|(sc, _, i, e)| (sc, i, e)).collect();
@@ -916,7 +908,7 @@ pub fn listed_and_cut<H: Host>(s: &H) -> (Vec<Entry>, Option<String>) {
         [Group::Sheet, Group::Torrents, Group::Files, Group::App, Group::Here, Group::Settings].into_iter().map(|g| (g, best(g))).collect();
     let rank = |g: Group| -ranks.iter().find(|(x, _)| *x == g).map_or(0, |(_, b)| *b);
     scored.sort_by_key(|(sc, i, e)| (rank(e.group), e.group, -sc, *i));
-    (scored.into_iter().map(|(_, _, e)| e).chain(revealed.entries).collect(), revealed.cut)
+    (scored.into_iter().map(|(_, _, e)| e).chain(triggered.entries).collect(), triggered.cut)
 }
 
 /// [`matched`]'s rank alone, for the tests.
@@ -925,30 +917,29 @@ pub fn matching(query: &str, name: &str, keywords: &[&str], section: &str) -> Op
     matched(query, name, keywords, section, None).map(|(rank, _)| rank)
 }
 
-/// How each word of a query is in the words an entry is hidden until, wherever it is there: the whole of
-/// one, the start of one, or inside one (the second to the fourth of [`matched`]'s tiers).
+/// How each word of a query is in an entry's trigger words, wherever it is there: the whole of one, the start of one, or inside one (the second to the fourth of [`matched`]'s tiers).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct UntilMet(Vec<Option<usize>>);
+pub struct TriggerMatch(Vec<Option<usize>>);
 
-impl UntilMet {
+impl TriggerMatch {
     /// Without the words that are only inside one; none if that leaves nothing.
-    pub fn at_word_starts(mut self) -> Option<UntilMet> {
+    pub fn at_word_starts(mut self) -> Option<TriggerMatch> {
         self.0.iter_mut().for_each(|tier| *tier = tier.filter(|&tier| tier < 3));
         self.0.iter().any(Option::is_some).then_some(self)
     }
 }
 
-/// How `query`'s words are in `hidden_until`, each by the word there it's best in; none where none is in
-/// any, and so for an empty query: an entry hidden until those isn't listed. No typos: a word is in one
-/// as typed.
-pub fn until_met<T: AsRef<str>>(query: &str, hidden_until: &[T]) -> Option<UntilMet> {
-    let until: Vec<String> = hidden_until.iter().map(|w| w.as_ref().to_lowercase()).collect();
+/// How `query`'s words are in `triggers`, each by the trigger it's best in; none where none is in any,
+/// and so for an empty query: an entry with those triggers isn't listed. No typos: a word is in one as
+/// typed.
+pub fn trigger_match<T: AsRef<str>>(query: &str, triggers: &[T]) -> Option<TriggerMatch> {
+    let triggers: Vec<String> = triggers.iter().map(|w| w.as_ref().to_lowercase()).collect();
     let word_ends = |c: Option<char>| c.is_none_or(|c| !c.is_alphanumeric());
     let tier = |word: &str| {
         let word = word.to_lowercase();
-        let at = until.iter().flat_map(|u| {
-            u.match_indices(&word).map(|(at, _)| {
-                let (before, after) = (&u[..at], &u[at + word.len()..]);
+        let at = triggers.iter().flat_map(|t| {
+            t.match_indices(&word).map(|(at, _)| {
+                let (before, after) = (&t[..at], &t[at + word.len()..]);
                 match (word_ends(before.chars().next_back()), word_ends(after.chars().next())) {
                     (true, true) => 1,
                     (true, false) => 2,
@@ -959,7 +950,7 @@ pub fn until_met<T: AsRef<str>>(query: &str, hidden_until: &[T]) -> Option<Until
         at.min()
     };
     let words: Vec<Option<usize>> = query.split_whitespace().map(tier).collect();
-    words.iter().any(Option::is_some).then_some(UntilMet(words))
+    words.iter().any(Option::is_some).then_some(TriggerMatch(words))
 }
 
 /// How `query` matches an entry, if it does: the one function for commands and settings.
@@ -975,16 +966,16 @@ pub fn until_met<T: AsRef<str>>(query: &str, hidden_until: &[T]) -> Option<Until
 ///    a word): "start" in Stop seeding at ratio;
 /// 5. a typo ([`typo`]) of the start or the whole of a name word, keyword or section word.
 ///
-/// An entry hidden until typed (`until`: how the words are in its own, [`until_met`]) has those to match too, in tiers
+/// An entry with triggers (`trigger`: how the words are in them, [`trigger_match`]) has those to match too, in tiers
 /// 2, 3 and 4 by the whole of a word, its start, and anywhere inside one; a word of the query has to.
-/// Where only those matched, entries hidden until the same words rank alike, and so keep their order.
+/// Where only the triggers matched, entries of the same triggers rank alike, and so keep their order.
 ///
 /// The rank, higher first: how many query words were of tier 1, then 2, 3, 4; then how many begin
 /// the name (its first word starts with them); then how many were whole words; then the name's
 /// letters score ([`score`]), then the shorter name. A typo adds
 /// nothing: it never outranks a real match. `Some((0, false))` for no words. The bool says whether
 /// a word took a [`typo`].
-pub fn matched(query: &str, name: &str, keywords: &[&str], section: &str, until: Option<&UntilMet>) -> Option<(i64, bool)> {
+pub fn matched(query: &str, name: &str, keywords: &[&str], section: &str, trigger: Option<&TriggerMatch>) -> Option<(i64, bool)> {
     #[cfg(test)]
     MATCHED.set(MATCHED.get() + 1);
     let words = |text: &str| -> Vec<String> {
@@ -994,7 +985,7 @@ pub fn matched(query: &str, name: &str, keywords: &[&str], section: &str, until:
     let others: Vec<String> = keywords.iter().flat_map(|k| words(k)).chain(section_words).collect();
     let (mut tiers, mut begins, mut whole, mut letters, mut typos) = ([0i64; 4], 0i64, 0i64, 0i64, false);
     let mut by_name = 0;
-    let (count, mut by_until) = (query.split_whitespace().count(), 0);
+    let (count, mut by_trigger) = (query.split_whitespace().count(), 0);
     for (at, word) in query.split_whitespace().enumerate() {
         let word = word.to_lowercase();
         let in_name = name_score(&word, name);
@@ -1009,10 +1000,10 @@ pub fn matched(query: &str, name: &str, keywords: &[&str], section: &str, until:
         } else {
             None
         };
-        let in_until = until.and_then(|UntilMet(words)| words[at]).filter(|t| tier.is_none_or(|tier| *t < tier));
-        match in_until.or(tier) {
-            Some(t) if in_until.is_some() => {
-                (tiers[t], by_until) = (tiers[t] + 1, by_until + 1);
+        let in_trigger = trigger.and_then(|TriggerMatch(words)| words[at]).filter(|t| tier.is_none_or(|tier| *t < tier));
+        match in_trigger.or(tier) {
+            Some(t) if in_trigger.is_some() => {
+                (tiers[t], by_trigger) = (tiers[t] + 1, by_trigger + 1);
                 whole += (t == 1) as i64;
             }
             Some(t) => {
@@ -1034,7 +1025,7 @@ pub fn matched(query: &str, name: &str, keywords: &[&str], section: &str, until:
         letters = name_score(query, name).map_or(letters, |sc| 200 + sc as i64);
     }
     // Under the same letters, the shorter name first.
-    let shorter = if count > 0 && by_until == count { 0 } else { 99 - name.chars().count().min(99) as i64 };
+    let shorter = if count > 0 && by_trigger == count { 0 } else { 99 - name.chars().count().min(99) as i64 };
     // Two digits for each count and three each for the letters and the length, so that no term
     // reaches the one before it.
     let counts = tiers.into_iter().chain([begins, whole]).fold(0, |all, n| all * 100 + n.min(99));
@@ -1395,7 +1386,7 @@ fn pick_entry<H: Host>(s: &mut H, entry: Entry, pick: Pick, tx: &mut Tx) {
         // Move to… is a second step, whose rows are the folders.
         Kind::Action(Command::Torrents(OnTorrents::MoveTo)) => enter(s, SettingRef::MoveTo(None), "Move to".to_owned(), tx),
         Kind::On(OnTorrents::MoveTo, id) => {
-            let title = client::display::moving::move_picker(&entry.hidden_until.into_iter().next().unwrap_or_default());
+            let title = client::display::moving::move_picker(&entry.triggers.into_iter().next().unwrap_or_default());
             enter(s, SettingRef::MoveTo(Some(id)), title, tx)
         }
         Kind::Folder(to) => {
@@ -1598,8 +1589,8 @@ impl Host for Phantom {
         }));
     }
 
-    fn revealed(&self, query: &str) -> Revealed {
-        torrents_revealed(self, query)
+    fn triggered(&self, query: &str) -> Triggered {
+        torrents_triggered(self, query)
     }
 
     fn run_command(&mut self, command: Command, on: Option<TorrentId>, to: Option<proto::AbsolutePath>, tx: &mut Tx) {
@@ -1819,14 +1810,14 @@ mod tests {
         assert!(matched("pasue", "Pause", &[], "", None).unwrap().0 < matched("pa", "Pause", &[], "", None).unwrap().0);
     }
 
-    /// An entry hidden until typed: some word has to be in it, whatever else the words match, each still matching
-    /// something; so nothing typed, or nothing of its words, leaves the entry out. A word is in it whole, then by
+    /// An entry with triggers: some word has to be in it, whatever else the words match, each still matching
+    /// something; so nothing typed, or nothing of its triggers, leaves the entry out. A word is in it whole, then by
     /// its start, then inside a word, and never by scattered letters or a typo.
     #[test]
-    fn an_entry_is_hidden_until_one_of_its_words_is_typed() {
+    fn an_entry_with_triggers_is_found_only_by_a_word_in_one() {
         let boil = |query: &str, word: &str| {
-            let met = until_met(query, &[word])?;
-            matched(query, "Boil water", &["heat"], "kitchen", Some(&met))
+            let hit = trigger_match(query, &[word])?;
+            matched(query, "Boil water", &["heat"], "kitchen", Some(&hit))
         };
         for left_out in ["", " ", "boil", "heat", "kitchen boil", "boil rd", "boil kettel", "red zzz"] {
             assert_eq!(boil(left_out, "Red kettle"), None, "{left_out:?}");
@@ -1837,10 +1828,13 @@ mod tests {
         assert!(boil("biol kettle", "Red kettle").is_some_and(|(_, typo)| typo), "the name's own typo is one still");
         assert!(boil("boil red", "Red") > boil("boil red", "Redder") && boil("boil red", "Redder") > boil("boil red", "Bored"));
         assert_eq!(boil("boil red", "Red"), boil("boil red", "The red one"), "the word's length says nothing");
-        let (short, long) = (until_met("red", &["Red"]), until_met("red", &["Red"]));
+        let (short, long) = (trigger_match("red", &["Red"]), trigger_match("red", &["Red"]));
         assert_eq!(matched("red", "Boil", &[], "", short.as_ref()), matched("red", "Boil the water", &[], "", long.as_ref()));
-        assert_eq!(until_met("été", &["L'ÉTÉ"]), until_met("ete", &["l'ete"]), "any case, any letters");
-        assert!(until_met("off", &["Priority: Off", "skip"]) == until_met("skip", &["Priority: Off", "skip"]), "by the word it's best in");
+        assert_eq!(trigger_match("été", &["L'ÉTÉ"]), trigger_match("ete", &["l'ete"]), "any case, any letters");
+        assert!(
+            trigger_match("off", &["Priority: Off", "skip"]) == trigger_match("skip", &["Priority: Off", "skip"]),
+            "by the trigger it's best in"
+        );
     }
 
     /// Within a name match: letters on word starts, then runs, then the shorter name; a name over a
