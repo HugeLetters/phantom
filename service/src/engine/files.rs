@@ -214,9 +214,12 @@ impl Gate {
 
     /// Returns once the gate is open, or `over`.
     pub fn wait_unless(&self, over: &dyn Fn() -> bool) {
-        while self.is_held() && !over() {
-            std::thread::sleep(std::time::Duration::from_millis(2));
+        let mut held = self.held.lock().unwrap();
+        self.waiting.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        while *held && !over() {
+            held = self.opened.wait_timeout(held, std::time::Duration::from_millis(2)).unwrap().0;
         }
+        self.waiting.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
     }
 
     /// How many wait there now.
