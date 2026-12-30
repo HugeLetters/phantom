@@ -1415,7 +1415,7 @@ fn a_theme_undo_names_no_theme_in_the_bar() {
 }
 
 /// Rule 9: the connection's words are red while its dot is, as an error notice's line is; muted while
-/// it's only working.
+/// it's only working. "Phantom was updated" is a warning: the warning's dot, its words in the normal color.
 #[test]
 fn the_connections_words_are_red_when_its_dot_is() {
     use crate::service::Connection;
@@ -1423,6 +1423,7 @@ fn the_connections_words_are_red_when_its_dot_is() {
     let mut rt = app(MemoryService::new());
     settle(&mut rt);
     let words = |rt: &Runtime<Phantom>| drawn_color(rt, "connection").expect("the words");
+    let connected = rt.state.connection.clone();
     let muted = {
         rt.update(|s, _| s.connection = Connection::Connecting);
         settle(&mut rt);
@@ -1431,7 +1432,6 @@ fn the_connections_words_are_red_when_its_dot_is() {
     for (state, said) in [
         (Connection::Lost { why: Lost::DidNotStart, retry_at: std::time::Instant::now() }, "Disconnected"),
         (Connection::Stuck { refused: None }, "An older Phantom service won't stop"),
-        (Connection::Outdated, "Phantom was updated"),
     ] {
         rt.update(|s, _| s.connection = state);
         settle(&mut rt);
@@ -1439,6 +1439,33 @@ fn the_connections_words_are_red_when_its_dot_is() {
         assert_eq!(words(&rt), color(2), "{said} in the error color");
         assert_ne!(words(&rt), muted);
     }
+    // The dot's pixels, to compare with "Peers can't connect"'s.
+    let dot = |rt: &mut Runtime<Phantom>| {
+        let [x, y, w, h] = rt.elements().into_iter().find(|e| !e.exiting && e.key.as_deref() == Some("status-dot")).expect("the dot").rect;
+        let image = rt.capture_subtree_pixels("kit-root").expect("the window draws on the CPU");
+        let width = image.size().0 as usize;
+        let px = |v: f32| (v * 2.0).round() as usize;
+        (px(y)..px(y + h))
+            .flat_map(|row| image.rgba()[(row * width + px(x)) * 4..(row * width + px(x + w)) * 4].to_vec())
+            .collect::<Vec<u8>>()
+    };
+    let red = dot(&mut rt);
+    rt.update(|s, _| {
+        s.connection = connected;
+        s.unreachable = Some(proto::HardToReach::NoRouter);
+    });
+    settle(&mut rt);
+    assert_eq!(drawn_text(&rt, "reach").as_deref(), Some("Peers can't connect"));
+    let warning = dot(&mut rt);
+    assert_ne!(warning, red);
+    rt.update(|s, _| {
+        s.unreachable = None;
+        s.connection = Connection::Outdated;
+    });
+    settle(&mut rt);
+    assert_eq!(drawn_text(&rt, "connection").as_deref(), Some("Phantom was updated"));
+    assert_eq!(words(&rt), normal(), "Phantom was updated in the normal color");
+    assert_eq!(dot(&mut rt), warning, "its dot is the warning's");
 }
 
 /// The notices popover is modal for the list's keys (#789): while it's open a torrent's shortcut
