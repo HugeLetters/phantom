@@ -1165,8 +1165,11 @@ impl Actor {
         // only for the one under way, and those waiting go on once the engine is back (ADR 0008).
         #[cfg(test)]
         self.hooks.stopping.store(true, std::sync::atomic::Ordering::SeqCst);
+        // Its worker's other tasks and tokio's timers, which a test waits by, go on elsewhere meanwhile (#1778).
         #[cfg(test)]
-        self.hooks.stop_gate.wait();
+        if self.hooks.stop_gate.is_held() {
+            tokio::task::block_in_place(|| self.hooks.stop_gate.wait());
+        }
         // They hold librqbit's torrents, which save the pieces they have as they go.
         self.end_streams().await;
         match ending {
