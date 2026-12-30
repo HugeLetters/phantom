@@ -162,9 +162,9 @@ pub(super) struct Question {
 }
 
 /// The question a button is asking, if it is. A button whose key has come to stand for another thing (the next theme in the
-/// list) asks another question, so it isn't asking this one.
+/// list) asks another question, so it isn't asking this one. With it, when the button was last pressed, on the window's clock.
 #[derive(Default)]
-pub(super) struct Asked(Option<String>);
+pub(super) struct Asked(Option<String>, f64);
 
 impl Question {
     pub(super) fn asking(&self) -> bool {
@@ -183,9 +183,12 @@ impl Question {
         if tx.key_repeat() {
             return false;
         }
+        let last = std::mem::replace(&mut self.asked.borrow_mut().1, tx.clock());
         if self.asking() {
-            // The second click of a double-click belongs to the first.
-            return tx.press_clicks() < 2 && self.put_back();
+            // The second click of a double-click belongs to the first. Rune counts the clicks of one element: on a reach that
+            // came with the hover ([`Wiring::reach`]) the second is a first one, close on the button's last press.
+            let again = tx.press_clicks() > 1 || (tx.press_clicks() == 1 && tx.clock() - last < tx.double_click_interval());
+            return !again && self.put_back();
         }
         self.asked.borrow_mut().0 = Some(self.words.clone());
         tx.announce(self.words.clone(), rune::LiveRegion::Polite);

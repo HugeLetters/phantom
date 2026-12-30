@@ -6,7 +6,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use rune::{Color, El, Env, Key, KeyEvent, Mods, Runtime, Tx, el};
+use rune::{Color, El, Env, Key, KeyEvent, Mods, PhysicalInput, PhysicalKeyCode, Runtime, Tx, el};
 
 use super::{Desk, FRAME, app, settle, torrent};
 use crate::model::settings::{Switch, Tab};
@@ -31,6 +31,8 @@ enum Place {
     NoHover,
     /// On the slab, reaching a copy of it that swells to [`SWELL`] while it's hovered.
     Reach,
+    /// As `Reach`, the copy there only while it's hovered.
+    ReachOnHover,
     /// On the slab, without the key or the press: the style keys the slab and its decoration
     /// together and puts the press on both.
     Own,
@@ -74,6 +76,8 @@ struct Window {
     off_once_pressed: bool,
     /// The button is in a label, words at its left.
     labelled: bool,
+    /// The button asks before it acts.
+    asks: bool,
 }
 
 fn slot(place: Place) -> crate::ui::blocks::Button {
@@ -96,10 +100,11 @@ fn slot(place: Place) -> crate::ui::blocks::Button {
                 let _ = (wiring.on_press::<Window>(), wiring.on_press::<Window>());
                 slab
             }
-            Place::Reach => {
+            Place::Reach | Place::ReachOnHover => {
                 let swell = if b.flags.hovered { SWELL } else { 1.0 };
-                let copy = wiring.reach(el().size(SLAB.0, SLAB.1).scale(swell).instant_changes());
-                let part = wiring.attach(slab.child(copy.absolute(0.0, 0.0)));
+                let copy = matches!(place, Place::Reach) || b.flags.hovered;
+                let copy = copy.then(|| wiring.reach(el().size(SLAB.0, SLAB.1).scale(swell).instant_changes()).absolute(0.0, 0.0));
+                let part = wiring.attach(slab.children(copy));
                 el().size(DECOR + SLAB.0, SLAB.1).child(part.absolute(DECOR, 0.0))
             }
             Place::Inner | Place::NoHover | Place::Own => {
@@ -201,6 +206,7 @@ fn view(s: &Window, _: &mut rune::Cx<Window>) -> El {
         let button = ui.button("b", "Go").on_press(|s: &mut Window| s.presses += 1);
         let button = button.disabled(s.disabled || (s.off_once_pressed && s.presses > 0));
         let button = if s.default { button.default_button() } else { button };
+        let button = if s.asks { button.asks_first("Sure?", "Press again") } else { button };
         let button = if s.labelled {
             let words = el().w(DECOR).child(rune::text("Words"));
             button.build_in_label(|button| rune::row().center_y().child(words).child(button))
@@ -237,6 +243,7 @@ fn window(place: Place) -> Runtime<Window> {
         default: false,
         off_once_pressed: false,
         labelled: false,
+        asks: false,
     };
     let mut rt = Runtime::new(state, view, (400.0, 200.0), Env { system_dark: true, scale: 1.0 });
     rt.poll = Some(poll);
@@ -401,6 +408,52 @@ fn what_reaches_past_the_part_takes_the_pointer_while_its_there() {
     assert_eq!(rt.state.presses, 1, "a press there is the button's");
     let focused = rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.test_id);
     assert_eq!(focused.as_deref(), Some(WIRED), "and leaves the focus on it, as a press on the slab does");
+}
+
+/// The reach comes with the first click's hover, so the second click lands on another element than the first did.
+#[test]
+fn a_double_click_on_a_reach_that_came_with_the_hover_only_asks() {
+    for (x, y) in [SLAB_AT, PAST] {
+        let mut rt = window(Place::ReachOnHover);
+        rt.update(|s, _| s.asks = true);
+        rt.frame(FRAME);
+        let click = |rt: &mut Runtime<Window>, x: f32| {
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(FRAME);
+            rt.frame(FRAME);
+        };
+        let asking = |rt: &Runtime<Window>| rt.elements().iter().any(|e| e.label.as_deref() == Some("Press again"));
+        // The first on the slab, by its end; the rest where the copy is, on the slab or past it.
+        click(&mut rt, x.min(AT.0 + SLAB.0 - 1.0));
+        for clicks in 1..=3 {
+            assert!(rt.state.presses == 0 && asking(&rt), "at {x}: {clicks} clicks only ask");
+            click(&mut rt, x);
+        }
+        assert!(rt.state.presses == 0 && asking(&rt), "at {x}: nor does the fourth act");
+        super::wait(&mut rt, 0.6);
+        click(&mut rt, x);
+        assert_eq!(rt.state.presses, 1, "at {x}: a click of its own acts");
+
+        // By key: held on it asks alone, and another press acts, however soon.
+        rt.key(space());
+        for _ in 0..5 {
+            rt.physical_input(PhysicalInput::Key {
+                key: PhysicalKeyCode::Space,
+                mods: Mods::default(),
+                pressed: true,
+                repeat: true,
+                text: Some(" ".into()),
+                consumed_mods: Mods::default(),
+            });
+            rt.frame(FRAME);
+        }
+        assert!(rt.state.presses == 1 && asking(&rt), "at {x}: Space held");
+        rt.key_up(space());
+        rt.key(space());
+        rt.frame(FRAME);
+        assert_eq!(rt.state.presses, 2, "at {x}: Space again");
+    }
 }
 
 fn space() -> KeyEvent {
