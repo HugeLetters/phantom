@@ -23,6 +23,8 @@ const IN_ROW: f32 = 2.0;
 /// The room the refused mark takes at its end: its middle is that far in.
 const MARK: f32 = 18.0;
 const SIGN: f32 = 14.0;
+/// How tall a cover of the text's end is, over a line of it.
+const COVER: f32 = 20.0;
 /// The room to type in that the editor keeps after what stands before the text.
 const TYPING: f32 = 96.0;
 
@@ -33,6 +35,7 @@ pub fn field(ui: &Ui, d: &FieldData, editor: Editor, wiring: &FieldWiring, pal: 
     let f = d.flags;
     let h = d.height.unwrap_or(HEIGHT);
     let body = if f.disabled { Body::pill(&inks).off(c) } else { Body::pill(&inks) };
+    let ground = body.fill;
     let motion = Motion::of(ui, d.key, Doing { focused: f.focused && !f.disabled, ..Default::default() });
     let behind = drawn(ui, &motion, move |m, size| body.draw(m.at, size));
     // A name in a row starts the cell's padding in from where the cell cuts, and the outline has to be inside that.
@@ -53,7 +56,10 @@ pub fn field(ui: &Ui, d: &FieldData, editor: Editor, wiring: &FieldWiring, pal: 
         let (before, long) = typed(ui, d, wiring.value(), in_row);
         let wave = canvas_with(move |[w, h], _| wave([w, h], before, long, wrong)).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
         let sign = icon(ui.icon(Icon::Error), SIGN).color(wrong).pin(None, Some((h - SIGN) / 2.0), Some(MARK - SIGN / 2.0), None);
-        field = field.child(wave.inert().a11y_hidden()).child(sign.inert().a11y_hidden());
+        // The text ends where the wave does, clear of the sign: covered, as nothing in the field may move.
+        let cover = el().pin(None, Some((h - COVER) / 2.0), Some(TEXT), None).size(2.0 * MARK - TEXT, COVER).fill(ground);
+        let cover = cover.inert().a11y_hidden();
+        field = field.child(cover).child(wave.inert().a11y_hidden()).child(sign.inert().a11y_hidden());
     }
     field
 }

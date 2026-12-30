@@ -298,6 +298,14 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
     }),
     ("reload-new-folder", |s| in_reload_too(s, "place-new-folder")),
     ("reload-add-note", |s| in_reload_too(s, "add-note")),
+    // The same of a text longer than its field, which ends before the sign.
+    ("reload-add-long", |s| {
+        s.service = Box::new(demo_service());
+        s.magnet =
+            rune::TextEdit::new("https://example.org/releases/2026/the-long-way-home/complete-series/remastered/extended-cut/download");
+        s.add_note = Some(model::AddNote::about(&s.magnet, display::torrents::link_problem(client::LinkProblem::NotALink)));
+        in_reload(&s.looks);
+    }),
     // What a window says in its biggest words, and a file's name typed over in the pane's list.
     ("reload-empty", |s| in_reload(&s.looks)),
     ("reload-connecting", |s| in_reload_too(s, "connecting")),
