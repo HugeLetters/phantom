@@ -1177,7 +1177,6 @@ impl ReferenceStateMachine for Sheet {
                 2 => Just(Step::Cancel),
                 3 => any::<bool>().prop_map(|escape| Step::Close { escape }),
                 2 => Just(Step::CmdW),
-                1 => prop_oneof![Just(Step::PaletteTab(Tab::Network)), Just(Step::PaletteAppIcon)],
                 1 => Just(Step::Blur),
                 1 => prop_oneof![Just(Which::Main), Just(Which::Settings)].prop_map(Step::Front),
                 1 => any::<bool>().prop_map(Step::Appearance),
@@ -1267,7 +1266,8 @@ impl ReferenceStateMachine for Sheet {
             // The notice is in the main window's status bar.
             Step::OpenReset(_) => m.main && !m.open,
             Step::Close { .. } | Step::Tab(_) | Step::Blur => m.open,
-            Step::PaletteTab(_) | Step::PaletteAppIcon => m.open && m.main,
+            // Under a sheet the main window's palette lists no page, nor App icon….
+            Step::PaletteTab(_) | Step::PaletteAppIcon => m.open && m.main && m.sheet.is_none() && !m.icons_open,
             Step::TypePort(_) | Step::SendPort | Step::Toggle { switch: Switch::Upnp, .. } => on(Tab::Network),
             Step::TypeLimit(..) | Step::SendLimit(_) => on(Tab::Network),
             Step::TypeSeeding(..) | Step::SendSeeding(_) => on(Tab::General),
@@ -1832,19 +1832,15 @@ fn act(mut m: Model, step: &Step) -> Model {
         }
         Step::CmdW => (m.main, m.front) = (false, if m.open { Some(Which::Settings) } else { None }),
         Step::Tab(tab) => m.tab = *tab,
-        // Going elsewhere in Settings: a theme's sheet is cancelled (only Done keeps), the
-        // App icon's closes keeping its picks; Settings comes to the front.
+        // Going elsewhere in Settings, which comes to the front.
         // Another tab takes the focus from Save as…'s name, as a click on a tab does: its field
         // goes off screen, and Escape then closes Settings rather than cancelling Save as….
         Step::PaletteTab(tab) => {
-            m.close_editor(false);
-            m.close_icons();
             m.name_focused &= *tab == m.tab;
             (m.tab, m.front) = (*tab, Some(Which::Settings));
         }
         // The App icon's sheet takes the focus, and gives it back to Save as…'s name as it closes.
         Step::PaletteAppIcon => {
-            m.close_editor(false);
             (m.tab, m.front) = (Tab::Appearance, Some(Which::Settings));
             m.open_icons();
         }
@@ -3835,7 +3831,7 @@ fn a_tab_from_the_palette_takes_the_focus_from_save_as_name() {
 /// sheet takes the focus and the note goes. However it closes, the field has the focus again, and its note shows.
 #[test]
 fn the_names_refusal_is_back_with_the_focus_as_the_app_icons_sheet_closes() {
-    for close in [Step::IconsDone, Step::Close { escape: true }, Step::CmdW, Step::PaletteTab(Tab::Appearance)] {
+    for close in [Step::IconsDone, Step::Close { escape: true }, Step::CmdW] {
         replay(on_appearance(Theme::fresh()), &[Step::SaveAs, Step::SaveName { by_return: false }, Step::PaletteAppIcon, close]);
     }
 }

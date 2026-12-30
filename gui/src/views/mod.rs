@@ -112,6 +112,9 @@ pub struct Screen {
     /// short to give it its least with the list's rows ([`layout::pane`]); it collapses again once
     /// the room is there.
     pub pane_opened: std::cell::Cell<bool>,
+    /// The details pane showed a tab's body in the last frame: it was there, and not collapsed to
+    /// its header.
+    pub pane_tabbed: std::cell::Cell<bool>,
     /// What the window's blocks keep between frames ([`crate::ui::Ui::local`]).
     pub locals: crate::ui::Locals,
 }
@@ -146,6 +149,7 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
     // With the service away the app doesn't know what it holds: the state, not an empty list.
     let connected = unavailable::connected(s);
     let mut piece = None;
+    s.screen.pane_tabbed.set(false);
     if let Some(torrent) = shown_torrent(&s.table, &s.torrents, &s.pane).filter(|_| connected) {
         let files = torrent.content.map(|_| s.pane.details.as_ref().filter(|d| d.id == torrent.id).map_or(1, |d| d.files.len()));
         let header = details::header_room(ui);
@@ -160,6 +164,7 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
         let limits = [layout::pane_least(header), layout::pane_most(room, sp.divider).max(layout::pane_least(header))];
         let [least, most] = limits.map(|to| pane_at(Some(to), true).height);
         let further = [pane.height < most - 0.01, pane.height > least + 0.01];
+        s.screen.pane_tabbed.set(pane.header != layout::Header::Collapsed);
         let shape = PaneShape { header: pane.header, width };
         // Keyed by the torrent: another one's pane takes this marker away, and the focus that was
         // in the pane (its files, its Rename field, Copy on Info) goes to the list's selected row

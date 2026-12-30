@@ -311,10 +311,10 @@ _Avoid_: error note, red bubble, alert
 **Command palette**:
 A panel over the window (⌘P) listing **entries**: the commands available for the selection, each
 with its icon and key (those for the selected torrents, then for the files selected in the details
-pane, then the app's own: Add file…, Sort by…, Undo named after what it takes back), and **places** of
-Settings: Settings…, each tab, the App icon, Look Presets, the Look's editor and each of its sections
-(Look, Colors, Every color), and the two on/off settings (Keep awake, UPnP), which flip at once. No row
-for a single setting of the Look or a typed value: Settings is one jump away. A choice among several
+pane, then the app's own: Add file…, Undo named after what it takes back, Sort by…, Torrent list columns… and the
+zoom), and **places** of Settings: Settings…, each tab, the App icon, Themes, the editor of the current
+theme and of each saved one, and the two on/off settings (Keep awake, UPnP), which flip at once. No row
+for a control inside an editor or a typed value: Settings is one jump away. A choice among several
 (Move to… a folder, Sort by… a column) is one row that opens a **second step**, its choices in place of the list;
 Escape, or Backspace with nothing typed, goes back. A folder is never a row of the first step, and no
 command is ranked by hand: the order is the natural one and recency. Each group is under a muted heading naming what it acts on (the torrent's or
@@ -331,15 +331,14 @@ Settings**; ⌘Return shows any setting in Settings, with its control focused; �
 closing the palette. A command that asks for more starts its usual flow (Rename… the header's name
 field, Move to… the folder picker). With nothing typed, **Recent**, the last 3 settings or places
 picked (kept in memory only), comes first.
-An entry may have a **required tag**: it's listed only once a word typed is in the tag, so never with
-nothing typed. Each torrent but the one selected alone is a group of its own that way, its name the tag of
-the commands that can be done to it now: "pause deb" lists Pause under Debian, "deb" all of its commands.
-These groups come last, best match first, and a command there leaves the list's selection alone (but
-Rename…, whose field is in the details pane). Two torrents of one name also say their folder.
-⌘P also opens it in the Settings window, as the same palette: it lists the entries that apply there
-(the tab shown, under its name; the Theme sheet's own commands while it's open; no torrent commands),
-and a jump focuses the control in place. Every entry says once where it applies; no window has a
-list of its own.
+Some entries have **trigger words**: such an entry is listed once one of them is typed, so never with
+nothing typed (Recent apart); one with none is always listed. Those with them are what's one of a set
+(a tab of the details, a page, a priority, a saved theme, another torrent), an on or off setting, and a
+button of the page or sheet in front; the rest act on what's selected or current or on the app. The
+triggers are the entry's name and keywords, matched from a word's start, and any one of them is enough
+("off" lists Priority: Off), none forgiving a typo. Each torrent but the one selected alone is a group of
+its own that way, its name the trigger, matched anywhere in it: "pause deb" lists Pause under Debian,
+"deb" all of its commands.
 _Avoid_: launcher, quick open, command bar
 
 **Copy ▸**:

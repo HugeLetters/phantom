@@ -225,7 +225,7 @@ fn a_menu_opened_over_the_dialog_hides_it_and_the_dialog_comes_back_with_its_ans
     assert_eq!(asked(&rt), Some((1, 1)), "B asked, A answered");
 
     // The columns menu: drawn everywhere (the main menu is the band's, off the Mac only).
-    rt.update(|s, _| crate::overlay::open_menu(s, crate::menu::Open::Columns { at: (400.0, 60.0) }));
+    rt.update(|s, _| crate::overlay::open_menu(s, crate::menu::Open::Columns { at: Some((400.0, 60.0)) }));
     settle(&mut rt);
     assert!(rt.state.menu.is_open() && rt.find("clash-dialog").is_none(), "the menu up, the dialog hidden");
     rt.key(rune::KeyEvent { key: Key::Escape, mods: rune::Mods::default() });
@@ -271,7 +271,7 @@ fn a_dialog_whose_answer_comes_while_the_palette_is_open_closes_the_palette_and_
 /// The same with a menu open: the answer closes it and the dialog asks (#788).
 #[test]
 fn a_dialog_whose_answer_comes_while_a_menu_is_open_closes_the_menu_and_shows_its_dialog() {
-    let rt = answer_comes_over(|s, _| crate::overlay::open_menu(s, crate::menu::Open::Columns { at: (400.0, 60.0) }));
+    let rt = answer_comes_over(|s, _| crate::overlay::open_menu(s, crate::menu::Open::Columns { at: Some((400.0, 60.0)) }));
     assert!(!rt.state.menu.is_open(), "the answer closes the menu");
     assert!(rt.find("clash-dialog").is_some(), "and its dialog asks");
     assert_eq!(asked(&rt), Some((0, 0)));

@@ -351,13 +351,14 @@ Off macOS the app says what that platform says (`shortcuts.rs`, `client::display
 
 ## Sheets and windows
 
-- **One sheet over Settings at a time**; opening one ends the open one (`open_over`, #567). From
-  the keyboard another sheet opens over one only through the palette's Edit… and App icon….
+- **One sheet over Settings at a time**; opening one ends the open one (`open_over`, #567). Nothing in
+  the palette, from either window, replaces an open sheet (#1685): what would isn't listed while one's
+  open. Enforced: `nothing_picked_replaces_a_sheet` in `gui/src/tests/palette_places.rs`.
 - **The theme sheet** (a theme's editor) and **Customize** (the App icon's):
   **only Done keeps** their changes (the editor's as one undo step). Every other way they end
   discards, as Cancel does, leaving no step for ⌘Z: Cancel, Esc, ⌘W, closing Settings, ⌘Q
-  (`gui.json` keeps the theme from before; the next launch shows it) and going elsewhere (a tab or
-  place from the palette, another sheet opening). Restore Defaults is a footer button
+  (`gui.json` keeps the theme from before; the next launch shows it) and going elsewhere (another sheet
+  opening). Restore Defaults is a footer button
   (`tests/settings/restore.rs`).
   A sheet ends in full at once, and nothing of it happens later (`changes/session.rs`): a sheet
   that opens in its place starts from the theme put back, and what's done in it is kept; a ⌘Z
@@ -433,10 +434,14 @@ Off macOS the app says what that platform says (`shortcuts.rs`, `client::display
   "Copy file path"), only where it applies: a person who types "copy" wants the thing at once, and
   there's no value to pick after it. Enforced: `the_palette_lists_each_copy_only_where_it_applies` in
   `gui/src/tests/copying.rs`.
+- **What's listed as ⌘P opens** (the user, 2026-12-29, #1685): what acts on what's selected or current,
+  or on the app. One of a set (a tab, a page, a priority, a saved theme), an on or off setting and a
+  button of the page or sheet in front have trigger words, and are listed once one is typed; a
+  control inside an editor has no row. Enforced: `gui/src/tests/palette_places.rs`.
 - **Another torrent's commands need a word of its name** (the user, 2026-12-29): with nothing typed the palette
   has none of them, however many torrents there are, so that browsing what can be done stays possible. The
-  rule is a required tag any entry may have (`Entry::tag`), not one about torrents. No key is shown there, as
+  rule is trigger words any entry may have (`Entry::triggers`), not one about torrents. No key is shown there, as
   it would act on the selection. Past 50 rows no other torrent is listed, and the list says how many it holds.
-  Enforced: `gui/src/tests/palette_tags.rs`.
+  Enforced: `gui/src/tests/palette_triggers.rs`.
 - **Ten rows show at a time** (`VISIBLE_ROWS` in `kit/src/palette.rs`); the rest scroll.
   *The code differs:* ten is the panel's height, not a cap on the entries.

@@ -34,8 +34,9 @@ enum Kind {
   the order is today's.
 - With nothing typed, **Recent** comes first: the last 3 settings or places picked. Actions
   don't go into Recent: the selection already lists them.
-- An entry may have a **required tag**: it's listed only once a word typed is in it. Every torrent but the one
-  selected alone is a group after all the others that way, by its name (#1669).
+- An entry may have **trigger words**: it's listed only once one of them is typed (below), but for
+  Recent, which lists what was last picked either way. Every torrent but the one selected alone is a
+  group after all the others, its name the trigger (#1669).
 - Settings match more strictly than commands: each letter starts a word or follows the one before
   it. Otherwise "tone" also finds "Stop seeding after" (see the still).
 
@@ -96,45 +97,58 @@ gui/src/model/settings.rs  # Service settings: one table { key, label, tab, cont
 gui/src/model/palette.rs   # gathers them (the registry); Places from Tab::ALL and the sheets
 ```
 
-A theme that declares a new setting shows up in the palette with no change elsewhere: its label is
-the name, its section the place ("Appearance ▸ Edit… ▸ Every color"), and its kind decides what
-picking does. The prototype reads the Phantom theme's declarations this way.
+A theme's own settings have no rows: the palette takes you to the theme's editor.
 
-## In the Settings window (#434, question 4)
+## What's listed at once, and in Settings (#434, question 4; #1685)
 
 ⌘P in Settings opens the same palette, from the same registry. A window gives the palette only a
 `Host` (its context, its commands, how acting is done there); the entries, their filtering,
 ranking, keys and picking are one body of code.
 
+The user's rule (2026-12-29, #1685):
+
+- **Listed at once:** what acts on what's selected or current, or on the app as a whole. The app's
+  commands work from Settings too. Themes and the current theme's editor are current things.
+- **Listed once a trigger word is typed:** one of a set (a tab of the details, a page, a priority,
+  another torrent, a saved theme), an on or off setting, a button of the page or sheet in front. Any one
+  of an entry's triggers is enough. A torrent's and a saved theme's is its name, matched anywhere in it;
+  the others' are their name and keywords, matched from a word's start. A trigger forgives no typos.
+- **Not listed:** controls inside an editor. ⌘P takes you to the editor.
+
+| Where | At once | Only after typing |
+|---|---|---|
+| Main window, the selected torrent | its commands | the details' tabs not in sight; other torrents by name |
+| Main window, the selected file | its commands | its priorities |
+| Main window and Settings, the app | Add file…, Undo, Dismiss all, Sort by…, Torrent list columns…, Zoom In, Zoom Out, Actual Size, Themes, Edit… (the current theme's), App icon… | |
+| Main window | Settings… | |
+| Main window and Settings | | General, Network, Appearance; Keep awake, UPnP; Edit ‹saved theme›… |
+| Settings | | Save as…, Edit App icon… (Appearance) |
+| A theme's or the App icon's sheet | the app's commands that don't close it | Done, Cancel, Restore Defaults, Add image… |
+
 ```rust
-struct Scope { windows: &[Which], sheets: &[Sheet] }   // on every entry: where it can appear, as data
-enum Sheet { Closed, Look, AppIcon, Customize, SaveAs }  // what's open over Settings
+struct Scope { windows: &[Which], sheets: &[Sheet], triggered_by_name: bool }   // on every entry, as data
+enum Sheet { Closed, Theme, AppIcon, Customize }                    // what's open over Settings
 // a command's Decl also has when: Option<fn(&Context, C) -> bool>; offer() grades Hidden | Disabled | Enabled
 fn entries(host) -> Vec<Entry>   // registry(host) in its scope here, commands Enabled (#486)
-fn opens(host) -> bool           // ⌘P: entries(host) isn't empty
 ```
 
-| Entry | Main window | Settings, no sheet | Settings, Theme sheet open |
-|---|---|---|---|
-| The selection's commands, Add file…, Undo | ✓ | | |
-| Settings… | ✓ | | |
-| The tabs, App icon…, Themes, Edit… | ✓ | ✓ | |
-| Service settings | ✓ | ✓ | |
-| A style's settings | ✓ | ✓ | ✓ (the sheet's own rows) |
-| Done, Cancel, Restore Defaults, Split, Join (`OnSheet`) | | | ✓ |
+An entry that would replace a sheet (a theme's editor drops its changes on closing) has only
+`Sheet::Closed` in its scope, so neither window offers it while one's open: the main window reads
+what's open over Settings from what Settings tells it. In a sheet ⌘Return is Return, as showing a
+setting would close it. Sort by… and Torrent list columns… take the focus to the main window.
+
+`gui/src/tests/palette_places.rs` names everything each place lists, at once and once typed.
 
 Return acts in every window. ⌘Return is Show in Settings: from the main window it opens Settings at
-the control; in Settings it focuses the control where it is (opening the Theme sheet for a style
-setting), since Return, acting, is all else it could mean. With nothing typed: Recent, then this
-window's context (the sheet's commands, or the tab shown, under its name), then everything else.
-While the Theme sheet is open its edits are the sheet's: previewed, kept by Done, put back by
-Cancel. A flip in Settings has no notice (there's no status bar there): the control shows it, and
-⌘Z takes it back.
+the control; in Settings it focuses the control where it is, since Return, acting, is all else it
+could mean. With nothing typed: Recent, then this window's context (the tab shown, under its name),
+then everything else. A flip in Settings has no notice (there's no status bar there): the control
+shows it, and ⌘Z takes it back.
 
 ## Out of scope
 
 - Typing a value in the palette (port, speed limits, a color's hex): Show in Settings instead.
-- A saved theme's Apply, Save as… and Delete, and the App icon's choices.
+- A saved theme's Delete, and the App icon's choices.
 - Changing a style's own declarations, other than adding keywords.
 
 ## Open questions

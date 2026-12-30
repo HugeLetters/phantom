@@ -1,31 +1,31 @@
 //! The command palette (#33, #434): ⌘P opens a panel over the window listing the **entries** that
 //! can be picked now, in the main window and in Settings alike. There is one registry
-//! ([`registry`]): every entry says where it can appear ([`Scope`]: the windows, and what's open
-//! over Settings), a command also when it can be done there (its `when`, in `commands`), and
-//! [`entries`] lists those Enabled in the [`Context`] it's opened in. ⌘P opens it wherever it has
-//! an entry ([`opens`]). A window gives the
+//! ([`registry`]): every entry says where it can appear and whether it's listed at once ([`Scope`]),
+//! a command also when it can be done there (its `when`, in `commands`), and [`entries`] lists those
+//! Enabled in the [`Context`] it's opened in. ⌘P always opens. A window gives the
 //! palette only a [`Host`]: its context, its commands, how acting is done there. An entry is one of
 //! three kinds ([`Kind`]):
 //!
 //! - an *action*, from the command list (`commands`): the commands for the selected torrents, those
 //!   for the selected files (while the details pane's Files list shows some selected), then the
 //!   app's (Add file…, and Undo, named after what it takes back, while there's something to);
-//! - a *setting*, a service setting (one row of the table `model::settings::SERVICE`, which the
-//!   Settings screen draws from too) or a style setting (declared by the current theme's style), with
-//!   its value on the right and where it lives muted after its name;
-//! - a *place*: Settings, one of its tabs, the editor sheet of the current theme, the App icon's
-//!   sheet of every icon (App icon…).
+//! - a *setting*, an on or off service setting (the table `model::settings::SERVICE`, which the
+//!   Settings screen draws from too), with its value on the right and where it lives muted after its
+//!   name; Themes, and Sort by…;
+//! - a *place*: Settings, one of its tabs, the editor sheet of the current theme or of a saved one, the
+//!   App icon's sheet of every icon (App icon…).
 //!
-//! The Style, Tone and the other Choice settings list their options in the palette, and so do the
+//! Themes and Sort by… list their options in the palette: the
 //! saved **themes** (each as ◐ for both halves, ☀ or ☾). In a list of choices, the highlighted
 //! option, or the one under the pointer, is *previewed* in both windows (`Looks::preview`, nothing
 //! kept); Return keeps it as one undo step, Escape or leaving the list puts the look back.
 //!
-//! An entry may have a **required tag** ([`Entry::tag`]): it's listed only once a word typed is in the
-//! tag, so with nothing typed never ([`matched`]). Each torrent of the main window but the one selected
-//! alone is a group of its own that way, its name the tag of every command that can be done to it now
-//! ([`Group::Of`]). These groups come after all the others, the best match first, then in the list's
-//! order. A command there acts on that torrent and leaves the list's selection alone.
+//! An entry may have **trigger words** ([`Entry::triggers`]): it's listed once one of them is typed, so
+//! with nothing typed never, but for Recent ([`matched`]). Each torrent of the main window but the one
+//! selected alone is a group of its own that way, with every command that can be done to it now, its name
+//! the trigger of each ([`Group::Of`]). These groups come after all the others, the best match
+//! first, then in the list's order. A command there acts on that torrent and leaves the list's selection
+//! alone.
 //!
 //! Each group is under a muted heading naming what it acts on ([`heading`]); the headings aren't
 //! rows: ↑ and ↓ and Return only know the entries. Its field has the focus; typing filters: each
@@ -144,6 +144,17 @@ pub struct Palette {
     /// The row the pointer rests on, if any: its choice is previewed, never the highlighted one, also as
     /// the text or the highlight changes.
     hover: Option<usize>,
+    /// What Settings' palette knows of the main window's, as it was told when it last asked.
+    pub app: AppFacts,
+}
+
+/// What the app's commands go by that only the main window has, for Settings' palette.
+#[derive(Clone, Debug, Default)]
+pub struct AppFacts {
+    /// Undo, worded after what it would take back; none with nothing to.
+    pub undo: Option<String>,
+    /// The status bar has a notice.
+    pub notices: bool,
 }
 
 /// How many settings and places Recent lists.
@@ -202,7 +213,7 @@ pub enum Group {
     /// In Settings, with no sheet open: the settings of the tab shown.
     Here,
     Settings,
-    /// One torrent, by its name: after all the others, as its entries have a required tag.
+    /// One torrent, by its name: after all the others, as its name triggers its entries.
     Of(TorrentId),
 }
 
@@ -278,8 +289,6 @@ pub enum Place {
     Tab(Tab),
     /// The editor sheet of the current theme, on Appearance.
     EditTheme,
-    /// a section of that sheet, by its key ("colors").
-    Section(&'static str),
     /// The App icon's Choose…, with the sheet of every icon open.
     AppIcon,
 }
@@ -287,7 +296,7 @@ pub enum Place {
 // `fixed()` lists the places by hand, in the order the palette shows them. A new `Place` stops this
 // from compiling until it's named here: add it to `fixed()` too.
 const _: fn(Place) = |place| match place {
-    Place::Settings | Place::Tab(_) | Place::EditTheme | Place::Section(_) | Place::AppIcon => {}
+    Place::Settings | Place::Tab(_) | Place::EditTheme | Place::AppIcon => {}
 };
 
 /// What an entry is, and so what picking it does.
@@ -298,6 +307,8 @@ pub enum Kind {
     On(OnTorrents, TorrentId),
     Setting(SettingRef),
     Place(Place),
+    /// The editor sheet of a saved theme.
+    EditSaved(Name),
     /// One of the choices of the setting whose choices are listed.
     Choice(SettingRef, &'static str),
     /// One of the saved themes' choices: the theme applied, to both halves (`None`) or one.
@@ -318,9 +329,11 @@ pub struct Entry {
     pub label: String,
     /// Other names a setting is found by, never shown.
     pub keywords: &'static [&'static str],
-    /// Its required tag: it's listed only once a word typed is in it. The torrent's name, for a command
-    /// on a torrent that isn't the selection.
-    pub tag: Option<String>,
+    /// Its trigger words: with any, it's listed only once a word typed is in one of them
+    /// ([`trigger_match`]); with none, always. The torrent's name, for a command on a torrent that isn't
+    /// the selection; a saved theme's, for its editor; else, where the entry's [`Scope`] says so, its
+    /// name and keywords ([`registry`]).
+    pub triggers: Vec<String>,
     pub hint: Option<String>,
     pub icon: Option<Icon>,
     /// Where a setting or place lives: "Appearance ▸ Edit… ▸ Details".
@@ -343,14 +356,15 @@ impl Entry {
     }
 
     /// What assistive technology reads: the name, the value and where it lives, "Corners, Small,
-    /// Appearance, Edit…, Look", then "has choices"; of an entry with a tag, that: "Pause, Debian".
+    /// Appearance, Edit…, Look", then "has choices"; of a torrent's own, its name: "Pause, Debian".
     pub fn read(&self) -> Option<String> {
-        if self.value.is_none() && self.place.is_none() && self.tag.is_none() && !self.has_choices {
+        let torrent = matches!(self.group, Group::Of(_)).then(|| self.triggers.first()).flatten();
+        if self.value.is_none() && self.place.is_none() && torrent.is_none() && !self.has_choices {
             return None;
         }
         let place = self.place.as_deref().map(|p| p.replace(" ▸ ", ", "));
         let mut parts = vec![self.label.clone()];
-        parts.extend(self.tag.clone());
+        parts.extend(torrent.cloned());
         parts.extend(self.value.clone());
         parts.extend(place);
         if self.has_choices {
@@ -389,16 +403,22 @@ pub trait Host: Sized + 'static {
     fn opening(&mut self);
     /// The palette is open: asks for what it shows, the service's settings and the saved themes.
     fn opened(&mut self);
-    /// The groups whose entries have a required tag, for a `query` that isn't empty. Beside [`Host::commands`],
+    /// The groups whose entries have triggers, for a `query` that isn't empty. Beside [`Host::commands`],
     /// as there may be a thousand: only what's listed is made.
-    fn tagged(&self, _query: &str) -> Tagged {
-        Tagged::default()
+    fn triggered(&self, _query: &str) -> Triggered {
+        Triggered::default()
     }
     /// Runs a command, on torrent `on` if it's one's rather than the selection's; `to` is the folder Move
     /// to… was given in its second step.
     fn run_command(&mut self, command: Command, on: Option<TorrentId>, to: Option<proto::AbsolutePath>, tx: &mut Tx);
     /// A place: Settings there. From Settings itself, it goes there in place.
     fn open_place(&mut self, place: Place, tx: &mut Tx);
+    /// A saved theme's editor, in Settings.
+    fn edit_saved(&mut self, name: Name);
+    /// Return on a setting of a few choices: they're listed.
+    fn choose_step(&mut self, of: SettingRef, name: String, tx: &mut Tx) {
+        choose_step(self, of, name, tx);
+    }
     /// The setting's control, focused, in Settings: the main window opens Settings there, Settings
     /// focuses it where it is.
     fn show(&mut self, of: SettingRef, tx: &mut Tx);
@@ -422,9 +442,9 @@ pub trait Host: Sized + 'static {
     fn sort_by_column(&mut self, _id: &'static str) {}
 }
 
-/// What of the [`Host::tagged`] groups is listed: best match first.
+/// What of the [`Host::triggered`] groups is listed: best match first.
 #[derive(Default)]
-pub struct Tagged {
+pub struct Triggered {
     pub entries: Vec<Entry>,
     /// They match as typed, with no typo ([`matched`]).
     pub exact: bool,
@@ -432,27 +452,27 @@ pub struct Tagged {
     pub cut: Option<String>,
 }
 
-/// Past this many rows, no other tagged group is listed: more of its name finds it sooner.
-const TAGGED_ROWS: usize = 50;
+/// Past this many rows, no other triggered group is listed: more of its name finds it sooner.
+const TRIGGERED_ROWS: usize = 50;
 
 /// The torrents' own groups: each torrent whose name a word of `query` is in, but the one selected alone,
 /// with the commands that match and can be done to it now. Whether Open and Reveal find anything is
 /// looked at once they're picked. The names are matched first, the commands once for each way the words
 /// are in a name, and entries made only for the groups listed.
-fn torrents_tagged(s: &Phantom, query: &str) -> Tagged {
+fn torrents_triggered(s: &Phantom, query: &str) -> Triggered {
     let alone = details_torrent(&s.table, &s.torrents).map(|t| t.id);
     // Rename… is the details pane's to offer, which only shows with one torrent selected (ADR 0013).
     let offers = |c: &OnTorrents| s.mounted.offers(*c) || (*c == OnTorrents::Rename && alone.is_none());
     let shown: Vec<OnTorrents> = OnTorrents::ALL.into_iter().filter(offers).collect();
-    let mut found: HashMap<InTag, Vec<(i64, bool, OnTorrents)>> = HashMap::new();
+    let mut found: HashMap<TriggerMatch, Vec<(i64, bool, OnTorrents)>> = HashMap::new();
     let mut ctx = Context { files: None, mounted: None, ..Context::main(s, Focus::List) };
     ctx.looked = Looked::default().assuming_there(s.torrents.iter().map(|t| t.id));
     let mut groups = Vec::new();
     for t in s.torrents.iter().filter(|t| Some(t.id) != alone) {
-        let Some(tag) = in_tag(query, t.display_name()) else { continue };
-        let commands = found.entry(tag).or_insert_with_key(|tag| {
+        let Some(hit) = trigger_match(query, &[t.display_name()]) else { continue };
+        let commands = found.entry(hit).or_insert_with_key(|hit| {
             let ranked = shown.iter().filter_map(|c| {
-                let (rank, typo) = matched(query, &c.wording(1, true), c.spec().keywords, TORRENT_WORDS, Some(tag))?;
+                let (rank, typo) = matched(query, &c.wording(1, true), c.spec().keywords, TORRENT_WORDS, Some(hit))?;
                 Some((rank, typo, *c))
             });
             let mut ranked: Vec<_> = ranked.collect();
@@ -471,30 +491,30 @@ fn torrents_tagged(s: &Phantom, query: &str) -> Tagged {
     groups.sort_by_key(|(_, can)| -can[0].0);
     let (mut entries, mut listed) = (Vec::new(), 0);
     for (t, can) in &groups {
-        if entries.len() >= TAGGED_ROWS {
+        if entries.len() >= TRIGGERED_ROWS {
             break;
         }
         listed += 1;
         let (name, can_delete) = (name_apart(s, t), t.actions.does(proto::Action::Delete));
         entries.extend(can.iter().map(|(.., c)| Entry {
             kind: Kind::On(*c, t.id),
-            tag: Some(name.clone()),
+            triggers: vec![name.clone()],
             // Its key would act on the selection.
             hint: None,
             ..command_entry(Command::Torrents(*c), Group::Of(t.id), c.wording(1, can_delete))
         }));
     }
-    Tagged { entries, exact, cut: (listed < groups.len()).then(|| client::display::app::torrents_listed(listed, groups.len())) }
+    Triggered { entries, exact, cut: (listed < groups.len()).then(|| client::display::app::torrents_listed(listed, groups.len())) }
 }
 
 /// `command` as the palette lists it, worded `label`.
-fn command_entry(command: Command, group: Group, label: String) -> Entry {
+pub(crate) fn command_entry(command: Command, group: Group, label: String) -> Entry {
     Entry {
         kind: Kind::Action(command),
         group,
         label,
         keywords: command.spec().keywords,
-        tag: None,
+        triggers: Vec::new(),
         hint: command.spec().hint(),
         icon: command.spec().icon,
         place: None,
@@ -520,22 +540,24 @@ pub fn offered(s: &Phantom) -> Vec<Entry> {
     }
     // Worded as the file menu words them, but for the priorities ([`label_of`]).
     entries.extend(on_files(s).into_iter().map(|c| entry(Command::Files(c), Group::Files, label_of(c))));
-    // The palette never lists the command that opens it.
-    let ctx = Context::main(s, Focus::List);
-    let app = InApp::ALL.into_iter().filter(|c| *c != InApp::Palette && Command::App(*c).offer(&ctx) == Offer::Enabled);
-    entries.extend(app.map(|c| entry(Command::App(c), Group::App, c.wording(s))));
-    // One Sort by…, which opens its columns.
-    entries.push(Entry {
-        kind: Kind::Setting(SettingRef::SortBy),
-        group: Group::App,
-        has_choices: true,
-        scope: Scope::MAIN,
-        hint: None,
-        icon: None,
-        keywords: &["order", "column", "arrange"],
-        ..entry(Command::App(InApp::AddFile), Group::App, "Sort by…".to_owned())
-    });
+    entries.extend(app_commands(&Context::main(s, Focus::List), |c| c.wording(s)));
     entries
+}
+
+/// The app's commands Enabled in `ctx`, the same in both windows, each worded by `label`. A tab of the
+/// details is the selected torrent's; Sort by… is a row that opens its columns.
+pub(crate) fn app_commands(ctx: &Context, label: impl Fn(InApp) -> String) -> Vec<Entry> {
+    // The palette never lists the command that opens it.
+    let app = InApp::ALL.into_iter().filter(|c| *c != InApp::Palette && Command::App(*c).offer(ctx) == Offer::Enabled);
+    app.map(|c| {
+        let group = if matches!(c, InApp::ShowTab(_)) { Group::Torrents } else { Group::App };
+        let entry = command_entry(Command::App(c), group, label(c));
+        match c {
+            InApp::SortBy => Entry { kind: Kind::Setting(SettingRef::SortBy), has_choices: true, ..entry },
+            _ => entry,
+        }
+    })
+    .collect()
 }
 
 /// A file command's label in the palette: the priorities say what they set, as the file menu's
@@ -555,7 +577,7 @@ fn setting_entry(label: String, kind: Kind, place: String, value: Option<String>
         group: Group::Settings,
         label,
         keywords,
-        tag: None,
+        triggers: Vec::new(),
         hint: None,
         icon: None,
         place: Some(place),
@@ -605,14 +627,18 @@ struct Fixed {
     tab: Option<Tab>,
 }
 
-/// What a tab is also found by.
+/// What a tab is also found by: what it holds, and "settings" and its synonyms, which find every page.
 fn tab_keywords(tab: Tab) -> &'static [&'static str] {
     match tab {
-        Tab::General => &["basic", "preferences", "options"],
-        Tab::Network => &["connection", "internet", "speed"],
-        Tab::Appearance => &["look", "theme", "skin", "colors", "style"],
+        Tab::General => &["settings", "preferences", "options", "basic"],
+        Tab::Network => &["settings", "preferences", "options", "connection", "internet", "speed"],
+        Tab::Appearance => &["settings", "preferences", "options", "look", "theme", "skin", "colors", "style"],
     }
 }
+
+/// Themes changes the look under the App icon's sheets and leaves them as they are; over a theme's sheet
+/// it would replace what was edited there.
+const THEMES_SCOPE: Scope = Scope { sheets: &[Sheet::Closed, Sheet::AppIcon, Sheet::Customize], ..Scope::CLOSED };
 
 /// The places, the tabs (one for each of [`Tab::ALL`]) and the themes, in the order the palette
 /// lists them.
@@ -628,11 +654,9 @@ fn fixed() -> Vec<Fixed> {
         Scope::MAIN,
         None,
     )];
-    out.extend(
-        Tab::ALL
-            .into_iter()
-            .map(|tab| place(Kind::Place(Place::Tab(tab)), tab.label(), Some("Settings"), None, tab_keywords(tab), Scope::CLOSED, None)),
-    );
+    out.extend(Tab::ALL.into_iter().map(|tab| {
+        place(Kind::Place(Place::Tab(tab)), tab.label(), Some("Settings"), None, tab_keywords(tab), Scope::CLOSED.triggered_by_name(), None)
+    }));
     out.push(place(
         Kind::Place(Place::AppIcon),
         client::display::app::app_icon_place(),
@@ -650,7 +674,7 @@ fn fixed() -> Vec<Fixed> {
             Some("Appearance"),
             None,
             &["saved", "look", "looks", "skin", "styles", "apply"],
-            Scope::CLOSED,
+            THEMES_SCOPE,
             Some(Tab::Appearance),
         )
     });
@@ -667,8 +691,9 @@ fn fixed() -> Vec<Fixed> {
 }
 
 /// Every entry the palette can list anywhere, whatever the context: the window's commands
-/// ([`Host::commands`], from `commands`), the places, then every setting, the service's from its
-/// table ([`SERVICE`]) and the Look's from what its style declares. Each says where it applies.
+/// ([`Host::commands`], from `commands`), the places, a saved theme's editor for each, then the on and
+/// off settings from their table ([`SERVICE`]). Each says where it applies, and one that's
+/// [triggered by its name](Scope::triggered_by_name) has its triggers.
 pub(crate) fn registry<H: Host>(s: &H) -> Vec<Entry> {
     let mut out = s.commands();
     out.extend(fixed().into_iter().map(|f| Entry {
@@ -687,7 +712,7 @@ pub(crate) fn registry<H: Host>(s: &H) -> Vec<Entry> {
         let value = s.service_settings().map(|settings| service_value(setting, settings));
         out.push(Entry {
             tab: Some(setting.tab),
-            scope: setting.scope,
+            scope: setting.scope.triggered_by_name(),
             ..setting_entry(
                 setting.label().to_owned(),
                 Kind::Setting(SettingRef::Service(setting.key)),
@@ -697,33 +722,17 @@ pub(crate) fn registry<H: Host>(s: &H) -> Vec<Entry> {
             )
         });
     }
-    // No row for each style setting: one place for each section of the theme's editor.
-    out.extend(section_entries(s));
-    out
-}
-
-/// One place for each section the current theme's editor shows ("Colors").
-fn section_entries<H: Host>(s: &H) -> Vec<Entry> {
-    let theme = s.editing().1;
-    let mut seen: Vec<&'static str> = Vec::new();
-    let mut out = Vec::new();
-    for (setting, _) in theme.light.settings.iter() {
-        let Some(section) = setting.section else { continue };
-        if seen.contains(&section.key) {
-            continue;
-        }
-        seen.push(section.key);
-        out.push(Entry {
-            scope: STYLE_SCOPE,
+    out.extend(s.saved_themes().into_iter().map(|saved| {
+        let name = saved.name.as_str().to_owned();
+        Entry {
+            scope: Scope::CLOSED.triggered_by_name(),
+            triggers: vec![name.clone()],
             tab: Some(Tab::Appearance),
-            ..setting_entry(
-                section.title.to_owned(),
-                Kind::Place(Place::Section(section.key)),
-                "Appearance ▸ Edit…".to_owned(),
-                None,
-                &["colours", "section"],
-            )
-        });
+            ..setting_entry(client::display::app::edit_theme(&name), Kind::EditSaved(saved.name), "Appearance".to_owned(), None, &[])
+        }
+    }));
+    for e in out.iter_mut().filter(|e| e.scope.triggered_by_name && e.triggers.is_empty()) {
+        e.triggers = std::iter::once(e.label.as_str()).chain(e.keywords.iter().copied()).map(str::to_owned).collect();
     }
     out
 }
@@ -749,20 +758,11 @@ pub fn entries<H: Host>(s: &H) -> Vec<Entry> {
         .collect()
 }
 
-/// Whether ⌘P opens the palette: it has an entry here. Where nothing is (the App icon's sheet, its
-/// Customize, Save as…, a closed window), it stays shut.
-pub fn opens<H: Host>(s: &H) -> bool {
-    !entries(s).is_empty()
-}
-
 /// The settings and places of this context: [`entries`], but the commands.
 #[cfg(test)]
 pub fn settings_entries<H: Host>(s: &H) -> Vec<Entry> {
     entries(s).into_iter().filter(|e| !matches!(e.kind, Kind::Action(_))).collect()
 }
-
-/// Where every style setting can appear: both windows, and over the Theme sheet, which edits it.
-const STYLE_SCOPE: Scope = Scope::STYLE_SETTINGS;
 
 /// What picking a setting does, by what it is.
 enum How {
@@ -791,7 +791,7 @@ fn choices<H: Host>(s: &H, sub: &Sub) -> Vec<Entry> {
         group: Group::Choices,
         label: label.to_owned(),
         keywords: &[],
-        tag: None,
+        triggers: Vec::new(),
         hint: hint.map(str::to_owned),
         icon: selected.then_some(Icon::Check),
         place: None,
@@ -827,7 +827,10 @@ fn choices<H: Host>(s: &H, sub: &Sub) -> Vec<Entry> {
             return s.sort_columns().into_iter().map(|(id, title, on)| entry(Kind::Choice(sub.of, id), &title, None, on)).collect();
         }
     };
-    out.push(entry(Kind::Show(sub.of), client::display::app::show_in_settings(), Some(&chord(Named::Return, true, false).hint()), false));
+    if s.context().sheet == Sheet::Closed {
+        let hint = chord(Named::Return, true, false).hint();
+        out.push(entry(Kind::Show(sub.of), client::display::app::show_in_settings(), Some(&hint), false));
+    }
     out
 }
 
@@ -841,13 +844,13 @@ pub fn choices_count<H: Host>(s: &H, sub: &Sub) -> usize {
 /// within a group, in the list's order among equals; while typing, the group with the best match
 /// first. With nothing typed: Recent, then the window's own groups (the selection's commands, or in
 /// Settings the sheet's, or the tab's settings), then every setting and place. A group with no match
-/// has no heading. Then the groups with a required tag ([`Host::tagged`]), once something's typed. In a
+/// has no heading. Then the triggered groups ([`Host::triggered`]), once something's typed. In a
 /// setting's choices ([`Sub`]): its choices that match, best first.
 pub fn listed<H: Host>(s: &H) -> Vec<Entry> {
     listed_and_cut(s).0
 }
 
-/// [`listed`], and what's said under it where it isn't all ([`Tagged::cut`]).
+/// [`listed`], and what's said under it where it isn't all ([`Triggered::cut`]).
 pub fn listed_and_cut<H: Host>(s: &H) -> (Vec<Entry>, Option<String>) {
     let query = s.palette().query.text.trim();
     if let Some(sub) = &s.palette().sub {
@@ -858,8 +861,16 @@ pub fn listed_and_cut<H: Host>(s: &H) -> (Vec<Entry>, Option<String>) {
     }
     let all = entries(s);
     let matches = |e: &Entry| {
-        let tag = e.tag.as_deref().map(|tag| in_tag(query, tag));
-        if tag == Some(None) { None } else { matched(query, &e.label, e.keywords, &e.section(), tag.flatten().as_ref()) }
+        let hit = (!e.triggers.is_empty()).then(|| {
+            let hit = trigger_match(query, &e.triggers);
+            // A torrent's and a saved theme's name is found by any part of it; an entry's own words
+            // only from a word's start, else "ren" would list each page by "preferences".
+            match e.kind {
+                Kind::EditSaved(_) => hit,
+                _ => hit.and_then(TriggerMatch::at_word_starts),
+            }
+        });
+        if hit == Some(None) { None } else { matched(query, &e.label, e.keywords, &e.section(), hit.flatten().as_ref()) }
     };
     if query.is_empty() {
         let recent: Vec<Entry> = s
@@ -880,14 +891,14 @@ pub fn listed_and_cut<H: Host>(s: &H) -> (Vec<Entry>, Option<String>) {
         scored.sort_by_key(|(sc, i, e)| (e.group, -sc, *i));
         return (scored.into_iter().map(|(_, _, e)| e).collect(), None);
     }
-    let mut tagged = s.tagged(query);
+    let mut triggered = s.triggered(query);
     let mut found: Vec<(i64, bool, usize, Entry)> =
         all.into_iter().enumerate().filter_map(|(i, e)| matches(&e).map(|(sc, typo)| (sc, typo, i, e))).collect();
     // A typo is only forgiven where nothing matches as typed: "stop" lists no entry one edit away.
-    if found.iter().any(|(_, typo, ..)| !typo) || tagged.exact {
+    if found.iter().any(|(_, typo, ..)| !typo) || triggered.exact {
         found.retain(|(_, typo, ..)| !typo);
-        if !tagged.exact {
-            tagged = Tagged::default();
+        if !triggered.exact {
+            triggered = Triggered::default();
         }
     }
     let mut scored: Vec<(i64, usize, Entry)> = found.into_iter().map(|(sc, _, i, e)| (sc, i, e)).collect();
@@ -897,7 +908,7 @@ pub fn listed_and_cut<H: Host>(s: &H) -> (Vec<Entry>, Option<String>) {
         [Group::Sheet, Group::Torrents, Group::Files, Group::App, Group::Here, Group::Settings].into_iter().map(|g| (g, best(g))).collect();
     let rank = |g: Group| -ranks.iter().find(|(x, _)| *x == g).map_or(0, |(_, b)| *b);
     scored.sort_by_key(|(sc, i, e)| (rank(e.group), e.group, -sc, *i));
-    (scored.into_iter().map(|(_, _, e)| e).chain(tagged.entries).collect(), tagged.cut)
+    (scored.into_iter().map(|(_, _, e)| e).chain(triggered.entries).collect(), triggered.cut)
 }
 
 /// [`matched`]'s rank alone, for the tests.
@@ -906,30 +917,40 @@ pub fn matching(query: &str, name: &str, keywords: &[&str], section: &str) -> Op
     matched(query, name, keywords, section, None).map(|(rank, _)| rank)
 }
 
-/// How each word of a query is in a required tag, wherever it is there: the whole of a word, the start of
-/// one, or inside one (the second to the fourth of [`matched`]'s tiers).
+/// How each word of a query is in an entry's trigger words, wherever it is there: the whole of one, the start of one, or inside one (the second to the fourth of [`matched`]'s tiers).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct InTag(Vec<Option<usize>>);
+pub struct TriggerMatch(Vec<Option<usize>>);
 
-/// How `query`'s words are in `tag`; none where none is, and so for an empty query: an entry with that tag
-/// isn't listed.
-pub fn in_tag(query: &str, tag: &str) -> Option<InTag> {
-    let tag = tag.to_lowercase();
+impl TriggerMatch {
+    /// Without the words that are only inside one; none if that leaves nothing.
+    pub fn at_word_starts(mut self) -> Option<TriggerMatch> {
+        self.0.iter_mut().for_each(|tier| *tier = tier.filter(|&tier| tier < 3));
+        self.0.iter().any(Option::is_some).then_some(self)
+    }
+}
+
+/// How `query`'s words are in `triggers`, each by the trigger it's best in; none where none is in any,
+/// and so for an empty query: an entry with those triggers isn't listed. No typos: a word is in one as
+/// typed.
+pub fn trigger_match<T: AsRef<str>>(query: &str, triggers: &[T]) -> Option<TriggerMatch> {
+    let triggers: Vec<String> = triggers.iter().map(|w| w.as_ref().to_lowercase()).collect();
     let word_ends = |c: Option<char>| c.is_none_or(|c| !c.is_alphanumeric());
     let tier = |word: &str| {
         let word = word.to_lowercase();
-        let at = tag.match_indices(&word).map(|(at, _)| {
-            let (before, after) = (&tag[..at], &tag[at + word.len()..]);
-            match (word_ends(before.chars().next_back()), word_ends(after.chars().next())) {
-                (true, true) => 1,
-                (true, false) => 2,
-                (false, _) => 3,
-            }
+        let at = triggers.iter().flat_map(|t| {
+            t.match_indices(&word).map(|(at, _)| {
+                let (before, after) = (&t[..at], &t[at + word.len()..]);
+                match (word_ends(before.chars().next_back()), word_ends(after.chars().next())) {
+                    (true, true) => 1,
+                    (true, false) => 2,
+                    (false, _) => 3,
+                }
+            })
         });
         at.min()
     };
     let words: Vec<Option<usize>> = query.split_whitespace().map(tier).collect();
-    words.iter().any(Option::is_some).then_some(InTag(words))
+    words.iter().any(Option::is_some).then_some(TriggerMatch(words))
 }
 
 /// How `query` matches an entry, if it does: the one function for commands and settings.
@@ -945,16 +966,16 @@ pub fn in_tag(query: &str, tag: &str) -> Option<InTag> {
 ///    a word): "start" in Stop seeding at ratio;
 /// 5. a typo ([`typo`]) of the start or the whole of a name word, keyword or section word.
 ///
-/// An entry with a required tag (`tag`: how the words are in it, [`in_tag`]) has it to match too, in tiers
+/// An entry with triggers (`trigger`: how the words are in them, [`trigger_match`]) has those to match too, in tiers
 /// 2, 3 and 4 by the whole of a word, its start, and anywhere inside one; a word of the query has to.
-/// Where only the tag matched, entries of one tag rank alike, and so keep their order.
+/// Where only the triggers matched, entries of the same triggers rank alike, and so keep their order.
 ///
 /// The rank, higher first: how many query words were of tier 1, then 2, 3, 4; then how many begin
 /// the name (its first word starts with them); then how many were whole words; then the name's
 /// letters score ([`score`]), then the shorter name. A typo adds
 /// nothing: it never outranks a real match. `Some((0, false))` for no words. The bool says whether
 /// a word took a [`typo`].
-pub fn matched(query: &str, name: &str, keywords: &[&str], section: &str, tag: Option<&InTag>) -> Option<(i64, bool)> {
+pub fn matched(query: &str, name: &str, keywords: &[&str], section: &str, trigger: Option<&TriggerMatch>) -> Option<(i64, bool)> {
     #[cfg(test)]
     MATCHED.set(MATCHED.get() + 1);
     let words = |text: &str| -> Vec<String> {
@@ -964,7 +985,7 @@ pub fn matched(query: &str, name: &str, keywords: &[&str], section: &str, tag: O
     let others: Vec<String> = keywords.iter().flat_map(|k| words(k)).chain(section_words).collect();
     let (mut tiers, mut begins, mut whole, mut letters, mut typos) = ([0i64; 4], 0i64, 0i64, 0i64, false);
     let mut by_name = 0;
-    let (count, mut by_tag) = (query.split_whitespace().count(), 0);
+    let (count, mut by_trigger) = (query.split_whitespace().count(), 0);
     for (at, word) in query.split_whitespace().enumerate() {
         let word = word.to_lowercase();
         let in_name = name_score(&word, name);
@@ -979,10 +1000,10 @@ pub fn matched(query: &str, name: &str, keywords: &[&str], section: &str, tag: O
         } else {
             None
         };
-        let in_tag = tag.and_then(|InTag(words)| words[at]).filter(|t| tier.is_none_or(|tier| *t < tier));
-        match in_tag.or(tier) {
-            Some(t) if in_tag.is_some() => {
-                (tiers[t], by_tag) = (tiers[t] + 1, by_tag + 1);
+        let in_trigger = trigger.and_then(|TriggerMatch(words)| words[at]).filter(|t| tier.is_none_or(|tier| *t < tier));
+        match in_trigger.or(tier) {
+            Some(t) if in_trigger.is_some() => {
+                (tiers[t], by_trigger) = (tiers[t] + 1, by_trigger + 1);
                 whole += (t == 1) as i64;
             }
             Some(t) => {
@@ -1004,7 +1025,7 @@ pub fn matched(query: &str, name: &str, keywords: &[&str], section: &str, tag: O
         letters = name_score(query, name).map_or(letters, |sc| 200 + sc as i64);
     }
     // Under the same letters, the shorter name first.
-    let shorter = if count > 0 && by_tag == count { 0 } else { 99 - name.chars().count().min(99) as i64 };
+    let shorter = if count > 0 && by_trigger == count { 0 } else { 99 - name.chars().count().min(99) as i64 };
     // Two digits for each count and three each for the letters and the length, so that no term
     // reaches the one before it.
     let counts = tiers.into_iter().chain([begins, whole]).fold(0, |all, n| all * 100 + n.min(99));
@@ -1343,6 +1364,7 @@ fn done<H: Host>(s: &mut H, pick: Pick, tx: &mut Tx) {
         p.sub = None;
         p.hover = None;
         sync_preview(s);
+        s.opened();
         let p = s.palette_mut();
         p.query = TextEdit::new("");
         p.query.focused = true;
@@ -1358,12 +1380,13 @@ fn done<H: Host>(s: &mut H, pick: Pick, tx: &mut Tx) {
 
 /// What picking `entry` does: the same in every window ([`Host`] says how it's done there).
 fn pick_entry<H: Host>(s: &mut H, entry: Entry, pick: Pick, tx: &mut Tx) {
-    let show = pick == Pick::Show;
+    // Showing a setting would close a sheet over Settings: under one, ⌘Return is Return.
+    let show = pick == Pick::Show && s.context().sheet == Sheet::Closed;
     match entry.kind.clone() {
         // Move to… is a second step, whose rows are the folders.
         Kind::Action(Command::Torrents(OnTorrents::MoveTo)) => enter(s, SettingRef::MoveTo(None), "Move to".to_owned(), tx),
         Kind::On(OnTorrents::MoveTo, id) => {
-            let title = client::display::moving::move_picker(&entry.tag.unwrap_or_default());
+            let title = client::display::moving::move_picker(&entry.triggers.into_iter().next().unwrap_or_default());
             enter(s, SettingRef::MoveTo(Some(id)), title, tx)
         }
         Kind::Folder(to) => {
@@ -1390,14 +1413,21 @@ fn pick_entry<H: Host>(s: &mut H, entry: Entry, pick: Pick, tx: &mut Tx) {
             dismiss(s, tx);
             s.open_place(place, tx);
         }
+        Kind::EditSaved(ref name) => {
+            let name = name.clone();
+            s.palette_mut().remember(&entry.kind);
+            dismiss(s, tx);
+            s.edit_saved(name);
+        }
         Kind::Setting(of) => {
             s.palette_mut().remember(&entry.kind);
-            match (show, how(of)) {
+            // Sort by… has no control in Settings to show.
+            match (show && of != SettingRef::SortBy, how(of)) {
                 (false, How::Flip) => {
                     done(s, pick, tx);
                     flip(s, of, &entry.label);
                 }
-                (false, How::Choose) => enter(s, of, entry.label, tx),
+                (false, How::Choose) => s.choose_step(of, entry.label, tx),
                 (true, _) | (false, How::Show) => show_in_settings(s, of, tx),
             }
         }
@@ -1423,6 +1453,11 @@ pub fn pick<H: Host>(s: &mut H, i: usize, tx: &mut Tx) {
     p.state = State::Open { at: i };
     p.on = list.get(i).map(Entry::pin);
     run(s, tx);
+}
+
+/// [`Host::choose_step`]'s own, for a window that does it in itself.
+pub fn choose_step<H: Host>(s: &mut H, of: SettingRef, name: String, tx: &mut Tx) {
+    enter(s, of, name, tx);
 }
 
 /// The palette lists the choices of the setting `of`, named `name`, in place of everything else;
@@ -1474,6 +1509,14 @@ fn show_in_settings<H: Host>(s: &mut H, of: SettingRef, tx: &mut Tx) {
 /// The key of the `i`-th command's row, as the palette draws it.
 pub fn row_key(i: usize) -> String {
     format!("palette-row-{i}")
+}
+
+/// Sort by…, run as a command: the main window's palette at its columns.
+pub fn sort_by(s: &mut Phantom, tx: &mut Tx) {
+    if !s.palette.is_open() {
+        open(s);
+    }
+    enter(s, SettingRef::SortBy, client::display::app::sort_by().to_owned(), tx);
 }
 
 // ---- The main window ----
@@ -1546,8 +1589,8 @@ impl Host for Phantom {
         }));
     }
 
-    fn tagged(&self, query: &str) -> Tagged {
-        torrents_tagged(self, query)
+    fn triggered(&self, query: &str) -> Triggered {
+        torrents_triggered(self, query)
     }
 
     fn run_command(&mut self, command: Command, on: Option<TorrentId>, to: Option<proto::AbsolutePath>, tx: &mut Tx) {
@@ -1572,16 +1615,21 @@ impl Host for Phantom {
             st::open(w);
             match place {
                 Place::Settings => {}
-                Place::Tab(tab) => {
-                    st::close_over(w);
-                    st::show_tab(w, tab);
-                }
-                Place::EditTheme | Place::Section(_) => {
+                Place::Tab(tab) => st::show_tab(w, tab),
+                Place::EditTheme => {
                     st::show_tab(w, Tab::Appearance);
                     st::themes::edit_active(w);
                 }
                 Place::AppIcon => st::show_icons(w, tx),
             }
+        });
+    }
+
+    fn edit_saved(&mut self, name: Name) {
+        self.settings.post(move |w, _| {
+            st::open(w);
+            st::show_tab(w, Tab::Appearance);
+            st::themes::edit_named(w, &name);
         });
     }
 
@@ -1762,14 +1810,14 @@ mod tests {
         assert!(matched("pasue", "Pause", &[], "", None).unwrap().0 < matched("pa", "Pause", &[], "", None).unwrap().0);
     }
 
-    /// A required tag: some word has to be in it, whatever else the words match, each still matching
-    /// something; so nothing typed, or nothing of the tag, leaves the entry out. A word is in it whole, then by
+    /// An entry with triggers: some word has to be in it, whatever else the words match, each still matching
+    /// something; so nothing typed, or nothing of its triggers, leaves the entry out. A word is in it whole, then by
     /// its start, then inside a word, and never by scattered letters or a typo.
     #[test]
-    fn an_entry_with_a_required_tag_is_found_only_by_a_word_in_it() {
-        let boil = |query: &str, tag: &str| {
-            let tag = in_tag(query, tag)?;
-            matched(query, "Boil water", &["heat"], "kitchen", Some(&tag))
+    fn an_entry_with_triggers_is_found_only_by_a_word_in_one() {
+        let boil = |query: &str, word: &str| {
+            let hit = trigger_match(query, &[word])?;
+            matched(query, "Boil water", &["heat"], "kitchen", Some(&hit))
         };
         for left_out in ["", " ", "boil", "heat", "kitchen boil", "boil rd", "boil kettel", "red zzz"] {
             assert_eq!(boil(left_out, "Red kettle"), None, "{left_out:?}");
@@ -1779,10 +1827,14 @@ mod tests {
         }
         assert!(boil("biol kettle", "Red kettle").is_some_and(|(_, typo)| typo), "the name's own typo is one still");
         assert!(boil("boil red", "Red") > boil("boil red", "Redder") && boil("boil red", "Redder") > boil("boil red", "Bored"));
-        assert_eq!(boil("boil red", "Red"), boil("boil red", "The red one"), "a tag's length says nothing");
-        let (short, long) = (in_tag("red", "Red"), in_tag("red", "Red"));
+        assert_eq!(boil("boil red", "Red"), boil("boil red", "The red one"), "the word's length says nothing");
+        let (short, long) = (trigger_match("red", &["Red"]), trigger_match("red", &["Red"]));
         assert_eq!(matched("red", "Boil", &[], "", short.as_ref()), matched("red", "Boil the water", &[], "", long.as_ref()));
-        assert_eq!(in_tag("été", "L'ÉTÉ"), in_tag("ete", "l'ete"), "any case, any letters");
+        assert_eq!(trigger_match("été", &["L'ÉTÉ"]), trigger_match("ete", &["l'ete"]), "any case, any letters");
+        assert!(
+            trigger_match("off", &["Priority: Off", "skip"]) == trigger_match("skip", &["Priority: Off", "skip"]),
+            "by the trigger it's best in"
+        );
     }
 
     /// Within a name match: letters on word starts, then runs, then the shorter name; a name over a

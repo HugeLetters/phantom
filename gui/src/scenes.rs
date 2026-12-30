@@ -308,7 +308,7 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         let order = [Column::Name, Column::Status, Column::Progress, Column::Size, Column::Eta, Column::Down, Column::Up, Column::Peers];
         s.prefs.kept.order = ColumnOrder::try_from(order.to_vec()).expect("every column");
         s.prefs.toggle(model::layout::Column::Peers, &model::layout::Column::ALL);
-        s.menu = menu::Menu::Open(menu::Open::Columns { at: (520.0, 70.0) });
+        s.menu = menu::Menu::Open(menu::Open::Columns { at: Some((520.0, 70.0)) });
     }),
     ("single-file", |s| {
         s.service = Box::new(demo_service());
@@ -1076,19 +1076,19 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.palette.query.focused = true;
     }),
     // Demo (#87): the palette with a query, on a second step, with several torrents selected.
-    // Commands of torrents that aren't selected, by their required tag (#1669).
-    ("tags-p", |s| tagged_query(s, MemoryService::new().with_torrents(tagged_example()), "p")),
-    ("tags-p-a", |s| tagged_query(s, MemoryService::new().with_torrents(tagged_example()), "p a")),
-    ("tags-pause-deb", |s| tagged_query(s, library(), "pause deb")),
-    ("tags-deb", |s| tagged_query(s, library(), "deb")),
-    ("tags-spring", |s| tagged_query(s, library(), "check spring")),
-    ("tags-long", |s| tagged_query(s, library(), "resume long")),
-    ("tags-library", |s| {
+    // Commands of torrents that aren't selected, listed once its name, their trigger, is typed (#1669).
+    ("triggers-p", |s| trigger_query(s, MemoryService::new().with_torrents(triggers_example()), "p")),
+    ("triggers-p-a", |s| trigger_query(s, MemoryService::new().with_torrents(triggers_example()), "p a")),
+    ("triggers-pause-deb", |s| trigger_query(s, library(), "pause deb")),
+    ("triggers-deb", |s| trigger_query(s, library(), "deb")),
+    ("triggers-spring", |s| trigger_query(s, library(), "check spring")),
+    ("triggers-long", |s| trigger_query(s, library(), "resume long")),
+    ("triggers-library", |s| {
         listed(s, library());
         s.table.select("1");
     }),
-    ("tags-300-p", |s| tagged_query(s, MemoryService::new().with_torrents(crowd()), "p")),
-    ("tags-300-mov", |s| tagged_query(s, MemoryService::new().with_torrents(crowd()), "mov")),
+    ("triggers-300-p", |s| trigger_query(s, MemoryService::new().with_torrents(crowd()), "p")),
+    ("triggers-300-mov", |s| trigger_query(s, MemoryService::new().with_torrents(crowd()), "mov")),
     ("palette-q-col", |s| palette_query(s, "col")),
     ("palette-q-appe", |s| palette_query(s, "appe")),
     ("palette-q-sort", |s| palette_query(s, "sort")),
@@ -1820,6 +1820,19 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
         model::palette::open(s);
         s.palette.query.focused = true;
     }),
+    // Typed, so that the switches it finds show their values.
+    ("settings-palette-typed", |s| {
+        settings_scene(s, Tab::General, demo_settings(false));
+        model::palette::open(s);
+        s.palette.query = rune::TextEdit::new("c");
+        s.palette.query.focused = true;
+    }),
+    ("settings-palette-awake", |s| {
+        settings_scene(s, Tab::General, demo_settings(false));
+        model::palette::open(s);
+        s.palette.query = rune::TextEdit::new("awake");
+        s.palette.query.focused = true;
+    }),
     ("settings-palette-sheet", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
         // A color that isn't the accent: the accent is the focus ring's, which a still
@@ -2331,7 +2344,7 @@ fn recent_demo(s: &mut Phantom) {
 }
 
 /// The palette over `torrents`, Ubuntu selected, `query` typed.
-fn tagged_query(s: &mut Phantom, service: MemoryService, query: &str) {
+fn trigger_query(s: &mut Phantom, service: MemoryService, query: &str) {
     listed(s, service);
     s.table.select("1");
     // What the list and the pane offer, as their first frame registers it.
@@ -2342,7 +2355,7 @@ fn tagged_query(s: &mut Phantom, service: MemoryService, query: &str) {
 }
 
 /// Ubuntu, and three torrents with an A in their names (#1669).
-pub(crate) fn tagged_example() -> Vec<TorrentInfo> {
+pub(crate) fn triggers_example() -> Vec<TorrentInfo> {
     let named = |(i, name)| at(t(i, name, Status::Downloading, 300 * MIB, 700 * MIB, 0, 0, 3), "/Users/me/Downloads");
     [(1, "Ubuntu"), (2, "A"), (3, "BA"), (4, "Debian")].map(named).into()
 }

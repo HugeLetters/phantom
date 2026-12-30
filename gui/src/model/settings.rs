@@ -771,6 +771,16 @@ pub fn close_over(s: &mut SettingsWindow) {
     }
 }
 
+/// Done in the sheet over the window, whichever it is.
+pub fn done_over(s: &mut SettingsWindow) {
+    match s.sheet.as_ref().and_then(|sheet| sheet.over.as_ref()) {
+        Some(Over::Theme(_)) => themes::close(s),
+        Some(Over::Icons(_)) => close_icons(s),
+        Some(Over::Customize(_)) => customize::done(s),
+        None => {}
+    }
+}
+
 /// ⌘W or Escape: the window closes ([`closed`]).
 pub fn close(s: &mut SettingsWindow) {
     closed(s);
@@ -825,9 +835,8 @@ pub struct Told {
     pub shown: bool,
     /// A field of Settings has the focus: Edit is the field's own there.
     pub field: bool,
-    /// Settings' palette has something to offer: View ▸ Command Palette… is enabled by it while
-    /// Settings is in front.
-    pub palette: bool,
+    /// What's open over Settings: the main window's palette offers nothing that would replace it.
+    pub sheet: crate::commands::Sheet,
     /// A field of Settings is being edited: ⌘Z there is the field's own
     /// ([`crate::changes::menu_title`]).
     pub editing: bool,
@@ -844,7 +853,7 @@ impl Told {
         Told {
             shown: s.sheet.is_some(),
             field,
-            palette: super::palette::opens(s),
+            sheet: s.over(),
             editing: s.sheet.as_ref().is_some_and(|sheet| sheet.editing(&s.looks.borrow(), &s.saved)),
         }
     }
