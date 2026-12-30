@@ -30,6 +30,7 @@ pub mod fonts;
 pub(crate) mod full_moon;
 mod highlight;
 mod icons;
+mod keys;
 mod motion;
 mod notice;
 mod opening;
@@ -202,7 +203,8 @@ impl Style for Reload {
                 backdrop: Backdrop {
                     draw: Rc::new(move |ui, d, el| backdrop::backdrop(ui, d, el, &grounds, water, &backdrops)),
                     exit: Some(wipe::LEAVES),
-                    draws_tips: false,
+                    // Its own, so a shortcut in one is in rings ([`keys`]).
+                    draws_tips: true,
                     table_lines: Color::TRANSPARENT,
                     cuts_scroll: false,
                     scroll_thumb: Some(float::SCROLL_BAR),

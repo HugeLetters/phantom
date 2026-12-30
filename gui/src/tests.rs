@@ -46,6 +46,7 @@ mod power_saving;
 mod progress;
 mod reach;
 mod reload_columns;
+mod reload_keys;
 mod reload_lettering;
 mod reload_notices;
 mod reload_opening;

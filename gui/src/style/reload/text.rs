@@ -9,6 +9,7 @@ use std::rc::Rc;
 
 use rune::{Color, El, Shape, TextCase, TextStyle, el, row, text};
 
+use super::keys;
 use super::palette::Palette;
 use super::scenery::{behind, kept};
 use super::shutter::{self, When};
@@ -103,7 +104,7 @@ pub fn block(pal: &Rc<Palette>, parents: Sets) -> TextSlot {
         }
         one_face_size(d, shown, font, wrap)
     };
-    TextSlot { draw: Rc::new(draw), measure: Rc::new(measure), plain }
+    keys::over(pal, TextSlot { draw: Rc::new(draw), measure: Rc::new(measure), plain })
 }
 
 /// What's drawn in capitals.

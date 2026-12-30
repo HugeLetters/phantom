@@ -914,7 +914,7 @@ fn keys_beside(subs: bool) -> Vec<Entry> {
 #[test]
 fn hotkeys_and_a_submenus_arrow_end_at_the_right_edge() {
     let entries: [Entries; 2] = [|_| keys_beside(false), |_| keys_beside(true)];
-    for style in styles() {
+    for style in styles().into_iter().chain(crate::style::reload::BOTH.map(|s| s as &'static dyn AppStyle)) {
         let [without, with] = entries.map(|entries| {
             let mut d = Desk::new(style, true, entries, true);
             d.opens(At::Point(200.0, 20.0));

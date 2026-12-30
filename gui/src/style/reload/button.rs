@@ -9,6 +9,7 @@ use std::rc::Rc;
 use rune::{Color, El, LineCap, Shape, canvas_with, el, icon, row, text};
 
 use super::capsule::{Body, Inks, Presses, SHADOW_SMALL, counted, reach};
+use super::keys;
 use super::motion::{Doing, Motion, PAD, drawn};
 use super::palette::Palette;
 use super::{On, disc, fonts, on};
@@ -22,6 +23,8 @@ const SMALL: [f32; 3] = [22.0, 14.5, 11.0];
 const BANG: [f32; 2] = [0.98, 0.62];
 /// The room between a label and what stands after it, its shortcut or an icon.
 const HINT_GAP: f32 = 7.0;
+/// The room after a shortcut's last ring, at a button's end.
+const KEYS_END: f32 = 4.0;
 /// How wide a round button is, and its icon: a row's own, a small one, and any other.
 const ROUND: [[f32; 2]; 3] = [[22.0, 12.0], [22.0, 12.0], [26.0, 14.0]];
 /// The box of a dropdown's chevron.
@@ -81,15 +84,20 @@ pub fn button(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, pal: &Rc<Palette>)
     let font = fonts::control(size).lh(h);
     let bang = if trashes { size * BANG[0] } else { 0.0 };
     let label = (!b.label.is_empty()).then(|| text(b.label.to_owned()).font(font).color(ink).truncate().a11y_hidden());
-    let after = b.after.map(|after| follows(ui, after, [size, h], ink));
+    // A shortcut is in the letters' ink where the body is lit or colored by what the button does, else in the look's.
+    let plain = matches!(b.emphasis, Emphasis::Secondary | Emphasis::Quiet { .. }) && !off;
+    let shortcut_ink = if plain { pal.skin.ink } else { ink };
+    let after = b.after.map(|after| follows(ui, after, [size, h], [ink, shortcut_ink]));
     let gap = if label.is_some() { HINT_GAP } else { 0.0 };
     let after_room = after.as_ref().map_or(0.0, |after| gap + natural_width(after));
+    // A ring at the end stands closer to it than letters do.
+    let end = if matches!(b.after, Some(After::Keys(_))) { KEYS_END } else { side };
     let wide = |label: &str, bang: f32| rune::text::measure(label, &[], font, None).0 + bang;
     // One that asks first has the room of either label from the start: it's brick, with its "!", only while it asks.
     let other = b.asks.map_or(0.0, |asks| wide(asks.other, if asks.now { 0.0 } else { size * BANG[0] }));
-    let w = (wide(b.label, bang).max(other) + 2.0 * side + after_room).ceil();
+    let w = (wide(b.label, bang).max(other) + side + end + after_room).ceil();
     let letters = row().gap(HINT_GAP).center_y().min_w(0.0).children(label).children(after);
-    let letters = row().pin(Some(side + bang), Some(0.0), Some(side), Some(0.0)).center().child(letters);
+    let letters = row().pin(Some(side + bang), Some(0.0), Some(end), Some(0.0)).center().child(letters);
     let part = row().w(w).h(h).min_w(0.0).shrink();
     let part = if b.fill { part.w_full() } else { part.grow(1.0) };
     pressable(ui, b, wiring, body, h / 2.0, Attach::ALL, move |motion| {
@@ -115,13 +123,11 @@ fn inline(ui: &Ui, b: &ButtonData) -> El {
     })
 }
 
-/// What stands after a label whose letters are `size` large in a line `h` high.
-fn follows(ui: &Ui, after: After, [size, h]: [f32; 2], ink: Color) -> El {
+/// What stands after a label whose letters are `size` large in a line `h` high: an icon in the letters' ink, or a
+/// shortcut in its own.
+fn follows(ui: &Ui, after: After, [size, h]: [f32; 2], [ink, shortcut_ink]: [Color; 2]) -> El {
     match after {
-        After::Keys(keys) => {
-            let ink = ink.alpha(kit::style::Colors::HINT_INK);
-            text(keys.to_owned()).key("notice-action-hint").font(fonts::control(size - 2.0).lh(h)).color(ink).a11y_hidden()
-        }
+        After::Keys(written) => keys::drawn(ui, written, keys::IN_BUTTON, shortcut_ink).key("notice-action-hint").a11y_hidden(),
         After::Icon(glyph) => ui.mark_of(glyph, fonts::control(size).lh(h), ink).key("after"),
     }
 }
@@ -181,8 +187,10 @@ fn tiny(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, pal: &Rc<Palette>) -> El
     let room = sign.map_or(0.0, |(_, (_, room))| room);
     let font = fonts::control(size).lh(h);
     let label = text(b.label.to_owned()).key("label").font(font).color(ink).a11y_hidden();
-    let after = b.after.map(|after| follows(ui, after, [size, h], after_ink));
+    let shortcut_ink = if sign.is_some() || off { ink } else { pal.skin.ink };
+    let after = b.after.map(|after| follows(ui, after, [size, h], [after_ink, shortcut_ink]));
     let after_room = after.as_ref().map_or(before - end, |after| gap + natural_width(after));
+    let end = if matches!(b.after, Some(After::Keys(_))) { KEYS_END } else { end };
     let w = (before + room + rune::text::measure(b.label, &[], font, None).0 + after_room + end).ceil();
     let sign = sign.map(|(of, ([side, x, up], _))| {
         let drawn = icon(ui.icon(of), side).color(ink).key("sign").a11y_hidden();
