@@ -969,6 +969,17 @@ fn the_path_has_a_reveal_button_naming_its_file() {
     assert!(rt.state.moving.dialog().is_some(), "the dialog stays open");
 }
 
+/// The button is under the pointer from the first frame of it, though its tooltip waits half a second; pressed and dragged off
+/// before that, nothing of it stays.
+#[test]
+fn the_reveal_button_hears_the_pointer_at_once_and_its_tooltip_after_a_wait() {
+    let (mut rt, _) = asked_album(5);
+    super::progress::in_style(&mut rt, &crate::style::thieves::THIEVES);
+    answer(&mut rt, Clash::Replace);
+    wait(&mut rt, 1.0);
+    super::hears_the_pointer_at_once(&mut rt, "clash-reveal-0");
+}
+
 /// A Move with a file missing goes (rule 7): the rest is carried, and the missing one stays missing
 /// at the new place.
 #[test]

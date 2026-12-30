@@ -282,6 +282,15 @@ fn each_of_the_persons_files_is_asked_about_and_those_kept_are_sent_by_index() {
     assert_eq!(off, [1, 3], "those kept are set Off, the rest replaced and got");
 }
 
+/// As the clash dialog's does: hovered at once, though its tooltip waits.
+#[test]
+fn the_replace_dialogs_reveal_button_hears_the_pointer_at_once() {
+    let (mut rt, _) = asked_files(4);
+    super::progress::in_style(&mut rt, &crate::style::thieves::THIEVES);
+    wait(&mut rt, 1.0);
+    super::hears_the_pointer_at_once(&mut rt, "replace-reveal");
+}
+
 /// "Apply to the remaining N" gives every file left the answer; Cancel after some answers sends nothing.
 #[test]
 fn keep_yours_applies_to_the_files_left_and_cancel_drops_the_answers() {
