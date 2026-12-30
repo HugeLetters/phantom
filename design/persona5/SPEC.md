@@ -254,7 +254,8 @@ The [paper](#paper) at raggedness 1.6, under a tilted search bar (the user's pic
   0.012 rad up to the right with its text, over the focused field's cyan copy. It has no field in it: the slab is the
   field. Text at 15.5 points in the rows' face.
 - **Sheet:** its top edge is behind the bar, and its hard shadow, 9 right and 8 down, lets a fifth of the page through.
-- **Headings** on off-white strips 23 points tall, cut on a slant, as the lists' column titles.
+- **Headings** on off-white strips 23 points tall, cut on a slant, as the lists' column titles, each in a line as tall as
+  a row.
 - **Rows** as the torrent list's selected one: the red band with its wedge, past the row's ends into the sheet's room.
   Names 14 points, places 12, all off-white: grey means Off. Shortcuts are a [menu's](#floating) chips.
 - **Coming:** the bar slides 46 points in from the left in 0.13 s, past its place and back; the sheet drops from behind

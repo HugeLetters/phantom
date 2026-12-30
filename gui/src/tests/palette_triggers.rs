@@ -285,9 +285,7 @@ fn assert_selected_in_sight(rt: &Runtime<Phantom>, at: &str) {
     let heading = shown[..i].iter().rev().find(|(heading, ..)| *heading).expect("a heading over it").2;
     assert!(y + h <= list[1] + list[3] + 0.5, "{at}: {row} ends under the list: {y} in {list:?}");
     assert!(heading[1] + heading[3] <= y + 0.5, "{at}: {row} is under its heading: {heading:?}, the row at {y}");
-    // The first heading has no room over its words, so its height is what every heading shows whole.
-    let words = shown[0].2[3];
-    assert!(heading[1] + heading[3] >= list[1] + words - 0.5, "{at}: the heading of {row} is cut: {heading:?}, list {list:?}");
+    assert!(heading[1] >= list[1] - 0.5, "{at}: the heading of {row} is cut: {heading:?}, list {list:?}");
 }
 
 /// Three torrents of one word, so two sections can reach the list's top.

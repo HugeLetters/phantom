@@ -37,9 +37,9 @@ pub struct PaletteRow {
 const MIN_WIDTH: f32 = 440.0;
 /// The widest it grows to, for a long name; a longer label is cut in its middle.
 const MAX_WIDTH: f32 = 720.0;
-/// How many rows the list shows before it scrolls: the panel's height is capped here, not at a
-/// share of the window.
-const VISIBLE_ROWS: f32 = 10.0;
+/// How many lines the list shows before it scrolls, a row or a heading each: the panel's height is capped here, not
+/// at a share of the window.
+const VISIBLE_LINES: f32 = 10.0;
 /// How far from the window's sides it stays.
 const SIDE: f32 = 16.0;
 /// How far below the window's top the panel is: under the toolbar, as Spotlight sits high.
@@ -156,10 +156,12 @@ impl Ui {
             .child(self.help_lines(icon(bar.icon(Icon::Search), 16.0).key("search-icon").color(bar.k.c.icon_base), key_lines()))
             .child(field(&bar).grow(1.0).min_w(0.0));
         let search = marked(bar.backdrop(&format!("{key}-search"), Backing::Search, true, search), Ground::Slip);
-        // The list ends at a whole row, however short the window: no row is cut in half.
-        let whole = height.map(|h| self.whole_rows(&rows, if cut.is_some() { h - self.spacing.palette_row } else { h }));
+        // The list ends at a whole line, however short the window: no row is cut in half.
+        let under = if cut.is_some() { self.spacing.palette_row } else { 0.0 };
+        let list_height = self.list_height(height.map_or(f32::MAX, |h| h - under));
         let mut list = col().key("rows").role("listbox").w_full().items_stretch();
-        list = list.pl(room.rows.left).pr(room.rows.right).pt(room.rows.top).pb(room.rows.bottom);
+        // The room under the rows is under the part that scrolls: inside it, it would be out of sight at ten lines.
+        list = list.pl(room.rows.left).pr(room.rows.right).pt(room.rows.top);
         if let Some(label) = choices {
             list = list.label(label);
         }
@@ -246,8 +248,8 @@ impl Ui {
             .shrink()
             .min_h(0.0)
             .mt(room.list.top)
-            .mb(room.list.bottom)
-            .max_h(whole.unwrap_or(f32::MAX).min(VISIBLE_ROWS * self.spacing.palette_row + room.rows.top + room.rows.bottom))
+            .mb(room.list.bottom + room.rows.bottom)
+            .max_h(list_height)
             .scroll(rune::ScrollSpec { stick_bottom: false })
             .child(list);
         let at = if cut.is_some() { "cut-list/scroll" } else { "scroll" };
@@ -269,7 +271,7 @@ impl Ui {
     /// nothing under it shows beside it. That ground is drawn only while it's stuck.
     fn palette_heading<S: 'static>(&self, i: usize, heading: &str) -> El {
         let room = self.spacing.palette;
-        let (pad, over) = (room.heading, if i > 0 { room.heading_over } else { 0.0 });
+        let pad = room.heading;
         let past = -room.rows.left / 2.0;
         let ground = el().pin(Some(past), Some(0.0), Some(past), Some(0.0)).fill(self.k.c.layer_01).stuck_reveal(0.5).a11y_hidden();
         row()
@@ -277,14 +279,13 @@ impl Ui {
             .role("heading")
             .label(heading.to_owned())
             .w_full()
-            .h(self.spacing.palette_section + over)
+            .h(self.spacing.palette_row)
             .pl(pad.left)
             .pr(pad.right)
-            .pt(pad.top + over)
+            .pt(pad.top)
             .pb(pad.bottom)
             .center_y()
-            // The room over its words scrolls away, so every heading's words stick at one place.
-            .sticky_top(-over)
+            .sticky_top(0.0)
             // What's under it takes no press and no hover.
             .on_hover(|_: &mut S| {})
             .child(ground)
@@ -306,27 +307,15 @@ impl Ui {
         self.text(Role::Detail, text).small()
     }
 
-    /// How tall the list can be, in a window `height` tall, to end after a whole row: the room under
-    /// the search field, rounded down to the rows (and headings) that fit.
-    fn whole_rows(&self, rows: &[PaletteRow], height: f32) -> f32 {
+    /// How tall the list can be, in a window `height` tall: its room at the top and whole lines under it, as many as
+    /// fit below the search field, at most [`VISIBLE_LINES`]. A heading is as tall as a row, so whatever's listed, a
+    /// list this tall ends between two lines.
+    fn list_height(&self, height: f32) -> f32 {
         let p = self.spacing.palette;
-        let search = p.search - p.search_past.top + p.list.top + p.list.bottom;
+        let search = p.search - p.search_past.top + p.list.top + p.list.bottom + p.rows.bottom;
         let room = height - TOP - p.under - search - 2.0;
-        if rows.is_empty() {
-            return p.rows.top + self.spacing.palette_row + p.rows.bottom;
-        }
-        let mut used = p.rows.top;
-        let mut fit = used;
-        for (i, r) in rows.iter().enumerate() {
-            let over = if i > 0 { p.heading_over } else { 0.0 };
-            let h = self.spacing.palette_row + if r.heading.is_some() { self.spacing.palette_section + over } else { 0.0 };
-            if used + h > room {
-                break;
-            }
-            used += h;
-            fit = used;
-        }
-        fit
+        let lines = ((room - p.rows.top) / self.spacing.palette_row).floor().clamp(0.0, VISIBLE_LINES);
+        p.rows.top + lines * self.spacing.palette_row
     }
 
     /// Where the panel's left edge is in the window, and how wide it is: as wide as its widest row
