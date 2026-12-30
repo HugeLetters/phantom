@@ -117,10 +117,6 @@ fn under(d: &Desk, heading: &str) -> Vec<String> {
     drawn(&d.settings).into_iter().find(|(h, _)| h == heading).map(|(_, rows)| rows).unwrap_or_default()
 }
 
-fn focused(d: &Desk) -> String {
-    d.settings.elements().iter().find(|e| e.focused && !e.exiting).map(|e| e.path.clone()).unwrap_or_default()
-}
-
 fn tab(d: &Desk) -> Option<Tab> {
     d.settings.state.sheet.as_ref().map(|s| s.tab)
 }

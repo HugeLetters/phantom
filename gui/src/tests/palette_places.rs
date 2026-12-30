@@ -48,10 +48,6 @@ fn everything() -> Desk {
     d
 }
 
-fn cmd(key: Key) -> KeyEvent {
-    KeyEvent { key, mods: Mods { cmd: true, ..Default::default() } }
-}
-
 fn press(d: &mut Desk, key: Key) {
     d.key(KeyEvent { key, mods: Mods::default() });
     d.settle();

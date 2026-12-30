@@ -78,11 +78,6 @@ fn palette_open(d: &Desk) -> bool {
     d.main.state.palette.is_open()
 }
 
-/// The key of what has the focus in Settings.
-fn focused_in_settings(d: &Desk) -> Option<String> {
-    d.settings.elements().iter().find(|e| e.focused && !e.exiting).map(|e| e.path.clone())
-}
-
 fn look(d: &Desk, half: Appearance, key: &str) -> Option<Value> {
     d.main.state.looks.borrow().theme().get(half).settings.get(key)
 }
