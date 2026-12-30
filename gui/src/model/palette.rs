@@ -141,7 +141,8 @@ pub struct Palette {
     recent: Vec<Kind>,
     /// The saved themes, as Settings had them when the palette opened (it owns them).
     saved: Vec<SavedTheme>,
-    /// The choice the pointer rests on, if any: previewed in place of the highlighted one.
+    /// The row the pointer rests on, if any: its choice is previewed, never the highlighted one, also as
+    /// the text or the highlight changes.
     hover: Option<usize>,
 }
 
@@ -1234,7 +1235,6 @@ fn arrow<H: Host>(s: &mut H, tx: &mut Tx, event: impl FnOnce(usize) -> Event) {
     p.then(event(list.len()));
     let at = p.at();
     p.on = list.get(at).map(Entry::pin);
-    p.hover = None;
     sync_preview(s);
     tx.scroll_into_view(row_key(at));
 }
@@ -1281,9 +1281,10 @@ pub fn hover<H: Host>(s: &mut H, i: usize, on: bool) {
     }
 }
 
-/// The text changed: the highlight is on the first match again, previewed.
+/// The text changed: the highlight is on the first match again, previewed unless the pointer rests on a
+/// row. The new list is under the pointer as the old one was, so the row there now is previewed; were
+/// the pointer forgotten here, the highlighted one would flash until the new list is drawn.
 pub fn edited<H: Host>(s: &mut H) {
-    s.palette_mut().hover = None;
     sync_preview(s);
 }
 

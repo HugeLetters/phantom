@@ -444,6 +444,40 @@ fn themes_apply_a_saved_one_with_a_preview() {
     assert_eq!(look(&d, Appearance::Dark, "corners"), Some(Value::Choice("small")), "one step");
 }
 
+/// With the pointer resting on a choice, that one is previewed, never the highlighted one: not for a
+/// moment as the text changes, nor as an arrow moves the highlight. With the pointer gone, or no row
+/// under it, the highlighted one is.
+#[test]
+fn the_choice_under_the_pointer_is_previewed_before_the_highlighted_one() {
+    let mut d = desk_with_palette();
+    with_saved(&mut d);
+    search(&mut d, "themes");
+    press(&mut d, Key::Enter);
+    d.settle();
+    let (round, small) = (Some(Value::Choice("round")), Some(Value::Choice("small")));
+    let half = |d: &Desk, a| d.main.state.looks.borrow().previewed().and_then(|p| p.get(a).settings.get("corners"));
+    let row = d.main.elements().iter().find(|e| !e.exiting && e.key.as_deref() == Some(row_key(2).as_str())).expect("Night ☾").rect;
+    d.main.pointer_move(row[0] + row[2] / 2.0, row[1] + row[3] / 2.0);
+    d.settle();
+    let night_dark = |d: &Desk, when: &str| {
+        assert_eq!((half(d, Appearance::Light), half(d, Appearance::Dark)), (small, round), "Night ☾ {when}");
+    };
+    night_dark(&d, "under the pointer");
+    for (key, when) in
+        [(Key::Text("n".into()), "as a letter is typed"), (Key::Text("i".into()), "as another is"), (Key::Backspace, "as one is deleted")]
+    {
+        d.key(KeyEvent { key, mods: Mods::default() });
+        night_dark(&d, when);
+        d.settle();
+        night_dark(&d, "once the list is drawn");
+    }
+    press(&mut d, Key::Down);
+    night_dark(&d, "as the highlight moves");
+    d.main.pointer_leave();
+    d.settle();
+    assert_eq!((half(&d, Appearance::Light), half(&d, Appearance::Dark)), (round, small), "Night ☀, highlighted");
+}
+
 /// App icon… opens Settings on Appearance with the sheet of every icon open.
 #[test]
 fn app_icon_opens_its_sheet_in_settings() {
