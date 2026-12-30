@@ -202,7 +202,7 @@ impl Style for Reload {
                     draws_tips: false,
                     table_lines: Color::TRANSPARENT,
                     cuts_scroll: false,
-                    scroll_thumb: None,
+                    scroll_thumb: Some(float::SCROLL_BAR),
                 },
                 text: text::block(&pal, parent.blocks.text.plain.clone()),
                 progress_bar: Rc::new(move |ui, d| progress::bar(ui, d, &bars)),

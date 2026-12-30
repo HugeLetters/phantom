@@ -803,6 +803,35 @@ fn keyed(d: &Desk, key: &str) -> Vec<[f32; 4]> {
     d.0.elements().into_iter().filter(|e| !e.exiting && e.key.as_deref() == Some(key)).map(|e| e.rect).collect()
 }
 
+/// Full Moon's and Dark Hour's is a plain upright bar in the white of what's chosen, dark by day, with no track; a lit row
+/// passes under it.
+#[test]
+fn persona_3s_scroll_bar_is_whole_over_a_lit_row() {
+    for style in crate::style::reload::BOTH {
+        let mut d = Desk::new(style, true, forty, false);
+        d.opens(At::Point(200.0, 20.0));
+        let [x, y, w, h] = keyed(&d, "look-thumb")[0];
+        assert_eq!(w, 4.0, "{style}");
+        for key in ["label", "shortcut", "chevron"] {
+            let ends = keyed(&d, key).into_iter().map(|[x, _, w, _]| x + w).fold(0.0, f32::max);
+            assert!(ends > 0.0 && ends < x, "{style}: {key} ends at {ends}, the bar starts at {x}");
+        }
+        let white = crate::style::Look::build(&crate::style::ThemeHalf::defaults(style)).ui.tokens().c.border_focus;
+        d.key(Key::Home);
+        d.rest();
+        let lit = d.0.elements().into_iter().find(|e| e.focused).expect("lit").rect;
+        let row = lit[1] + lit[3] / 2.0;
+        // Its corners, square, and its sides over the lit row; then beside it there, and the track under it.
+        let on = [(x + 0.5, y + 0.5), (x + w - 0.5, y + 0.5), (x + 0.5, y + h - 0.5), (x + 0.5, row), (x + w - 0.5, row)];
+        let off = [(x - 1.5, row), (x + w / 2.0, y + h + 2.0)];
+        let is = |seen: [u8; 4]| {
+            let white = crate::style::setting::Rgb::of(white).srgb();
+            seen.iter().zip(white).all(|(a, b)| a.abs_diff(b) <= 4)
+        };
+        assert!(painted(&mut d.0, &on).into_iter().all(is), "{style}");
+        assert!(!painted(&mut d.0, &off).into_iter().any(is), "{style}");
+    }
+}
 /// `n` items with keys, after one with a submenu.
 fn hinted(n: usize) -> Vec<Entry> {
     let item =

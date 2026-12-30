@@ -27,7 +27,9 @@ pub fn backdrop(ui: &Ui, d: &BackdropData, el: El, pal: &Rc<Palette>, water: Wat
         // The list is open: the scenery is its ground.
         Backing::Panel(PanelPlace::Above) => plunge::list_drawn(ui, el),
         Backing::Header => columns::header(ui, el, pal),
-        Backing::Panel(PanelPlace::Foot) | Backing::Row | Backing::UnderHead { .. } | Backing::Cut { .. } | Backing::ScrollThumb => el,
+        Backing::Panel(PanelPlace::Foot) | Backing::Row | Backing::UnderHead { .. } | Backing::Cut { .. } => el,
+        // Upright and square, with no track, over the light of the row beside it.
+        Backing::ScrollThumb => el.fill(pal.controls.chosen).paint_order(1),
         Backing::Panel(PanelPlace::Below) => plunge::pane(ui, d.key, el, pal),
         Backing::Card => {
             // The box of what floats, on the scenery.
