@@ -55,7 +55,7 @@ use crate::style::{Built, Colors, Motion, PaneMotion, PowerSaving, RowMotion, Sp
 
 pub use backdrop::{Backdrop, BackdropData, Backing, PanelPlace, WindowPlace};
 pub use blocks::Blocks;
-pub use button::{Button, ButtonData, Emphasis, Size};
+pub use button::{After, Button, ButtonData, Emphasis, Size};
 pub use chip::CHIP_REACH;
 #[cfg(feature = "harness")]
 pub use chip::{CHIP, CHIPS_APART};
@@ -76,8 +76,7 @@ pub use mark::{Mark, MarkData};
 #[cfg(feature = "harness")]
 pub use menu::off_key;
 pub use menu::{At, Entry, WhyOff};
-pub use notice::NOTICES_REST;
-pub use notice::{DrawnNotice, NoticeData, NoticeParts, NoticeSlot};
+pub use notice::{NOTICES_REST, NoticeParts};
 pub use page_cut::{PageCut, PageCutData, PageRoom};
 pub use palette::{PaletteParts, PaletteRow};
 pub use picture::{Art, Drawing, PictureData, Pictured, Swatch};

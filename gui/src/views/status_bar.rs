@@ -1,6 +1,6 @@
 //! The status bar: the connection to the service, its notices ([`crate::bar`]), and the totals.
-//! The bar shows the newest notice's line in the text's own color after a mark of its severity (none for a receipt), a pill
-//! (from two notices up) with how many there are tinted by the worst of them, and ›; a click always opens a popover above it, attached by a tail,
+//! The bar shows the newest notice's line in the text's own color after a mark of its severity (none for a receipt), and a button:
+//! from two notices up how many there are, tinted by the worst of them, and ›. A click on any of it opens a popover above it, attached by a tail,
 //! showing one notice at a time, newest first: its mark, its line and ×, the names, why, and its
 //! buttons. Only × dismisses (#87). The popover opens over the other overlays ([`crate::overlay`]).
 //!
@@ -19,7 +19,7 @@ use crate::bar::machine::{Entry, Way};
 use crate::model::Phantom;
 use crate::notice::{Listing, NoticeAction, Severity};
 use crate::service::Connection;
-use crate::ui::{Button, Icon, Mark, MarkData, NoticeData, NoticeParts, Role, Tone, Ui, natural_width};
+use crate::ui::{Button, Icon, Mark, MarkData, NoticeParts, Role, Tone, Ui, natural_width};
 
 /// `room`: how tall the popover may be, above the bar; `width`: how wide the bar is.
 pub fn status_bar(s: &Phantom, ui: &Ui, width: f32, room: f32, layer: &mut Vec<El>) -> El {
@@ -61,9 +61,14 @@ pub fn status_bar(s: &Phantom, ui: &Ui, width: f32, room: f32, layer: &mut Vec<E
         String::new()
     };
     let dot = ui.mark(MarkData { key: "status-dot", mark: Mark::Dot, tone, live: true });
-    let connection_room = CONNECTION_ROOM + natural_width(&dot);
-    let line_room = width - words_room - connection_room - MARK_ROOM - ui.notice_extra();
-    let left = words_room + connection_room + s.bar.newest().map_or(0.0, |n| notice_need(ui, n, line_room));
+    // What the bar's gaps take, and what a notice does besides its line: its padding, its mark (kept for a receipt too) and
+    // its button. A little is left over, so rounding cuts nothing.
+    let sp = ui.spacing();
+    let taken = words_room + natural_width(&dot) + 4.0 * sp.s4;
+    let beside = 4.0 * sp.s3 + MARK + notices_button(s, ui, "notice-width").width() + 1.0;
+    let line_room = width - taken - beside;
+    let line = |n: &crate::notice::Notice| sentence_width(&n.short, ui.tokens().ty.text_small, line_room);
+    let left = taken + s.bar.newest().map_or(0.0, |n| beside + line(n));
     let totals = if left + ui.text(Role::Value, &speeds).figures().width() <= width { speeds } else { String::new() };
 
     let mut bar = row().key("status").w_full().gap(ui.spacing().s4).center_y().child(dot).child(words);
@@ -76,9 +81,8 @@ pub fn status_bar(s: &Phantom, ui: &Ui, width: f32, room: f32, layer: &mut Vec<E
     bar.child(el().grow(1.0)).child(ui.text(Role::Value, &totals).figures().build().key("totals"))
 }
 
-/// What the bar keeps, past the look's dot, for the gaps and the notice's padding, its pill and ›, besides the
-/// words themselves; a little more than they take.
-const CONNECTION_ROOM: f32 = 93.0;
+/// How wide the mark before a notice's words is.
+const MARK: f32 = 16.0;
 
 /// What a popover says: its mark, its `title`, and its list under it, whose paths get `room`.
 fn card(ui: &Ui, mark: Icon, tone: Tone, title: El, listing: Option<&Listing>, room: f32) -> El {
@@ -91,26 +95,32 @@ fn card(ui: &Ui, mark: Icon, tone: Tone, title: El, listing: Option<&Listing>, r
     row().gap(ui.spacing().s4).items_start().w_full().child(ui.notice_mark(mark, tone).mt(2.0)).child(text)
 }
 
-/// How wide the bar's notice is: its line, as the bar shows it.
-fn notice_need(ui: &Ui, newest: &crate::notice::Notice, line_room: f32) -> f32 {
-    sentence_width(&newest.short, ui.tokens().ty.text_small, line_room) + MARK_ROOM
+/// What opens the notices: how many there are, once there are several, of the worst one's kind.
+fn notices_button<'a>(s: &Phantom, ui: &'a Ui, key: &str) -> Button<'a> {
+    let pill = s.bar.pill();
+    let count = pill.map_or_else(String::new, |(count, _)| client::display::app::notices_count(count));
+    let button = ui.button(key, &count).tiny().icon_after(Icon::Into);
+    match pill {
+        Some((_, Severity::Warning)) => button.warning(),
+        Some((_, Severity::Error)) => button.error(),
+        Some((_, Severity::Info)) | None => button,
+    }
 }
 
-/// What the mark before a notice's words takes (16 pt and its gap), kept for a receipt too.
-const MARK_ROOM: f32 = 20.0;
-
-/// The bar's notice, a button: the newest's line in its color, the pill (how many, in the color
-/// of the worst; none for one) and ›; and the popover, while open.
+/// The bar's notice, words with a button: the newest's line after its mark, and how many there are (none for one) in the
+/// tone of the worst; and the popover, while open.
 fn notices(s: &Phantom, newest: &crate::notice::Notice, ui: &Ui, window: f32, line_room: f32, room: f32, layer: &mut Vec<El>) -> El {
-    let pill = s.bar.pill().map(|(count, worst)| (client::display::app::notices_count(count), tone_of(worst)));
     // The severity is the mark's: ⓘ, ⚠ or ⛔ before the words; a receipt (✓) has none.
     let mark = Some(mark_of(newest)).filter(|(icon, _)| *icon != Icon::Done).map(|(icon, tone)| ui.notice_mark(icon, tone));
     let words = sentence_line(ui, &newest.short, ui.tokens().ty.text_small, ui.tone_color(Tone::Normal), line_room);
-    // Where it ends in the bar: what's before its words, they, and about half of what the look takes past them.
-    let before = window - line_room - ui.notice_extra();
-    let end = before + sentence_width(&newest.short, ui.tokens().ty.text_small, line_room) + ui.notice_extra() / 2.0;
-    let data = NoticeData { line: words, mark, count: pill, across: (end / window).clamp(0.0, 1.0) };
-    let line = ui.notice_button("notice", data, crate::overlay::press_notices);
+    // VoiceOver reads a new one out once it's done speaking, and the focus stays put.
+    let words = words.key("notice-text").live_region(rune::LiveRegion::Polite);
+    let sp = ui.spacing();
+    let line = notices_button(s, ui, "notice").tab_stop().on_press(crate::overlay::press_notices).build_in_label(|button| {
+        let row = row().gap(sp.s3).center_y().h(sp.status_line).px(sp.s3).min_w(0.0).shrink();
+        row.children(mark).child(words).child(button)
+    });
+    let line = line.min_w(0.0).shrink();
     // As wide as the widest notice in the list needs, so it doesn't change from page to page.
     // Measured only while it's open.
     let open = crate::overlay::up(s) == Some(crate::overlay::Overlay::Notices);
@@ -250,16 +260,6 @@ fn buttons(s: &Phantom, ui: &Ui, actions: &[NoticeAction], id: crate::bar::machi
         .collect();
     let row = row().key("notice-actions").w_full().gap(ui.spacing().s4).justify_end().children(buttons);
     (Some(row), why_shown.map(|why| muted_sentence(ui, &why, room).key("notice-action-why")))
-}
-
-/// The color a notice's severity reads in: a receipt or an action's notice in the text's own,
-/// never amber.
-pub fn tone_of(severity: Severity) -> Tone {
-    match severity {
-        Severity::Info => Tone::Normal,
-        Severity::Warning => Tone::Warning,
-        Severity::Error => Tone::Error,
-    }
 }
 
 /// A button that's on the notice now: one with a condition (Reveal in Finder, while its path is on

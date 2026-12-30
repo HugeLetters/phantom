@@ -317,6 +317,8 @@ pub struct Wiring<P> {
     placed: Cell<bool>,
     /// The press goes on the part ([`Attach::press`]), and so on what reaches past it.
     press_attached: Rc<Cell<bool>>,
+    /// What the style draws is inside a label, which is the control ([`Self::attach_label`]).
+    pub(super) labelled: bool,
 }
 
 /// What every control's wiring is made of, past its part: its builder's ([`super::Button`]).
@@ -367,6 +369,7 @@ impl<P: Part> Wiring<P> {
             claim: Cell::new(Claim::Open),
             placed: Cell::new(false),
             press_attached: Rc::new(Cell::new(true)),
+            labelled: false,
         }
     }
 
@@ -414,6 +417,9 @@ impl<P: Part> Wiring<P> {
     pub fn hand_over(&self, built: El) -> El {
         self.claim(Claim::Kit);
         assert!(!self.placed.replace(true), "control {}: a kit component is put in place once", self.key);
+        if self.labelled {
+            return self.in_label(self.focused_by_press(built));
+        }
         let mut part = self.says_dropdown(built.key(self.key.clone()));
         if !self.takes_focus {
             part = part.focusable(false);
@@ -519,6 +525,8 @@ impl<P: Part> Wiring<P> {
     pub fn reach(&self, el: El) -> El {
         // A handler makes it an element the pointer lands on, and its hover the part's.
         let el = el.chain_on_hover_change_handler(BoolHandler::any(|_, _| {}));
+        // Its press would make it a button of its own to a screen reader, inside the label that is the button.
+        let el = if self.labelled { el.a11y_hidden() } else { el };
         let Some(press) = self.press().filter(|_| !self.disabled) else { return el };
         // Rune focuses only a focusable element it presses, and this isn't one: the control takes
         // the focus as the press goes down, as a press on its part gives it.
@@ -547,13 +555,33 @@ impl<P: Part> Wiring<P> {
     /// [`Self::attach`], with only what `attach` says.
     pub fn attach_with(&self, part: El, attach: Attach) -> El {
         self.claim(Claim::Attached);
+        if self.labelled { self.in_label(part) } else { self.put_on(part, attach) }
+    }
+
+    /// The part of a labelled control the style picked: only what's read out for it, since `label` round it takes
+    /// everything else ([`Self::attach_label`]).
+    fn in_label(&self, part: El) -> El {
+        let part = part.focusable(false);
+        if self.label.is_empty() { part.a11y_hidden() } else { part.role("text").label(self.label.clone()) }
+    }
+
+    /// Makes `label`, with the control as its style drew it inside, the control: it takes the pointer, the press and
+    /// the focus for all of it, and its name is what's written in it.
+    pub(super) fn attach_label(&self, label: El) -> El {
+        self.put_on(label, Attach::ALL)
+    }
+
+    fn put_on(&self, part: El, attach: Attach) -> El {
         let part = match P::attach(self, part, attach) {
             Ok(done) => return done,
             Err(part) => part,
         };
         self.press_attached.set(attach.press);
         let enabled = !self.disabled;
-        let mut part = part.role(self.part.role()).label(self.label.clone());
+        let mut part = part.role(self.part.role());
+        if !self.labelled {
+            part = part.label(self.label.clone());
+        }
         if let Some(checked) = self.part.checked() {
             part = part.checked(checked);
         }

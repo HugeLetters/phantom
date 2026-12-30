@@ -35,7 +35,7 @@ impl Geometry {
             }
             Size::InRow(size) => size,
             // Wider than Phantom's 20, so the slab stands clear of words beside it (a notice's ‹ ›).
-            Size::Small => [28.0, 20.0],
+            Size::Small | Size::Tiny => [28.0, 20.0],
             Size::Regular | Size::Inline => [24.0, 24.0],
         };
         if b.size == Size::Regular && !written {
@@ -70,7 +70,7 @@ pub(super) fn draw(pal: Palette, ui: &Ui, b: &ButtonData, wiring: &ButtonWiring,
         let slab = button::living_face(&idle, [w, h], k, amounts, t, seed);
         if there < 1.0 - f32::EPSILON { grown(&slab, [w / 2.0, h / 2.0], there) } else { slab }
     };
-    let (rest_fill, rest_edge, ink) = button::rest_colors(pal, b.emphasis);
+    let (rest_fill, rest_edge, ink) = button::resting(pal, b);
     let off = move |c: Color| c.mix(pal.grey(c), dis);
     let near = if on_red { pal.mark_on_primary } else { pal.primary };
     let colors = button::copy_colors(pal, b.emphasis, prs, near);

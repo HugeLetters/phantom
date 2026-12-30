@@ -111,7 +111,7 @@ fn a_path_in_the_bars_line_is_cut_to_what_the_words_leave() {
     settle(&mut rt);
     let [(text, rect)] = &paths(&rt)[..] else { panic!("one path: {:?}", paths(&rt)) };
     assert!(text.contains('…') && text.ends_with("/Behind the Scenes"), "{text}");
-    let open = super::generated::rect_of(&rt, "notice-open").expect("›");
+    let open = super::notices::in_notice(&rt, "after").expect("›").rect;
     assert!(rect[0] + rect[2] < open[0], "{rect:?} before › {open:?}");
     assert_eq!(hover(&mut rt, *rect).as_deref(), Some(LONG));
     // It's part of the bar's button all the same.

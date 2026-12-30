@@ -89,7 +89,7 @@ fn every_styles_sign_takes_the_same_room() {
     }
 }
 
-/// On every ground its words, its sign and a count of notices are the one yellow (the user, 2026-12-28), but for the two
+/// On every ground its words and its sign are the one yellow (the user, 2026-12-28), but for the two
 /// it can't be read on: the red band, where every word is white, and an off-white slip.
 #[test]
 fn a_warning_is_yellow_wherever_that_can_be_read() {
@@ -100,9 +100,7 @@ fn a_warning_is_yellow_wherever_that_can_be_read() {
         for role in [Role::Status, Role::Detail] {
             assert_eq!(ink(ground, role), yellow, "{role:?} on {ground:?}");
         }
-        let on = ui.on(ground);
-        assert_eq!(on.tokens().c.warning.icon, yellow, "a sign on {ground:?}");
-        assert_eq!(on.colors().count_fill(Tone::Warning), yellow.alpha(0.18), "a count on {ground:?}");
+        assert_eq!(ui.on(ground).tokens().c.warning.icon, yellow, "a sign on {ground:?}");
     }
     assert_eq!(ink(Ground::Chosen, Role::Status), Palette::default().white);
     assert_eq!(ink(Ground::Slip, Role::Detail), Palette::default().black);

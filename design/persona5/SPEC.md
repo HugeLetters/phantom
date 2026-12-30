@@ -368,6 +368,12 @@ whatever the primary (the user, #1690): a green Delete warns of nothing.
   on paper. Hovered, its copies are paper and red; pressed, it wipes to paper with deep red letters
   (desk 8d7cc379). Scene `phantom-thieves-dialog-34` with `P5_DESTR=4` draws it.
 
+- **Tiny (the status bar's count of notices):** a plate: a small button's slab, its face 16 points high and leaning at rest,
+  its label in the heavy slanted figures. White with black, whatever its emphasis.
+  - **Hover, press and focus:** a small button's.
+- **An icon after the label** (the notice's ›), in any size.
+- **Warning and error:** a warning is the warning yellow with black, an error white with the deep red. Any slab may be.
+
 - **Icon buttons** (☰, a row's Pause and Resume, a notice's ‹ › ×, the × on an added app icon,
   Show in Files, zoom − +), after the user's pick (desk 7e92397a):
   - **Rest:** only the icon. Zoom − + keep the slab, as a text button does.
@@ -682,16 +688,11 @@ In the app the ghost says the state too (`gui/src/style/thieves/ghost.rs`): whol
 yellow star it holds while peers can't connect, only its outline while connecting or starting, red with its sheet torn
 once the service is lost. A change takes about half a second; then it stands still.
 
-**The notice** (the user, 2026-12-28; `thieves/src/notice.rs`) is one button: the mark, the words and a
-small plate at their end, which leans at rest.
-
-- **The plate** holds ›, and from two notices up how many there are. One alone: white with a black ›. A count takes the
-  worst notice's colours: black on the warning yellow; the deep red on white for an error; black on white else.
-- **Hover, press and focus** are a button's, on the plate alone ([Buttons](#buttons)): its corners drift, the cyan and
-  red copies come out, the red wipes in, the cyan copy lies under it. Under Reduce Motion each is there at once.
-- **It's a small button** (80%), and smaller the further right it ends, where the line over the bar comes down: nothing
-  of it touches that line.
-- **In a small window** the words give way and the plate stays whole.
+**The notice** (the user, 2026-12-28) is the mark, the words and a tiny button that has
+[› after it](#buttons), with how many there are from two notices up, in the worst one's colors. The words are the
+button's label: pointing at them hovers it and a press on them presses it. In a small window they give way and the button
+stays whole. Its hover stays clear of the line over the bar, which falls to the right; where the notice ends at the
+window's right side, the two just meet.
 
 ## Persona 5: Jose's shop
 

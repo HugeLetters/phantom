@@ -51,9 +51,6 @@
 //! A color picker's fields ([`Picker`]) come with their pointer and keys: the slot gets each with where the picked color
 //! is in it, and draws the mark there, the frame and the focus.
 //!
-//! The status bar's notice ([`DrawnNotice`]) is a button: a look that draws its own gets the line, the mark, the count and a
-//! button's data and wiring. With none, it's Phantom's ([`Ui::notice_button`]).
-//!
 //! The mark ([`DrawMark`]) takes no input: the slot gets its shape, its tone and whether it's what's going on now.
 //!
 //! Still to come with Persona 5's other blocks: the cells themselves.
@@ -69,7 +66,6 @@ use super::backdrop::Backdrop;
 use super::color_picker::Picker;
 use super::divider::Divider;
 use super::mark::DrawMark;
-use super::notice::DrawnNotice;
 use super::page_cut::PageCut;
 use super::picture::Picture;
 use super::table::ColumnGrip;
@@ -123,8 +119,6 @@ pub struct Blocks {
     pub page_cut: Option<PageCut>,
     pub picture: Picture,
     pub picker: Picker,
-    /// The status bar's notice; `None`: Phantom's way, a row with a count in an oval ([`Ui::notice_button`]).
-    pub notice: Option<DrawnNotice>,
 }
 
 impl Blocks {

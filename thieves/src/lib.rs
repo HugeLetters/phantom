@@ -26,7 +26,6 @@ mod icons;
 mod lettering;
 #[cfg(test)]
 mod motion_tests;
-mod notice;
 pub mod page_cut;
 pub mod palette;
 mod paper;
@@ -61,7 +60,7 @@ use palette::Palette;
 
 use kit::style::setting::{Choice, Kind, Resolved, Rgb, Setting, Show, Value, Values};
 use kit::style::{Built, CardRows, Motion, PaneMotion, Parent, PowerSaving, RowMotion, Spacing, Style};
-use kit::{Backdrop, Blocks, DrawnNotice, Ground, Grounds, Pace, Spring, Tokens};
+use kit::{Backdrop, Blocks, Ground, Grounds, Pace, Spring, Tokens};
 
 /// The room either side of a cell's content, as in the approved picture: its letters are heavier than Phantom's
 /// and need the rest.
@@ -173,10 +172,6 @@ impl Style for Thieves {
                 page_cut: Some(page_cut::block(pal)),
                 picture: Rc::new(move |ui, d| picture::picture(pal, ui, d)),
                 picker: Rc::new(move |ui, d, field| picker::picker(pal, ui, d, field)),
-                notice: Some(DrawnNotice {
-                    draw: Rc::new(move |ui, d, b, wiring| notice::draw(pal, ui, d, b, wiring)),
-                    room: notice::ROOM,
-                }),
                 mark: warning::block(pal, Rc::new(kit::mark::plain)),
             },
             grounds: Grounds {

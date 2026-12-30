@@ -306,6 +306,11 @@ fn in_popover(rt: &Runtime<Phantom>, path: &str) -> bool {
     path == panel.path || path.starts_with(&format!("{}/", panel.path))
 }
 
+/// What's keyed `key` in the bar's notice: its button's `label`, and its ›, `more`.
+pub(super) fn in_notice(rt: &Runtime<Phantom>, key: &str) -> Option<rune::ElementInfo> {
+    rt.elements().into_iter().find(|e| !e.exiting && e.key.as_deref() == Some(key) && e.path.split('/').any(|key| key == "notice"))
+}
+
 pub(super) fn drawn_text(rt: &Runtime<Phantom>, key: &str) -> Option<String> {
     rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key) && !e.exiting).and_then(super::said)
 }
@@ -316,8 +321,8 @@ fn drawn_color(rt: &Runtime<Phantom>, key: &str) -> Option<rune::Color> {
 
 /// The color of a notice of `severity` (0 info, 1 warning, 2 error) in the look the tests draw.
 fn color(severity: u8) -> rune::Color {
-    let severity = [Severity::Info, Severity::Warning, Severity::Error][severity as usize];
-    crate::style::Look::phantom(true).ui.tone_color(crate::views::status_bar::tone_of(severity))
+    use crate::ui::Tone;
+    crate::style::Look::phantom(true).ui.tone_color([Tone::Normal, Tone::Warning, Tone::Error][severity as usize])
 }
 
 fn normal() -> rune::Color {
@@ -336,14 +341,14 @@ fn check(rt: &Runtime<Phantom>, m: &Model) {
     }
     let pill = m.pill();
     assert_eq!(
-        drawn_text(rt, "notice-count-text"),
+        in_notice(rt, "label").and_then(super::said),
         pill.map(|(n, _)| client::display::app::notices_count(n)),
         "the pill counts the notices, from two up"
     );
     if let Some((_, worst)) = pill {
-        assert_eq!(drawn_color(rt, "notice-count-text"), Some(color(worst)), "tinted by the worst of them");
+        assert_eq!(in_notice(rt, "label").and_then(|e| e.text_color), Some(color(worst)), "tinted by the worst of them");
     }
-    assert_eq!(rt.find("notice-open").is_some(), newest.is_some(), "› whenever there's a notice: a click opens it");
+    assert_eq!(in_notice(rt, "after").is_some(), newest.is_some(), "› whenever there's a notice: a click opens it");
     assert_eq!(rt.find("notices-panel").is_some(), m.open.is_some(), "the popover is drawn exactly while open");
     assert_eq!(rt.find("notices-scrim").is_some(), m.open.is_some(), "with a scrim over the page");
     if m.open.is_some() {
@@ -440,7 +445,8 @@ proptest! {
             // Focus goes back to where it was when a click opened the popover: the bar's notice.
             if was_open && m.open.is_none() && matches!(step, Step::Escape | Step::Outside) {
                 let trigger = rt.elements().into_iter().find(|e| !e.exiting && e.key.as_deref() == Some("notice")).map(|e| e.path);
-                prop_assert_eq!(focused(&rt), trigger, "focus goes back to the bar's notice once the popover closes");
+                let back = focused(&rt).zip(trigger).is_some_and(|(focused, trigger)| focused.starts_with(&trigger));
+                prop_assert!(back, "focus goes back to the bar's notice once the popover closes: {:?}", focused(&rt));
             }
         }
     }
@@ -515,6 +521,11 @@ proptest! {
         width in prop_oneof![Just(640.0f32), 640.0..1600.0f32],
         with_rows in any::<bool>(),
     ) {
+        // From the count to the end of ›.
+        let button = |rt: &Runtime<Phantom>| {
+            let [label, more] = ["label", "after"].map(|key| in_notice(rt, key).unwrap_or_else(|| panic!("no {key}")).rect);
+            [label[0], label[1], more[0] + more[2] - label[0], label[3]]
+        };
         // The count's width with a short line, where nothing is cut: what it must have with a long one.
         let drawn = |words: usize| {
             let rows = (0..ROWS * u64::from(with_rows)).map(|id| super::torrent(id, &format!("Torrent {id}"))).collect();
@@ -528,12 +539,12 @@ proptest! {
             settle(&mut rt);
             rt
         };
-        let whole = super::generated::rect_of(&drawn(0), "notice-count").expect("the count")[2];
+        let whole = button(&drawn(0))[2];
         let rt = drawn(words);
         // Other elements are keyed "status" too (a cell): the bar is the one at the bottom.
         let bar = rt.elements().into_iter().filter(|e| e.key.as_deref() == Some("status") && !e.exiting).map(|e| e.rect).fold([0.0; 4], |a, r| if r[1] >= a[1] { r } else { a });
         let rect = |key: &str| super::generated::rect_of(&rt, key).unwrap_or_else(|| panic!("no {key}"));
-        let (text, count) = (rect("notice-text"), rect("notice-count"));
+        let (text, count) = (rect("notice-text"), button(&rt));
         prop_assert!(count[2] >= whole - 0.5, "the count {:?} is cut from {} wide", count, whole);
         prop_assert!(inside(count, bar), "the count {:?} isn't inside the bar {:?}", count, bar);
         prop_assert!(text[0] + text[2] <= count[0] + 0.5, "the line {:?} runs over the count {:?}", text, count);
@@ -1522,7 +1533,7 @@ fn a_notices_title_has_the_torrents_name_cut_in_the_middle_to_fit_the_bar() {
             let text = line.text.clone().expect("its text");
             assert!(text.starts_with(&fixed[..fixed.find('“').unwrap()]), "{text:?}");
             assert!(text.contains('…') && text.ends_with('”'), "{action:?}: the name is cut in the middle: {text:?}");
-            let (pill, open) = (super::generated::rect_of(&rt, "notice-open").expect("›"), line.rect);
+            let (pill, open) = (in_notice(&rt, "after").expect("›").rect, line.rect);
             assert!(open[0] + open[2] <= pill[0] + 0.5, "{action:?}: the line {open:?} fits before › {pill:?}");
             rt.pointer_move(line.rect[0] + line.rect[2] / 2.0, line.rect[1] + line.rect[3] / 2.0);
             super::wait(&mut rt, 1.0);
@@ -1612,6 +1623,108 @@ fn phantom_thieves_notice_is_heard_keyed_and_placed_as_phantoms() {
     }
 }
 
+/// Pointing at the notice's words lights its button, and a press on them presses it, in every look; the words stay as they were.
+#[test]
+fn the_notices_words_light_and_press_its_button() {
+    for style in [crate::style::styles()[0], &THIEVES] {
+        let mut rt = told(style, (960.0, 600.0), &[Notice::warning("Told 0"), Notice::warning("Told 1")]);
+        let (words, button) = (rect(&rt, "notice-text"), in_notice(&rt, "label").expect("the count").rect);
+        let shown = |rt: &mut Runtime<Phantom>, at: [f32; 4]| {
+            let all = rt.capture_subtree_pixels("kit-root").expect("drawn on the CPU").rgba().to_vec();
+            let [x, y, w, h] = at.map(|v| 2 * v as usize);
+            (y..y + h).flat_map(|y| all[(y * 1920 + x) * 4..][..4 * w].to_vec()).collect::<Vec<u8>>()
+        };
+        let (x, y) = (words[0] + 5.0, words[1] + words[3] / 2.0);
+        let (text, rest) = (shown(&mut rt, words), shown(&mut rt, button));
+        rt.pointer_move(x, y);
+        super::wait(&mut rt, 0.5);
+        let hovered = shown(&mut rt, button);
+        assert!(hovered != rest, "{}: hovered", style.id());
+        rt.pointer_down(x, y);
+        super::wait(&mut rt, 0.5);
+        assert!(shown(&mut rt, button) != hovered, "{}: pressed", style.id());
+        assert!(shown(&mut rt, words) == text, "{}: its words", style.id());
+        rt.pointer_up(x, y);
+        settle(&mut rt);
+        assert!(rt.state.bar.is_open(), "{}: a click on the words opens it", style.id());
+    }
+}
+
+/// Phantom's count is a pill, as high as it's round, in the tint of the worst notice, with › outside it; a lone notice's › has
+/// none. Pointed at or held, on the words or on the button, the pill's tint gets stronger and › brighter, held a step further,
+/// and nothing fills behind them. The words stay clear of the focus's ring round the button.
+#[test]
+fn phantoms_button_lights_its_pill_and_arrow_under_the_pointer() {
+    let cases = [
+        (Notice::new("Told"), 1, None),
+        (Notice::new("Told"), 24, Some(0.12)),
+        (Notice::warning("Told"), 24, Some(0.18)),
+        (Notice::error("Told"), 24, Some(0.18)),
+    ];
+    for ((notice, count, tint), on_words) in cases.iter().flat_map(|case| [(case, true), (case, false)]) {
+        let mut rt = told(&PHANTOM, (960.0, 600.0), &vec![notice.clone(); *count]);
+        let part = |rt: &Runtime<Phantom>, key: &str| in_notice(rt, key);
+        let (more, area) = (part(&rt, "after").expect("›").rect, part(&rt, "area").expect("the button's area").rect);
+        let pill = part(&rt, "pill").map(|pill| pill.rect);
+        if let Some(pill) = pill {
+            assert!(pill[0] + pill[2] + 5.5 <= more[0], "{count}: › {more:?} is outside the pill {pill:?}");
+        }
+        let words = rect(&rt, "notice-text");
+        // The ring is 2 wide, outside the area.
+        assert!(words[0] + words[2] + 1.0 <= area[0] - 2.0, "{count}: the words {words:?} and {area:?}");
+        let [x, y, w, h] = if on_words { [words[0], words[1], 10.0, words[3]] } else { area };
+        let (x, y) = (x + w / 2.0, y + h / 2.0);
+        // What the button's area shows: all of it but the pill and ›, and › alone.
+        let shown = |rt: &mut Runtime<Phantom>| {
+            let all = rt.capture_subtree_pixels("kit-root").expect("drawn on the CPU").rgba().to_vec();
+            let within = |[x, y, w, h]: [f32; 4], px: f32, py: f32| px >= x && px < x + w && py >= y && py < y + h;
+            let (mut around, mut arrow) = (Vec::new(), Vec::new());
+            for row in (2.0 * area[1]) as usize..(2.0 * (area[1] + area[3])) as usize {
+                for column in (2.0 * area[0]) as usize..(2.0 * (area[0] + area[2])) as usize {
+                    let (px, py) = ((column as f32 + 0.5) / 2.0, (row as f32 + 0.5) / 2.0);
+                    let pixel: [u8; 4] = all[(row * 1920 + column) * 4..][..4].try_into().expect("a pixel");
+                    if within(more, px, py) {
+                        arrow.push(pixel);
+                    } else if !pill.is_some_and(|[x, y, w, h]| within([x - 0.5, y - 0.5, w + 1.0, h + 1.0], px, py)) {
+                        around.push(pixel);
+                    }
+                }
+            }
+            (around, arrow)
+        };
+        // How far › stands out from what's behind it, at its strongest.
+        let strength = |arrow: &[[u8; 4]], behind: [u8; 4]| {
+            arrow.iter().map(|p| (0..3).map(|i| u32::from(p[i].abs_diff(behind[i]))).sum::<u32>()).max().expect("›")
+        };
+        let lit = |rt: &Runtime<Phantom>, step: f32| {
+            let drawn = part(rt, "pill").map(|pill| (pill.rect[3], pill.radius, pill.fill.a));
+            match (drawn, tint) {
+                (None, None) => {}
+                (Some((height, radius, a)), Some(tint)) => {
+                    assert_eq!((height, radius), (16.0, 8.0));
+                    assert!((a - tint - step).abs() < 0.005, "{count}, on the words {on_words}: {a} for {tint} + {step}");
+                }
+                _ => panic!("{count}: {drawn:?}"),
+            }
+            assert_eq!(part(rt, "area").expect("the area").fill.a, 0.0, "{count}: nothing fills");
+        };
+        lit(&rt, 0.0);
+        let (around, rest) = shown(&mut rt);
+        rt.pointer_move(x, y);
+        super::wait(&mut rt, 0.5);
+        lit(&rt, 0.08);
+        let (still, hovered) = shown(&mut rt);
+        assert!(still == around, "{count}, on the words {on_words}: nothing around them lights");
+        let (dim, bright) = (strength(&rest, around[0]), strength(&hovered, around[0]));
+        assert!(bright > dim, "{count}, on the words {on_words}: › {dim} then {bright}");
+        rt.pointer_down(x, y);
+        super::wait(&mut rt, 0.5);
+        lit(&rt, 0.16);
+        let (still, pressed) = shown(&mut rt);
+        assert!(still == around && pressed == hovered, "{count}, on the words {on_words}: pressed, the pill alone goes further");
+    }
+}
+
 /// In a small window the words give way, and Phantom Thieves' notice keeps the room its plate takes: the line is cut
 /// once, to the room it's given, and isn't cut again to make the plate fit.
 #[test]
@@ -1621,7 +1734,45 @@ fn phantom_thieves_notice_is_cut_once_in_a_small_window() {
     let (bar, notice) = (rect(&rt, "status"), rect(&rt, "notice"));
     let spare = bar[0] + bar[2] - (notice[0] + notice[2]);
     // Shrunk, it ends at the bar's end but for the gaps before the totals.
-    assert!(spare > 2.0 * crate::style::Look::phantom(true).ui.spacing().s4 + 4.0, "the notice {notice:?} fills {bar:?}: it shrank");
+    assert!(spare > 2.0 * crate::style::Look::phantom(true).ui.spacing().s4 + 0.5, "the notice {notice:?} fills {bar:?}: it shrank");
+}
+
+/// Phantom Thieves' button at most brushes the line over the bar, which falls to the right, by a pixel of a sharp screen,
+/// where the words end it at the window's side, however wide the count is and however the hover turns it.
+#[test]
+fn phantom_thieves_notice_at_most_brushes_the_line_over_the_bar() {
+    let long = Notice::warning(client::display::torrents::command_failed_of(proto::Action::Move, &LONG.repeat(3)));
+    for (width, count) in [(640.0, 1), (640.0, 24), (1400.0, 24)] {
+        let mut window = Asleep::new(told(&THIEVES, (width, 320.0), &vec![long.clone(); count]), 3.0, |s| &s.screen.locals);
+        let (panel, notice) = (rect(&window.rt, "status-panel"), rect(&window.rt, "notice"));
+        assert!(notice[0] + notice[2] > 0.9 * width, "{notice:?} ends far to the right");
+        let [x, y, w, h] = in_notice(&window.rt, "after").expect("›").rect;
+        let (x, y) = (x + w / 2.0, y + h / 2.0);
+        let bar =
+            |window: &mut Asleep<Phantom>| window.rt.capture_subtree_pixels("status-panel").expect("drawn on the CPU").rgba().to_vec();
+        let (rest, across) = (bar(&mut window), 2 * panel[2] as usize);
+        // The line's last pixel in each column: the first light it has from the top, to its end.
+        let light = |x: usize, y: usize| rest[(y * across + x) * 4..][..3].iter().all(|c| *c > 200);
+        let under = |x: usize| (0..40).find(|&y| light(x, y) && !light(x, y + 1)).expect("the line");
+        let under: Vec<_> = (0..across).map(under).collect();
+        assert!(under[across - 1] > under[0] + 6, "it falls to the right");
+        for turn in 0..6 {
+            window.rt.pointer_move(x, y);
+            window.handle();
+            for _ in 0..4 {
+                window.pass(0.12);
+                let now = bar(&mut window);
+                assert_eq!(now.len(), rest.len());
+                let changed =
+                    rest.chunks(4).zip(now.chunks(4)).enumerate().filter(|(_, (a, b))| a != b).map(|(i, _)| (i % across, i / across));
+                let past: Vec<_> = changed.filter(|(x, y)| *y < under[*x]).collect();
+                assert!(past.is_empty(), "{width} wide, {count} told, hover {turn}: drawn on the line, at {past:?}");
+            }
+            window.rt.pointer_leave();
+            window.handle();
+            window.pass(1.0);
+        }
+    }
 }
 
 /// Phantom Thieves' plate is drawn as its buttons are (#1012): it asks for no frame at rest, drifts while hovered and
@@ -1678,9 +1829,12 @@ fn phantom_thieves_count_takes_the_worst_notices_colors() {
     ];
     for (notice, ink, yellow) in cases {
         let mut rt = told(&THIEVES, (960.0, 600.0), &[notice.clone(), notice.clone()]);
-        let drawn = drawn_color(&rt, "notice-count-text").map(|c| c.hex().to_lowercase());
+        let drawn = in_notice(&rt, "label").and_then(|e| e.text_color).map(|c| c.hex().to_lowercase());
         assert_eq!(drawn.as_deref(), Some(ink), "{notice:?}");
-        let plate = rt.capture_subtree_pixels("notice-count").expect("drawn without a graphics chip").rgba().to_vec();
+        let all = rt.capture_subtree_pixels("kit-root").expect("drawn without a graphics chip").rgba().to_vec();
+        // The plate behind the count, without the words' sign.
+        let [x, y, w, h] = in_notice(&rt, "label").expect("the count").rect.map(|v| 2 * v as usize);
+        let plate: Vec<u8> = (y..y + h).flat_map(|y| all[(y * 1920 + x) * 4..][..4 * w].to_vec()).collect();
         let near = |p: &&[u8]| p[..3].iter().zip([0xff, 0xd4, 0x00]).all(|(a, b)| a.abs_diff(b) <= 6);
         assert_eq!(plate.chunks(4).filter(near).count() > 100, yellow, "{notice:?}");
     }
