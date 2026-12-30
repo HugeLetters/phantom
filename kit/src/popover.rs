@@ -3,14 +3,14 @@
 //! It's as wide as its text, up to a maximum, where rune-kit's `Popover` is never narrower than a
 //! dialog.
 
-use rune::{El, col, el, icon, row};
+use rune::{El, col, el, row};
 use rune_kit::Placement;
 
 use std::rc::Rc;
 
 use super::float::{At, Beside, Close, Floating};
 use super::hover_tip::ROOM;
-use super::{Float, Ground, Icon, Role, Ui};
+use super::{Float, Ground, Icon, Mark, MarkData, Role, Tone, Ui};
 
 /// How long the pointer rests on an [`explained`](Ui::explained) control before its tooltip shows.
 const EXPLAIN_AFTER: std::time::Duration = std::time::Duration::from_millis(500);
@@ -153,8 +153,8 @@ impl Ui {
     /// (`setting_row`) is this line, so a note about text that isn't allowed looks the same in a
     /// tooltip and in a row.
     pub(super) fn refusal_line(&self, icon_key: String, text_key: Option<String>, message: &str, lines: Option<usize>) -> El {
-        let k = &self.k;
-        let mark = icon(self.icon(Icon::Error), ICON).color(k.c.danger.icon).key(icon_key);
+        let mark = Mark::Icon { icon: Icon::Error, size: ICON };
+        let mark = self.mark(MarkData { key: &icon_key, mark, tone: Tone::Error, live: false });
         let message = self.text(Role::Text, message).build().shrink().min_w(0.0);
         let message = match lines {
             Some(lines) => message.max_lines(lines),
