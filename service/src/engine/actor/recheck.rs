@@ -84,7 +84,8 @@ impl Actor {
         // Rule 2 (#1599): shorter than what was had of it, one it gets isn't read: read, it would be the torrent's, less of it
         // had, and filled again. It stops the torrent, out of librqbit, with what was had as it was.
         let shared = record.info.as_ref().map(|info| info.shared_bytes()).unwrap_or_default();
-        // Edited in place: the file noted. What's kept aside of it isn't asked: one as Phantom left it isn't edited.
+        // Edited in place: the file noted. What's kept aside of it isn't asked: with coarse file times that
+        // can stop it for nothing, which is kept (#1767, ARCHITECTURE.md).
         let short = |f: &lifecycle::disk::Expected| {
             let (note, shared) = (record.notes.get(&f.index), shared.get(f.index).copied().unwrap_or(0));
             let must = |b: &lifecycle::disk::Stamp| notes::must_hold(note, Noted::Same, b, f.progress_bytes, shared, || 0);
