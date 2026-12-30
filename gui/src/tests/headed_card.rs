@@ -80,25 +80,16 @@ fn bytes(color: rune::Color) -> [u8; 3] {
 }
 
 /// From under the head's plate to the field's foot there's black and, where two rows meet, the list's line, at every
-/// zoom, on a screen of either density, and with a name that wraps.
+/// zoom, on a screen of either density.
 #[test]
 fn the_rows_under_the_head_lie_on_one_black_field() {
     let zooms = (-2..=5).map(|zoom| (1.0, zoom)).chain([(2.0, -1), (2.0, 0)]).map(|(scale, zoom)| ((640.0, 420.0), scale, zoom));
     let sizes = [(640.0, 320.0), (640.0, 600.0), (961.0, 601.0)].map(|size| (size, 1.0, 0));
-    let long = [((640.0, 420.0), 1.0, 0), ((640.0, 420.0), 1.0, -1), ((641.0, 420.0), 2.0, 1)].map(|seen| (seen, true));
-    for (seen, long) in zooms.chain(sizes).map(|seen| (seen, false)).chain(long) {
+    for seen in zooms.chain(sizes) {
         let mut rt = window(3, seen);
-        if long {
-            let mut list = rt.state.saved.list().to_vec();
-            list[1].name = Name::parse(&"A long name of a theme ".repeat(12)).expect("a name");
-            rt.state.saved.set(list);
-            rt.update(|_, _| ());
-            settle(&mut rt);
-        }
         let shot = picture(&mut rt);
         let rows = rows(&rt);
         assert_eq!(rows.len(), 4);
-        assert!(!long || rows[2][3] > rows[1][3] + 10.0, "{seen:?}: the long name wraps: {rows:?}");
         let [x, y, ..] = rows[1];
         let foot = rows[3][1] + rows[3][3];
         // Clear of the sides' teeth, before the names.
@@ -110,7 +101,7 @@ fn the_rows_under_the_head_lie_on_one_black_field() {
                 let on_the_way = pixel.iter().zip(black.iter().zip(line)).all(|(p, (black, line))| (*black..=line + ROUNDING).contains(p));
                 assert!(
                     on_the_way && pixel.iter().zip(&pixels[0]).all(|(p, q)| p.abs_diff(*q) <= ROUNDING),
-                    "{seen:?}, long {long}: {pixels:?} at pixel {at} down the field, {rows:?}"
+                    "{seen:?}: {pixels:?} at pixel {at} down the field, {rows:?}"
                 );
             }
             lit += f32::from(pixels[0][0] - black[0]) / f32::from(line[0] - black[0]);
@@ -118,7 +109,7 @@ fn the_rows_under_the_head_lie_on_one_black_field() {
         // Two lines a point thick, as much of each as shows in the window.
         let shown = rows[2..].iter().filter(|row| row[1] + 1.0 < rt.elements()[0].rect[3]).count() as f32;
         let thick = lit / density(&rt, &shot);
-        assert!((thick - shown).abs() < 0.35 * shown.max(1.0), "{seen:?}, long {long}: {shown} lines, {thick} points in all");
+        assert!((thick - shown).abs() < 0.35 * shown.max(1.0), "{seen:?}: {shown} lines, {thick} points in all");
     }
 }
 
@@ -241,8 +232,45 @@ fn a_theme_rows_chips_and_buttons_stay_within_the_card_at_200_percent() {
     assert!(out.is_empty(), "look, dark, window, Save as…: {out:#?}");
 }
 
+/// A theme's row is one line at every width and zoom, in every look: a name that doesn't fit is cut, and is on hover
+/// only while it is (#1729).
+#[test]
+fn a_theme_rows_name_is_cut_never_wrapped_and_on_hover_only_while_it_is() {
+    let (_, set) = SETTINGS.iter().find(|(name, _)| *name == "settings-presets").expect("the scene");
+    let long = "The forty letter long name of this theme";
+    for style in [&PHANTOM as &'static dyn AppStyle, &THIEVES] {
+        let mut rt = settings_window(*set, style);
+        let theme = rt.state.saved.list()[0].theme.clone();
+        let named = |name| SavedTheme { name: Name::parse(name).expect("a name"), theme: theme.clone() };
+        rt.state.saved.set(["Io", long].map(named).to_vec());
+        for (size, zoom) in [((480.0, 560.0), 0), ((640.0, 600.0), 5), ((1200.0, 700.0), 0)] {
+            show(&mut rt, (size, 2.0, zoom));
+            let at = format!("{} {size:?} zoom {zoom}", style.id());
+            let elements = rt.elements();
+            let keyed = |key: &str| elements.iter().find(|e| !e.exiting && e.key.as_deref() == Some(key)).expect("a row");
+            let rows = ["look_preset", "preset-0", "preset-1"].map(|key| keyed(key).rect[3]);
+            assert!(rows.iter().all(|h| (h - rows[0]).abs() < 0.5), "{at}: one line each: {rows:?}");
+            // At 1200 wide the whole of it fits.
+            for (name, says) in [("Io", None), (long, (size.0 < 1000.0).then_some(long))] {
+                let found = elements.iter().find(|e| !e.exiting && e.text.as_deref() == Some(name)).expect("the name");
+                let [x, y, w, h] = found.visible;
+                rt.pointer_move(1.0, 1.0);
+                rt.frame(FRAME);
+                rt.pointer_move(x + w / 2.0, y + h / 2.0);
+                [FRAME, 1.0, FRAME].into_iter().for_each(|secs| {
+                    rt.frame(secs);
+                });
+                assert_eq!(rt.help_tooltip().map(|(words, _)| words), says, "{at}: {name}");
+                rt.pointer_leave();
+            }
+            // Back to 100 %.
+            show(&mut rt, (size, 2.0, -zoom));
+        }
+    }
+}
+
 /// The App icon row's Edit… and Choose… stand in the current theme row's two columns, in every look and at every
-/// width, whether that row is on one line or its buttons went under its name. An icon without settings has Choose…
+/// width. An icon without settings has Choose…
 /// alone, in its column. In Phantom the buttons' own edges are the theme row's too; a Phantom Thieves button's keyed
 /// box is its press area, cut round a slab that differs by key, so there the columns are what's held (#1703).
 #[test]

@@ -1102,10 +1102,7 @@ fn app_icon(icon: &AppIcon, sheet: &SettingsSheet, ui: &Ui, faces: [(rune::Color
     let name = icon_name(icon, icon.choice.as_ref());
     let caption = ui.text(Role::Name, &name).quiet().cut(Cut::Middle).tip(icon_full_name(icon, icon.choice.as_ref()));
     let caption = caption.build().key("app_icon-note").min_w(0.0).shrink();
-    // A look's letters may not cut as short as the room left, so the caption is clipped, with the room its letters'
-    // ink reaches into left around it.
-    let slack = ui.spacing().s2;
-    let caption = row().min_w(0.0).shrink().px(slack).py(slack).mx(-slack).my(-slack).clip_rounded(0.0).child(caption);
+    let caption = ui.clipped(caption);
     // The theme rows' two columns, as far apart as theirs, so Edit… and Choose… stand under their buttons.
     let buttons = row().gap(ui.spacing().s3).center_y().children(customize).child(ui.theme_last_column(choose));
     let controls = row().gap(ui.spacing().s4).center_y().min_w(0.0).shrink().child(caption).child(preview).child(buttons);

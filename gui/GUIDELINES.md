@@ -149,6 +149,9 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
 - **A sheet's headings sit on bands** of the window's color across the card, in the one-style layout
   and in the two columns alike: they show which rows are headings and not settings. Enforced:
   `headings_sit_on_a_band_in_both_layouts`.
+- **A theme's row is one line at every width** (the user, 2026-12-29, #1729): its buttons and half
+  pictures keep their columns and size, and the name gives way, cut in its middle. Enforced:
+  `a_theme_rows_name_is_cut_never_wrapped_and_on_hover_only_while_it_is`, `the_themes_line_up_in_columns`.
 - **Save as…'s buttons stand where the theme rows' do**: Cancel under Edit…, Save or Replace under
   Delete and Save as…, at one right edge; every Edit… is as wide. Enforced: `every_edit_button_is_as_wide`, `save_as_buttons_line_up_with_the_rows_above`.
 - **The App icon row's buttons stand there too**: Edit… and Choose… take the theme rows' two

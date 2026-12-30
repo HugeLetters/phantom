@@ -3694,14 +3694,14 @@ fn phantom_thieves_dropdown_is_a_combobox_red_while_its_list_is_open() {
 }
 
 /// The themes are columns: ☀, ☾, Edit… and the last button sit at the same x in the Active
-/// look's row and in each theme's, and Delete is as wide as Save as…, wide or at 480 pt, a long
-/// name wrapping the buttons under it or not. Measured, whatever the font.
+/// look's row and in each theme's, and Delete is as wide as Save as…, wide or at 480 pt. Each row
+/// is one line as tall as the others, a long name in it cut. Measured, whatever the font.
 #[test]
 fn the_themes_line_up_in_columns() {
     for width in [600.0, 480.0] {
         let mut d = desk(MemoryService::new());
         let fresh = Theme::fresh();
-        let long = "A name long enough that its row has to put its buttons on a line of their own";
+        let long = "A name long enough that its row has no room for the whole of it at any width";
         let list: Vec<_> = ["System", long, "Night"].map(|n| SavedTheme { name: Name::parse(n).unwrap(), theme: fresh.clone() }).to_vec();
         d.settings.state.saved = Saved::new(list, |_: &[SavedTheme]| {});
         d.main.set_viewport((960.0, 900.0), 2.0);
@@ -3742,12 +3742,8 @@ fn the_themes_line_up_in_columns() {
         let both: Vec<f32> = (0..3).map(|i| rect(&format!("preset-{i}-both"))[0]).collect();
         assert!(both.iter().all(|x| (x - both[0]).abs() < 0.5), "◐ at {width} pt: {both:?}");
         assert!(both[0] < rect("active-light")[0], "the current theme's ☀ is under ◐'s column's right");
-        if width < 500.0 {
-            assert!(
-                rect("preset-1-light")[1] > rect("preset-0-light")[1] + 20.0 && rect("preset-1")[3] > rect("preset-0")[3],
-                "the long name's buttons wrap under it"
-            );
-        }
+        let heights = ["look_preset", "preset-0", "preset-1", "preset-2"].map(|key| rect(key)[3]);
+        assert!(heights.iter().all(|h| (h - heights[0]).abs() < 0.5), "one line each at {width} pt: {heights:?}");
     }
 }
 
