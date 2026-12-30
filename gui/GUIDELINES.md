@@ -450,5 +450,7 @@ Off macOS the app says what that platform says (`shortcuts.rs`, `client::display
   rule is trigger words any entry may have (`Entry::triggers`), not one about torrents. No key is shown there, as
   it would act on the selection. Past 50 rows no other torrent is listed, and the list says how many it holds.
   Enforced: `gui/src/tests/palette_triggers.rs`.
-- **Ten rows show at a time** (`VISIBLE_ROWS` in `kit/src/palette.rs`); the rest scroll.
-  *The code differs:* ten is the panel's height, not a cap on the entries.
+- **The list is ten lines' height, a heading being one** (`VISIBLE_LINES` in `kit/src/palette.rs`): a heading is
+  exactly as tall as a row, so the height doesn't depend on what's listed and nothing is cut as it opens; the rest
+  scrolls. A window too low for ten has the whole lines that fit, and fewer than ten lines make a shorter panel.
+  Enforced: `the_palette_list_ends_at_a_whole_row_with_no_scroll_bar`.

@@ -959,7 +959,7 @@ fn nothing_typed_lists_every_entry_recent_and_the_selection_first() {
     }
 }
 
-/// The panel stops growing at the field plus ten rows however tall the window, scrolls past
+/// The panel stops growing at the field plus ten lines however tall the window, scrolls past
 /// that, fits a small window, and a short list is shorter.
 #[test]
 fn the_palette_height_is_capped_at_ten_rows_and_fits_the_window() {
@@ -974,23 +974,23 @@ fn the_palette_height_is_capped_at_ten_rows_and_fits_the_window() {
     let (a, a_list) = height((960.0, 600.0), "");
     let (b, _) = height((1440.0, 900.0), "");
     assert!((a[3] - b[3]).abs() < 0.5, "the same cap at both sizes: {} and {}", a[3], b[3]);
-    assert!((a_list[3] - (10.0 * 28.0 + 8.0)).abs() < 0.5, "ten rows and the list's padding: {}", a_list[3]);
+    assert!((a_list[3] - (4.0 + 10.0 * 28.0)).abs() < 0.5, "the list's room at the top and ten lines: {}", a_list[3]);
     let (small, _) = height((640.0, 320.0), "");
     assert!(small[1] + small[3] <= 320.0 + 0.5, "inside the window: {small:?}");
     let (short, _) = height((960.0, 600.0), "copy");
     assert!(short[3] < a[3] - 20.0, "a short list is shorter: {} against {}", short[3], a[3]);
 }
 
-/// A row is 28 points tall, a group heading 24.
+/// A row is 28 points tall, and a group's heading as tall, the first one too.
 #[test]
-fn a_palette_row_is_28_points_and_a_heading_24() {
+fn a_palette_row_and_a_heading_are_28_points() {
     let mut rt = app(MemoryService::new());
     cmd_p(&mut rt);
     let rects: Vec<_> = rt.elements().iter().filter(|e| !e.exiting).map(|e| (e.role.to_string(), e.rect)).collect();
     let option = rects.iter().find(|(r, _)| r == "option").expect("a row");
     assert!((option.1[3] - 28.0).abs() < 0.5, "{:?}", option.1);
-    let heading = rects.iter().find(|(r, _)| r == "heading").expect("a heading");
-    assert!((heading.1[3] - 24.0).abs() < 0.5, "{:?}", heading.1);
+    let headings: Vec<_> = rects.iter().filter(|(r, _)| r == "heading").collect();
+    assert!(headings.len() > 1 && headings.iter().all(|h| (h.1[3] - 28.0).abs() < 0.5), "{headings:?}");
 }
 
 /// Every entry's keywords (#434) are single lowercase words, none twice, none already a word of its
@@ -1168,26 +1168,43 @@ fn sort_by_is_one_row_opening_the_columns() {
     assert_eq!(sorted.as_deref(), Some(crate::model::layout::Column::Size.id()), "sorted by Size");
 }
 
-/// The list ends at a whole row at the smallest window, and shows no scroll bar.
+/// The list ends at a whole line at every size of the window, headings among its lines or not, and shows no scroll
+/// bar. With ten lines or more it is as tall whatever is typed.
 #[test]
 fn the_palette_list_ends_at_a_whole_row_with_no_scroll_bar() {
-    let mut rt = app(with_an_album());
-    select(&mut rt, 1);
-    rt.set_viewport((640.0, 320.0), 2.0);
-    cmd_p(&mut rt);
-    let elements = rt.elements();
-    let list = elements.iter().find(|e| !e.exiting && e.key.as_deref() == Some("scroll")).expect("the list").rect;
-    let bottom = list[1] + list[3];
-    for e in elements.iter().filter(|e| !e.exiting && matches!(e.role.to_string().as_str(), "option" | "heading")) {
-        let (top, end) = (e.rect[1], e.rect[1] + e.rect[3]);
-        assert!(
-            !(top < bottom - 0.5 && end > bottom + 0.5),
-            "a row cut by the list's end: {:?} {:?} (list ends at {bottom})",
-            e.label,
-            e.rect
-        );
+    for style in super::wired::every_style() {
+        for size in [(640.0, 320.0), (640.0, 410.0), (800.0, 437.0), (960.0, 600.0), (1440.0, 900.0)] {
+            let mut full = Vec::new();
+            for typed in ["", "s"] {
+                let mut rt = app(with_an_album());
+                super::progress::in_style(&mut rt, style);
+                select(&mut rt, 1);
+                rt.set_viewport(size, 2.0);
+                cmd_p(&mut rt);
+                type_text(&mut rt, typed);
+                settle(&mut rt);
+                let at = format!("{}, {typed:?}, {size:?}", style.id());
+                let elements = rt.elements();
+                let list = elements.iter().find(|e| !e.exiting && e.key.as_deref() == Some("scroll")).expect("the list").rect;
+                let bottom = list[1] + list[3];
+                let lines: Vec<_> =
+                    elements.iter().filter(|e| !e.exiting && matches!(e.role.to_string().as_str(), "option" | "heading")).collect();
+                assert!(lines.len() >= 10, "{at}: {} lines", lines.len());
+                for e in &lines {
+                    let (top, end) = (e.rect[1], e.rect[1] + e.rect[3]);
+                    assert!(
+                        !(top < bottom - 0.5 && end > bottom + 0.5),
+                        "{at}: a row cut by the list's end: {:?} {:?} (list ends at {bottom})",
+                        e.label,
+                        e.rect
+                    );
+                }
+                assert!(elements.iter().all(|e| e.exiting || e.role != "scrollbar"), "{at}: no scroll bar");
+                full.push(list[3]);
+            }
+            assert!((full[0] - full[1]).abs() < 0.5, "{}, {size:?}: one height, {full:?}", style.id());
+        }
     }
-    assert!(elements.iter().all(|e| e.exiting || e.role != "scrollbar"), "no scroll bar");
 }
 
 /// #1712: a word that begins a name outranks the same word whole further in; the other first

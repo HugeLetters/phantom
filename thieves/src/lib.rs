@@ -229,7 +229,6 @@ impl Style for Thieves {
                 row_step: highlight::ROW_STEP,
                 join_cell: button::JOIN,
                 palette_icon: 15.0,
-                palette_section: 26.0,
                 palette: float::PALETTE_ROOM,
                 menu_pad: float::MENU_PAD,
                 menu_bleed: highlight::MENU_BLEED,

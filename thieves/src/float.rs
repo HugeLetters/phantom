@@ -66,8 +66,8 @@ struct Coming {
 }
 
 /// How the palette lies: its search bar 36 points tall, 17 wider than the sheet each side and 4 higher, its icon and
-/// its text where the sketch has them; then the rows, 12 points in from the sheet's edges, a strip 23 tall and 3 of
-/// room for each heading.
+/// its text where the sketch has them; then the rows, 12 points in from the sheet's edges, and in each heading's line a
+/// strip 23 tall, half a point below the middle so that its loose edges stay in the line.
 pub const PALETTE_ROOM: PaletteRoom = PaletteRoom {
     search: 36.0,
     search_past: Sides { left: 17.0, top: 4.0, right: 17.0, bottom: 0.0 },
@@ -75,8 +75,7 @@ pub const PALETTE_ROOM: PaletteRoom = PaletteRoom {
     search_gap: 0.0,
     list: Sides { left: 0.0, top: 10.0, right: 0.0, bottom: 10.0 },
     rows: Sides { left: 12.0, top: 5.0, right: 12.0, bottom: 0.0 },
-    heading: Sides { left: 14.0, top: 0.0, right: 14.0, bottom: 3.0 },
-    heading_over: 5.0,
+    heading: Sides { left: 14.0, top: 0.5, right: 14.0, bottom: 0.0 },
     under: 34.0,
 };
 
