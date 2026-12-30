@@ -232,8 +232,21 @@ fn a_theme_rows_chips_and_buttons_stay_within_the_card_at_200_percent() {
     assert!(out.is_empty(), "look, dark, window, Save as…: {out:#?}");
 }
 
+/// What the tooltip says with the pointer in the middle of the box `at`, then moved away.
+fn on_hover(rt: &mut Runtime<SettingsWindow>, [x, y, w, h]: [f32; 4]) -> Option<String> {
+    rt.pointer_move(1.0, 1.0);
+    rt.frame(FRAME);
+    rt.pointer_move(x + w / 2.0, y + h / 2.0);
+    [FRAME, 1.0, FRAME].into_iter().for_each(|secs| {
+        rt.frame(secs);
+    });
+    let says = rt.help_tooltip().map(|(words, _)| words.to_string());
+    rt.pointer_leave();
+    says
+}
+
 /// A theme's row is one line at every width and zoom, in every look: a name that doesn't fit is cut, and is on hover
-/// only while it is (#1729).
+/// only while it is; so does the Replace? question under it (#1729).
 #[test]
 fn a_theme_rows_name_is_cut_never_wrapped_and_on_hover_only_while_it_is() {
     let (_, set) = SETTINGS.iter().find(|(name, _)| *name == "settings-presets").expect("the scene");
@@ -251,17 +264,31 @@ fn a_theme_rows_name_is_cut_never_wrapped_and_on_hover_only_while_it_is() {
             let rows = ["look_preset", "preset-0", "preset-1"].map(|key| keyed(key).rect[3]);
             assert!(rows.iter().all(|h| (h - rows[0]).abs() < 0.5), "{at}: one line each: {rows:?}");
             // At 1200 wide the whole of it fits.
-            for (name, says) in [("Io", None), (long, (size.0 < 1000.0).then_some(long))] {
+            let cut = size.0 < 1000.0;
+            for (name, says) in [("Io", None), (long, cut.then_some(long))] {
                 let found = elements.iter().find(|e| !e.exiting && e.text.as_deref() == Some(name)).expect("the name");
-                let [x, y, w, h] = found.visible;
-                rt.pointer_move(1.0, 1.0);
-                rt.frame(FRAME);
-                rt.pointer_move(x + w / 2.0, y + h / 2.0);
-                [FRAME, 1.0, FRAME].into_iter().for_each(|secs| {
-                    rt.frame(secs);
+                assert_eq!(on_hover(&mut rt, found.visible).as_deref(), says, "{at}: {name}");
+            }
+            // Save as…'s question for a name that's taken stays in the card, on its one line, cut the same way (#1729).
+            for name in ["Io", long] {
+                rt.update(move |s, tx| {
+                    themes::save_as(s);
+                    s.sheet.as_mut().and_then(|sheet| sheet.save_as.as_mut()).expect("Save as… is open").name = rune::TextEdit::new(name);
+                    themes::save(s, tx);
                 });
-                assert_eq!(rt.help_tooltip().map(|(words, _)| words), says, "{at}: {name}");
-                rt.pointer_leave();
+                settle(&mut rt);
+                let elements = rt.elements();
+                let keyed = |key: &str| elements.iter().find(|e| !e.exiting && e.key.as_deref() == Some(key)).expect("Replace?");
+                let [card_x, _, card_w, _] = keyed("themes-card").rect;
+                let ask = keyed("save-as-replace-ask");
+                let [x, _, w, _] = ask.rect;
+                assert!(x >= card_x && x + w <= card_x + card_w, "{at}: {name}: {x}+{w} in {card_x}+{card_w}");
+                assert!((keyed("save-as").rect[3] - rows[0]).abs() < 0.5, "{at}: {name}: one line");
+                let question = client::display::settings::replace_theme(name);
+                let says = (cut && name == long).then_some(&*question);
+                assert_eq!(on_hover(&mut rt, ask.visible).as_deref(), says, "{at}: {name}");
+                rt.update(|s, _| s.sheet.as_mut().expect("the sheet").save_as = None);
+                settle(&mut rt);
             }
             // Back to 100 %.
             show(&mut rt, (size, 2.0, -zoom));

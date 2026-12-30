@@ -703,7 +703,9 @@ fn save_as(sheet: &SettingsSheet, ui: &Ui) -> Option<El> {
     // it asks (#343) or as the row it saves takes its room (#1290).
     let line = ui.theme_line("save-as").gap(ui.spacing().s3).justify_end();
     if let Some(name) = &save_as.replace {
-        let ask = ui.text(Role::Detail, &display::settings::replace_theme(name.as_str())).build().key("save-as-replace-ask");
+        let ask = display::settings::replace_theme(name.as_str());
+        let ask = ui.text(Role::Detail, &ask).cut(Cut::Middle).whole_on_hover().build().key("save-as-replace-ask");
+        let ask = ui.clipped(ask.min_w(0.0).shrink());
         let replace = ui
             .button(themes::REPLACE, "Replace")
             .destructive()
