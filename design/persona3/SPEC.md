@@ -194,8 +194,9 @@ contrast.
 Each key of a shortcut is in a **thin ring of its own with nothing inside**: in menus, the palette, tooltips and buttons (Undo).
 
 - **Ring:** 17 points high (16 in a button), its line 0.75 points and never under one pixel, 2 points from the next. A sign's or a
-  letter's ring is round; a word's ("Return", "Ctrl") is long, the word's width and 12 points more. Where a tooltip's box has no
-  room for that, words' rings draw in.
+  letter's ring is round; a word's ("Return", "Ctrl") is long, the word's width and 12 points more. A tooltip's box is
+  sized for the keys as words: where that leaves too little, words' rings draw in, and keys with no word among them are
+  set smaller (Add file's ⇧⌘A, about 15 points).
 - **Letters:** Alegreya Sans Bold, upright, 12.2 points (12 in a button), capitals centered on the ring's middle.
 - **Signs:** the style's own for ⌘ ⇧ ⌫ ⌦ ⌥ ⌃ ↩ and the arrows, in a line as heavy as a small capital's; the face lacks most of
   them.

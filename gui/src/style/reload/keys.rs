@@ -31,8 +31,9 @@ const SIGN_LINE: f32 = 1.4;
 const APART: f32 = 2.0;
 /// How much wider a ring is than what's in it: a sign's, a letter's, a word's.
 const PADS: [f32; 3] = [6.8, 8.0, 12.0];
-/// The least a word's ring is wider than its word, where a tooltip's room is tight.
+/// The least a word's ring is wider than its word, and the smallest ring, where a tooltip's room is tight.
 const TIGHT: f32 = 6.0;
+const LEAST: f32 = 12.0;
 /// How far under a line's middle the letters' line lies, over their size, for capitals to be centered: the face's own
 /// middle is 0.3 of the size over its baseline, a capital's 0.322.
 const DOWN: f32 = 0.022;
@@ -80,49 +81,73 @@ struct Key<'a> {
     inside: f32,
 }
 
-/// The keys of `shortcut`, and the room between two. `room` is the most they may take together: words' rings, then the
-/// room between, give way to it.
-fn laid(shortcut: &str, size: Size, room: Option<f32>) -> (Vec<Key<'_>>, f32) {
-    let mut words = 0;
-    let mut keys: Vec<Key> = keys_of(shortcut)
-        .into_iter()
-        .map(|written| {
-            let (inside, pad) = match sign_of(written) {
-                Some(sign) => (sign.wide * size.sign, PADS[0]),
-                None => {
-                    let long = written.chars().count() > 1;
-                    words += usize::from(long);
-                    (rune::text::advance(written, face(size)), PADS[1 + usize::from(long)])
-                }
-            };
-            // Whole points, so a row of keys starts on a pixel wherever it ends at one.
-            Key { written, wide: size.ring.max(inside + pad).ceil(), inside }
-        })
-        .collect();
-    let mut apart = APART;
-    if let Some(room) = room {
-        let over = |keys: &[Key], apart: f32| keys.iter().map(|k| k.wide).sum::<f32>() + apart * keys.len().saturating_sub(1) as f32 - room;
-        let by = (over(&keys, apart) / words.max(1) as f32).max(0.0);
-        for k in &mut keys {
-            if sign_of(k.written).is_none() && k.written.chars().count() > 1 {
-                k.wide = (k.wide - by).max((k.inside + TIGHT).max(size.ring)).floor();
-            }
-        }
-        if over(&keys, apart) > 0.0 {
-            apart = 1.0;
-        }
-    }
-    (keys, apart)
+/// The keys of `shortcut` at `size`, and the room between two.
+struct Laid<'a> {
+    size: Size,
+    keys: Vec<Key<'a>>,
+    apart: f32,
 }
 
-/// What Rune's box leaves a tooltip line's keys: it was sized for them as words in the words' face, each at least a
-/// line wide, a space apart and a space after the line's words.
+impl Laid<'_> {
+    fn wide(&self) -> f32 {
+        self.keys.iter().map(|k| k.wide).sum::<f32>() + self.apart * self.keys.len().saturating_sub(1) as f32
+    }
+}
+
+/// Each key in a ring of its own, at `size`.
+fn set(shortcut: &str, size: Size) -> Laid<'_> {
+    let scale = size.ring / LISTED.ring;
+    let keys = keys_of(shortcut).into_iter().map(|written| {
+        let (inside, pad) = match sign_of(written) {
+            Some(sign) => (sign.wide * size.sign, PADS[0]),
+            None => (rune::text::advance(written, face(size)), PADS[1 + usize::from(is_word(written))]),
+        };
+        // Whole points, so a row of keys starts on a pixel wherever it ends at one.
+        Key { written, wide: size.ring.max(inside + pad * scale.min(1.0)).ceil(), inside }
+    });
+    Laid { size, keys: keys.collect(), apart: APART }
+}
+
+fn is_word(key: &str) -> bool {
+    sign_of(key).is_none() && key.chars().count() > 1
+}
+
+/// [`set`] in no more than `room`, as far as it goes: words' rings draw in, then the room between keys. Signs and letters
+/// alone have no words to draw in, so they're set smaller. A line with a word isn't: a list's box is as wide as its
+/// longest line needs, which leaves a short one ("Esc") more than it's told.
+fn laid(shortcut: &str, size: Size, room: Option<f32>) -> Laid<'_> {
+    let mut laid = set(shortcut, size);
+    let Some(room) = room else { return laid };
+    if laid.wide() <= room {
+        return laid;
+    }
+    let words = laid.keys.iter().filter(|k| is_word(k.written)).count();
+    let by = (laid.wide() - room) / words.max(1) as f32;
+    for k in laid.keys.iter_mut().filter(|k| is_word(k.written)) {
+        k.wide = (k.wide - by).max((k.inside + TIGHT).max(size.ring)).floor();
+    }
+    if laid.wide() > room {
+        laid.apart = 1.0;
+    }
+    let mut ring = size.ring;
+    while words == 0 && laid.wide() > room && ring > LEAST {
+        ring -= 1.0;
+        let by = ring / size.ring;
+        laid = Laid { apart: 1.0, ..set(shortcut, Size { ring, letters: size.letters * by, sign: size.sign * by }) };
+    }
+    laid
+}
+
+/// What Rune's box surely leaves a tooltip line's keys. It sizes a list's box for them as words in the words' face, each at
+/// least a line wide, a space apart and a space after the line's words; and a tooltip of one line as that sentence, "(⇧⌘A)"
+/// after its words. A style isn't told which this is, so the less of the two.
 fn tooltip_room(ui: &Ui, shortcut: &str) -> f32 {
     let font = ui.text(Role::Text, "").font();
     let (space, line) = rune::text::measure("\u{a0}", &[], font, None);
     let keys = keys_of(shortcut);
-    let words = keys.iter().map(|k| rune::text::advance(k, font).max(line)).sum::<f32>();
-    words + space * keys.len() as f32 - AFTER_WORDS
+    let listed = keys.iter().map(|k| rune::text::advance(k, font).max(line)).sum::<f32>() + space * keys.len() as f32;
+    let sentence = rune::text::advance(&format!(" ({shortcut})"), font);
+    listed.min(sentence) - AFTER_WORDS
 }
 
 fn room(ui: &Ui, shortcut: &str) -> Option<f32> {
@@ -131,13 +156,7 @@ fn room(ui: &Ui, shortcut: &str) -> Option<f32> {
 
 /// How wide [`drawn`] is.
 pub fn width(ui: &Ui, shortcut: &str, size: Size) -> f32 {
-    let (keys, apart) = laid(shortcut, size, room(ui, shortcut));
-    keys.iter().map(|k| k.wide).sum::<f32>() + apart * keys.len().saturating_sub(1) as f32
-}
-
-/// `at` to the nearest half point, a whole pixel at 2x: a menu closing is drawn between pixels as it is at rest.
-fn half(at: f32) -> f32 {
-    (at * 2.0).round() / 2.0
+    laid(shortcut, size, room(ui, shortcut)).wide()
 }
 
 /// The line `t` wide round a `w` by `h` ring, inside it.
@@ -148,9 +167,14 @@ fn ring([w, h]: [f32; 2], t: f32, ink: Color) -> Shape {
     Shape::new().stroke_path(&Path::from_svg(&d), t, LineCap::Butt, ink)
 }
 
+/// `at` to the nearest half point, a whole pixel at 2x: a menu closing is drawn between pixels as it is at rest.
+fn half(at: f32) -> f32 {
+    (at * 2.0).round() / 2.0
+}
+
 /// `shortcut` in rings, in `ink`.
 pub fn drawn(ui: &Ui, shortcut: &str, size: Size, ink: Color) -> El {
-    let (keys, apart) = laid(shortcut, size, room(ui, shortcut));
+    let Laid { size, keys, apart } = laid(shortcut, size, room(ui, shortcut));
     let h = size.ring;
     let keys = keys.into_iter().map(|key| {
         let inside = match sign_of(key.written) {
