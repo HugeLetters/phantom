@@ -207,13 +207,15 @@ pub fn styles() -> &'static [&'static dyn AppStyle] {
     // In debug builds only: a second style to see the editor's two lists with (#87), and Jose's shop (#1324), begun, until
     // the user takes it.
     #[cfg(all(not(test), debug_assertions))]
-    static STYLES: [&dyn AppStyle; 6] = [&phantom::PHANTOM, &standin::STAND_IN, &thieves::THIEVES, &reload::FULL_MOON, &reload::DARK_HOUR, &jose::JOSE];
+    static STYLES: [&dyn AppStyle; 6] =
+        [&phantom::PHANTOM, &standin::STAND_IN, &thieves::THIEVES, &reload::FULL_MOON, &reload::DARK_HOUR, &jose::JOSE];
     // A second style, so tests meet a look that isn't Phantom's.
     #[cfg(test)]
     static STYLES: [&dyn AppStyle; 2] = [&phantom::PHANTOM, &tests::SAMPLE];
     #[cfg(test)]
     if BEGUN_LISTED.get() {
-        static ALL: [&dyn AppStyle; 6] = [&phantom::PHANTOM, &tests::SAMPLE, &thieves::THIEVES, &reload::FULL_MOON, &reload::DARK_HOUR, &jose::JOSE];
+        static ALL: [&dyn AppStyle; 6] =
+            [&phantom::PHANTOM, &tests::SAMPLE, &thieves::THIEVES, &reload::FULL_MOON, &reload::DARK_HOUR, &jose::JOSE];
         return &ALL;
     }
     &STYLES

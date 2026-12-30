@@ -11,6 +11,7 @@ use super::settle;
 use super::wired::every_style;
 use crate::model::settings::SettingsWindow;
 use crate::scenes::{MAIN, SETTINGS, Scene};
+use crate::style::jose::JOSE;
 use crate::style::setting::{Setting, Values};
 use crate::style::theme::Appearance;
 use crate::style::thieves::THIEVES;
@@ -156,8 +157,9 @@ fn in_every_style_a_panel_covers_its_box_and_takes_no_pointer() {
             let pixels = rt.capture_subtree_pixels("root").expect("the window draws on the CPU");
             let opaque = |x: f32, y: f32| pixels.rgba()[(y as usize * pixels.size().0 as usize + x as usize) * 4 + 3] == 255;
             let (right, bottom) = (AT.0 + SIZE.0, AT.1 + SIZE.1);
-            // Persona 3 Reload's lists lie open on the window, and their details let a little of it through (#12).
-            let open = crate::style::reload::BOTH.iter().any(|both| both.id() == style.id());
+            // Persona 3 Reload's lists lie open on the window, and their details let a little of it through (#12). Jose's shop has
+            // its night behind smoke (#1324).
+            let open = crate::style::reload::BOTH.iter().any(|both| both.id() == style.id()) || style.id() == JOSE.id();
             let mut y = if open { bottom } else { AT.1 };
             while y < bottom {
                 // The corners may be cut.

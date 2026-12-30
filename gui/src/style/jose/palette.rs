@@ -5,10 +5,12 @@ use rune_kit::Kit;
 
 use kit::style::oklab::{ink_over, lerp_oklab, oklch as parts_of};
 
-/// Behind everything.
-const NIGHT: u32 = 0x02123a;
-/// What lies on it.
-const SMOKE: u32 = 0x020a2c;
+pub const LEMON_GLOW: u32 = 0xefe02a;
+pub const PALE_LEMON: u32 = 0xfbf7a6;
+/// Under all of the sky, where no shader runs.
+pub const NIGHT: u32 = 0x02123a;
+/// The smoke of a card, and of a pressed board's glass.
+pub const SMOKE: u32 = 0x020a2c;
 const LEMON: u32 = 0xfbf25a;
 /// Plain text.
 const CREAM: u32 = 0xfff3c4;
