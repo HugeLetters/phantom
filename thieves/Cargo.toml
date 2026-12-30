@@ -8,6 +8,11 @@ edition.workspace = true
 [lints]
 workspace = true
 
+# The kit and this style in one small window; `cargo test` runs its test.
+[[example]]
+name = "showcase"
+test = true
+
 [dependencies]
 kit.workspace = true
 rune.workspace = true

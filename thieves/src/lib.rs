@@ -4,8 +4,8 @@
 //! texts, the poster behind its windows with their panels and plates, what floats over them, and a band tall enough for the
 //! button to swell and tilt in. It draws dark in Light and in Dark, on the kit's neutral basis, and takes
 //! nothing from its parent: its settings are its primary color ([`palette::KEY`]), [`NAMES`], [`Motion::SETTING`]
-//! and [`POWER_SAVING`]. In every build,
-//! listed in Settings under its own name while it's begun, so the work shows as it goes (tests meet it
+//! and [`POWER_SAVING`]. [examples/showcase.rs](../examples/showcase.rs) is a whole small app on it and the kit.
+//! In every build, listed in Settings under its own name while it's begun, so the work shows as it goes (tests meet it
 //! only through `style::begun`).
 //!
 //! [ADR 0016]: ../../docs/adr/0016-styles-build-input-blocks.md
