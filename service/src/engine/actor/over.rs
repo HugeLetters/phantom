@@ -61,19 +61,16 @@ impl Actor {
         let torrent = self.torrents.get(&id).ok_or(Failure::torrent(id, Refusal::NotInList))?;
         lifecycle::decide(&torrent.lifecycle, &Event::Command(Action::Replace)).map_err(|why| Failure::torrent(id, why))?;
         let record = self.with_info(id)?;
-        // One kept goes nowhere, so another torrent's use of it refuses nothing.
-        let mut used = self.used_by_others(id, &record.paths());
-        used.retain(|i, _| !keep.contains(i));
-        let mut theirs = lifecycle::gate::over(&torrent.lifecycle.phase, &used).map_err(|why| Failure::torrent(id, why))?;
+        let used = self.used_by_others(id, &record.paths());
+        let over = lifecycle::gate::over(&torrent.lifecycle.phase, &used, &keep).map_err(|why| Failure::torrent(id, why))?;
         // Nothing goes to the Trash that the person wasn't asked about: they're asked again.
         let yours = self.yours(id);
         if asked.is_some_and(|asked| yours.iter().any(|path| !asked.contains(path))) {
             return Err(Failure::torrent(id, Refusal::AsksFirst { yours }));
         }
-        let kept: Vec<usize> = theirs.intersection(&keep).copied().collect();
+        let kept: Vec<usize> = over.off.into_iter().collect();
         if !kept.is_empty() {
             self.set_priority(id, &kept, proto::Priority::Off).await?;
-            theirs.retain(|i| !keep.contains(i));
         }
         let record = self.with_info(id)?;
         let hash = record.info_hash.clone();
@@ -81,7 +78,7 @@ impl Actor {
         let layout = record.info.as_ref().and_then(reuse::Layout::of);
         let lens: Vec<u64> = record.info.iter().flat_map(|info| info.files.iter().map(|f| f.len)).collect();
         let ToTrash { location, files: paths, single, .. } = to_trash(record).context("a torrent with info has its files")?;
-        let files: Vec<(usize, PathBuf)> = theirs.iter().filter_map(|&i| Some((i, paths.get(i)?.clone()))).collect();
+        let files: Vec<(usize, PathBuf)> = over.trash.iter().filter_map(|&i| Some((i, paths.get(i)?.clone()))).collect();
         let (trash, storage) = (self.trash.clone(), self.factory.storage().clone());
         self.work.tasks.spawn_blocking(move || {
             // The person's copies, open before they go: what still hashes of them is kept (#903).

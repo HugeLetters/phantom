@@ -1733,25 +1733,22 @@ impl MemoryService {
         // Off first, as Set priority does, and stay.
         if let TorrentCommand::Replace { keep, asked } = command {
             let phase = self.machines.get(&id).map(|m| m.state.phase.clone()).unwrap_or(Phase::Ready);
-            let mut used = self.used_by_others(id);
-            used.retain(|i, _| !keep.contains(i));
-            let mut theirs = match lifecycle::gate::over(&phase, &used) {
-                Ok(theirs) => theirs,
+            let over = match lifecycle::gate::over(&phase, &self.used_by_others(id), keep) {
+                Ok(over) => over,
                 Err(why) => return refused(why),
             };
             let yours = self.yours(id);
             if asked.as_ref().is_some_and(|asked| yours.iter().any(|path| !asked.contains(path))) {
                 return refused(TorrentRefusal::AsksFirst { yours });
             }
-            let kept: Vec<usize> = theirs.intersection(keep).copied().collect();
-            if !kept.is_empty() {
-                if let Some(failed) = self.command_now(id, &TorrentCommand::SetPriority { files: kept, priority: proto::Priority::Off }) {
-                    return Some(failed);
-                }
-                theirs.retain(|i| !keep.contains(i));
+            let kept: Vec<usize> = over.off.into_iter().collect();
+            if !kept.is_empty()
+                && let Some(failed) = self.command_now(id, &TorrentCommand::SetPriority { files: kept, priority: proto::Priority::Off })
+            {
+                return Some(failed);
             }
             if let (Some(m), Some(files)) = (self.machines.get_mut(&id), self.files.get_mut(&id)) {
-                for f in files.iter_mut().filter(|f| theirs.contains(&f.index)) {
+                for f in files.iter_mut().filter(|f| over.trash.contains(&f.index)) {
                     self.made += 1;
                     m.theirs.remove(&f.index);
                     m.on_disk.insert(f.index, Some(Stamp { len: 0, ..file_stamp(self.made, f) }));
