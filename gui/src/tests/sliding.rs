@@ -1,5 +1,5 @@
 //! A list's mark sliding from row to row (#1781), in Persona 3 Reload's two styles.
-use proto::{Status, TorrentInfo};
+use proto::{Status, TorrentFailure, TorrentInfo};
 use rune::{Key, KeyEvent, Mods, Runtime};
 
 use super::progress::in_style;
@@ -12,7 +12,7 @@ use crate::style::reload::{BOTH, FULL_MOON, Reload};
 /// `n` torrents, the fourth failed, none reporting anything, row 2 selected.
 fn list(style: &'static Reload, n: u64) -> Runtime<Phantom> {
     let torrents = (0..n).map(|i| {
-        let status = if i == 3 { Status::Error { message: "Disk full".into() } } else { Status::Paused };
+        let status = if i == 3 { Status::Error { failure: TorrentFailure::DiskFull } } else { Status::Paused };
         TorrentInfo { status, download_bytes_per_sec: 0, ..torrent(i, &format!("Torrent {i:03}")) }
     });
     let mut rt = app(MemoryService::new().with_torrents(torrents.collect()).paused());
@@ -31,7 +31,7 @@ fn press(rt: &mut Runtime<Phantom>, key: Key, shift: bool) {
 }
 
 fn pixels(rt: &mut Runtime<Phantom>, key: &str) -> Vec<u8> {
-    rt.capture_subtree_pixels(key).unwrap_or_else(|| panic!("{key} isn't drawn")).rgba().to_vec()
+    rt.capture_subtree_pixels(key).unwrap_or_else(|_| panic!("{key} isn't drawn")).rgba().to_vec()
 }
 
 /// The lines of a row's picture, but the columns at its left, where the toggle and the keyboard's slanted piece are.
@@ -99,7 +99,18 @@ fn midway_a_row_has_the_colors_of_both_sides_of_the_bars_edge() {
             rt.frame(FRAME);
             rt.frame(FRAME);
             let midway = pixels(&mut rt, "3");
-            assert_split(&split(&midway, &chosen, &plain));
+            let got = split(&midway, &chosen, &plain);
+            let tree = rt.elements();
+            for e in tree.iter().filter(|e| e.path.contains("on-the-mark") || e.key.as_deref() == Some("3")) {
+                eprintln!("{} {:?}", e.path, e.rect);
+            }
+            for (n, p) in [("mid", &midway), ("chosen", &chosen), ("plain", &plain)] {
+                let l = lines(p);
+                std::fs::write(format!("/private/var/folders/bl/xbf3wnps2198jptlzrt8_xlw0000gn/T/opencode/sliding/{n}.rgba"), p).unwrap();
+                eprintln!("{n} {} {}", p.len(), l.len());
+            }
+            eprintln!("SPLIT {got}");
+            assert_split(&got);
         }
     }
 }
@@ -210,10 +221,10 @@ fn sorted_midway_the_bar_goes_with_its_row() {
 #[test]
 fn the_second_copy_is_neither_heard_nor_pressed() {
     let mut rt = list(&FULL_MOON, 8);
+    // How often the tree says each torrent's name.
     let heard = |rt: &Runtime<Phantom>| {
-        let elements = rt.elements();
-        let heard = elements.iter().filter(|e| !e.exiting && !e.a11y_hidden && matches!(e.role.as_str(), "row" | "button" | "cell"));
-        heard.map(|e| (e.role.clone(), e.label.clone())).collect::<Vec<_>>()
+        let tree = format!("{:?}", rt.accessibility_tree());
+        (0..8).map(|i| tree.matches(&format!("Torrent {i:03}")).count()).collect::<Vec<_>>()
     };
     press(&mut rt, Key::Down, false);
     wait(&mut rt, 2.0);
@@ -227,7 +238,7 @@ fn the_second_copy_is_neither_heard_nor_pressed() {
     let copies: Vec<_> = copies.collect();
     assert!(!copies.is_empty(), "there are second copies");
     assert!(copies.iter().all(|e| !e.focusable), "none takes the focus");
-    assert_eq!(heard(&rt).len(), rested.len());
+    assert_eq!(heard(&rt), rested);
     // A click on the row the bar is coming to goes to the row itself.
     tap(&mut rt, "rows/4");
     assert_eq!(rt.state.table.cursor(), Some("4"));
