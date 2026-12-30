@@ -350,6 +350,8 @@ fn a_tooltip_that_lists_keys_draws_each_on_a_chip() {
         assert_eq!(keys(&rt), words.lines().map(|line| line.split(' ').filter(|w| KEYS.contains(w)).count()).collect::<Vec<_>>());
         let slip = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("hover-tip-content")).expect("the slip").target;
         assert!((slip[3] - tip[3]).abs() < 1.0 && slip[2] <= tip[2] + 0.5, "{slip:?} in {tip:?} at {size:?}");
+        let ends: Vec<f32> = rt.elements().iter().filter(|e| e.key.as_deref() == Some("keys")).map(|e| e.target[0] + e.target[2]).collect();
+        assert!(ends.iter().all(|end| (end - ends[0]).abs() < 0.5), "every line's keys end at the right: {ends:?} at {size:?}");
         assert_eq!(heard(&rt), heard(&open(&PHANTOM, size)), "heard as in Phantom");
     }
     let mut rt = super::wired::in_style_with(&THIEVES, MemoryService::new());

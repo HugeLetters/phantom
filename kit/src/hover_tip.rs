@@ -34,7 +34,7 @@ impl KeyLine {
     }
 }
 
-/// How far a line's keys are from its words.
+/// How far a line's keys are from its words, at the least: they're at the tooltip's right end.
 const KEYS_AFTER: f32 = 6.0;
 
 /// The tooltip Rune has open in a window, as its last frame had it.
@@ -119,9 +119,9 @@ impl Ui {
         let Some(lines) = lines else { return text(words) };
         let line = |line: &KeyLine| {
             let keys = self.text(Role::Key, &shortcut(&line.keys)).build().key("keys");
-            row().gap(KEYS_AFTER).center_y().child(text(&line.does).min_w(0.0).shrink()).child(keys)
+            row().gap(KEYS_AFTER).center_y().justify_between().child(text(&line.does).min_w(0.0).shrink()).child(keys)
         };
-        col().items_start().children(lines.iter().map(line).collect::<Vec<_>>())
+        col().items_stretch().children(lines.iter().map(line).collect::<Vec<_>>())
     }
     /// How much wider than Rune's box the tooltip that reads `words` is: an icon takes more room than the letter
     /// Rune sized the box for.
