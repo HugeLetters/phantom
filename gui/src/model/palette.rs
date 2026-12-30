@@ -817,7 +817,8 @@ fn choices<H: Host>(s: &H, sub: &Sub) -> Vec<Entry> {
                 .move_folders()
                 .into_iter()
                 .map(|(name, folder, default)| {
-                    entry(Kind::Folder(Some(folder)), &name, default.then(client::display::moving::default_folder), false)
+                    let value = default.then(|| client::display::moving::default_folder().to_owned());
+                    Entry { value, ..entry(Kind::Folder(Some(folder)), &name, None, false) }
                 })
                 .collect();
             out.push(entry(Kind::Folder(None), "Choose folder…", None, false));

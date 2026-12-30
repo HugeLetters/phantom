@@ -111,7 +111,7 @@ pub fn pick(s: &mut Phantom, picked: &str, tx: &mut Tx) {
 const FOLDER: &str = "move-to:";
 const OTHER: &str = "move-other";
 
-/// Move to ▸'s entries: the default folder (its key hint "Default"), the recent ones, then Other….
+/// Move to ▸'s entries: the default folder (marked "Default"), the recent ones, then Other….
 fn move_to_entries(folders: &[recent::Offered]) -> Vec<Entry> {
     let mut entries: Vec<Entry> = folders
         .iter()
@@ -119,7 +119,8 @@ fn move_to_entries(folders: &[recent::Offered]) -> Vec<Entry> {
         .map(|(f, label)| Entry::Choice {
             id: format!("{FOLDER}{}", f.folder.display()).into(),
             label,
-            hint: f.default.then(|| client::display::moving::default_folder().to_owned()),
+            value: f.default.then(|| client::display::moving::default_folder().to_owned()),
+            hint: None,
             icon: None,
             checked: None,
         })
@@ -130,6 +131,7 @@ fn move_to_entries(folders: &[recent::Offered]) -> Vec<Entry> {
     entries.push(Entry::Choice {
         id: OTHER.into(),
         label: client::display::moving::other_folder().into(),
+        value: None,
         hint: None,
         icon: None,
         checked: None,
@@ -177,9 +179,14 @@ pub fn entries(items: &[(OnTorrents, Offer)], ctx: &Context, folders: &[recent::
                 entries: move_to_entries(folders),
                 open: open == Some(Sub::MoveTo),
             },
-            (_, Offer::Enabled) => {
-                Entry::Choice { id: spec.id.into(), label, hint: Command::from(*item).hint(ctx), icon: spec.icon, checked: None }
-            }
+            (_, Offer::Enabled) => Entry::Choice {
+                id: spec.id.into(),
+                label,
+                value: None,
+                hint: Command::from(*item).hint(ctx),
+                icon: spec.icon,
+                checked: None,
+            },
         });
     }
     entries
@@ -204,9 +211,14 @@ fn copy_sub(copies: &[(OnTorrents, Offer)], ctx: &Context, open: bool) -> Entry 
                 None => copy_magnet_item(ctx.selected.torrents.len()).to_owned(),
             };
             match offer {
-                Offer::Enabled => {
-                    Entry::Choice { id: spec.id.into(), label, hint: Command::from(*item).hint(ctx), icon: None, checked: None }
-                }
+                Offer::Enabled => Entry::Choice {
+                    id: spec.id.into(),
+                    label,
+                    value: None,
+                    hint: Command::from(*item).hint(ctx),
+                    icon: None,
+                    checked: None,
+                },
                 Offer::Disabled(_) | Offer::Hidden => Entry::Disabled {
                     id: spec.id.into(),
                     label,

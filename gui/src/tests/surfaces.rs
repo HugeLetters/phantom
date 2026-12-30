@@ -61,8 +61,9 @@ fn menu_lines(menu: &Menu) -> Vec<String> {
 fn ui_entries(entries: &[ui::Entry], indent: &str, out: &mut Vec<String>) {
     for e in entries {
         match e {
-            ui::Entry::Choice { id, label, hint, icon, checked } => {
-                out.push(format!("{indent}{label}  {hint:?} {icon:?} {checked:?}  #{id}"))
+            ui::Entry::Choice { id, label, value, hint, icon, checked } => {
+                let value = value.as_ref().map_or(String::new(), |v| format!(" ({v})"));
+                out.push(format!("{indent}{label}{value}  {hint:?} {icon:?} {checked:?}  #{id}"))
             }
             ui::Entry::Disabled { id, label, icon, checked, .. } => {
                 out.push(format!("{indent}{label} (disabled) {icon:?} {checked:?}  #{id}"))

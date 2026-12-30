@@ -268,6 +268,7 @@ impl Ui {
             .map(|(i, name)| Entry::Choice {
                 id: i.to_string().into(),
                 label: (*name).to_owned(),
+                value: None,
                 hint: None,
                 icon: (i == current).then_some(Icon::Check),
                 checked: Some(i == current),

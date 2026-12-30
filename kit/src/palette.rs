@@ -296,8 +296,8 @@ impl Ui {
         self.text(Role::Text, label).line(16.0)
     }
 
-    /// Its setting's value.
-    fn palette_value<'a>(&'a self, value: &'a str) -> Text<'a> {
+    /// Its setting's value; a menu's quiet words too ([`Entry::Choice`](super::Entry::Choice)).
+    pub(super) fn palette_value<'a>(&'a self, value: &'a str) -> Text<'a> {
         self.text(Role::Value, value).quiet().line(16.0)
     }
 

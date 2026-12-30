@@ -1130,13 +1130,17 @@ fn move_to_is_one_row_opening_the_recent_folders_as_a_second_step() {
     assert_eq!(labels(&rt), ["Move to…"], "'move' finds the one row, and no folder");
     press(&mut rt, Key::Enter);
     let folders = crate::model::recent::offered(&rt.state);
-    let names = crate::model::recent::names(&folders);
-    let mut want = names.clone();
+    let mut want: Vec<String> = crate::model::recent::names(&folders)
+        .into_iter()
+        .zip(&folders)
+        .map(|(name, f)| match f.default {
+            true => format!("{name}, {}", client::display::moving::default_folder()),
+            false => name,
+        })
+        .collect();
     want.push("Choose folder…".to_owned());
-    assert_eq!(labels(&rt), want, "the recent folders, then Choose folder…");
-    let rows = drawn_rows(&rt, false);
-    let tagged: Vec<_> = folders.iter().zip(&rows).filter(|(f, _)| f.default).map(|(_, (_, hint))| hint.clone()).collect();
-    assert_eq!(tagged, [Some(client::display::moving::default_folder().to_owned())], "the default is tagged");
+    assert_eq!(labels(&rt), want, "the recent folders, then Choose folder…; the default says so");
+    assert!(drawn_rows(&rt, false).iter().all(|(_, hint)| hint.is_none()), "and none has a key");
     press(&mut rt, Key::Escape);
     assert!(rt.state.palette.is_open() && rt.state.palette.sub.is_none(), "Escape goes back to the list");
     assert_eq!(rt.state.palette.query.text, "move", "with the text typed before");

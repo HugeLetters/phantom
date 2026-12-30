@@ -1033,7 +1033,7 @@ pub(super) fn restore_defaults_button(
     }
     let trigger = button.disabled(!restorable(Side::Both)).on_press(move |s: &mut SettingsWindow| toggle(s)).build();
     let entry = |id: &'static str, label: &str, side: Side| match restorable(side) {
-        true => Entry::Choice { id: id.into(), label: label.to_owned(), hint: None, icon: None, checked: None },
+        true => Entry::Choice { id: id.into(), label: label.to_owned(), value: None, hint: None, icon: None, checked: None },
         false => Entry::Disabled { id: id.into(), label: label.to_owned(), hint: None, icon: None, checked: None, why: None },
     };
     let entries = vec![entry("light", "Light", light), entry("dark", "Dark", dark), entry("both", "Both", Side::Both)];

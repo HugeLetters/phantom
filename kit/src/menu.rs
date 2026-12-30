@@ -11,8 +11,8 @@
 //! ✓) only if one of its items shows an icon or can be checked ([`gutter`]): File, Edit… at the
 //! main menu's top have none, so their labels start at the menu's edge.
 //!
-//! A row ends with its key or its submenu's arrow, at its right end; no room is kept there for the
-//! other rows' arrows.
+//! A row ends with its key or its submenu's arrow, at its right end, its quiet words before the key;
+//! no room is kept there for the other rows' arrows.
 
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -36,6 +36,9 @@ pub enum Entry {
     Choice {
         id: Cow<'static, str>,
         label: String,
+        /// Quiet words about it at the row's right end, before its key ("Default"), drawn as the
+        /// palette draws a setting's value. Screen readers hear them as the row's description.
+        value: Option<String>,
         /// Its shortcut, shown right-aligned and dimmed, as in macOS menus.
         hint: Option<String>,
         icon: Option<Icon>,
@@ -188,6 +191,13 @@ impl Entry {
         match self {
             Entry::Choice { label, .. } | Entry::Disabled { label, .. } | Entry::Sub { label, .. } => label,
             Entry::Separator => "",
+        }
+    }
+
+    fn value(&self) -> Option<&str> {
+        match self {
+            Entry::Choice { value, .. } => value.as_deref(),
+            Entry::Disabled { .. } | Entry::Sub { .. } | Entry::Separator => None,
         }
     }
 
@@ -405,6 +415,7 @@ impl Ui {
         let cut = (shown != label).then(|| label.clone());
         let checked = entry.checked();
         let hint = entry.hint().map(str::to_owned);
+        let value = entry.value().map(str::to_owned);
 
         let (icon, opens, off) = (entry.icon(), matches!(entry, Entry::Sub { .. }), matches!(entry, Entry::Disabled { .. }));
         // What's in the row, in the inks of what it's on: a lit row may have its own.
@@ -425,6 +436,7 @@ impl Ui {
             };
             // It takes what's spare, so what's after it ends at the row's right end.
             let words = row().key("content").grow(1.0).shrink().min_w(0.0).gap(GAP).center_y().a11y_hidden().children(slot).child(words);
+            let value = value.as_ref().map(|v| ui.palette_value(v).build().key("value").a11y_hidden());
             let key_hint = hint.as_ref().map(|h| ui.menu_shortcut(h).build().key("shortcut").dir(Direction::Ltr).a11y_hidden());
             let arrow = opens.then(|| {
                 rune::icon(ui.icon(Icon::Submenu), ARROW)
@@ -434,7 +446,7 @@ impl Ui {
                     .mirror_in_rtl()
                     .color(marks.unwrap_or(c.text_faint))
             });
-            [Some(words), key_hint, arrow].into_iter().flatten()
+            [Some(words), value, key_hint, arrow].into_iter().flatten()
         };
 
         // What assistive technology hears, and the focus.
@@ -442,6 +454,9 @@ impl Ui {
             let mut item = headless::MenuItem::new(key, label.as_str()).visual(row().gap(GAP).center_y());
             if let Some(on) = checked {
                 item = item.checked(on);
+            }
+            if let Some(value) = &value {
+                item = item.description(value.as_str());
             }
             if let Some(hint) = &hint {
                 item = item.shortcut(hint.as_str());
@@ -632,13 +647,15 @@ impl Ui {
         items.map(|e| columns + self.label_width(e.label()) + self.after_label(e)).fold(0.0, f32::max).ceil()
     }
 
-    /// What an item has after its label: its key, or its submenu's arrow, and the gap before it.
+    /// What an item has after its label: its quiet words and its key, or its submenu's arrow, each with
+    /// the gap before it.
     fn after_label(&self, entry: &Entry) -> f32 {
-        match entry {
-            Entry::Sub { .. } => GAP + ARROW - ARROW_IN,
-            Entry::Choice { hint: Some(hint), .. } | Entry::Disabled { hint: Some(hint), .. } => GAP + self.menu_shortcut(hint).width(),
-            Entry::Choice { hint: None, .. } | Entry::Disabled { hint: None, .. } | Entry::Separator => 0.0,
+        if matches!(entry, Entry::Sub { .. }) {
+            return GAP + ARROW - ARROW_IN;
         }
+        let value = entry.value().map_or(0.0, |v| GAP + self.palette_value(v).width());
+        let hint = entry.hint().map_or(0.0, |h| GAP + self.menu_shortcut(h).width());
+        value + hint
     }
 
     /// An item's shortcut.

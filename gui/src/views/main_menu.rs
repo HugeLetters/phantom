@@ -231,7 +231,7 @@ fn choice(
 ) -> Entry {
     let (id, label) = (id.to_owned().into(), label.to_owned());
     match enabled {
-        true => Entry::Choice { id, label, hint, icon, checked },
+        true => Entry::Choice { id, label, value: None, hint, icon, checked },
         false => Entry::Disabled { id, label, hint, icon, checked, why },
     }
 }

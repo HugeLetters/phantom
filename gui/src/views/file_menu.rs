@@ -122,7 +122,7 @@ pub fn entries(items: &[(OnFiles, Offer)], ctx: &Context, checked: Option<Priori
             let (id, label) = (spec.id.into(), spec.name.into());
             let icon = spec.icon;
             entries.push(match offer {
-                Offer::Enabled => Entry::Choice { id, label, hint: Command::from(item).hint(ctx), icon, checked: None },
+                Offer::Enabled => Entry::Choice { id, label, value: None, hint: Command::from(item).hint(ctx), icon, checked: None },
                 Offer::Disabled(_) | Offer::Hidden => {
                     Entry::Disabled { id, label, hint: None, icon, checked: None, why: offer.why().as_ref().map(note) }
                 }
@@ -159,7 +159,7 @@ fn priorities(items: &[(OnFiles, Offer)], checked: Option<Priority>, open: bool)
             let icon = current.then_some(Icon::Check);
             let (id, label) = (spec.id.into(), spec.name.into());
             match offer {
-                Offer::Enabled => Entry::Choice { id, label, hint: None, icon, checked: Some(current) },
+                Offer::Enabled => Entry::Choice { id, label, value: None, hint: None, icon, checked: Some(current) },
                 Offer::Disabled(_) | Offer::Hidden => {
                     Entry::Disabled { id, label, hint: None, icon, checked: Some(current), why: offer.why().as_ref().map(note) }
                 }
@@ -183,9 +183,14 @@ fn copies(items: &[(OnFiles, Offer)], ctx: &Context, open: bool) -> Entry {
             let spec = item.spec();
             let label = item.copies().map(client::display::app::copy_item).unwrap_or(spec.name).to_owned();
             match offer {
-                Offer::Enabled => {
-                    Entry::Choice { id: spec.id.into(), label, hint: Command::from(*item).hint(ctx), icon: None, checked: None }
-                }
+                Offer::Enabled => Entry::Choice {
+                    id: spec.id.into(),
+                    label,
+                    value: None,
+                    hint: Command::from(*item).hint(ctx),
+                    icon: None,
+                    checked: None,
+                },
                 Offer::Disabled(_) | Offer::Hidden => Entry::Disabled {
                     id: spec.id.into(),
                     label,
