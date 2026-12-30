@@ -192,7 +192,7 @@ impl Highlight {
             // Rune still moves the focus to the row under the pointer, but paints nothing. An element of its own hears
             // the pointer: the row itself may hear it late (a submenu's, `El::hover_delays`).
             let (focus, over) = (self.tracked.clone(), self.tracked.clone());
-            let hears = el().key("lit").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).a11y_hidden();
+            let hears = el().key("lit").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
             let hears = hears.on_hover_change_any(move |inside, _| over.borrow_mut().hovered = inside);
             part = part
                 .focus_highlight(rune::Color::TRANSPARENT)
@@ -444,8 +444,10 @@ impl<'u> HighlightBuilder<'u> {
         };
         #[cfg(feature = "harness")]
         HIGHLIGHTS.with(|b| b.borrow_mut().push((self.key.clone(), self.shape, flags)));
-        let drawn = (ui.blocks.highlight)(ui, &data, content, &wiring);
-        if wiring.claimed() { drawn } else { wiring.attach(drawn) }
+        super::heard::round(content, |content| {
+            let drawn = (ui.blocks.highlight)(ui, &data, content, &wiring);
+            if wiring.claimed() { drawn } else { wiring.attach(drawn) }
+        })
     }
 }
 

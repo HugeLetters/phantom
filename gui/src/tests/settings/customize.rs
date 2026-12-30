@@ -580,7 +580,7 @@ fn follow_is_off_with_why_on_a_half_of_another_style() {
     press(&mut d, "app-icon-edit");
     press(&mut d, "customize-tile-dark-swatch");
     assert!(!enabled(&d, "customize-tile-dark-follow"), "off in Dark");
-    let at = super::super::generated::rect_of(&d.settings, "customize-tile-dark-follow-why").expect("what holds it");
+    let at = super::super::generated::rect_of(&d.settings, "customize-tile-dark-follow").expect("the button");
     d.settings.pointer_move(at[0] + at[2] / 2.0, at[1] + at[3] / 2.0);
     wait(&mut d.settings, 0.1);
     wait(&mut d.settings, 0.9);
@@ -589,7 +589,7 @@ fn follow_is_off_with_why_on_a_half_of_another_style() {
     key(&mut d, Key::Escape);
     press(&mut d, "customize-tile-light-swatch");
     assert!(enabled(&d, "customize-tile-light-follow"), "on in Light");
-    assert!(d.settings.find("customize-tile-light-follow-why").is_none(), "nothing to say");
+    assert_eq!(element(&d, "customize-tile-light-follow").help, None, "nothing to say");
 }
 
 /// With Full Keyboard Access off, Tab reaches each swatch, Cancel and Done, and in the picker its
@@ -1136,7 +1136,7 @@ fn persona_5s_icons_keep_their_red_in_phantoms_look() {
     assert_eq!(d.settings.state.app_icon.drawing("phantom-thief", Appearance::Light), None);
     press(&mut d, "customize-primary-light-swatch");
     assert!(!enabled(&d, "customize-primary-light-follow"));
-    assert_eq!(element(&d, "customize-primary-light-follow-why").help.as_deref(), Some(why));
+    assert_eq!(element(&d, "customize-primary-light-follow").help.as_deref(), Some(why));
     type_hex(&mut d, "#1e5bd8");
     let icon = &d.settings.state.app_icon;
     assert_eq!(icon.tint("phantom-thief", Appearance::Light, "primary"), Tint::Color(BLUE));

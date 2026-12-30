@@ -334,7 +334,7 @@ fn onward(ui: &Ui, b: &ButtonData, label: El, ink: Color, k: f32) -> El {
     let [w, size] = [room_of(glyph), INTO[1]].map(|side| side * s);
     let drawn = icon(ui.icon(glyph), size).color(ink).absolute((w - size) / 2.0, 0.0);
     let label = (!b.label.is_empty()).then_some(label);
-    row().gap(INTO_GAP * s).center_y().children(label).child(el().key("after").size(w, size).child(drawn).a11y_hidden())
+    row().gap(INTO_GAP * s).center_y().children(label).child(el().key("after").size(w, size).child(drawn))
 }
 
 /// The face's corners at the hover's time `t`: `slab`'s, or, as the hover comes in, the living slab's, 4 points in from

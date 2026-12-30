@@ -20,7 +20,6 @@ pub fn picker(ui: &Ui, d: &PickerData, field: El) -> El {
     let mark = mark
         .border(MARK_RING_WIDTH, MARK_RING)
         .box_shadow(Shadow { spread: 1.0, color: Color::BLACK.alpha(MARK_SHADOW), ..Default::default() })
-        .a11y_hidden()
         .inert();
     field.focus_ring(2.0, 1.0, ui.tokens().c.border_focus).child(mark)
 }

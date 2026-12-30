@@ -33,19 +33,19 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
     };
     let content = |ui: &Ui| {
         // What a choice does, in a tooltip under it while the pointer rests on it.
-        let explained = |key: &'static str, button: El, message: &str| {
-            ui.explained(button, message, move |s: &mut Phantom, resting| explain(s, key, resting))
+        let choice = |key: &'static str, label: &str, message: &str| {
+            ui.button(key, label).explained(message, move |s: &mut Phantom, resting| explain(s, key, resting))
         };
         let cancel_button = ui.button("replace-cancel", cancel_label).primary().first_focus(true).on_press(cancel).build();
         let cancel_button = presses(cancel_button, |s, _| cancel(s));
         let replace_it: fn(&mut Phantom, &mut Tx) = |s, tx| answer(s, Answer::Replace, tx);
         let keep_it: fn(&mut Phantom, &mut Tx) = |s, tx| answer(s, Answer::Keep, tx);
-        let replace = presses(ui.button("replace-replace", replace_label).destructive().on_press_tx(replace_it).build(), replace_it);
-        let mut foot = DialogButtons::new(explained("replace-replace", replace, replace_help)).cancel(cancel_button);
+        let replace = choice("replace-replace", replace_label, replace_help).destructive().on_press_tx(replace_it).build();
+        let mut foot = DialogButtons::new(presses(replace, replace_it)).cancel(cancel_button);
         // With no file named there's none to keep.
         if ask.yours().is_some() {
-            let keep = presses(ui.button("replace-keep", display::moving::replace_keep()).on_press_tx(keep_it).build(), keep_it);
-            foot = foot.other(explained("replace-keep", keep, keep_help));
+            let keep = choice("replace-keep", display::moving::replace_keep(), keep_help).on_press_tx(keep_it).build();
+            foot = foot.other(presses(keep, keep_it));
         }
         let rest = (ask.remaining() > 0).then(|| {
             let label = display::moving::clash_apply_to_remaining(ask.remaining());
@@ -79,9 +79,7 @@ fn path(ask: &Ask, ui: &Ui, window: Option<(f32, f32)>) -> El {
         return ui.text(Role::Detail, ask.name()).cut(Cut::Middle).room(ui.dialog_room(window)).whole_on_hover().build();
     };
     let name = yours.file_name().map_or_else(|| yours.display().to_string(), |n| n.to_string_lossy().into_owned());
-    // With the focus, Return presses it, as on any button of the dialog. The tooltip is anchored to the
-    // keyed element around it, which hears the pointer rest: on the button itself, the button would
-    // hear the pointer come as late.
+    // With the focus, Return presses it, as on any button of the dialog.
     let button = ui
         .button("replace-reveal", "")
         .icon(Icon::Reveal)
@@ -91,8 +89,8 @@ fn path(ask: &Ask, ui: &Ui, window: Option<(f32, f32)>) -> El {
         .tab_stop()
         .on_press(reveal)
         .on_part(|part| part.on_key(|s: &mut Phantom, ev: &KeyEvent, _: &mut Tx| return_does(ev, || reveal(s))))
+        .explained(display::app::reveal(), |s: &mut Phantom, resting| explain(s, "replace-reveal", resting))
         .build();
-    let button = ui.explained(button, display::app::reveal(), |s: &mut Phantom, resting| explain(s, "replace-reveal", resting));
     let room = ui.dialog_room(window) - REVEAL;
     let path = super::paths::path_of(ui, "replace-path", yours).whole(ask.folder().join(yours)).room(room).build().shrink().min_w(0.0);
     reveal_line(ui, path, button)

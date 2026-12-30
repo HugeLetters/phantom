@@ -76,7 +76,9 @@ impl PaletteParts {
         let (Some(search), Some(rows), None) = (parts.next(), parts.next(), parts.next()) else {
             panic!("the palette is a search row and its rows");
         };
-        PaletteParts { frame: panel, search, rows, height }
+        // Apart, each is the kit's still, and what a look puts between them isn't.
+        let [search, rows] = [search, rows].map(super::heard::whole);
+        PaletteParts { frame: super::heard::part(panel), search, rows, height }
     }
 }
 

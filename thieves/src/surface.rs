@@ -437,7 +437,7 @@ fn head(pal: Palette, key: &str, frame: &Frame, whole: &str, close: Option<El>) 
     let (bar, y) = frame.bar();
     let title = &frame.title;
     let lines = title.lines.iter().map(|line| lettering::line(line, pal.black, pal.paper, title.line, kit::Cut::Never));
-    let text = col().key(format!("{key}-title")).w(w - 28.0).h(title.h).children(lines.collect::<Vec<_>>()).label(whole.to_owned());
+    let text = col().key(format!("{key}-title")).w(w - 28.0).h(title.h).children(lines.collect::<Vec<_>>());
     let text = if title.text == whole { text } else { text.help(whole.to_owned()) };
     let bar = el()
         .size(w, h)

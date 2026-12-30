@@ -42,12 +42,7 @@ fn dialog(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiri
     let k = ui.tokens();
     let key = data.key;
     let dismiss = wiring.close(|_| {
-        IconButton::new(k.glyph.close)
-            .variant(IconButtonVariant::Ghost)
-            .control_size(ControlSize::Regular)
-            .label("Close")
-            .build(k)
-            .size(DISMISS, DISMISS)
+        IconButton::new(k.glyph.close).variant(IconButtonVariant::Ghost).control_size(ControlSize::Regular).build(k).size(DISMISS, DISMISS)
     });
     // Beside the ×, which hangs out by 2 points.
     let title_room = room(ui, data).width - ui.spacing().s6 - (DISMISS - 2.0);

@@ -39,7 +39,7 @@ fn star(pal: Palette, ui: &Ui, key: &str, size: f32) -> El {
     let side = size * ACROSS * 1.1;
     let [left, top] = [ASIDE * size, 0.0].map(|aside| (size - side) / 2.0 + aside);
     let scale = size * ACROSS / (2.0 * REACH);
-    let host = el().key(key.to_owned()).size(size, size).instant_changes().inert().a11y_hidden();
+    let host = el().key(key.to_owned()).size(size, size).instant_changes().inert();
     ui.turning(key, host, [ROUND, PICTURE], move |at, _| {
         canvas(draw(pal, at, side / 2.0, scale)).size(side, side).absolute(left, top).instant_changes()
     })

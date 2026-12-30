@@ -13,7 +13,7 @@ use super::hover_tip::ROOM;
 use super::{Float, Ground, Icon, Mark, MarkData, Role, Tone, Ui};
 
 /// How long the pointer rests on an [`explained`](Ui::explained) control before its tooltip shows.
-const EXPLAIN_AFTER: std::time::Duration = std::time::Duration::from_millis(500);
+pub(super) const EXPLAIN_AFTER: std::time::Duration = std::time::Duration::from_millis(500);
 /// The error icon of a [refusal](Ui::refusal), in points.
 const ICON: f32 = 14.0;
 
@@ -117,18 +117,8 @@ impl Ui {
         layer.push(self.heard_tip(key, anchor, Placement::BottomStart, &message));
     }
 
-    /// `trigger`, which says what it does in a tooltip under it ([`tooltip_below`](Self::tooltip_below))
-    /// once the pointer rests on it: `on_rest` hears it come to rest (`true`, after the same wait
-    /// as macOS's) and leave (`false`). Screen readers hear `message` as its description.
-    pub fn explained<S: 'static>(&self, trigger: El, message: &str, on_rest: impl Fn(&mut S, bool) + 'static) -> El {
-        trigger
-            .description(message.to_owned())
-            .on_hover_change(move |s: &mut S, resting, _: &mut rune::Tx| on_rest(s, resting))
-            .hover_delays(EXPLAIN_AFTER, std::time::Duration::ZERO)
-    }
-
     /// A tooltip of `message` centred under the element keyed `anchor`, drawn earlier in `layer`,
-    /// that takes no presses: an [`explained`](Self::explained) control's, while the pointer rests
+    /// that takes no presses: an [`explained`](super::Button::explained) control's, while the pointer rests
     /// on it.
     pub fn tooltip_below(&self, key: &str, anchor: &str, message: impl Into<Said>, layer: &mut Vec<El>) {
         let message = message.into();

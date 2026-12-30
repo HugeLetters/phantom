@@ -352,7 +352,7 @@ impl Ui {
         let rows = col().key("rows").items_stretch().px(PAD).py(self.spacing.menu_pad).children(rows.collect::<Vec<_>>());
         let rows = self.leaves_scrolled(self.menu_scroll(rows), &self.scroll_bar_viewport(&area));
         let rows = self.scroll_bar(&area, self.spacing.menu_bleed, rows);
-        let frame = col().min_w(least).items_stretch().key(format!("{key}-menu")).role("menu").focus_group();
+        let frame = col().min_w(least).items_stretch().key(format!("{key}-menu")).role("menu");
         let frame = match parent {
             Some((_, name)) if !name.trim().is_empty() => frame.label(name.to_owned()),
             _ => frame,

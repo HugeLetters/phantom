@@ -302,15 +302,14 @@ fn split(glyph: Glyph) -> Vec<Glyph> {
 /// One line of `glyphs`, `height` high, in `ink` on `ground`, which the boxed letter's are swapped for.
 /// A rich text on either side of the boxed letter, not an element a letter: a list of names scrolls
 /// about as fast as one in a single face. Where its box is narrower, Rune cuts the last of them as
-/// `cut` says, so no one has to know the box's width. A screen reader hears none of it: whoever places it
-/// says the text.
+/// `cut` says, so no one has to know the box's width.
 pub(super) fn line(glyphs: &[Glyph], ink: Color, ground: Color, height: f32, cut: Cut) -> El {
     let boxed = glyphs.iter().position(|g| g.boxed);
     let (before, rest) = glyphs.split_at(boxed.unwrap_or(glyphs.len()));
     let after = rest.get(1..).unwrap_or_default();
     let mut parts = vec![run(before, ink, if after.is_empty() { cut } else { Cut::Never })];
     if let Some(g) = rest.first() {
-        let letter = text(g.text.clone()).font(g.font).color(ground).a11y_hidden();
+        let letter = text(g.text.clone()).font(g.font).color(ground);
         parts.push(Some(row().w(g.width).justify_center().items_baseline().fill(ink).child(letter)));
         parts.push(run(after, ink, cut));
     }
@@ -337,7 +336,7 @@ fn run(glyphs: &[Glyph], ink: Color, cut: Cut) -> Option<El> {
             families.push((range, family));
         }
     }
-    let run = text(content).font(first.font).color(ink).spans(spans).span_families(families).w(width(glyphs)).a11y_hidden();
+    let run = text(content).font(first.font).color(ink).spans(spans).span_families(families).w(width(glyphs));
     Some(match cut {
         Cut::Never | Cut::Wrap => run,
         Cut::End => run.truncate(),

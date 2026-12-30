@@ -20,7 +20,7 @@ fn segments(ui: &Ui, s: &SegmentsData, lead: Option<El>, wiring: &SegmentsWiring
     match ui.ground() {
         Ground::Main => {
             let labels: Vec<&str> = s.segments.iter().map(|t| t.label.as_str()).collect();
-            let control = wiring.segmented(SegmentedControl::new(&labels, Some(s.selected)).label(s.label).fit());
+            let control = wiring.segmented(SegmentedControl::new(&labels, Some(s.selected)).fit());
             row().center().child(wiring.hand_over(control.build(ui.tokens())))
         }
         _ => {

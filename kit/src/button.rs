@@ -8,11 +8,13 @@
 //! [ADR 0016]: ../../docs/adr/0016-styles-build-input-blocks.md
 
 use std::rc::Rc;
+use std::time::Duration;
 
 use rune::{El, Tx, TxHandler};
 
+use super::popover::EXPLAIN_AFTER;
 use super::wiring::{Attach, ButtonWiring, Flags, Handler, OnPart, Parts, Press, Tracked, handler};
-use super::{HalfPicture, Icon, Ui};
+use super::{HalfPicture, Icon, KeyLine, Ui, heard};
 
 pub struct Button<'a> {
     ui: &'a Ui,
@@ -42,6 +44,8 @@ pub struct Button<'a> {
     selected: bool,
     in_row: bool,
     on_part: Option<OnPart>,
+    /// The tooltip's words, and what puts it on all that's drawn.
+    tip: Option<(String, OnPart)>,
     opens: Option<bool>,
 }
 
@@ -149,6 +153,7 @@ impl Ui {
             selected: false,
             in_row: false,
             on_part: None,
+            tip: None,
             opens: None,
         }
     }
@@ -187,7 +192,34 @@ impl Button<'_> {
         self.on_part(move |part| part.a11y_selected(selected))
     }
 
-    /// What the screen adds to the element that takes the pointer and the focus: a tooltip, keys of
+    /// Its tooltip, which a screen reader hears after its name.
+    pub fn help(self, words: impl Into<String>) -> Self {
+        let words = words.into();
+        self.tipped(words.clone(), move |all| all.help(words))
+    }
+
+    /// [`Self::help`] of a line of words that names a key. A look that draws its own tooltips shows `line` for it.
+    pub fn help_keyed(self, words: String, line: KeyLine) -> Self {
+        self.ui.keyed_help(&words, line);
+        self.help(words)
+    }
+
+    /// It says what it does in a tooltip the screen puts under it ([`Ui::tooltip_below`]) once the pointer rests on it:
+    /// `on_rest` hears it come to rest (`true`, after the same wait as macOS's) and leave (`false`). The wait is on all
+    /// that's drawn, not on the part, which would hear the pointer come as late.
+    pub fn explained<S: 'static>(self, message: &str, on_rest: impl Fn(&mut S, bool) + 'static) -> Self {
+        self.tipped(message.to_owned(), move |all| {
+            all.on_hover_change(move |s: &mut S, resting, _: &mut Tx| on_rest(s, resting)).hover_delays(EXPLAIN_AFTER, Duration::ZERO)
+        })
+    }
+
+    /// `tip` on all of it, off or not; `words` on what's heard.
+    fn tipped(mut self, words: String, tip: impl FnOnce(El) -> El + 'static) -> Self {
+        self.tip = Some((words, Box::new(tip)));
+        self
+    }
+
+    /// What the screen adds to the element that takes the pointer and the focus: keys of
     /// its own. Each call adds to the ones before.
     pub fn on_part(mut self, add: impl FnOnce(El) -> El + 'static) -> Self {
         self.on_part = Some(match self.on_part.take() {
@@ -357,8 +389,14 @@ impl Button<'_> {
         self.placed(Some(Box::new(label)), |ui, data, wiring| (ui.blocks.button)(ui, data, wiring))
     }
 
-    fn placed(self, label: Option<Box<dyn FnOnce(El) -> El + '_>>, draw: impl FnOnce(&Ui, &ButtonData, &ButtonWiring) -> El) -> El {
+    fn placed(mut self, label: Option<Box<dyn FnOnce(El) -> El + '_>>, draw: impl FnOnce(&Ui, &ButtonData, &ButtonWiring) -> El) -> El {
         let ui = self.ui;
+        let name = self.accessible.take().unwrap_or_else(|| self.label.clone());
+        // Words that only repeat the name are heard once.
+        let (words, tip) = self.tip.take().map(|(words, tip)| (Some(words).filter(|words| *words != name), tip)).unzip();
+        if let Some(words) = words.flatten() {
+            self = self.on_part(|part| part.description(words));
+        }
         let size = match () {
             () if self.inline => Size::Inline,
             () if self.in_row => Size::InRow(IN_ROW),
@@ -368,7 +406,7 @@ impl Button<'_> {
         };
         let parts = Parts {
             key: self.key.clone(),
-            label: self.accessible.unwrap_or_else(|| self.label.clone()),
+            label: name,
             disabled: self.disabled,
             press: self.press,
             when_disabled: self.when_disabled,
@@ -405,10 +443,15 @@ impl Button<'_> {
             "control {}: a kit component was given the control's parts and not put in place with `hand_over`",
             self.key
         );
-        let button = if wiring.claimed() { drawn } else { wiring.attach(drawn) };
+        let button = heard::only(if wiring.claimed() { drawn } else { wiring.attach(drawn) });
         let button = match label {
             Some(label) => wiring.attach_label(label(button)),
             None => button,
+        };
+        let button = match tip {
+            None => button,
+            Some(tip) if heard::is_wired(&button) => tip(button),
+            Some(tip) => tip(button).description(""),
         };
         if size == Size::InRow(IN_ROW) { button.mx(IN_ROW_ROOM).my(IN_ROW_ROOM) } else { button }
     }

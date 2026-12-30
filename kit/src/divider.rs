@@ -62,7 +62,7 @@ impl Ui {
         let data = DividerData { key, hovered: p.over, dragging: p.dragging, up, down };
         #[cfg(feature = "harness")]
         DIVIDERS.with(|b| b.borrow_mut().push([data.hovered, data.dragging, up, down]));
-        (self.blocks.divider)(self, &data, gap)
+        super::heard::round(gap, |gap| (self.blocks.divider)(self, &data, gap))
     }
 }
 

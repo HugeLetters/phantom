@@ -201,16 +201,14 @@ fn path_bar(f: &Folders, ui: &Ui, room: f32) -> El {
                 let j = chain[*at];
                 let last = j == f.chosen;
                 let key = format!("folders-crumb-{j}");
-                let crumb = match last {
-                    true => ui.text(Role::Name, name).build().key(key),
-                    false => {
-                        let button = ui.button(key, name).muted().inline().on_press(move |s: &mut Phantom| placing::choose(s, j));
-                        button.build().cursor(rune::Cursor::Pointer)
-                    }
-                };
-                match name == names[*at] {
-                    true => crumb,
-                    false => crumb.help(names[*at].to_owned()),
+                let whole = names[*at];
+                if last {
+                    let room = ui.text(Role::Name, name).width();
+                    ui.text(Role::Name, whole).cut(Cut::Middle).room(room).whole_on_hover().build().key(key)
+                } else {
+                    let button = ui.button(key, name).muted().inline().accessible(whole);
+                    let button = if name == whole { button } else { button.help(whole) };
+                    button.on_press(move |s: &mut Phantom| placing::choose(s, j)).build().cursor(rune::Cursor::Pointer)
                 }
             }
         });

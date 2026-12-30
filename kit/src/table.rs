@@ -206,7 +206,7 @@ impl Ui {
             *over.borrow_mut() = inside;
             locals.hovers(tx);
         });
-        (self.blocks.column_grip)(self, &data, hovered, grip)
+        super::heard::round(grip, |grip| (self.blocks.column_grip)(self, &data, hovered, grip))
     }
 
     /// A status that carries a warning: its text in the warning color and the warning sign after it, the

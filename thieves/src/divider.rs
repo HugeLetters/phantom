@@ -106,7 +106,7 @@ pub fn divider(pal: Palette, ui: &Ui, d: &DividerData, gap: El) -> El {
         canvas(plate(pal, at, Shape::new()))
     };
     // One layer, so it fades as a whole.
-    let layer = el().size(W, H).instant_changes().inert().a11y_hidden();
+    let layer = el().size(W, H).instant_changes().inert();
     let layer = if on_its_way { layer.live_opacity(&moving.borrow().opacity) } else { layer.opacity(moving.borrow().at.shown) };
     // Over the rims of the panels above and below, which draw past their boxes into the gap.
     gap.paint_order(1).child(layer.child(drawing.size(W, H)))

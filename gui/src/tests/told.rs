@@ -1,14 +1,17 @@
 //! What a style isn't left to know by itself (#1552): the kit sees to it, or tells it.
 
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeSet;
 use std::rc::Rc;
+use std::sync::Mutex;
 
-use rune::{Color, El, ElementInfo, el};
+use rune::{Color, El, ElementInfo, el, text};
 
-use super::grounds::{main_window, settings_window};
+use super::grounds::{Open, main_window, settings_window, wrong_in};
 use super::lengths::{Altered, scene, shown};
+use super::{FRAME, settle};
 use crate::model::Phantom;
-use crate::scenes::{MAIN, SETTINGS};
+use crate::scenes::{MAIN, SETTINGS, Scene};
 use crate::style::phantom::PHANTOM;
 use crate::style::setting::Values;
 use crate::style::thieves::THIEVES;
@@ -16,7 +19,7 @@ use crate::style::{AppStyle, Built, Style, ThemeHalf};
 use crate::ui::wiring::WIRED;
 use crate::ui::{
     Backdrop, BackdropData, Backing, ButtonData, ButtonWiring, Float, HighlightData, HighlightWiring, Mark, MarkData, PaletteParts,
-    PictureData, ScrimData, Shape, Size, Surface, Ui,
+    PictureData, ScrimData, Shape, Size, Surface, ToggleKind, Ui,
 };
 
 /// A table row's own button and one in a line of text are no Tab stops, and a row's has a little room round it,
@@ -257,4 +260,196 @@ fn a_style_is_handed_the_palettes_parts() {
     assert!(field[1] < rows[1] && turned_field[1] > turned_rows[1], "{field:?} {rows:?}, {turned_field:?} {turned_rows:?}");
     let heights = HEIGHTS.take();
     assert_eq!((heights[0], *heights.last().expect("drawn")), (None, Some(panel[3])));
+}
+
+/// What a screen reader is told of `rt`'s window: each element's name, value and description, and what it is, one line
+/// for each.
+fn words(j: &serde_json::Value, out: &mut Vec<String>) {
+    let said = ["name", "value", "description"].map(|k| j[k].as_str().unwrap_or_default());
+    if said != [""; 3] {
+        out.push(format!("{} ({})", said.join(" | "), j["role"].as_str().unwrap_or_default()));
+    }
+    for child in j["children"].as_array().into_iter().flatten() {
+        words(child, out);
+    }
+}
+
+/// Scenes that between them have every part of the main window a screen reader is told of: all of them take minutes.
+const TELLING: [&str; 47] = [
+    "demo",
+    "details",
+    "files-open",
+    "files-priorities",
+    "open-many-files",
+    "states",
+    "columns-menu",
+    "single-file",
+    "main-menu-torrent-away-why",
+    "main-menu-columns",
+    "pane-error",
+    "pane-limit",
+    "toggles",
+    "info-tab",
+    "fetching",
+    "too-big",
+    "missing",
+    "dont-match-used-by",
+    "resume-asks-several",
+    "shared-changed",
+    "unavailable",
+    "checking",
+    "error",
+    "rename-refused",
+    "file-in-folder-rename",
+    "place-clash-many",
+    "clash",
+    "clash-many",
+    "clash-files",
+    "add-note",
+    "add-refused",
+    "triggers-p",
+    "palette-q-sort",
+    "move-palette",
+    "row-menu-move-to",
+    "copy-row-menu",
+    "notice",
+    "records-set-aside-open",
+    "notice-sentence-paths",
+    "thieves-replace",
+    "several-entries",
+    "free-space",
+    "notices",
+    "reach",
+    "many-errors",
+    "folders-a",
+    "folders-d",
+];
+/// The same of Settings.
+const TELLING_SETTINGS: [&str; 16] = [
+    "settings",
+    "settings-network",
+    "settings-taken",
+    "settings-folder-gone",
+    "settings-icons",
+    "settings-palette",
+    "settings-preset-sheet",
+    "settings-replace",
+    "settings-save-as",
+    "settings-restore-menu",
+    "settings-sheet-split",
+    "settings-colors",
+    "settings-p3-picker",
+    "settings-icon-row",
+    "settings-customize-split",
+    "settings-customize-follow",
+];
+
+/// Those of `scenes` whose name `is`.
+fn of<W>(scenes: &[Scene<W>], is: impl Fn(&str) -> bool) -> &'static [Scene<W>] {
+    scenes.iter().filter(|(name, _)| is(name)).copied().collect::<Vec<_>>().leak()
+}
+
+/// A scene, a line of its [`words`], and how many of the same there were before it.
+type Told = BTreeSet<(String, String, usize)>;
+
+/// [`words`] of each of `scenes` in `style`, opened all the way, in a window large enough that nothing is left out
+/// for room.
+fn told<W: 'static>(scenes: &'static [Scene<W>], open: Open<W>, style: &'static dyn AppStyle) -> Told {
+    let told = Mutex::new(BTreeSet::new());
+    wrong_in(scenes, open, style, |name, rt, _| {
+        rt.set_viewport((1800.0, 3000.0), 1.0);
+        // Phantom Thieves' dialogs show their content only some way into opening.
+        for _ in 0..30 {
+            rt.frame(FRAME);
+        }
+        settle(rt);
+        let tree = serde_json::from_str(&rt.accessibility_json().to_string()).expect("JSON");
+        let mut said = Vec::new();
+        words(&tree, &mut said);
+        said.sort();
+        let mut told = told.lock().expect("no check panicked");
+        for same in said.chunk_by(|a, b| a == b) {
+            told.extend((0..same.len()).map(|n| (name.to_owned(), same[0].clone(), n)));
+        }
+    });
+    told.into_inner().expect("no check panicked")
+}
+
+/// A screen reader is told the same of the same screen, whatever draws it.
+#[test]
+fn both_styles_tell_a_screen_reader_the_same_words() {
+    // The folder browser leaves folders out of its path by how wide the style's letters are.
+    let main = of(MAIN, |name| TELLING.contains(&name) && !name.starts_with("folders-"));
+    // Settings' other scenes show a theme's settings, which are the style's own.
+    let settings = of(SETTINGS, |name| {
+        ["settings", "settings-network", "settings-icons", "settings-palette", "settings-preset-sheet"].contains(&name)
+    });
+    let [phantom, thieves] = [&PHANTOM as &'static dyn AppStyle, &THIEVES].map(|style| {
+        let mut all = told(main, main_window, style);
+        all.extend(told(settings, settings_window, style));
+        all
+    });
+    same(["Phantom", "Thieves"], &phantom, &thieves);
+}
+
+/// What the two `names` were [`told`] is the same.
+fn same(names: [&str; 2], one: &Told, other: &Told) {
+    let differ = one.symmetric_difference(other);
+    let differ: Vec<String> =
+        differ.map(|told @ (scene, words, _)| format!("{} {scene}: {words}", names[usize::from(!one.contains(told))])).collect();
+    assert!(differ.is_empty(), "{}:\n{}", differ.len(), differ.join("\n"));
+}
+
+/// Words, a name and a tooltip of a style's own, put in `part` after what it holds.
+fn with_noise(part: El) -> El {
+    let button = el().key("noise").role("button").label("Noise").help("Noise").absolute(0.0, 0.0).size(1.0, 1.0);
+    // Small, so nothing makes room for them.
+    part.child(el().absolute(0.0, 0.0).size(1.0, 1.0).child(text("Noise"))).child(button)
+}
+
+/// `part` in a box that has words of its own.
+fn noisy(part: El) -> El {
+    with_noise(el().key("noisy").role("dialog").label("Noise").description("Noise").child(part))
+}
+
+/// Whatever a style puts in or round what it's handed, a screen reader hears what it does with none of it.
+#[test]
+fn what_a_style_draws_is_never_heard() {
+    static NOISY: Altered = Altered(|b| {
+        let own = b.blocks.clone();
+        b.blocks.button = Rc::new(move |ui, d, wiring| {
+            let drawn = (own.button)(ui, d, wiring);
+            // Phantom leaves most to be attached.
+            noisy(if d.opens.is_some() || d.picture.is_some() { drawn } else { wiring.attach(with_noise(drawn)) })
+        });
+        b.blocks.toggle = Rc::new(move |ui, d, wiring| {
+            let drawn = (own.toggle)(ui, d, wiring);
+            noisy(if d.kind == ToggleKind::Checkbox { drawn } else { wiring.attach(drawn) })
+        });
+        b.blocks.highlight = Rc::new(move |ui, d, content, wiring| noisy(with_noise((own.highlight)(ui, d, content, wiring))));
+        b.blocks.field = Rc::new(move |ui, d, editor, wiring| noisy((own.field)(ui, d, editor, wiring)));
+        b.blocks.progress_bar = Rc::new(move |ui, d| noisy((own.progress_bar)(ui, d)));
+        b.blocks.mark = Rc::new(move |ui, d| noisy((own.mark)(ui, d)));
+        let segments = own.segments.draw;
+        b.blocks.segments.draw = Rc::new(move |ui, d, lead, wiring| noisy(segments(ui, d, lead, wiring)));
+        let surface = own.surface.draw;
+        b.blocks.surface.draw = Rc::new(move |ui, d, parts, wiring| {
+            surface(ui, d, parts, wiring).into_iter().map(|el| noisy(el).absolute(0.0, 0.0).w_full().h_full()).collect()
+        });
+        let draw = own.text.draw;
+        b.blocks.text.draw = Rc::new(move |ui, d, shown| noisy(draw(ui, d, shown)));
+        let backdrop = own.backdrop.draw;
+        b.blocks.backdrop.draw = Rc::new(move |ui, d, content| noisy(with_noise(backdrop(ui, d, content))));
+        b.blocks.divider = Rc::new(move |ui, d, gap| noisy(with_noise((own.divider)(ui, d, gap))));
+        b.blocks.column_grip = Rc::new(move |ui, d, hovered, grip| noisy((own.column_grip)(ui, d, hovered, grip)));
+        b.blocks.picture = Rc::new(move |ui, d| noisy((own.picture)(ui, d)));
+        b.blocks.picker = Rc::new(move |ui, d, field| noisy((own.picker)(ui, d, field)));
+    });
+    static PLAIN: Altered = Altered(|_| {});
+    let [plain, noisy] = [&PLAIN, &NOISY].map(|style| {
+        let mut all = told(of(MAIN, |name| TELLING.contains(&name)), main_window, style);
+        all.extend(told(of(SETTINGS, |name| TELLING_SETTINGS.contains(&name)), settings_window, style));
+        all
+    });
+    same(["plain", "noisy"], &plain, &noisy);
 }

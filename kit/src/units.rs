@@ -53,7 +53,7 @@ impl Ui {
     /// wide ("1023.9 MiB/s").
     pub fn in_parts(&self, d: &TextData, parts: Vec<(String, TextStyle, Color)>, gap: f32, line: f32) -> El {
         let parts = parts.into_iter().map(|(t, font, ink)| {
-            let (w, t) = (signed_size(&t, font, None).0, self.signed(&t, font, ink).a11y_hidden());
+            let (w, t) = (signed_size(&t, font, None).0, self.signed(&t, font, ink));
             if d.cut == Cut::Never { t.w(w) } else { t.truncate().max_w(w.ceil()).min_w(0.0) }
         });
         let row = row().items_baseline().gap(gap).h(line).min_w(0.0).children(parts.collect::<Vec<_>>());

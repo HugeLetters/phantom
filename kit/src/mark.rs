@@ -40,8 +40,8 @@ pub fn plain(ui: &Ui, d: &MarkData) -> El {
 }
 
 impl Ui {
-    /// The mark of `data`, as the look draws it, keyed as it says.
+    /// The mark of `data`, as the look draws it, keyed as it says. The words beside it say what it stands for.
     pub fn mark(&self, data: MarkData) -> El {
-        (self.blocks.mark)(self, &data).key(data.key.to_owned())
+        (self.blocks.mark)(self, &data).key(data.key.to_owned()).a11y_hidden()
     }
 }

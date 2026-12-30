@@ -94,9 +94,9 @@ pub(super) fn kept(pal: Palette, ui: &Ui, key: &str, draw: impl Fn(f32, f32) -> 
     drawing
 }
 
-/// `drawing` under what else is in its parent, taking no pointer and unheard.
+/// `drawing` under what else is in its parent, taking no pointer.
 pub(super) fn behind(drawing: El) -> El {
-    drawing.instant_changes().paint_order(-1).inert().a11y_hidden()
+    drawing.instant_changes().paint_order(-1).inert()
 }
 
 /// `shape`, `w` × `h`, behind what it's put in.

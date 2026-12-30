@@ -112,9 +112,7 @@ pub(super) fn draw(pal: Palette, ui: &Ui, b: &ButtonData, wiring: &ButtonWiring,
     } else {
         off(ink.mix(button::press_colors(pal, b.emphasis).2, prs))
     };
-    let art = |color: Color| {
-        el().size(w, h).pin(Some(0.0), Some(0.0), None, None).center().child(icon(ui.icon(glyph), size).color(color).a11y_hidden())
-    };
+    let art = |color: Color| el().size(w, h).pin(Some(0.0), Some(0.0), None, None).center().child(icon(ui.icon(glyph), size).color(color));
     let mut strike = Shape::new();
     if dis > 0.001 {
         let color = if on_red && quiet { pal.mark_on_primary } else { pal.off_strike };

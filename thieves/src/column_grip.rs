@@ -151,7 +151,7 @@ pub fn column_grip(pal: Palette, ui: &Ui, d: &GripData, hovered: bool, grip: El)
         drawing.size(w, h).pin(Some(0.0), Some(0.0), None, None).instant_changes()
     };
     let layer = || el().size(w, h).pin(Some(0.0), Some(0.0), None, None).instant_changes();
-    let mut over = layer().inert().a11y_hidden().child(draw(|pal, a, under, [_, h], s| underline(pal, a, under, h, s)));
+    let mut over = layer().inert().child(draw(|pal, a, under, [_, h], s| underline(pal, a, under, h, s)));
     if d.dragged || at.taken > SEEN {
         let now = moving.borrow();
         let letters = el().h(h).instant_changes().live_width(&now.shown).clip_rounded(0.0).pin(Some(0.0), Some(0.0), None, None);

@@ -32,7 +32,7 @@ fn backdrop(ui: &Ui, d: &BackdropData, el: El) -> El {
         Backing::Search => {
             // In the last point of the row's height, under the field.
             let rule = rune::el().key("rule").pin(Some(0.0), None, Some(0.0), Some(0.0)).h(1.0);
-            el.child(rule.fill(c.border_muted).a11y_hidden())
+            el.child(rule.fill(c.border_muted))
         }
         Backing::Float(Float::Popover { tail: Some(at) }) => {
             let (fill, edge) = (ui.colors().raised_fill, ui.colors().raised_edge);

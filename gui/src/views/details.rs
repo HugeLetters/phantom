@@ -267,7 +267,7 @@ fn size_and_off(ui: &Ui, t: &TorrentInfo) -> (El, f32) {
             // The space between them in one text.
             let space = width - size.width() - off.width();
             let halves = [size, off].map(|half| half.build().a11y_hidden());
-            row().w(width).items_baseline().gap(space).children(halves).label(all.clone())
+            row().w(width).items_baseline().gap(space).children(halves).role("label").label(all.clone())
         }
         _ => whole.build(),
     };

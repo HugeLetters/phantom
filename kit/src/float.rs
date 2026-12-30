@@ -133,6 +133,10 @@ impl Ui {
         let ground = kind.ground();
         let ui = self.on(ground).into_owned();
         let content = content(&ui);
+        // What it is to a screen reader, and how the keys move in it, go with what's modal and lies beside its trigger:
+        // all of it, and not the content a look may put a box round. Else Rune takes a menu for a dialog.
+        let (role, label) = (content.role_name(), content.label_ref().map(str::to_owned));
+        let content = content.role("none");
         let exit = self.blocks.backdrop.exit;
         // One for each control it's beside: the tip of one leaves as its neighbour's comes.
         let id = match &at {
@@ -143,7 +147,9 @@ impl Ui {
         let (key, name) = (key.to_owned(), id.clone());
         let close = Cell::new(Some(close));
         let draw = move |gone: f32| -> Vec<El> {
-            let el = ui.backdrop_leaving(&name, Backing::Float(kind), content.clone(), (gone, width));
+            let el = ui.backdrop_leaving(&name, Backing::Float(kind), content.clone(), (gone, width)).role(role);
+            let el = label.iter().fold(el, |el, label| el.label(label.clone()));
+            let el = if role == "menu" { el.focus_group() } else { el };
             let close = close.take();
             // A tip, or what leaves, takes no pointer, nor does what the look draws around it.
             let inert = matches!(close, None | Some(Close::Itself));
@@ -192,7 +198,7 @@ impl Ui {
                 let (open, name) = (Cell::new(true), id.clone());
                 self.with_exit(&id, takes, move |gone| {
                     let key = if open.take() { name.clone() } else { format!("{name}\u{0}leaving") };
-                    let whole = el().key(key).absolute(0.0, 0.0).w_full().h_full();
+                    let whole = el().key(key).role("none").absolute(0.0, 0.0).w_full().h_full();
                     vec![whole.children(draw(gone)).transition(Transition::none())]
                 })
             }

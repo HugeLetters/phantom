@@ -84,7 +84,7 @@ fn in_every_style_the_focus_stays_in_a_dialog_and_escape_closes_it() {
     }
 }
 
-/// The dialog, its question in full, then its ×, body and buttons in the order they're read; its
+/// The dialog by its question in full, then its ×, body and buttons in the order they're read; its
 /// scrim isn't there.
 #[test]
 fn in_every_style_a_screen_reader_hears_the_question_then_the_choices() {
@@ -93,7 +93,7 @@ fn in_every_style_a_screen_reader_hears_the_question_then_the_choices() {
         let at = style.id();
         let elements = rt.elements();
         let dialog = elements.iter().find(|e| e.key.as_deref() == Some(DIALOG)).expect("the dialog");
-        assert_eq!(dialog.role, "dialog", "{at}");
+        assert_eq!((dialog.role, dialog.label.as_deref()), ("dialog", Some("A is already in Films")), "{at}");
         let place = |what: &str, is: &dyn Fn(&rune::ElementInfo) -> bool| {
             elements
                 .iter()
@@ -102,7 +102,6 @@ fn in_every_style_a_screen_reader_hears_the_question_then_the_choices() {
         };
         let said = |e: &rune::ElementInfo, words: &str| e.label.as_deref().or(e.text.as_deref()) == Some(words);
         let order = [
-            place("question", &|e| e.key.as_deref() == Some("clash-title") && said(e, "A is already in Films")),
             place("×", &|e| e.role == "button" && said(e, "Close")),
             place("Replace", &|e| e.role == "button" && said(e, "Replace")),
             place("Rename…", &|e| e.role == "button" && said(e, "Rename…")),

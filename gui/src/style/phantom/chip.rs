@@ -22,7 +22,7 @@ pub fn chip(ui: &Ui, b: &ButtonData, picture: &HalfPicture) -> El {
     let k = ui.tokens();
     let c = &k.c;
     let side = picture.side;
-    let glyph = |ink: Color, x: f32| icon(ui.icon(picture.glyph), GLYPH).color(ink).absolute(x, (side - GLYPH) / 2.0).a11y_hidden();
+    let glyph = |ink: Color, x: f32| icon(ui.icon(picture.glyph), GLYPH).color(ink).absolute(x, (side - GLYPH) / 2.0);
     let centre = (side - GLYPH) / 2.0;
     // ◐ is two looks split along the diagonal from bottom-left to top-right: the Light's top-left,
     // the Dark's bottom-right. Each half is a square turned 45° (so its clip is a half-plane)
@@ -37,7 +37,7 @@ pub fn chip(ui: &Ui, b: &ButtonData, picture: &HalfPicture) -> El {
         // The chip's centre in the square's own frame: the middle of the edge facing the seam.
         let on_seam = if light { size - UNDER - GLYPH / 2.0 } else { -GLYPH / 2.0 };
         let at = (size / 2.0 - DISC / 2.0, on_seam + GLYPH / 2.0 - DISC / 2.0);
-        let ring = el().absolute(at.0, at.1).size(DISC, DISC).radius(DISC / 2.0).a11y_hidden();
+        let ring = el().absolute(at.0, at.1).size(DISC, DISC).radius(DISC / 2.0);
         let mark = ring.key("ring").border(STROKE, ink);
         el().key(if light { "face-light" } else { "face-dark" })
             .absolute(x, y)
@@ -61,10 +61,10 @@ pub fn chip(ui: &Ui, b: &ButtonData, picture: &HalfPicture) -> El {
     let face = marked(face.radius(k.radius.sm).clip_rounded(k.radius.sm), Ground::Main);
     // A hairline over the look, so a chip the color of the window doesn't vanish; in use, an
     // outline 2 pt wide in the half's accent, 1 pt out from the chip.
-    let edge = el().key("edge").absolute(0.0, 0.0).size(side, side).radius(k.radius.sm).border(1.0, c.border_base).a11y_hidden();
-    let ring = b.selected.then(|| {
-        el().key("in-use").absolute(0.0, 0.0).size(side, side).radius(k.radius.sm).outline(IN_USE, IN_USE_GAP, picture.accent).a11y_hidden()
-    });
+    let edge = el().key("edge").absolute(0.0, 0.0).size(side, side).radius(k.radius.sm).border(1.0, c.border_base);
+    let ring = b
+        .selected
+        .then(|| el().key("in-use").absolute(0.0, 0.0).size(side, side).radius(k.radius.sm).outline(IN_USE, IN_USE_GAP, picture.accent));
     let chip = el().size(side, side).radius(k.radius.sm).child(face).child(edge).children(ring).focus_ring(2.0, 1.0, c.border_focus);
     if b.selected { chip } else { chip.hover(c.hover).press(ui.colors().pressed_over_hover) }
 }

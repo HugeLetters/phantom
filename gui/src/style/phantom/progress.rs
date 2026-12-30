@@ -23,8 +23,6 @@ pub fn bar(ui: &Ui, d: &ProgressData) -> El {
         Bar::Unknown => (0.0, "—".into()),
     };
     let track = Progress::new(Some(fill)).build(&look);
-    // Such a bar says nothing a screen reader should read as a value: its "—" and the status beside it do.
-    let track = if d.bar == Bar::Unknown { track.a11y_hidden() } else { track };
     row()
         .w_full()
         .gap(ui.spacing().s4)

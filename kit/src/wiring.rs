@@ -5,7 +5,8 @@
 //! - the press, by pointer, Space and (for the default button and a switch) Return;
 //! - focus: a Tab stop or none (a table row's own button), first in the Tab order, the default button;
 //! - the press on a dim control that says why it's off;
-//! - accessibility: its role ([`Part::role`]), its name, whether it's off, and a toggle's value;
+//! - accessibility: its role ([`Part::role`]), its name, whether it's off, and a toggle's value. Nothing the style
+//!   draws in it or round it is heard;
 //! - the [`Flags`] it hands the slot next frame: hovered, pressed, focused.
 //!
 //! By default Phantom attaches it to the whole element the slot returns. A slot that wants a
@@ -44,8 +45,8 @@ use rune::{AnyPressHandler, BoolHandler, El, Key, KeyEvent, KeyHandler, PointerB
 
 use super::{Locals, ToggleKind};
 
-/// The test id of a wired control's part, the one that took its wiring.
-#[cfg(feature = "harness")]
+/// The test id of a wired control's part, the one that took its wiring: a screen reader hears it
+/// ([`heard`](super::heard)), and none of what's drawn in it.
 pub const WIRED: &str = "wired";
 
 #[cfg(feature = "harness")]
@@ -411,16 +412,18 @@ impl<P: Part> Wiring<P> {
         }
     }
 
-    /// Puts a kit component's finished element `built` in place: it takes the control's key, and
-    /// its place in the Tab order and as the default button. The kit gave it the role, the name,
-    /// the focus and the press. Once.
+    /// Puts a kit component's finished element `built` in place: it takes the control's key, its name,
+    /// and its place in the Tab order and as the default button. The kit gave it the role, the focus and the press. Once.
     pub fn hand_over(&self, built: El) -> El {
         self.claim(Claim::Kit);
         assert!(!self.placed.replace(true), "control {}: a kit component is put in place once", self.key);
         if self.labelled {
             return self.in_label(self.focused_by_press(built));
         }
-        let mut part = self.says_dropdown(built.key(self.key.clone()));
+        let part = built.key(self.key.clone());
+        // A field's name is on its editor.
+        let part = if self.part.role() == "textbox" { part } else { part.label(self.label.clone()) };
+        let mut part = self.added(self.says_dropdown(part));
         if !self.takes_focus {
             part = part.focusable(false);
         }
@@ -433,15 +436,21 @@ impl<P: Part> Wiring<P> {
         if self.first_focus {
             part = part.tab_index(1);
         }
-        #[cfg(feature = "harness")]
-        let part = part.test_id(WIRED);
-        part
+        part.test_id(WIRED)
     }
 
-    /// `el`, naming a control that opens a list, with its value and whether the list is open.
+    /// `part` with what the screen adds to it.
+    fn added(&self, part: El) -> El {
+        match self.on_part.borrow_mut().take() {
+            Some(add) => add(part),
+            None => part,
+        }
+    }
+
+    /// `el`, a control that opens a list, with its value and whether the list is open.
     fn says_dropdown(&self, el: El) -> El {
         match self.part.dropdown() {
-            Some((open, value)) => el.label(self.label.clone()).a11y_value(value.to_owned()).expanded(open),
+            Some((open, value)) => el.a11y_value(value.to_owned()).expanded(open),
             None => el,
         }
     }
@@ -525,8 +534,6 @@ impl<P: Part> Wiring<P> {
     pub fn reach(&self, el: El) -> El {
         // A handler makes it an element the pointer lands on, and its hover the part's.
         let el = el.chain_on_hover_change_handler(BoolHandler::any(|_, _| {}));
-        // Its press would make it a button of its own to a screen reader, inside the label that is the button.
-        let el = if self.labelled { el.a11y_hidden() } else { el };
         let Some(press) = self.press().filter(|_| !self.disabled) else { return el };
         // Rune focuses only a focusable element it presses, and this isn't one: the control takes
         // the focus as the press goes down, as a press on its part gives it.
@@ -562,7 +569,7 @@ impl<P: Part> Wiring<P> {
     /// everything else ([`Self::attach_label`]).
     fn in_label(&self, part: El) -> El {
         let part = part.focusable(false);
-        if self.label.is_empty() { part.a11y_hidden() } else { part.role("text").label(self.label.clone()) }
+        if self.label.is_empty() { part.a11y_hidden() } else { part.role("text").label(self.label.clone()).test_id(WIRED) }
     }
 
     /// Makes `label`, with the control as its style drew it inside, the control: it takes the pointer, the press and
@@ -578,7 +585,7 @@ impl<P: Part> Wiring<P> {
         };
         self.press_attached.set(attach.press);
         let enabled = !self.disabled;
-        let mut part = part.role(self.part.role());
+        let mut part = super::heard::wordless(part).role(self.part.role());
         if !self.labelled {
             part = part.label(self.label.clone());
         }
@@ -602,15 +609,11 @@ impl<P: Part> Wiring<P> {
         if self.first_focus {
             part = part.tab_index(1);
         }
-        if let Some(add) = self.on_part.borrow_mut().take() {
-            part = add(part);
-        }
-        part = self.track(part, attach);
+        part = self.track(self.added(part), attach);
         // Rune draws its default ring on a control none of whose parts sets a ring or turns it
         // off; this part turns it off, and a ring the style set on the control still draws.
-        part = part.child(el().absolute(0.0, 0.0).size(0.0, 0.0).a11y_hidden().no_focus_ring());
-        // What tests look for to press every wired control.
-        #[cfg(feature = "harness")]
+        part = part.child(el().absolute(0.0, 0.0).size(0.0, 0.0).no_focus_ring());
+        // What tests look for to press every wired control, and [`super::heard`] for what to keep.
         let part = part.test_id(WIRED);
         // A dim control's press that says why goes on an element around it: the part, off,
         // takes none.
