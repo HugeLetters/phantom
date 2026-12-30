@@ -90,8 +90,8 @@
       once and you rely on CI. It never replaces CI.
    2. *PR CI* (`.github/workflows/ci.yml`, GitHub-hosted runners only): Lint (fmt, clippy
       `-D warnings`), Linux tests, macOS tests (with `appkit` and `open_events`), Windows (a real
-      MSVC `cargo check`). All but macOS are required, as is *Long runs* below; macOS isn't,
-      because its runners are often short (a quarter of runs get none). An engine-model case goes
+      MSVC `cargo check`). GitHub's macOS
+      runners are often short (a quarter of runs get none). An engine-model case goes
       by its cause, not as a case: one that matches a cause in
       [#773](https://github.com/HugeLetters/phantom/issues/773) gets one line there (commit, seed,
       steps) and no issue of its own; a new cause on the engine's side (what a person sees, or
@@ -106,7 +106,10 @@
       never `gh pr merge` or the merge API directly. It merges the PR onto the newest master in a
       scratch worktree, checks and clippies that merge (a PR green on its own base can still break
       master next to another one, as #825 and #827 did), and squash-merges with the head pinned.
-      A conflict means rebase. A known flake gets one rerun
+      A conflict means rebase. **A PR that touches only `gui/`, `kit/`, `thieves/`, `design/`, `docs/`, `*.md` or the
+      screens' words (`client/src/display/`) doesn't wait for CI** (the user, 2026-12-30): run the tests it can break here, then
+      `scripts/land.sh <pr> --visual`, which refuses any other PR and one with a failed check. Master's CI
+      still runs everything after; fix what it finds. So GitHub itself requires no check, `land.sh` does. A known flake gets one rerun
       (`gh run rerun --failed`); a second failure is real, or goes to its flake issue with the log.
       A PR that touches only the interface or docs, and nothing made for the Mac
       (`scripts/without-mac.sh`), skips the macOS job (the user, 2026-12-27): the Linux job runs the
