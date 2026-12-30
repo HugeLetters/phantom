@@ -1209,3 +1209,22 @@ fn a_word_that_begins_a_name_ranks_over_a_whole_word_further_in() {
     assert_eq!(first("trash"), "Delete (files to the Trash)");
     assert_eq!(first("folder"), "Move to…");
 }
+
+/// #1742: among equal matches the name of fewer words is first, whatever its letters, and names of as
+/// many keep the order they're listed in with nothing typed: the priorities as the file menu has them,
+/// the pages as Settings has them.
+#[test]
+fn names_of_as_many_words_keep_the_order_listed_with_nothing_typed() {
+    let mut rt = app(with_an_album());
+    select(&mut rt, 1);
+    tap(&mut rt, "files/viewport/rows/2");
+    settle(&mut rt);
+    cmd_p(&mut rt);
+    let mut found = |query: &str| -> Vec<String> {
+        rt.update(|s, _| s.palette.query = rune::TextEdit::new(query));
+        crate::model::palette::listed(&rt.state).into_iter().map(|e| e.label).collect()
+    };
+    assert_eq!(found("priority"), ["Priority: High", "Priority: Normal", "Priority: Low", "Priority: Off"]);
+    // "Settings…" has the word in its name, so it's first.
+    assert_eq!(found("settings")[..4], ["Settings…", "General", "Network", "Appearance"]);
+}

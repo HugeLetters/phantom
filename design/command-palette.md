@@ -28,7 +28,8 @@ enum Kind {
 - Typing splits into words, each matching the name (as today), a keyword or the section (a word's
   start); every word must match. Name matches rank over keyword matches (`palette::matching`).
   Among equal matches, more typed words that begin the name rank first ("the": Themes), before more
-  whole words ("the" in "files to the Trash").
+  whole words ("the" in "files to the Trash"). Then the name of fewer words ranks first ("info": Show
+  Info), and names of as many keep the order they're listed in with nothing typed.
 - Today's groups stay (the torrent's name, "2 files", "Phantom"), plus **Settings**. While typing,
   the group with the best match comes first, so "tone" puts Settings on top; with nothing typed,
   the order is today's.

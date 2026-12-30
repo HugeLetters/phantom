@@ -323,7 +323,8 @@ its entries matches. Typing filters by words: every word typed must match the en
 in order, a setting more strictly), or its **keywords** (single words people type, never shown, and
 not always ours: Delete has "remove" and Remove "delete") or its section ("torrent", "file", the
 place of a setting), the last two by a word's start. Name matches rank first, then words that begin
-the name, then whole words over prefixes; the group with the best match first; ↑ ↓ move. The list ends at a whole row, however short the
+the name, then whole words over prefixes, then names of fewer words; names of as many keep the order
+they have with nothing typed; the group with the best match first; ↑ ↓ move. The list ends at a whole row, however short the
 window, and shows no scroll bar.
 Return runs a command, flips an on/off setting (the status bar tells so, with Undo), lists a Choice
 setting's options (Escape goes back a level, from the list it closes) or **shows the setting in
