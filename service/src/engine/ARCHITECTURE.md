@@ -146,3 +146,9 @@ Known and kept (#1532): a person's file that starts with the torrent's bytes and
 the piece its new end cuts through reads as not downloaded yet. It takes a check that has nothing had of the file: the
 person's Check or Resume, a file set Normal from its stub (⌘Z too), an add, or any check of one Phantom never had any
 of. Telling such a file apart needs a stored fact per file. The oracle excuses it (`CutEdit` in `KNOWN_OPEN`).
+
+Known and kept (the user, 30 December 2026, #1767): on a drive with coarse file times (HFS+, exFAT, FAT, a network
+drive), a torrent added back within the time step in which a grant is lengthening its file (an Off one set Normal, then a
+Rename) can stop at Files don't match with nothing wrong; Check clears it. `recheck.rs` asks for all that was had, not
+leaving out what's kept aside. Leaving it out cures the stop, but then an edit made in that moment, of the same length, is
+written over with no copy in the Trash.
