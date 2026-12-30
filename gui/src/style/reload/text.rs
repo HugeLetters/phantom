@@ -323,7 +323,8 @@ fn plain(ui: &Ui, d: &TextData, pal: &Palette, Plain { font, ink }: Plain) -> Pl
         _ if kind == Some(Capitals::Pane) => skin.on_bar,
         _ if kind == Some(Capitals::State) && d.tone == Tone::Normal => skin.ink,
         _ if d.role == Role::Status => status_ink(ui, d, pal).unwrap_or(ink),
-        _ if named && ui.within().hovered && ui.ground() != Ground::Chosen => skin.strip_ink,
+        // On the light under the pointer, and on the strip of what's in use in part.
+        _ if named && (ui.within().hovered || ui.within().in_use) && ui.ground() != Ground::Chosen => skin.strip_ink,
         _ if named && ui.ground() != Ground::Chosen => skin.name,
         // An ETA is as clear as the other figures in its row.
         _ if d.figures == Figures::Column && d.tone == Tone::Normal && !ui.is_off() && ui.ground() != Ground::Chosen => skin.ink,

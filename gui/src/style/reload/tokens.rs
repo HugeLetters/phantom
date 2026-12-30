@@ -81,7 +81,7 @@ pub fn tokens(mut kit: Kit, pal: &Palette) -> Kit {
     ] {
         *each = ink;
     }
-    for each in [&mut c.bg_accent, &mut c.text_accent, &mut c.icon_accent, &mut c.border_focus, &mut c.border_active] {
+    for each in [&mut c.bg_accent, &mut c.text_accent, &mut c.icon_accent, &mut c.border_active] {
         *each = accent;
     }
     for each in [&mut c.text_muted, &mut c.icon_muted, &mut c.text_weak, &mut c.std_icon, &mut c.icon_weaker] {
@@ -103,7 +103,9 @@ pub fn tokens(mut kit: Kit, pal: &Palette) -> Kit {
     for each in [&mut c.border_weak, &mut c.border_muted, &mut c.border_strong, &mut c.border_disabled] {
         *each = border.alpha((border.a * f.hairline).min(1.0));
     }
-    // The line between a card's rows is as that between the parts of what floats.
+    // The ring the kit draws itself round a title that folds is as the controls', and the line between a card's rows as
+    // that between the parts of what floats.
+    c.border_focus = pal.controls.outline;
     c.border_weak = pal.modal.rule.alpha(ROWS_RULE);
     kit.radius.md = float::ROUND;
     let c = &mut kit.c;
@@ -165,7 +167,7 @@ mod tests {
                 ("muted_text", skin.muted),
                 ("faint_text", skin.muted),
                 ("sheet", skin.panel),
-                ("focus_ring", skin.accent),
+                ("focus_ring", pal.controls.outline),
             ] {
                 assert!(settings.set(key, Value::Color(Some(Rgb::of(color)))));
             }
