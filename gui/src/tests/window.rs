@@ -590,11 +590,13 @@ fn the_header_has_two_lines_with_a_right_side() {
             resize(&mut rt, width, 700.0);
             tap(&mut rt, "rows/1");
             settle(&mut rt);
-            assert_eq!(texts(&rt, "details-name"), ["Tears of Steel (2012)"], "{at}");
-            assert_eq!(texts(&rt, "details-side"), [SIZE_AND_OFF], "{at}");
+            // A look may draw a text in pieces, as Phantom Thieves' title and greyed Off are.
+            assert_eq!(texts(&rt, "details-name").concat(), "Tears of Steel (2012)", "{at}");
+            let side = texts(&rt, "details-side").concat().replace(' ', "");
+            assert_eq!(side, SIZE_AND_OFF.replace(' ', ""), "{at}");
             assert_eq!(element(&rt, "details-side").help, None, "{at}: all of it shows");
             assert!(texts(&rt, "details-location").concat().contains("Tears of Steel"), "{at}: where it is");
-            assert_eq!(texts(&rt, "details-reason"), ["The disk is full"], "{at}");
+            assert_eq!(texts(&rt, "details-reason").concat(), "The disk is full", "{at}");
             let pane = rect(&rt, "details");
             for key in ["details-side", "details-reason"] {
                 let r = rect(&rt, key);
