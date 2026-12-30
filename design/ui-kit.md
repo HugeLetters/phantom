@@ -355,8 +355,8 @@ tooltips (Rune's help and Phantom's note) differ in edge and shadow.
 ### Rules
 
 `border_weak` (tab bar, card hairlines, divider grip), `border_muted` (palette, popover and menu
-rules), and a mix of both looks' `border_base` across a theme's editor's halves. The style draws each
-as `Backing::Rule`.
+rules), and a mix of both looks' `border_base` across a theme's editor's halves. The style draws
+those between groups as `Backing::Rule`.
 
 ### Text
 
