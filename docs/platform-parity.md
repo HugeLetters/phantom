@@ -1,6 +1,6 @@
 # Linux and Windows next to the Mac
 
-What the Mac build has and the Linux build doesn't yet, and, last, the **Windows gaps**: Windows
+What the Mac build has and the Linux build doesn't yet, what neither can do, and, last, the **Windows gaps**: Windows
 has no build, only a type-check ([ADR 0005](adr/0005-macos-only-for-now.md)).
 
 **Keeping it true:** a PR that changes what Linux does (adds, fixes or deliberately differs) updates
@@ -17,7 +17,12 @@ works there.
 | The ☰'s side when the window opens in full screen with the buttons at the left: Rune reports no insets there, so the ☰ is at the left (the default layout's buttons are at the right) until the window has been out of full screen | `Linux::buttons` | none |
 | A `button-layout` that splits the window buttons across both sides (`close:minimize,maximize`): Rune draws one side's only, the one with close on it, else the one with more | `Still::gnome` copies Rune's `ButtonLayout::parse`; Rune's `linux.rs` | none; recheck with Rune's update (#599) |
 | Keep-awake on GNOME: the service holds logind `idle` and `sleep` block locks (`systemd-inhibit --list`, checked 2026-11-29 on the laptop), but GNOME's `SessionManager.IsInhibited` (flags 4, 8) stays false and `GetInhibitors` is empty, so whether GNOME skips its idle suspend is unconfirmed. Settling it needs GNOME's own SessionManager (a direct zbus dependency); logind may refuse the `sleep` lock (seen over ssh: `InteractiveAuthorizationRequired`), and the service then holds `idle` alone (`awake::hold_first` tests) | `service/src/platform/linux.rs` `prevent_idle_sleep`, `service/src/awake.rs` `hold_first` | none |
-| A drive mounted by hand, or by a tool that names its mount point nowhere (`sudo mount`, `sshfs`, `rclone`): unmounted, its empty folder is taken for it, so Phantom shows Missing files or downloads into it. Left to the system: lock the empty mount point (`sudo chattr +i /mnt/x`) and nothing can be written there while the drive is out | `platform::mounts` | none |
+
+## On neither
+
+| Limit | Where | Issue |
+|---|---|---|
+| A drive mounted by hand, or by a tool that names its mount point nowhere (`sudo mount`, `mount_smbfs`, `sshfs`, `rclone`): on Linux anywhere but where desktops mount, on the Mac anywhere but `/Volumes`. If the destination is the mount point itself, the empty folder left once the drive is out is taken for it: a torrent with files there shows Missing files, Resume or an Add downloads onto the system's disk, and a file set Off may stop being offered. Nothing on the drive is changed. The system's list of mounts doesn't name a drive that's out, so asking it wouldn't help. Use a folder on the drive (`~/nas/films`) as the destination: it goes with the drive, so it's Destination unavailable. On Linux the empty mount point can be locked too (`sudo chattr +i /mnt/x`) | `platform::drive`; `macos.rs`, `mounts.rs` | [#1657](https://github.com/HugeLetters/phantom/issues/1657) |
 
 ## Carried over (checked)
 
