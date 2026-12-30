@@ -160,12 +160,11 @@ fn window(at: At) -> (Runtime<Phantom>, Probe) {
     (rt, probe)
 }
 
-/// What `act` does `at` there: the commands sent, the text copied, what's shown in Finder, whether the
-/// palette opens, and the zoom.
-fn done(
-    at: At,
-    act: impl FnOnce(&mut Runtime<Phantom>),
-) -> (Vec<(Vec<TorrentId>, TorrentCommand)>, Option<String>, Vec<(std::path::PathBuf, Show)>, bool, f32) {
+/// The commands sent, the text copied, what's shown in Finder, whether the palette opens, and the zoom.
+type Done = (Vec<(Vec<TorrentId>, TorrentCommand)>, Option<String>, Vec<(std::path::PathBuf, Show)>, bool, f32);
+
+/// What `act` does `at` there.
+fn done(at: At, act: impl FnOnce(&mut Runtime<Phantom>)) -> Done {
     let (mut rt, probe) = window(at);
     let shown = finder(&mut rt);
     act(&mut rt);

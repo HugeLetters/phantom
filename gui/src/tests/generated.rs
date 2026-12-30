@@ -1290,7 +1290,7 @@ impl StateMachineTest for Screen {
                         rt.update(|_, tx| tx.blur());
                         // Only the focused list has Space.
                         if command.keys().list_only {
-                            rt.update(|_, tx| tx.focus("torrents", true));
+                            rt.update(|_, tx| tx.focus("table", true));
                             step(rt);
                         }
                         rt.key(shortcuts::keys(command)[0].event());
