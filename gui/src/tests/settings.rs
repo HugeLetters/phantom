@@ -2233,7 +2233,7 @@ impl StateMachineTest for Sheet {
             Step::Apply(i, half) => press(d, &format!("preset-{i}-{}", half.map_or("both", Appearance::key))),
             Step::Edit(i) => press(d, &format!("preset-{i}-edit")),
             Step::EditActive => press(d, "active-edit"),
-            Step::DeleteTheme(i) => press(d, &format!("preset-{i}-delete")),
+            Step::DeleteTheme(i) => press_twice(d, &format!("preset-{i}-delete")),
             Step::Done => press(d, "edit-done"),
             Step::Cancel => press(d, "edit-cancel"),
             Step::SaveAs => press(d, "save-as-open"),
@@ -2715,6 +2715,13 @@ fn press(d: &mut Desk, key: &str) {
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     d.settle();
+}
+
+/// Presses `key`, which asks first, and again, too late for a double-click.
+fn press_twice(d: &mut Desk, key: &str) {
+    press(d, key);
+    d.wait(0.6);
+    press(d, key);
 }
 
 /// The picker a color's field `field` (`edit-<key>-<side>`) is in, opened by its swatch, the
@@ -4294,9 +4301,12 @@ fn deleting_the_last_saved_theme_keeps_the_focus_and_the_scroll_in_the_page() {
     };
     let zoom = |d: &Desk| super::generated::rect_of(&d.settings, "zoom").expect("Zoom");
     let mut d = at_the_end(&["Night"]);
-    d.settings.key(KeyEvent { key: Key::Text(" ".into()), mods: Mods::default() });
-    d.wait(1.0);
-    d.settle();
+    // Asked first, then deleted.
+    for _ in 0..2 {
+        d.settings.key(KeyEvent { key: Key::Text(" ".into()), mods: Mods::default() });
+        d.wait(1.0);
+        d.settle();
+    }
     assert!(d.settings.state.saved.list().is_empty(), "deleted");
     assert_eq!(zoom(&d), zoom(&at_the_end(&[])), "scrolled to the shorter page's end");
     assert!(zoom(&d)[1] + zoom(&d)[3] <= 260.0, "the page is taller than the window, or nothing scrolled: {:?}", zoom(&d));
@@ -7220,6 +7230,7 @@ fn return_presses_done_on_the_app_icons_sheet() {
     }
 }
 
+mod asks;
 mod customize;
 mod drag;
 mod ends;

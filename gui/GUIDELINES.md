@@ -156,6 +156,11 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
 - **A theme's row is one line at every width** (the user, 2026-12-29, #1729): its buttons and half
   pictures keep their columns and size, and the name gives way, cut in its middle. Enforced:
   `a_theme_rows_name_is_cut_never_wrapped_and_on_hover_only_while_it_is`, `the_themes_line_up_in_columns`.
+- **What a press in a list takes away is a plain button that asks once more** (the user, 2026-12-30, #1782), as a saved
+  theme's Delete: the first press turns it into the destructive button with a short word ("Sure?") in the same room, and the
+  second, never a double-click's, does it. A press elsewhere, the focus leaving it or Escape puts it back; no timer does.
+  A screen reader reads what the next press does, and to what ("Press again to delete Evening"). So the only red
+  button on the screen is one that's asking, or a dialog's answer (Replace). Enforced: `gui/src/tests/settings/asks.rs`.
 - **Save as…'s buttons stand where the theme rows' do**: Cancel under Edit…, Save or Replace under
   Delete and Save as…, at one right edge; every Edit… is as wide. Enforced: `every_edit_button_is_as_wide`, `save_as_buttons_line_up_with_the_rows_above`.
 - **The App icon row's buttons stand there too**: Edit… and Choose… take the theme rows' two

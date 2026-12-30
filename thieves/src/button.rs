@@ -86,6 +86,20 @@ struct Activations {
     active: bool,
 }
 
+/// What kind of button the press's wipe is of: what this one was as the press began. A press may change its kind (a button
+/// that asks first turns red), and the wipe goes back out in the colors it came in with.
+#[derive(Default)]
+struct PressedAs(Option<Emphasis>);
+
+fn pressed_as(ui: &Ui, b: &ButtonData, prs: f32) -> Emphasis {
+    let kept = ui.local::<PressedAs>(b.key);
+    let mut kept = kept.borrow_mut();
+    if !b.flags.pressed && prs <= 0.001 {
+        kept.0 = None;
+    }
+    *kept.0.get_or_insert(b.emphasis)
+}
+
 /// A drawing that takes no pointer, pinned over the `w` × `h` box at its top left.
 pub(super) fn layer(shape: Shape, w: f32, h: f32) -> El {
     over(canvas(shape), w, h)
@@ -159,7 +173,8 @@ pub(super) fn measure<'a>(b: &ButtonData<'a>) -> (f32, f32, f32, Option<(&'a str
     };
     // A quiet button is its letters, with a little room either side for the zigzag's ends.
     let room = if matches!(b.emphasis, Emphasis::Quiet { .. }) { 10.0 } else { 30.0 };
-    let w = (b.label.chars().count() as f32 * 9.2 + room) * k + into + hint.map_or(0.0, |(_, w)| w);
+    let letters = b.label.chars().count().max(b.asks.map_or(0, |asks| asks.other.chars().count()));
+    let w = (letters as f32 * 9.2 + room) * k + into + hint.map_or(0.0, |(_, w)| w);
     (w, h, k, hint)
 }
 
@@ -200,6 +215,9 @@ pub fn slab(pal: Palette, ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El 
         return quiet(pal, ui, b, wiring, Room { w, h, k }, hint, amounts);
     }
     let trashes = emphasis == Emphasis::Destructive;
+    // The press's side of the slab.
+    let wiped_as = pressed_as(ui, b, prs);
+    let to_paper = wiped_as == Emphasis::Destructive;
 
     let (slab, hit) = if tiny { plate(w, h, k) } else { idle(b.key, w, h) };
     // How far its rim reaches out, how far off its shadow and the focus's copy lie, and the room at its sides: a plate's
@@ -210,7 +228,7 @@ pub fn slab(pal: Palette, ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El 
         let slab = slab.clone();
         move |t: f32| living_face(&slab, [w, h], k, amounts, t, seed)
     };
-    let (outline, colors) = (living.clone(), copy_colors(pal, emphasis, prs, pal.primary));
+    let (outline, colors) = (living.clone(), copy_colors(pal, emphasis, if to_paper { prs } else { 0.0 }, pal.primary));
     let back = drifting_layer(ui, amounts, w, h, move |t| copies(&outline(t), k, amounts, t, colors));
     // Behind the slab, over the copies: the focus's cyan copy, and the shadow fading.
     let focus_copy = foc.clamp(0.0, 1.0) * (1.0 - e.clamp(0.0, 1.0));
@@ -228,7 +246,7 @@ pub fn slab(pal: Palette, ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El 
     // sides grey out.
     let off = move |c: Color| c.mix(pal.grey(c), dis);
     let (rest_fill, rest_edge, ink) = resting(pal, b);
-    let (press_fill, press_edge, pressed_ink) = press_colors(pal, emphasis);
+    let (press_fill, press_edge, pressed_ink) = press_colors(pal, wiped_as);
     let fill = off(rest_fill);
     let edge = off(if trashes { rest_edge } else { rest_edge.mix(pal.black, prs) });
     // Where the wipe crosses the box, over a rim. At rest and whole it's at the box's ends, however the rim drifts.
@@ -238,10 +256,11 @@ pub fn slab(pal: Palette, ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El 
         let pts = living(t);
         let rim = inflate(&pts, rim);
         let mut face = wiped(&rim, &pts, [w, h], prs, [fill, edge], [off(press_fill), off(press_edge)]);
-        if trashes {
+        if trashes || to_paper {
             // Over all of the box, so its lines run a little past the slab's loose corners.
             let cut = cut(&rim);
-            for ((from, to), color) in [(0.0, cut), (cut, w)].into_iter().zip(pal.destructive_hatch) {
+            let sides = [(0.0, cut), (cut, w)].into_iter().zip(pal.destructive_hatch).zip([trashes, to_paper]);
+            for ((from, to), color) in sides.filter(|(_, hatched)| *hatched).map(|(side, _)| side) {
                 for line in hatch([from, to], w, h, k) {
                     face = face.fill(line, off(color));
                 }
@@ -258,7 +277,7 @@ pub fn slab(pal: Palette, ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El 
     }
     // Both labels are always there, each clipped to its side of the wipe: a label changing color
     // would pass through red on red ([ADR 0010]). Off, both grey out.
-    let (press_ink, press_ground) = (pressed_ink, if trashes { pal.paper } else { pal.primary });
+    let (press_ink, press_ground) = (pressed_ink, if to_paper { pal.paper } else { pal.primary });
     // The hint's chips: the primary, black on the wipe's (a destructive slab's are red, as it is); off, they grey out too.
     let keys = |(chip, ink): (Color, Color)| Keys { chip: off(chip), ink: off(ink) };
     let chips = if trashes { (pal.wrong, pal.white) } else { (pal.primary, pal.bright_on_primary) };

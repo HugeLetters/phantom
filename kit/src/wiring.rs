@@ -152,6 +152,49 @@ pub(super) struct Tracked {
     tap_until: f64,
 }
 
+/// The question of a button that asks before it acts ([`super::Button::asks_first`]).
+#[derive(Clone)]
+pub(super) struct Question {
+    /// What the button asks now, its local state ([`Asked`]).
+    pub asked: Rc<RefCell<Asked>>,
+    /// What it asks: the second press does this, and to what.
+    pub words: String,
+}
+
+/// The question a button is asking, if it is. A button whose key has come to stand for another thing (the next theme in the
+/// list) asks another question, so it isn't asking this one.
+#[derive(Default)]
+pub(super) struct Asked(Option<String>);
+
+impl Question {
+    pub(super) fn asking(&self) -> bool {
+        self.asked.borrow().0.as_ref() == Some(&self.words)
+    }
+
+    /// Whether it was asking.
+    pub(super) fn put_back(&self) -> bool {
+        let asking = self.asking();
+        self.asked.borrow_mut().0 = None;
+        asking
+    }
+
+    /// Whether a press on the button `key` acts, answering the question; else it may be the one that asks it.
+    fn answered(&self, key: &str, tx: &mut Tx) -> bool {
+        if tx.key_repeat() {
+            return false;
+        }
+        if self.asking() {
+            // The second click of a double-click belongs to the first.
+            return tx.press_clicks() < 2 && self.put_back();
+        }
+        self.asked.borrow_mut().0 = Some(self.words.clone());
+        tx.announce(self.words.clone(), rune::LiveRegion::Polite);
+        // An assistive press leaves the focus where it was, and it's the focus leaving that puts it back.
+        tx.focus(key.to_owned(), tx.by_keys());
+        false
+    }
+}
+
 /// A kind of control, a kit part, as its wiring sees it: what's its alone ([`Wiring`]).
 pub trait Part {
     /// What assistive technology calls it.
@@ -320,6 +363,8 @@ pub struct Wiring<P> {
     press_attached: Rc<Cell<bool>>,
     /// What the style draws is inside a label, which is the control ([`Self::attach_label`]).
     pub(super) labelled: bool,
+    /// It asks before it acts, so a press may only ask.
+    pub(super) question: Option<Question>,
 }
 
 /// What every control's wiring is made of, past its part: its builder's ([`super::Button`]).
@@ -350,6 +395,11 @@ fn presses(ev: &KeyEvent, returns: bool) -> bool {
     }
 }
 
+/// Whether the pointer is over the element it's told to.
+fn within(p: rune::PointerEvent) -> bool {
+    p.x >= 0.0 && p.y >= 0.0 && p.x <= p.w && p.y <= p.h
+}
+
 impl<P: Part> Wiring<P> {
     pub(super) fn new(part: P, parts: Parts, tracked: Rc<RefCell<Tracked>>, locals: Locals) -> Wiring<P> {
         let Parts { key, label, disabled, press, when_disabled, takes_focus, first_focus, tab_stop, default, on_part } = parts;
@@ -371,6 +421,7 @@ impl<P: Part> Wiring<P> {
             placed: Cell::new(false),
             press_attached: Rc::new(Cell::new(true)),
             labelled: false,
+            question: None,
         }
     }
 
@@ -436,6 +487,14 @@ impl<P: Part> Wiring<P> {
         if self.first_focus {
             part = part.tab_index(1);
         }
+        if let Some(question) = self.question.clone() {
+            part = part.on_any_press_handler(AnyPressHandler::any(move |_, p, _| {
+                if !within(p) {
+                    question.put_back();
+                }
+            }));
+            part = self.put_back_by_keys(part.chain_on_focus_change_handler(self.heard_focus()));
+        }
         part.test_id(WIRED)
     }
 
@@ -476,7 +535,8 @@ impl<P: Part> Wiring<P> {
         let tracked = self.tracked.clone();
         let locals = self.locals.clone();
         #[cfg(feature = "harness")]
-        let key = self.key.clone();
+        let pressed = self.key.clone();
+        let (question, key) = (self.question.clone(), self.key.clone());
         Some(TxHandler::from_erased(move |state, tx| {
             let mut t = tracked.borrow_mut();
             // A press with no pointer held on it (Space, Return, an assistive press) shows for a
@@ -488,8 +548,10 @@ impl<P: Part> Wiring<P> {
             (t.flags.pressed, t.held) = (false, false);
             drop(t);
             #[cfg(feature = "harness")]
-            PRESSED.with(|p| p.borrow_mut().push(key.clone()));
-            press.call(state, tx);
+            PRESSED.with(|p| p.borrow_mut().push(pressed.clone()));
+            if question.as_ref().is_none_or(|q| q.answered(&key, tx)) {
+                press.call(state, tx);
+            }
         }))
     }
 
@@ -538,6 +600,8 @@ impl<P: Part> Wiring<P> {
         // Rune focuses only a focusable element it presses, and this isn't one: the control takes
         // the focus as the press goes down, as a press on its part gives it.
         let el = self.focused_by_press(el);
+        // Nor may the press take the focus from it on the way, which would put back what it asks.
+        let el = el.preserve_focus_on_press(self.question.is_some());
         let on = self.press_attached.clone();
         // As the part does: with the press turned off, the style puts it.
         el.on_press(TxHandler::from_erased(move |state, tx| {
@@ -609,7 +673,7 @@ impl<P: Part> Wiring<P> {
         if self.first_focus {
             part = part.tab_index(1);
         }
-        part = self.track(self.added(part), attach);
+        part = self.put_back_by_keys(self.track(self.added(part), attach));
         // Rune draws its default ring on a control none of whose parts sets a ring or turns it
         // off; this part turns it off, and a ring the style set on the control still draws.
         part = part.child(el().absolute(0.0, 0.0).size(0.0, 0.0).no_focus_ring());
@@ -637,10 +701,23 @@ impl<P: Part> Wiring<P> {
         if attach.pressed && !self.disabled { self.track_keys(part) } else { part }
     }
 
-    /// What keeps [`Flags::focused`].
+    /// Escape on a `part` that asks takes the question back, and does nothing else.
+    fn put_back_by_keys(&self, part: El) -> El {
+        let Some(question) = self.question.clone() else { return part };
+        part.chain_on_key_preview_handler(KeyHandler::any(move |ev, tx| {
+            // Held on, it's the same press still.
+            ev.key == Key::Escape && (question.put_back() || tx.key_repeat())
+        }))
+    }
+
+    /// What keeps [`Flags::focused`], and takes back what the button asks as the focus leaves it.
     fn heard_focus(&self) -> BoolHandler {
         let focus = self.tracked.clone();
+        let question = self.question.clone();
         BoolHandler::any(move |focused, tx| {
+            if let Some(question) = question.as_ref().filter(|_| !focused) {
+                question.put_back();
+            }
             let mut t = focus.borrow_mut();
             t.flags.focused = focused && tx.focus_visible();
             // A key held as the focus leaves never comes up here.
@@ -689,14 +766,17 @@ impl<P: Part> Wiring<P> {
             t.flags.pressed = attach.pressed && inside && t.held && tx.pressing();
             locals.hovers(tx);
         }));
-        if attach.pressed && !self.disabled {
-            let down = self.tracked.clone();
+        if (attach.pressed || self.question.is_some()) && !self.disabled {
+            let (down, question) = (self.tracked.clone(), self.question.clone());
             // Rune tells every observer of every press, wherever it lands.
             part = part.on_any_press_handler(AnyPressHandler::any(move |button, p, _| {
                 let mut t = down.borrow_mut();
-                let inside = button == PointerButton::Primary && (t.over || (p.x >= 0.0 && p.y >= 0.0 && p.x <= p.w && p.y <= p.h));
+                let inside = button == PointerButton::Primary && (t.over || within(p));
+                if let Some(question) = question.as_ref().filter(|_| !inside) {
+                    question.put_back();
+                }
                 t.held = inside;
-                t.flags.pressed = inside;
+                t.flags.pressed = attach.pressed && inside;
             }));
         }
         part
@@ -730,13 +810,14 @@ impl ButtonWiring {
         self.claim(Claim::Kit);
         assert!(!self.part.out.replace(true), "control {}: its press is handed out once", self.key);
         let press = self.part.kit.as_ref().filter(|_| !self.disabled).map(lift::<S>);
-        #[cfg(feature = "harness")]
-        let key = self.key.clone();
+        let (question, key) = (self.question.clone(), self.key.clone());
         move |state, tx| {
             if let Some(press) = &press {
                 #[cfg(feature = "harness")]
                 PRESSED.with(|p| p.borrow_mut().push(key.clone()));
-                press(state, tx);
+                if question.as_ref().is_none_or(|q| q.answered(&key, tx)) {
+                    press(state, tx);
+                }
             }
         }
     }

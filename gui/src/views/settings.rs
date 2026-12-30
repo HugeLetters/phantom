@@ -920,7 +920,7 @@ fn theme_rows(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, appearance: Ap
         let edit =
             button("edit", "Edit…", format!("Edit {name}")).fill().on_press(move |s: &mut SettingsWindow| themes::edit(s, i)).build();
         let delete = button("delete", "Delete", format!("Delete {name}"))
-            .destructive()
+            .asks_first(display::settings::DELETE_ASKS, &display::settings::delete_again(name))
             .fill()
             .on_press(move |s: &mut SettingsWindow| themes::delete(s, i))
             .build();

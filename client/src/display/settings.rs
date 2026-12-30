@@ -235,6 +235,14 @@ pub fn apply_both(theme: &str) -> String {
     format!("Apply {theme} (Light and Dark) to the current theme")
 }
 
+/// What a saved theme's Delete says once it's pressed, to ask for the second press.
+pub const DELETE_ASKS: &str = "Sure?";
+
+/// What that Delete tells a screen reader meanwhile: "Press again to delete Evening".
+pub fn delete_again(theme: &str) -> String {
+    format!("Press again to delete {theme}")
+}
+
 /// Why the ◐ chip of a saved theme that's in use does nothing: "Evening is the current theme
 /// already".
 pub fn both_in_use(theme: &str) -> String {

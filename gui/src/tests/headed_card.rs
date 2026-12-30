@@ -6,7 +6,7 @@ use kit::style::Style as _;
 use rune::{ElementInfo, Pixels, Runtime};
 
 use super::grounds::settings_window;
-use super::{FRAME, settle};
+use super::{FRAME, settle, wait};
 use crate::model::settings::{SettingsWindow, themes};
 use crate::model::zoom::Step;
 use crate::platform::app_icon::Icons;
@@ -163,6 +163,11 @@ fn the_field_is_right_from_the_first_frame_a_theme_comes_or_goes() {
         ("the only one deleted", "preset-0-delete"),
         ("Save as… opened with none", "save-as-open"),
     ] {
+        if key.ends_with("-delete") {
+            // It asks first.
+            press(&mut rt, key);
+            wait(&mut rt, 0.6);
+        }
         right_at_once(&mut rt, seen, what, |rt| press(rt, key));
     }
     let save = |rt: &mut Runtime<SettingsWindow>, name: &str| {

@@ -23,9 +23,11 @@ const PILL: f32 = 16.0;
 /// How far past a tiny button, all round, its focus ring begins.
 const AREA: f32 = 2.0;
 
-/// The color a button of this kind is drawn in, where it stands for something.
-fn stands_for(emphasis: Emphasis) -> Option<Tone> {
-    match emphasis {
+/// The color a button is drawn in, where it stands for something. One that asks before it takes something away is an error's
+/// red while it does.
+fn stands_for(b: &ButtonData) -> Option<Tone> {
+    match b.emphasis {
+        Emphasis::Destructive if b.asks.is_some_and(|asks| asks.now) => Some(Tone::Error),
         Emphasis::Warning => Some(Tone::Warning),
         Emphasis::Error => Some(Tone::Error),
         _ => None,
@@ -74,7 +76,7 @@ pub fn button(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
     if b.emphasis == Emphasis::Primary && !disabled {
         inner = inner.variant(ButtonVariant::Contrast);
     }
-    if let Some(tone) = stands_for(b.emphasis) {
+    if let Some(tone) = stands_for(b) {
         let ink = ui.tone_color(tone);
         inner = inner.skin_with(move |skin| skin.fill(ink.alpha(TINT)).ink(ink).icon(ink));
     }
@@ -82,12 +84,13 @@ pub fn button(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
     if muted.is_some() {
         inner = inner.variant(ButtonVariant::Ghost);
     }
+    let other = b.asks.map(|asks| asks.other.to_owned());
     match b.after {
         Some(After::Icon(glyph)) => {
             let (label, ui) = (b.label.to_owned(), ui.clone());
             inner = inner.label_with(move |font, ink| {
                 let ink = muted.unwrap_or(ink);
-                let label = (!label.is_empty()).then(|| text(label).key("label").font(font).color(ink));
+                let label = (!label.is_empty()).then(|| words(label, other, font, ink).key("label"));
                 row().gap(ui.spacing().s2).center_y().children(label).child(ui.mark_of(glyph, font, ink).key("after"))
             });
         }
@@ -99,19 +102,27 @@ pub fn button(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
                 rune::row()
                     .gap(gap)
                     .center_y()
-                    .child(text(label).font(font).color(ink))
+                    .child(words(label, other, font, ink))
                     .child(text(keys).key("notice-action-hint").font(small).color(ink.alpha(Colors::HINT_INK)))
             });
         }
         _ => {
-            if let Some(color) = muted {
+            if muted.is_some() || other.is_some() {
                 let label = b.label.to_owned();
-                inner = inner.label_with(move |font, _| text(label).font(font).color(color));
+                inner = inner.label_with(move |font, ink| words(label, other, font, muted.unwrap_or(ink)));
             }
         }
     }
     let built = ringed(inner.build(k), k);
     if b.fill { built.w_full() } else { built }
+}
+
+/// A button's `label`, in the room of the wider of it and its `other` ([`kit::AsksFirst`]).
+fn words(label: String, other: Option<String>, font: rune::TextStyle, ink: rune::Color) -> El {
+    let label = text(label).font(font).color(ink);
+    let Some(other) = other else { return label };
+    let room = text(other).font(font).opacity(0.0).a11y_hidden().inert().grid_cell(0);
+    el().equal_columns(1).child(row().justify_center().child(label).grid_cell(0)).child(room)
 }
 
 /// A tiny button: its label in a pill, tinted by what it stands for, and the icon that stands after it beside it. Under
@@ -120,7 +131,7 @@ pub fn button(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
 /// that label it, where Rune doesn't light it. The focus ring goes round its own area.
 fn pill(ui: &Ui, b: &ButtonData) -> El {
     let k = ui.tokens();
-    let (ink, tint) = stands_for(b.emphasis).map_or((k.c.text_base, 0.12), |tone| (ui.tone_color(tone), TINT));
+    let (ink, tint) = stands_for(b).map_or((k.c.text_base, 0.12), |tone| (ui.tone_color(tone), TINT));
     // How much stronger the pill's tint is for what the pointer or a key is doing.
     let lit = match (b.flags.pressed, b.flags.hovered) {
         _ if b.flags.disabled => None,

@@ -478,7 +478,8 @@ key, the role, the focus kept inside, Escape and the dialog's keys on the elemen
 Done; `reach(el)` makes a piece drawn past the panel's box take the pointer as the panel does.
 
 **A destructive button** is an emphasis of the Button (`ui.button(..).destructive()`): one whose press
-sends the person's file to the Trash. Phantom draws it as a secondary one.
+takes something of the person's away: a file to the Trash, a saved theme. Phantom draws it as a secondary one,
+except while it asks (`asks_first`: the first press turns it destructive and red, the second acts).
 
 **What it's for** (`SurfaceData::kind`, `Option<ModalKind>`) is said by the screen that opens it: a
 question, or one whose own action puts something in the Trash. A style may mark it, as Persona 3 Reload
