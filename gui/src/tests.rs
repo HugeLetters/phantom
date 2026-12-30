@@ -69,6 +69,7 @@ mod shaded;
 mod shaped;
 mod signs;
 mod skipping;
+mod sliding;
 mod space;
 mod stars;
 mod streaming;

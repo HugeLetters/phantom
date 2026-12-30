@@ -134,8 +134,9 @@ only in the window in front.
 - **The row the keys move from:** a slanted piece of light at its left end.
 - **Selected and the keys':** a white bar with the colored edge behind it. In a list that selects several it has the piece of light
   too; in one that selects one at a time it doesn't, as the selected row is always the keys'.
-- **The bar jumps** to its new row, and the inks on it change with it, never after it. It's to slide there, once every style
-  has a way to do that.
+- **The bar slides** to its new row, its colored edge a little behind. Where it passes, a row has the bar's inks above the
+  edge of the white and its own under it, so the cyan name is on the red edge for a few frames. From further than two rows
+  it sets off two rows away; to a row not on screen before, and under Reduce Motion, it's there at once.
 - **A torrent added** comes in 36 from the right in 0.14, its room there at once. **One removed** goes the same way in 0.07, then
   the rows close up at once: a gap that closed slower would lay the row over the next.
 
@@ -287,5 +288,4 @@ So by night it's lit, as the Dark Hour icons' edges are, and by day it's dark on
 
 ## Not built yet
 
-- the white bar's slide from row to row: it jumps (phantom#1781);
 - the triangle and the box of column titles in the Files list: only the torrent list hands its titles to a style (phantom#1787).

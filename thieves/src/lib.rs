@@ -156,6 +156,7 @@ impl Style for Thieves {
                 field: Rc::new(move |ui, d, editor, wiring| field::slab(pal, ui, d, editor, wiring)),
                 toggle: Rc::new(move |ui, t, wiring| toggle::toggle(pal, ui, t, wiring)),
                 highlight: Rc::new(move |ui, h, content, wiring| highlight::highlight(pal, ui, h, content, wiring)),
+                slides: &[],
                 progress_bar: Rc::new(move |ui, d| progress::bar(pal, ui, d)),
                 segments: segments::slot(pal),
                 surface: surface::block(pal),

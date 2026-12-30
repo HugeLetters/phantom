@@ -68,6 +68,7 @@ use rune::El;
 use super::backdrop::Backdrop;
 use super::color_picker::Picker;
 use super::divider::Divider;
+use super::local::Spring;
 use super::mark::DrawMark;
 use super::page_cut::PageCut;
 use super::picture::Picture;
@@ -109,6 +110,9 @@ pub struct Blocks {
     pub button: Button,
     pub toggle: Toggle,
     pub highlight: Highlight,
+    /// What the mark of a list goes from row to row on, a spring for each of its parts: the rows' content turns under the
+    /// first ([`HighlightData::passing`](super::HighlightData::passing)). None: it's on its new row at once.
+    pub slides: &'static [Spring],
     pub field: Field,
     pub progress_bar: ProgressBar,
     pub mark: DrawMark,

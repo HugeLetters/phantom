@@ -21,6 +21,7 @@ use rune::{BoolHandler, El, PointerHandler, TxHandler, el};
 
 use super::Ui;
 use super::ground::{Ground, marked};
+use super::slide::Passing;
 use super::wiring::{Attach, Claim, Part, Parts, Tracked as CoreTracked, Wiring};
 
 /// What a highlight is the highlight of.
@@ -70,6 +71,7 @@ pub struct HighlightData<'a> {
     /// Which one it is of its list, from the top, or of its tabs or segments. None in a grid, whose rows aren't read one
     /// under another.
     pub index: Option<usize>,
+    pub(super) passing: RefCell<Option<Passing>>,
     /// It's the place in a grid for one more, which adds it.
     pub vacant: bool,
     /// The row the pointer is on takes the focus, and what's lit follows that ([`HighlightBuilder::lit_by_focus`]).
@@ -97,6 +99,14 @@ pub struct HighlightData<'a> {
     /// This is that indicator, at the selected segment's place: draw the selection on it.
     pub indicator: bool,
     pub flags: HighlightFlags,
+}
+
+impl HighlightData<'_> {
+    /// The list's mark while it's on its way and this row may show a part of it: `flags` and the content are then the row's
+    /// without it, till it lands. Given once.
+    pub fn passing(&self) -> Option<Passing> {
+        self.passing.take()
+    }
 }
 
 /// What the wiring puts on the part it's attached to. Each is on in [`HighlightAttach::ALL`]; one
@@ -253,11 +263,12 @@ impl Wiring<Highlight> {
 /// its content ([`Self::build`]).
 #[must_use]
 pub struct HighlightBuilder<'u> {
-    ui: &'u Ui,
-    key: String,
-    shape: Shape,
-    several: bool,
-    index: Option<usize>,
+    pub(super) ui: &'u Ui,
+    pub(super) key: String,
+    pub(super) shape: Shape,
+    pub(super) several: bool,
+    pub(super) list: Option<String>,
+    pub(super) index: Option<usize>,
     out_of: Option<usize>,
     vacant: bool,
     bleed: f32,
@@ -287,6 +298,12 @@ impl<'u> HighlightBuilder<'u> {
     /// Which one it is of its list ([`HighlightData::index`]).
     pub fn index(mut self, index: usize) -> Self {
         self.index = Some(index);
+        self
+    }
+    /// The `index`th row of `list`, an id unique in the window: the list's mark goes from one row of it to the next
+    /// ([`super::blocks::Blocks::slides`]). Rows with a heading between them are two lists'.
+    pub fn nth(mut self, list: impl Into<String>, index: usize) -> Self {
+        (self.list, self.index) = (Some(list.into()), Some(index));
         self
     }
     /// How many its list has: a screen reader hears which one of them it is.
@@ -392,7 +409,24 @@ impl<'u> HighlightBuilder<'u> {
     /// [`Self::build`], its content told what the highlight is doing too: for a part in it that moves with it (an
     /// App icon's picture).
     pub fn build_with(self, content: impl FnOnce(&Ui, HighlightFlags) -> El) -> El {
-        let (ui, flags) = (self.ui, self.flags());
+        self.build_again(content, None)
+    }
+
+    /// [`Self::build`] for a row its list's mark slides over ([`Self::nth`]): `content` is built again for what's on the
+    /// mark while that passes.
+    pub fn build_sliding(self, content: impl Fn(&Ui) -> El) -> El {
+        self.build_again(|ui, _| content(ui), Some(&content))
+    }
+
+    pub(super) fn build_again(self, content: impl FnOnce(&Ui, HighlightFlags) -> El, again: Option<&dyn Fn(&Ui) -> El>) -> El {
+        let (ui, real) = (self.ui, self.flags());
+        let (flags, passing) = match again.and_then(|again| Some((again, self.mark(real)?))) {
+            Some((again, (mark, [with, without]))) => {
+                let content = marked(again(&self.content_ui(with)), Ground::Chosen);
+                (without, Some(Passing { mark, content }))
+            }
+            None => (real, None),
+        };
         let content = {
             let inside = self.content_ui(flags);
             let content = content(&inside, flags);
@@ -400,10 +434,11 @@ impl<'u> HighlightBuilder<'u> {
                 (Some(i), Some(all)) => content.position_in_set(i + 1, all),
                 _ => content,
             };
-            if self.on_chosen(flags) { marked(content, Ground::Chosen) } else { content }
+            let content = if self.on_chosen(flags) { marked(content, Ground::Chosen) } else { content };
+            self.turned(content, flags)
         };
         let part = Highlight {
-            selected: flags.selected,
+            selected: real.selected,
             on_select: self.on_select,
             on_open: self.on_open,
             on_menu: self.on_menu,
@@ -434,6 +469,7 @@ impl<'u> HighlightBuilder<'u> {
             shape: self.shape,
             several: self.several,
             index: self.index,
+            passing: RefCell::new(passing),
             vacant: self.vacant,
             lit_by_focus: self.lit_by_focus,
             bleed: self.bleed,
@@ -445,7 +481,7 @@ impl<'u> HighlightBuilder<'u> {
             flags,
         };
         #[cfg(feature = "harness")]
-        HIGHLIGHTS.with(|b| b.borrow_mut().push((self.key.clone(), self.shape, flags)));
+        HIGHLIGHTS.with(|b| b.borrow_mut().push((self.key.clone(), self.shape, real)));
         super::heard::round(content, |content| {
             let drawn = (ui.blocks.highlight)(ui, &data, content, &wiring);
             if wiring.claimed() { drawn } else { wiring.attach(drawn) }
@@ -491,6 +527,7 @@ impl Ui {
             key: key.into(),
             shape,
             several: false,
+            list: None,
             index: None,
             out_of: None,
             vacant: false,

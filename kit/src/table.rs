@@ -206,6 +206,11 @@ const DRAG_SLOP: f32 = 4.0;
 /// What the table draws for its own sort mark: nothing, as the title's slot draws it.
 static NO_MARK: rune::Icon = rune::Icon { name: "no-mark", view: 14.0, body: "" };
 
+/// A row's cells side by side, as the table lays its own out.
+fn row_of(cells: impl Iterator<Item = El>) -> El {
+    row().w_full().h_full().center_y().children(cells.collect::<Vec<_>>())
+}
+
 impl Text<'_> {
     /// As a table's cell shows it: one line, its end cut where the column is narrower, whole on hover.
     pub fn in_cell(self) -> El {
@@ -218,26 +223,40 @@ impl Ui {
     /// draws what's in one of its columns, and `placed` gets the whole row, for what the screen puts on it. A table builds a
     /// row's cells before the row, so `row` is asked for either: a cell's `Ui` knows what its row is doing
     /// ([`Ui::within`]), as all that's in a Highlight does. The empty columns at the ends ([`TABLE_ROOM`]) are the kit's.
+    ///
+    /// While the list's mark passes a row ([`HighlightBuilder::nth`]), its cells are built again for what's on the mark, in
+    /// the same `columns` as [`Ui::table`]'s.
     pub fn rows<S: 'static>(
         &self,
         table: Table<S>,
+        columns: &[TableColumn],
         row: impl for<'u> Fn(&'u Ui, &S, usize) -> HighlightBuilder<'u> + 'static,
-        cell: impl Fn(&Ui, &S, usize, &str) -> Cell + 'static,
+        cell: impl Fn(&Ui, &S, usize, &str) -> El + 'static,
         placed: impl Fn(&S, usize, El) -> El + 'static,
     ) -> Table<S> {
-        let of_cells = Rc::new((self.clone(), row));
+        let of_cells = Rc::new((self.clone(), row, cell));
+        let columns: Vec<TableColumn> = self.with_ends(columns.iter().cloned()).collect();
         let of_rows = of_cells.clone();
         let table = table.cell(move |s: &S, i, column| {
-            let (ui, row) = &*of_cells;
+            let (ui, row, cell) = &*of_cells;
             if TABLE_ROOM.contains(&column) {
-                return ui.cell(el(), Align::Start);
+                return Cell::el(ui.cell(el(), Align::Start));
             }
             let row = row(ui, s, i);
-            cell(&row.content_ui(row.flags()), s, i, column)
+            let flags = row.flags();
+            let flags = row.mark(flags).map_or(flags, |(_, [_, without])| without);
+            Cell::el(cell(&row.content_ui(flags), s, i, column))
         });
         table.row(move |s: &S, i, cells| {
-            let (ui, row) = &*of_rows;
-            placed(s, i, row(ui, s, i).build(|_| cells))
+            let (ui, row, cell) = &*of_rows;
+            let again = |ui: &Ui| {
+                let pad = ui.spacing.cell_pad;
+                row_of(columns.iter().map(|c| {
+                    let inside = if TABLE_ROOM.contains(&c.id()) { el() } else { cell(ui, s, i, c.id()) };
+                    c.size_el(rune::row().h_full().px(pad).center_y().clip_soft(0.0).child(inside), None)
+                }))
+            };
+            placed(s, i, row(ui, s, i).build_again(|_, _| cells, Some(&again)))
         })
     }
     /// The table, filling the height its parent gives it. Its rows are Highlights the look's
@@ -415,22 +434,22 @@ impl Ui {
 
     /// `content` as a cell, filling it, placed by `align`. A table's rows carry the context menu
     /// and the hover ([`Table::row`]), so a cell is only what it shows.
-    pub fn cell(&self, content: El, align: Align) -> Cell {
+    pub fn cell(&self, content: El, align: Align) -> El {
         let cell = row().w_full().h_full().center_y().child(content);
-        Cell::el(match align {
+        match align {
             Align::Start => cell,
             Align::Center => cell.justify_center(),
             Align::End => cell.justify_end(),
-        })
+        }
     }
 
     /// `content`, pressable where `on_press` is given (the whole cell, keyed `press`, with the
     /// pointing hand over it and no other change of look).
-    pub fn press_cell<S: 'static>(&self, content: El, on_press: Option<impl Fn(&mut S) + 'static>) -> Cell {
+    pub fn press_cell<S: 'static>(&self, content: El, on_press: Option<impl Fn(&mut S) + 'static>) -> El {
         let cell = row().w_full().h_full().center_y().child(content);
-        Cell::el(match on_press {
+        match on_press {
             Some(f) => cell.key("press").cursor(rune::Cursor::Pointer).on_press(f),
             None => cell,
-        })
+        }
     }
 }

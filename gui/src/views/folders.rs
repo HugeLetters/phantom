@@ -279,11 +279,11 @@ fn rows(f: &Folders, ui: &Ui, label: &str, room: f32) -> Vec<El> {
         // A row of a list on a dialog, chosen while the cursor is on it.
         rows.push(
             ui.highlight(format!("folders-row-{i}"), Shape::Row)
-                .index(at)
+                .nth("folders", at)
                 .room(ui.list_reach())
                 .selected(f.cursor == Some(i))
                 .on_select(TxHandler::new(move |s: &mut Phantom, _: &mut Tx| placing::choose(s, i)))
-                .build(line),
+                .build_sliding(line),
         );
     }
     if kids.is_empty() && f.naming.is_none() {
