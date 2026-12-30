@@ -309,7 +309,7 @@ swatch (`kit/src/color_picker.rs:105`).
 |---|---|
 | 2 pt, 2.5 out | buttons, glyph buttons (`kit/src/lib.rs` `ringed`) |
 | 2 pt, 2 out | + Add image… |
-| 2 pt, 1 out | segments, chips, swatches, sliders, section titles, App icon rows |
+| 2 pt, 1 out | segments, chips, swatches, sliders, section titles that fold (`Shape::Heading`), App icon rows |
 | 1 pt inside the edge | text fields (`kit/src/text_field.rs:114`) |
 | an accent line under the text | a field in a row (`kit/src/text_field.rs` `in_row`) |
 | none, the cursor's outline | lists (`no_focus_ring`; #1320 draws a 1 pt outline when several are selected) |
@@ -354,8 +354,9 @@ tooltips (Rune's help and Phantom's note) differ in edge and shadow.
 
 ### Rules
 
-`border_weak` (tab bar, popover rule, card hairlines, halves, divider grip) and `border_muted`
-(palette rule): one hairline, two colors.
+`border_weak` (tab bar, card hairlines, divider grip), `border_muted` (palette, popover and menu
+rules), and a mix of both looks' `border_base` across a theme's editor's halves. The style draws each
+as `Backing::Rule`.
 
 ### Text
 
