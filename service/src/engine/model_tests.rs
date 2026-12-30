@@ -6702,6 +6702,33 @@ fn a_command_at_once_after_an_edit_of_an_off_file_comes_while_its_check_runs() {
     });
 }
 
+/// #1735: a file replaced by hand is checked, and a Move to Trash of `files` comes while that check runs. The start
+/// is held till the trashed files are let go of (rule 6), and librqbit no longer gets the ones set Off meanwhile,
+/// so the torrent isn't shown short of them. 20 times side by side, as how far the check had read is a race.
+fn trash_as_a_replaced_file_is_checked(files: &[usize]) {
+    use Step::*;
+    let case = || {
+        replay(&[
+            Add { pack: Some(0), paused: false },
+            HoldTrash,
+            AtOnce(vec![PutBack { pack: 0, file: 0 }, TrashFiles { id: 0, files: files.to_vec() }]),
+            ReleaseTrash,
+            Undo,
+        ]);
+    };
+    std::thread::scope(|scope| (0..20).for_each(|_| drop(scope.spawn(case))));
+}
+
+#[test]
+fn a_replaced_file_trashed_while_its_checked_leaves_librqbits_list() {
+    trash_as_a_replaced_file_is_checked(&[0]);
+}
+
+#[test]
+fn all_files_trashed_while_a_replaced_one_is_checked_leave_librqbits_list() {
+    trash_as_a_replaced_file_is_checked(&[0, 1, 2]);
+}
+
 /// #983 (`cc d9d40c5d…`): a file of the person's taken as it was at a Move's target (Use existing)
 /// doesn't match, and the person deletes it: the torrent is free to download its own (rule 3). Resumed,
 /// it starts and makes the file again. The grant took the file its check had read, now gone, for another
