@@ -920,6 +920,12 @@ impl Handle {
         next
     }
 
+    /// Whether another handle has the files now: its torrent was taken out of librqbit, or its check is over.
+    #[cfg(test)]
+    pub fn is_handed_on(&self) -> bool {
+        self.opening().is_none()
+    }
+
     fn path(&self, index: usize) -> Result<Option<&Path>> {
         Ok(self.paths.get(index).with_context(|| format!("no file {index}"))?.as_deref())
     }

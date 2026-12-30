@@ -11510,3 +11510,20 @@ fn an_off_file_set_normal_beside_a_missing_one_is_missing_once_its_check_is_canc
         replay(&steps);
     }
 }
+
+/// `cc 15debcd6…`: librqbit checks three torrents of a drive at once, and one it no longer has ends its check at the next
+/// piece. The harness held those a refused Delete ended at the gate: they kept all three places, and the torrent added back
+/// by Cancel check never got one.
+#[test]
+fn a_held_check_a_refused_delete_ended_keeps_no_torrent_from_its_check() {
+    use Step::*;
+    let ended = |then: &[Step]| {
+        let add = |pack| Add { pack: Some(pack), paused: false };
+        let ended = [add(1), add(0), HoldChecks, Check(0), Refuse(Some((1, None))), Delete(0), Delete(0)];
+        replay(&[&ended, then].concat());
+    };
+    ended(&[CancelCheck(0)]);
+    ended(&[Delete(0), CancelCheck(0), ReleaseChecks]);
+    // Another torrent's, on the same drive.
+    ended(&[Check(1), CancelCheck(1), ReleaseChecks]);
+}
