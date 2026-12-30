@@ -222,10 +222,8 @@ pub fn pressable(
     let Some(press) = wiring.press().filter(|_| !f.disabled).map(|press| counted(ui, b.key, press)) else {
         return wiring.attach_with(part, attach);
     };
-    // It's there at rest too, no larger than the button: both clicks of a double-click have to land on the same element.
-    let out = if (f.hovered || f.pressed) && !shown_white(b) { body.out } else { 0.0 };
-    let past = reach(wiring, out, round).on_press(press.clone());
-    wiring.attach_with(part.child(past).on_press(press), Attach { press: false, ..attach })
+    let past = ((f.hovered || f.pressed) && !shown_white(b)).then(|| reach(wiring, body.out, round).on_press(press.clone()));
+    wiring.attach_with(part.children(past).on_press(press), Attach { press: false, ..attach })
 }
 
 /// It's white because what it stands for is in use, or its list is open: the pointer brings nothing out from under it.
