@@ -1,6 +1,7 @@
 //! The App icon's Customize sheet (#417), laid out as a theme's: a ☀ Light and a ☾ Dark
 //! column, each drawn in its half's look. Its rows: each half's icon, then a swatch
-//! per half for each color setting its icon has (none for one the other icon alone has), which opens the color picker beside it. The
+//! per half for each color setting its icon has (none for one the other icon alone has), which opens
+//! the color picker beside it. The
 //! picker's buttons are Original (the icon's own colors) and Follow the look, off with why on
 //! hover where that half's style gives the icon no colors. With the same icon in both halves a row is
 //! joined (one swatch for both) while its two colors agree, as a theme's editor's, with the

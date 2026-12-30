@@ -3,7 +3,8 @@
 //! ghost and eyes are the colors the half's style gives ([`Colors`], #1484). A tile color set by
 //! hand tints it as mapping B of the #417 mockups has it: the tile a gradient of that color, 10%
 //! lighter at the top and darker at the bottom (25% in Light, 45% in Dark); the eyes the tile color
-//! darkened (55%, 60%); the ghost a fresh install's Surface in Light and its Text in Dark, whatever the theme's colors. Every tile is a gradient of its color, whoever gave it.
+//! darkened (55%, 60%); the ghost a fresh install's Surface in Light and its Text in Dark, whatever
+//! the theme's colors. Every tile is a gradient of its color, whoever gave it.
 
 use super::{Choice, Chosen, ColorSetting, Icon, Tint, svg_color};
 use crate::style::setting::Rgb;
