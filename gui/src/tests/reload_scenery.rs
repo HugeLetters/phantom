@@ -40,10 +40,10 @@ fn dark_hour_moves_in_the_window_in_front_alone_and_builds_no_view() {
     moves_in_the_window_in_front_alone(&DARK_HOUR, None, 15.0);
 }
 
-/// A window wakes no more often than its water steps, and Slow is what it does unless told otherwise.
+/// A window wakes no more often than its water steps, and Smooth is what it does unless told otherwise.
 #[test]
 fn full_moon_moves_in_the_window_in_front_alone_and_builds_no_view() {
-    for (water, pictures) in [(None, 20.0 / 3.0), (Some(SLOW), 20.0 / 3.0), (Some(FAST), 20.0 / 3.0), (Some(SMOOTH), 20.0)] {
+    for (water, pictures) in [(None, 20.0), (Some(SLOW), 20.0 / 3.0), (Some(FAST), 20.0 / 3.0), (Some(SMOOTH), 20.0)] {
         moves_in_the_window_in_front_alone(&FULL_MOON, water, pictures);
     }
 }

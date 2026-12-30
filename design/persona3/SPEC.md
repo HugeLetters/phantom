@@ -31,7 +31,7 @@ When this text and the app disagree, one of them is wrong: ask which.
 | Tone | Light, **Dark** | whether the panels are light or dark. No color picked turns it over |
 | Primary color | a color | the hue of everything but errors and warnings |
 | Secondary color | a color | the edge behind what's chosen, and what comes out from under a control. Follows the primary one until it's set |
-| Water (Full Moon) | Smooth, Fast, **Slow** | how the water moves, while it does |
+| Water (Full Moon) | **Smooth**, Fast, Slow | how the water moves, while it does |
 | Motion | **Follow Reduce Motion**, On, Off | whether anything moves |
 | Power saving | **On battery**, Always, Never | when what never stops stands still |
 
@@ -97,7 +97,8 @@ again. 1.04 s of stripes, 0.5 s outlined, 0.27 s to fill. The longer the text, t
 - **What shutters:** the name over the details, a section's title, an empty window's message, a dialog's large title, and a
   dialog's "?" or "!" (which rests outlined and is filled for a moment).
 - **What doesn't:** the app's state and anything small. It's often on screen, so it stands still.
-- One every few slots of 2.4 s, the slots shared by the window, so two texts near each other never go at once. Under a dialog the
+- Each once in 5 s, whatever it says and however long it is. The round is cut in slots of 2.5 s shared by the window, so an
+  empty pane's message never goes with the name over it. Under a dialog the
   page's letters stand still. Between shutters nothing is drawn.
 
 ## The window
@@ -109,7 +110,8 @@ only in the window in front.
 
 - **Full Moon:** the moon seen from under water. It's large, calm and flat, at the upper right; the water stirs its edge and tears
   loose flecks off it below. The surface at the top is patches of three flat blues. Flat bubbles climb and shards of glass hang in
-  the water. It moves in steps, about 7 a second (20 with Smooth), because a drawn picture does: smooth water looked too real.
+  the water. It moves in 20 small steps a second; with Fast and Slow in about 7, which can
+  be seen, as a drawn picture's are.
 - **Dark Hour:** a green moon over still water, with stars, thin clouds, and black feathers on the wind. 15 pictures a second.
 - **Under the list** the same picture is held under a limit of light (by day, over one), so text reads anywhere on it. In Full Moon
   the dark begins at a waterline that waves just under the toolbar.

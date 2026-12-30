@@ -116,7 +116,7 @@ const WATER_SETTING: Setting = Setting::new(
     "Water",
     Kind::Choice {
         choices: &[Choice { id: SMOOTH, label: "Smooth" }, Choice { id: FAST, label: "Fast" }, Choice { id: SLOW, label: "Slow" }],
-        default: SLOW,
+        default: SMOOTH,
         show: Show::Segments,
     },
 )
@@ -127,12 +127,12 @@ static FULL_MOONS: [Setting; 6] =
 static DARK_HOURS: [Setting; 5] =
     [palette::TONE_SETTING, palette::PRIMARY_SETTING, palette::SECONDARY_SETTING, Motion::SETTING, PowerSaving::SETTING];
 
-/// What [`WATER`] says; Slow, the default, is what an unset or unknown value means.
+/// What [`WATER`] says; Smooth, the default, is what an unset or unknown value means.
 fn water(value: Option<Value>) -> Water {
     match value {
-        Some(Value::Choice(SMOOTH)) => Water::Smooth,
         Some(Value::Choice(FAST)) => Water::Fast,
-        _ => Water::Slow,
+        Some(Value::Choice(SLOW)) => Water::Slow,
+        _ => Water::Smooth,
     }
 }
 

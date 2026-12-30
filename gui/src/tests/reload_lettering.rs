@@ -5,15 +5,14 @@ use super::asleep::Asleep;
 use super::{app_in, settle, torrent, with_an_album};
 use crate::model::Phantom;
 use crate::service::{Connection, MemoryService};
-use crate::style::reload::{BOTH, Reload, fonts};
+use crate::style::reload::{BOTH, FULL_MOON, Reload, fonts};
 use crate::style::theme::Appearance;
 use crate::style::{Look, ThemeHalf};
 use crate::ui::{Role, Tone};
 use proto::{Status, TorrentInfo};
 
-/// Seconds from one shutter to the next that can come, and between two of the name over the details.
-const SLOT: f64 = 2.4;
-const ROUND: f64 = 6.0 * SLOT;
+/// Seconds from one shutter of a text to its next, whatever text it is.
+const ROUND: f64 = 5.0;
 /// The most frames a shutter takes: its stripes' and its edge's, and one at each of its ends.
 const FRAMES: usize = 92;
 
@@ -227,7 +226,37 @@ fn the_words_under_the_name_shutter_between_its_turns() {
             }
         }
         // The name is told first: it's built before what's under it.
-        assert_eq!(turns, [2, 6], "{style}");
+        assert_eq!(turns, [2, 2], "{style}");
         assert!(format!("{:?}", window.rt.accessibility_tree()).contains("No files yet"), "{style}");
+    }
+}
+
+/// A long name has its turn exactly as often as a short one, whatever its torrent does, and so have the big words of an empty window.
+#[test]
+fn every_text_shutters_as_often() {
+    const LONG: &str = "Leningrad Cowboys Go America 1989 REMASTERED 1080p BluRay x265 10bit FLAC 2.0 Finnish English Subs";
+    let of = |status, name| shown(&FULL_MOON, MemoryService::new().with_torrents(vec![TorrentInfo { status, ..torrent(0, name) }]), "0");
+    let windows = [
+        ("short", of(Status::Downloading, "Sintel")),
+        ("long", of(Status::Downloading, LONG)),
+        ("short, paused", of(Status::Paused, "Sintel")),
+        ("long, paused", of(Status::Paused, LONG)),
+        ("empty", shown(&FULL_MOON, MemoryService::new(), "0")),
+    ];
+    for (which, mut window) in windows {
+        assert_eq!(told(&window).len(), 1, "{which}");
+        let start = next(&window);
+        goes_to(&mut window, start - 0.1);
+        let (mut began, mut was) = (Vec::new(), true);
+        for tenth in 0..(40.0 * ROUND) as u32 - 1 {
+            goes_to(&mut window, start + f64::from(tenth) / 10.0);
+            let is = filled(told(&window)[0]);
+            if was && !is {
+                began.push(tenth);
+            }
+            was = is;
+        }
+        assert_eq!(began.len(), 4, "{which}: {began:?}");
+        assert!(began.windows(2).all(|b| b[1].abs_diff(b[0] + 50) <= 1), "{which}: {began:?}");
     }
 }

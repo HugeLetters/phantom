@@ -7,7 +7,7 @@
 //! the next.
 //!
 //! Everything in it steps together, the moon's edge too. How often, and how lively the water is, is the person's
-//! ([`Water`]). A step can be seen, which is wanted: the water looks drawn rather than real.
+//! ([`Water`]). In Fast and Slow a step can be seen, which is wanted there: the water looks drawn rather than real.
 //!
 //! Under a list the water has dark tones of its own, below a waterline just under the toolbar, and none is brighter than
 //! a limit ([`Shares::limit`]); by day they're pale, and none is darker.
@@ -34,10 +34,11 @@ const START: f32 = 60.0 / 512.0;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Water {
     /// As calm as [`Water::Slow`], with many small steps in place of few.
+    #[default]
     Smooth,
     /// Lively, in steps that can be seen.
     Fast,
-    #[default]
+    /// Calm, in steps that can be seen.
     Slow,
 }
 
