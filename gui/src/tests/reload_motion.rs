@@ -21,8 +21,8 @@ const BATTERY: State = State { on_battery: true, saving: false };
 /// The system's own power saving, on the charger.
 const SYSTEM: State = State { on_battery: false, saving: true };
 
-/// Seconds from one shutter of the name over the details to its next.
-const ROUND: f64 = 6.0 * 2.4;
+/// Seconds from one shutter of a text to its next.
+const ROUND: f64 = 5.0;
 
 type Set = [(&'static str, &'static str)];
 

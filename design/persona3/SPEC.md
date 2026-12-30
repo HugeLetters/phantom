@@ -97,7 +97,8 @@ again. 1.04 s of stripes, 0.5 s outlined, 0.27 s to fill. The longer the text, t
 - **What shutters:** the name over the details, a section's title, an empty window's message, a dialog's large title, and a
   dialog's "?" or "!" (which rests outlined and is filled for a moment).
 - **What doesn't:** the app's state and anything small. It's often on screen, so it stands still.
-- One every few slots of 2.4 s, the slots shared by the window, so two texts near each other never go at once. Under a dialog the
+- Each once in 5 s, whatever it says and however long it is. The round is cut in slots of 2.5 s shared by the window, so an
+  empty pane's message never goes with the name over it. Under a dialog the
   page's letters stand still. Between shutters nothing is drawn.
 
 ## The window
