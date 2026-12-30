@@ -2115,11 +2115,14 @@ impl Actor {
 
     /// Notes Made the files Phantom made of torrent `id` since it last asked ([`notes`]), and saves
     /// them: as it's granted its files, and before each size check, which a write into a file set
-    /// Off that isn't there may have made one for. Each keeps how it was left, so no drive is asked.
-    fn note_made(&mut self, id: TorrentId) {
-        if !self.takes_made(id).is_empty() {
+    /// Off that isn't there may have made one for. Each keeps how it was left, so no drive is asked. Whether it noted any:
+    /// that can change what's shown had of a file (`shown_had`).
+    fn note_made(&mut self, id: TorrentId) -> bool {
+        let noted = !self.takes_made(id).is_empty();
+        if noted {
             self.save();
         }
+        noted
     }
 
     /// Notes Made the files Phantom made of torrent `id` since it last asked: which.
@@ -2347,7 +2350,7 @@ impl Actor {
             // A slice of its grant can be at one file for long: what it made by now is noted, or a crash would leave it a
             // person's.
             if self.torrents.get(&id).is_some_and(|t| t.granting.is_some()) {
-                self.note_made(id);
+                news |= self.note_made(id);
             }
             news |= match self.nothing_new(id) {
                 Some(Quiet::Out) => false,

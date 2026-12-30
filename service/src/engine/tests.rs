@@ -2107,13 +2107,18 @@ async fn engine_factory(dir: &Path, factory: super::files::Factory) -> Engine {
 
 /// [`engine_factory`] with `trash` for its trash: a test that holds both a check and a Move to Trash.
 async fn engine_factory_with(dir: &Path, factory: super::files::Factory, trash: super::trash::Trash) -> Engine {
+    engine_checking_sizes(dir, factory, trash, SIZE_CHECK_EVERY).await
+}
+
+/// [`engine_factory_with`], its size checks `every` so long.
+async fn engine_checking_sizes(dir: &Path, factory: super::files::Factory, trash: super::trash::Trash, every: Duration) -> Engine {
     let config = Config {
         data_dir: dir.join("data"),
         download_dir: dir.join("downloads"),
         listen_port: 0,
         upnp: false,
         offline: true,
-        size_check_every: SIZE_CHECK_EVERY,
+        size_check_every: every,
         poll_every: super::POLL_EVERY,
         trash,
         speed_limits: Default::default(),
