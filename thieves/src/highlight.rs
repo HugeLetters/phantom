@@ -270,7 +270,7 @@ fn draw(pal: Palette, c: Cut, a: Shown, t: f32, w: f32, h: f32) -> Drawing {
                 d = Zigzag { x0: c.wave, x1: w, y: h - 4.0, pitch: 8.0, amp: 3.0 }.draw(d, 2.2, pal.primary_on_black.alpha(a.hover));
             }
         }
-        Shape::Tab | Shape::Segment => {
+        Shape::Tab | Shape::Segment | Shape::Heading => {
             // The box reaches past the label by `TAB_REACH` on a tab: the slab covers it, the
             // zigzag stays under the label.
             let (x0, x1) = if c.shape == Shape::Tab { (TAB_REACH, w - TAB_REACH) } else { (4.0, w - 4.0) };
@@ -501,7 +501,7 @@ pub fn highlight(pal: Palette, ui: &Ui, h: &HighlightData, content: El, wiring: 
         Shape::Item => content.child(behind),
         // The indicator slides between the segments as Phantom's does.
         Shape::Segment if h.indicator => content.token_motion(ui.tokens().motion.control).child(behind),
-        Shape::Segment => content.child(behind),
+        Shape::Segment | Shape::Heading => content.child(behind),
         // As large as its plate already.
         Shape::Tab if cut.plate.is_some() => content.child(behind),
         // A tab's content is its label: the tab is the label over the bar's bottom, the drawing

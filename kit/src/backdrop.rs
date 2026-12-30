@@ -27,8 +27,10 @@ pub enum Backing {
     },
     /// The line of a list's column titles ([`Ui::table`]), as wide as its panel.
     Header,
-    /// A line between two groups, a point tall: in a menu, between two groups of its items, and
-    /// [`Ui::rule`]'s.
+    /// A line between two groups, a point tall: between a menu's groups of items, a card's rows
+    /// ([`CardRows::Hairline`](crate::style::CardRows::Hairline)), a theme's editor's ([`BackdropData::beside`]), and
+    /// where a sheet's body or a popover scrolls under what stays ([`Ui::rule`]). The `Ui`'s ground tells it from the
+    /// others.
     Rule,
     /// An edge that cuts what scrolls in a dialog, a sheet or a popover ([`Ui::scroll_ends`]), while there's more past it:
     /// its `top` or its foot. As wide as the rows, over them, and a few points into the box from the cut. Only in a style
@@ -74,6 +76,9 @@ pub struct BackdropData<'a> {
     pub gone: f32,
     /// How wide a [`Backing::Float`] is at most, where that's known before it's laid out.
     pub width: Option<f32>,
+    /// Of a [`Backing::Rule`] or a [`Backing::Card`] across a theme's editor's two halves ([`Ui::halves_card`]): the other
+    /// half's look. Each look draws its own half of a line; a card is there only where the two are one.
+    pub beside: Option<&'a Ui>,
 }
 
 /// Draws a background behind and around an element, which holds its content already: it never moves or
@@ -107,11 +112,27 @@ pub struct Backdrop {
 impl Ui {
     /// `el`, keyed `key`, on the background the look draws for it.
     pub(super) fn backdrop(&self, key: &str, backing: Backing, bleeds: bool, el: El) -> El {
-        super::heard::round(el, |el| (self.blocks.backdrop.draw)(self, &BackdropData { key, backing, bleeds, gone: 0.0, width: None }, el))
+        self.drawn(BackdropData { key, backing, bleeds, gone: 0.0, width: None, beside: None }, el)
+    }
+
+    /// A line across, `key`ed, as the look draws one ([`Backing::Rule`]), `beside` another look's half of it.
+    pub(super) fn line(&self, key: &str, beside: Option<&Ui>) -> El {
+        let line = rune::el().key(key.to_owned()).w_full().h(1.0).a11y_hidden();
+        self.drawn(BackdropData { key, backing: Backing::Rule, bleeds: false, gone: 0.0, width: None, beside }, line)
+    }
+
+    pub(super) fn drawn(&self, data: BackdropData, el: El) -> El {
+        super::heard::round(el, |el| (self.blocks.backdrop.draw)(self, &data, el))
+    }
+
+    /// The look's line where what scrolls ends: under a popover's top row, or over a sheet's buttons. `None` in a look
+    /// that cuts what scrolls, whose line is there only once something is scrolled away under it ([`Ui::scroll_ends`]).
+    pub fn rule(&self, key: &str) -> Option<El> {
+        (!self.blocks.backdrop.cuts_scroll).then(|| self.line(key, None))
     }
 
     /// [`Self::backdrop`] of what's `gone` this far, and at most this `width`.
     pub(super) fn backdrop_leaving(&self, key: &str, backing: Backing, el: El, (gone, width): (f32, Option<f32>)) -> El {
-        super::heard::round(el, |el| (self.blocks.backdrop.draw)(self, &BackdropData { key, backing, bleeds: false, gone, width }, el))
+        self.drawn(BackdropData { key, backing, bleeds: false, gone, width, beside: None }, el)
     }
 }

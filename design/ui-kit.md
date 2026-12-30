@@ -82,10 +82,10 @@ Phantom's drawing is the file of the part's name in `style/phantom/` (a text fie
 |---|---|---|
 | Window page | `kit/src/sheet.rs` `window_page`; its end under the tabs: slot `Blocks::page_cut` (`kit/src/page_cut.rs`) | `layer_01`; ends in a straight line |
 | Tabs (General, Appearance…) | slot `Blocks::segments`, tabs (`kit/src/segments.rs`) | Phantom: rune-kit `SegmentedControl` |
-| Cards of rows | `kit/src/sheet.rs` `card`, `headed_card`, `card_with_headers` | hairlines between rows, or a look's own (`Spacing::card_rows`) |
+| Cards of rows | `kit/src/sheet.rs` `card`, `headed_card`, `card_with_headers` | between rows the look's line or room (`Spacing::card_rows`) |
 | Setting row and its notes | `kit/src/sheet.rs` `setting_row(_in, _under)`, `setting_note` | refused note in `danger.fg` |
-| Section title (folds) | `kit/src/sheet.rs` `section_title` | its chevrons are the style's icons (`Folded`, `Unfolded`) |
-| Group header | `kit/src/sheet.rs` `group_header` | |
+| Section title (folds) | `kit/src/sheet.rs` `section_title` | one that folds is a Highlight (`Shape::Heading`), so its focus is the style's; its chevrons are the style's icons (`Folded`, `Unfolded`) |
+| Group header | `kit/src/sheet.rs` `group_header`, `group_title` | the Text part: a small `Heading` |
 | Switch | `kit/src/sheet.rs` `switch`, `sheet_switch` (rune-kit `Switch`) | |
 | Segmented choice | slot `Blocks::segments` (`kit/src/segments.rs`, `choice`) | indicator slides on `motion.control` |
 | Dropdown | `kit/src/sheet.rs` `dropdown`: the Button with `opens` (Phantom: rune-kit `Select`'s trigger) | its list is a menu |
@@ -125,14 +125,14 @@ reads the variant.
 |---|---|---|---|---|---|
 | 1 | **Ground** | window: main, settings · panel: list, details, the status bar at the foot · card · row: a card's, under a head (first, last) · list header | — | both windows' backgrounds, under the band too · panel: the list, the details pane, the status bar · card, row: Settings' · list header: under both lists' column titles | `backdrop` ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-backdrop)); where Settings' page ends under its tabs: `page_cut` ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-page-cut)) |
 | 2 | **Surface** | level: float, modal, tip · tail: none, anchored (how far in) · size: small, regular, wide | opening, open, closing | float: menus, notices popover, dropdown lists · modal (over the window's one scrim): dialogs, sheets, palette · tip: help, explained and refusal tooltips | `surface`: dialogs and sheets ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-surface)); what floats is a `backdrop` (`Backing::Float`): the notices, the color picker, the menus, Phantom's own tooltips and refusals |
-| 3 | **Highlight** | shape: row, item, tab, segment · several (the list selects several) · in a grid, or its place for one more · lit by the focus | hovered, selected, focused (the cursor), in use, off (no pressed: a highlight shows no press) | row: torrent list, files list, folder browser, App icon list · item: menus, palette, dropdown lists · tab: details tabs, settings tabs · segment: segmented choices | #1320 `highlight` ([mapping](#highlight-mapped-1320)) |
-| 4 | **Button** | emphasis: primary, secondary, quiet, destructive, warning, error · content: label, icon, picture (with its chip's side), or none of the Button's look (headless: round a preview, which is all there is to see) · size: regular, small, tiny (a count), in-row (its box; no Tab stop), inline (text in a line; no Tab stop) · width: fit, fill · after the label: a shortcut's keys or an icon · default · asks first (and whether it's asking now: then it's destructive, with its other label) · in a label: words beside it that hover and press it, which its slot isn't told | hovered, pressed, focused, off (with why), selected (a picture in use) | Add, Add file…, dialogs' and sheets' buttons, notice actions, Undo, Join/Split, ☰, ×, ‹, ›, the row toggle, the newest notice's count and ›, section titles that fold, look chips, icon chips, color swatches (headless, round the Picture) | #1304 `button` |
+| 3 | **Highlight** | shape: row, item, tab, segment, heading (a section's title that folds) · several (the list selects several) · in a grid, or its place for one more · lit by the focus | hovered, selected, focused (the cursor), in use, off (no pressed: a highlight shows no press) | row: torrent list, files list, folder browser, App icon list · item: menus, palette, dropdown lists · tab: details tabs, settings tabs · segment: segmented choices · heading: the theme editor's "Every color" | #1320 `highlight` ([mapping](#highlight-mapped-1320)) |
+| 4 | **Button** | emphasis: primary, secondary, quiet, destructive, warning, error · content: label, icon, picture (with its chip's side), or none of the Button's look (headless: round a preview, which is all there is to see) · size: regular, small, tiny (a count), in-row (its box; no Tab stop), inline (text in a line; no Tab stop) · width: fit, fill · after the label: a shortcut's keys or an icon · default · asks first (and whether it's asking now: then it's destructive, with its other label) · in a label: words beside it that hover and press it, which its slot isn't told | hovered, pressed, focused, off (with why), selected (a picture in use) | Add, Add file…, dialogs' and sheets' buttons, notice actions, Undo, Join/Split, ☰, ×, ‹, ›, the row toggle, the newest notice's count and ›, look chips, icon chips, color swatches (headless, round the Picture) | #1304 `button` |
 | 5 | **Field** | frame: boxed, in place, bare · width · type: body, heading | focused, refused, empty (placeholder), off | link field, Rename in place (name), Rename… in a clash, New Folder, Move's name, palette search, settings' text and port fields, hex field, Save as… | #1321 `field` |
 | 6 | **Toggle** | kind: switch, checkbox | on, hovered, pressed, focused, off | settings' switches, sheet switches, clash's checkbox | #1322 `toggle` |
 | 7 | **Segments** | use: tabs, choice · fit: fit, fill | (per segment, through Highlight) focused | details tabs, settings tabs, segmented choices, Hex/OKLCH | `segments`, headless ([mapping](#segments-mapped-1320-1552)) |
 | 8 | **Progress bar** | doing: running, moving, checking, sharing, queued, waiting, paused, done, unknown, failed · value: a fraction, no telling, nothing to measure yet | changing status (by its word) | torrent list, files list, details | `progress_bar` |
 | 9 | **Mark** | shape: dot, glyph (✓ ⚠ ⛔ ⓘ) · tone · size | hovered (says why) | status dot, notice marks, ⚠ in the list, a refusal's error icon, setting notes | `mark`: the status dot, ⚠ after a status or before a line, and notice marks, from its shape, tone and whether it's live |
-| 10 | **Rule** | kind: hairline, grip · on: ground, card, float | grip: hovered, dragging | tab bar's rule, card hairlines, popover and palette rules, a menu's separators, the divider | the divider: `divider` ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-divider)); a menu's separators and the line under the notices' heading: `backdrop` (`Backing::Rule`); the line that cuts what scrolls: `backdrop` (`Backing::Cut`) |
+| 10 | **Rule** | kind: hairline, grip · on: ground, card, float | grip: hovered, dragging | tab bar's rule, card hairlines, popover and palette rules, a menu's separators, the divider | the divider: `divider` ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-divider)); every line between two groups (a menu's, a card's rows', a sheet's, the notices', a theme's halves'): `backdrop` (`Backing::Rule`); the line that cuts what scrolls: `backdrop` (`Backing::Cut`) |
 | 11 | **Bar** | place: band (top), status bar (bottom), sheet header · side (free room) | — | toolbar band, status bar, settings' tab band | — |
 | 12 | **Focus mark** | shape: the control's box, or a shape the slot hands it | focused | every control that takes Tab: buttons, fields, toggles, segments, chips, rows' cursor where a list selects several | — (focus is each slot's in ADR 0016) |
 | 13 | **Text** | kind: title, heading, message, column, name, text, detail, value, status, key · size: small, regular, large · figures: free, equal, column · cut · tone: error, warning, off · quiet | — | every text a screen sets: [kinds](#text-what-it-is-not-how-it-looks); what's left off: [§3 text](#text) | `text` |
@@ -179,7 +179,7 @@ ui.text(Role::Title, name).cut(Cut::Middle).room(room).build()
 | `Role` | What it is | Where |
 |---|---|---|
 | `Title` | what all of the dialog, the sheet or the panel it's on is about; the ground says which | every Surface in Phantom's frame; the details pane's name |
-| `Heading` | a section's title, over it | Settings' sections, the App icon's Pairs and Icons, the theme editor's sections, the palette's groups |
+| `Heading` | a section's title, over it; small: a group's inside a section | Settings' sections, the App icon's Pairs and Icons, the theme editor's sections and its groups ("Text", "Surfaces"), the palette's groups |
 | `Message` | the one thing an area with nothing in it has to say; large: it fills the window's list | the empty and the unavailable list (large); the details pane's "No files yet" |
 | `Column` | a list's column's title; quiet but for the one the list is sorted by | the torrent list, the Files list (`Ui::table`) |
 | `Name` | a torrent's, an App icon's, the folder shown, the app's state | the torrent list, the App icon list, torrents to open, the folder browser's path bar, the status bar's "Connected" |
@@ -309,7 +309,7 @@ swatch (`kit/src/color_picker.rs:105`).
 |---|---|
 | 2 pt, 2.5 out | buttons, glyph buttons (`kit/src/lib.rs` `ringed`) |
 | 2 pt, 2 out | + Add image… |
-| 2 pt, 1 out | segments, chips, swatches, sliders, section titles, App icon rows |
+| 2 pt, 1 out | segments, chips, swatches, sliders, section titles that fold (`Shape::Heading`), App icon rows |
 | 1 pt inside the edge | text fields (`kit/src/text_field.rs:114`) |
 | an accent line under the text | a field in a row (`kit/src/text_field.rs` `in_row`) |
 | none, the cursor's outline | lists (`no_focus_ring`; #1320 draws a 1 pt outline when several are selected) |
@@ -354,8 +354,9 @@ tooltips (Rune's help and Phantom's note) differ in edge and shadow.
 
 ### Rules
 
-`border_weak` (tab bar, popover rule, card hairlines, halves, divider grip) and `border_muted`
-(palette rule): one hairline, two colors.
+`border_weak` (tab bar, card hairlines, divider grip), `border_muted` (palette, popover and menu
+rules), and a mix of both looks' `border_base` across a theme's editor's halves. The style draws
+those between groups as `Backing::Rule`.
 
 ### Text
 
@@ -363,7 +364,6 @@ The [Text part](#text-what-it-is-not-how-it-looks)'s kinds cover what screens se
 
 | Text | Why |
 |---|---|
-| The theme editor's group headers ("Text", "Surfaces") | medium and muted: no kind looks so |
 | A refusal under a theme editor's row | the danger foreground ink; the part's error tone is the danger icon's |
 | A [`Sentence`](../gui/src/views/sentences.rs): notices' lines, the unavailable list's hint, an unreachable path's line | the names and paths in it are cut apart |
 | The notices' count | a Button's label |

@@ -45,6 +45,7 @@ fn plain(ui: &Ui, d: &TextData) -> Plain {
     }
     let font = match (d.role, d.size) {
         (Role::Message, _) => ty.body_medium,
+        (Role::Heading, TextSize::Small) => ty.text_small_medium,
         (Role::Title | Role::Heading, _) => ty.ui_medium,
         (Role::Text, TextSize::Large) => ty.ui,
         (Role::Column, _) => ui.table_style().header_font,
@@ -56,6 +57,7 @@ fn plain(ui: &Ui, d: &TextData) -> Plain {
         (Role::Name | Role::State | Role::Text | Role::Detail | Role::Status | Role::Key, _) => ty.text_small,
     };
     let ink = match d.tone {
+        Tone::Normal if (d.role, d.size) == (Role::Heading, TextSize::Small) => ui.tokens().c.text_muted,
         // The grey of what's off for quiet too. A `Detail` is quiet beside what it's the place of; the one a list is
         // asking about isn't.
         Tone::Normal if d.quiet || (d.role == Role::Detail && ui.ground() != Ground::Chosen) => ui.tokens().c.text_muted,

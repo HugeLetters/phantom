@@ -6052,8 +6052,8 @@ fn a_pair_in_use_marks_both_chips_below() {
     }
 }
 
-/// Same style, a hairline between the editor's rows is one line across both halves, in one color,
-/// whether the rows are joined or split (#87).
+/// Same style, a hairline between the editor's rows runs across both halves with no gap, in one color,
+/// whether the rows are joined or split (#87): each half's look draws its own part.
 #[test]
 fn a_rows_hairline_runs_unbroken_across_both_halves() {
     let mut d = appearance_tab();
@@ -6067,15 +6067,21 @@ fn a_rows_hairline_runs_unbroken_across_both_halves() {
         let seam = rect(&d, "edit-tone-right")[0];
         let mut colors = Vec::new();
         for i in 1..=2 {
-            let key = format!("halves-rule-{i}-line");
-            let lines: Vec<_> = d.settings.elements().into_iter().filter(|e| e.key.as_deref() == Some(&key) && !e.exiting).collect();
-            assert_eq!(lines.len(), 1, "rule {i}: one hairline, not one per half");
-            let line = lines[0].rect;
-            assert!(line[0] < seam - 8.0 && line[0] + line[2] > seam + 8.0, "rule {i} crosses the seam: {line:?}, seam {seam}");
-            assert!(line[0] - card[0] <= 12.0 && (card[0] + card[2]) - (line[0] + line[2]) <= 12.0, "and runs the card's width: {line:?}");
-            colors.push(lines[0].fill);
+            let [left, right] = ["left", "right"].map(|half| {
+                let key = format!("halves-rule-{i}-{half}-line");
+                let elements = d.settings.elements();
+                let line = elements.into_iter().find(|e| e.key.as_deref() == Some(&key) && !e.exiting).unwrap_or_else(|| panic!("{key}"));
+                colors.push(line.fill);
+                line.rect
+            });
+            assert_eq!((left[0] + left[2], left[1]), (seam, right[1]), "rule {i} runs to the seam");
+            assert_eq!(right[0], seam, "and on from it");
+            assert!(
+                left[0] - card[0] <= 12.0 && (card[0] + card[2]) - (right[0] + right[2]) <= 12.0,
+                "the card's width: {left:?}, {right:?}"
+            );
         }
-        assert_eq!(colors[0], colors[1], "one color for every rule");
+        assert!(colors.iter().all(|color| *color == colors[0]), "one color for every rule: {colors:?}");
     }
 }
 

@@ -308,6 +308,8 @@ fn plain(ui: &Ui, d: &TextData, pal: &Palette, Plain { font, ink }: Plain) -> Pl
         _ if let Some(kind) = kind => capitals_face(ui, d, kind),
         // The palette's headings are its parent's.
         (Role::Heading, _) if ui.ground() == Ground::Raised => font,
+        // A group's name inside a section, too.
+        (Role::Heading, TextSize::Small) => font,
         // The name over the details, also while it's typed over.
         (Role::Title, _) if ui.ground() == Ground::Panel => fonts::title(18.0, LOOSER).lh(22.0),
         (Role::Title, _) => fonts::title(19.0, TIGHTER).lh(24.0),
