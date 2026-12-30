@@ -34,6 +34,17 @@ fn window(count: usize, seen: Seen) -> Runtime<SettingsWindow> {
     rt
 }
 
+/// An image added as an App icon, called `name`, in `dir`: an icon without settings. Its id.
+fn added(rt: &mut Runtime<SettingsWindow>, dir: &std::path::Path, name: &str) -> String {
+    let path = dir.join(name).with_extension("png");
+    std::fs::copy(crate::platform::app_icon::manifest_dir().join("../01g-blindfold-mask.png"), &path).expect("an image");
+    rt.update(|s, _| crate::model::settings::add_image(s, &path));
+    let id = format!("{}{}", crate::platform::app_icon::FILE, path.display());
+    settle(rt);
+    assert!(rt.state.app_icon.manifest.as_ref().is_some_and(|m| m.icon(&id).is_some()), "{name} is read");
+    id
+}
+
 fn show(rt: &mut Runtime<SettingsWindow>, (size, scale, zoom): Seen) {
     for _ in 0..zoom.abs() {
         rt.state.zoom.borrow_mut().step(if zoom > 0 { Step::In } else { Step::Out });
@@ -309,6 +320,7 @@ fn a_theme_rows_name_is_cut_never_wrapped_and_on_hover_only_while_it_is() {
 fn the_app_icons_buttons_stand_under_the_current_themes() {
     let (_, set) = SETTINGS.iter().find(|(name, _)| *name == "settings-appearance").expect("the scene");
     let one = |icon: &str| Some(Icons::One { icon: icon.to_owned() });
+    let dir = tempfile::tempdir().expect("a folder");
     let mut out = Vec::new();
     let (mut with_edit, mut without) = (false, false);
     for style in [&PHANTOM as &'static dyn AppStyle, &THIEVES] {
@@ -317,7 +329,8 @@ fn the_app_icons_buttons_stand_under_the_current_themes() {
                 let mut rt = settings_window(*set, style);
                 rt.set_system_dark(dark);
                 show(&mut rt, (size, 2.0, zoom));
-                for choice in [None, one("memento-mori-dark-hour"), one("file:/Users/me/Pictures/moon.png")] {
+                let moon = added(&mut rt, dir.path(), "moon");
+                for choice in [None, one("memento-mori-dark-hour"), one(&moon)] {
                     rt.update(|s, _| s.app_icon.choice = choice.clone());
                     settle(&mut rt);
                     let elements = rt.elements();
@@ -414,6 +427,7 @@ fn the_app_icon_rows_name_keeps_its_gap_from_the_value_at_200_percent() {
 #[test]
 fn the_app_icons_name_is_on_hover_only_while_its_cut() {
     let (_, set) = SETTINGS.iter().find(|(name, _)| *name == "settings-appearance").expect("the scene");
+    let dir = tempfile::tempdir().expect("a folder");
     let long = "file:/Users/me/Pictures/A moon over the sea of a very long night.png";
     let one = |icon: &str| Icons::One { icon: icon.to_owned() };
     let pair = |dark: &str, light: &str| Icons::Pair { dark: dark.to_owned(), light: light.to_owned() };
@@ -422,13 +436,15 @@ fn the_app_icons_name_is_on_hover_only_while_its_cut() {
         (one("theme"), wide, None),
         (one("memento-mori-dark-hour"), wide, None),
         (one(long), narrow, Some("A moon over the sea of a very long night")),
-        // Two icons with no settings: beside an Edit… too, Phantom Thieves has no room left for a name this narrow.
-        (pair("memento-mori-dark-hour", "sea-of-souls-dark-hour"), narrow, Some("Sea of Souls (Dark Hour) · Memento Mori (Dark Hour)")),
         (pair(long, "phantom"), wide, Some("Phantom · A moon over the sea of a very long night")),
     ];
     for style in [&PHANTOM as &'static dyn AppStyle, &THIEVES] {
         let mut rt = settings_window(*set, style);
-        for (choice, seen, says) in &cases {
+        // Two icons with no settings: beside an Edit… too, Phantom Thieves has no room left for a name this narrow.
+        let [sea, mori] =
+            ["Sea of Souls in its darkest hour", "Memento Mori in its darkest hour"].map(|name| added(&mut rt, dir.path(), name));
+        let two = (pair(&mori, &sea), narrow, Some("Sea of Souls in its darkest hour · Memento Mori in its darkest hour"));
+        for (choice, seen, says) in cases.iter().chain([&two]) {
             rt.update(|s, _| s.app_icon.choice = Some(choice.clone()));
             show(&mut rt, *seen);
             let at = format!("{} {choice:?} {seen:?}", style.id());

@@ -5,6 +5,8 @@
 //! every contrast does too, whatever is picked. Light shades lean to the lighter hue beside the primary's, as cyan is beside
 //! blue and yellow beside green, and dark ones to the darker.
 //!
+//! Persona 3's App icons go by it too (`gui/src/style/icon/persona3.rs`).
+//!
 //! Colors are sRGB bytes here, as in the table: one picked past sRGB is clipped to it for its shades.
 
 use std::array::from_fn;

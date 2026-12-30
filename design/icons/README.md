@@ -44,6 +44,13 @@ Tile on Follow theme takes it in Phantom Thieves' Dark half (the user's choice, 
 **A Persona 5 icon's reds are shades of one color** a person can change or have follow the theme (#1701). So a new red in one of
 them goes on the list in `gui/src/style/icon/persona5.rs` (a test checks that none is missing), written `fill="#rrggbb"`.
 
+**A Persona 3 icon's blues and greens are shades of one color** in the same way (#12): `#5a7af6`, Full Moon's own primary color, in the
+blue icons and `#309c5c`, Dark Hour's, in the green ones. The sky, the water, the moon, the light and shards on them, the
+figure's sheen and its shaded side follow; black, the figure's dark and its mask stay. A shade keeps its light and takes the hue
+([how](../persona3/SPEC.md#the-app-icons-on-follow-theme)), so the figure and the moon are as clear in any color. A new blue or
+green goes on the list in `gui/src/style/icon/persona3.rs`, and a new color that stays on its test's (which checks that none is
+missing), written `#rrggbb` in small letters.
+
 **The drawing is a full square.** Every `picks/<id>.svg` is drawn to the edges of its 1024 canvas. The round corners and
 the margin are the Mac's form of an icon, added by one clip (`#sq`, 824 with corners of 185) and, on Phantom's, a hem
 along it. A style that frames an icon itself shows the square, made from the same file by
@@ -72,6 +79,8 @@ in `gui/src/style/`):
 |---|---|
 | Phantom (`phantom`) | Phantom |
 | Persona 5: Phantom Thieves (`phantom-thieves`) | the pair Phantom Thief (82 / 46) |
+| Persona 3: Full Moon (`full-moon`) | Full Moon (37), in both halves |
+| Persona 3: Dark Hour (`dark-hour`) | Dark Hour (36), in both halves |
 
 Phantom (74) is the only icon compiled into the bundle, so it's the only one macOS 26 restyles
 for its dark and tinted looks; it ships as one icon with no light partner.

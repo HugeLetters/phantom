@@ -258,6 +258,21 @@ Its page is cut by a plain edge under the tabs, as in Phantom.
 - **The color picker:** a ring marks the color on the square, and a small white triangle left of the bar points at the height
   picked on it.
 
+## The App icons on Follow theme
+
+Full Moon's own icon is *Full Moon* and Dark Hour's is *Dark Hour*, each in both halves ([design/icons](../icons/README.md#pairs-and-theme-icons)).
+
+**The six Persona 3 icons** have a Primary color, which follows the theme until it's set (the user, 2026-12-30: as Persona 5's do;
+`gui/src/style/icon/persona3.rs`). Every blue or green of a drawing goes by [the windows' rule](#how-a-picked-color-becomes-the-others): it
+takes the picked hue and keeps its own light, so the moon stands out from the sky, and the figure from both, whatever is
+picked. That also means a dark red and a bright red make the same icon. Yellow alone is lighter on the two bright grounds (Memento Mori,
+Sea of Souls), where it would be mustard. The Tone changes nothing in them.
+
+- With nothing picked, Full Moon has the three blue icons as they were drawn, and Dark Hour the three green ones. In the other
+  style they take its color, as Persona 5's do: the Dark Hour icon is blue in Full Moon, and the Full Moon icon green in Dark Hour.
+  *Original* keeps an icon in its own.
+- A style that gives them no color (Phantom, Phantom Thieves) leaves them as drawn.
+
 ## Not built yet
 
 - the white bar's slide from row to row: it jumps (phantom#1781);

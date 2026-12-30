@@ -29,6 +29,7 @@ use crate::model::Phantom;
 use crate::ui::Ui;
 use icon::IconColors;
 use icon::ghost::{self, GHOST};
+use icon::persona3;
 // What every style is, by the names the app's code has for it.
 pub use kit::style::*;
 use setting::{Resolved, Values};
@@ -63,6 +64,13 @@ impl AppStyle for phantom::Phantom {
 impl AppStyle for reload::Reload {
     fn app_icon(&self, _: &Values, _: Appearance) -> &'static str {
         self.app_icon
+    }
+
+    /// Persona 3's icons in its primary color.
+    fn icon_colors(&self, icons: &mut IconColors) {
+        for icon in &persona3::ICONS {
+            icons.register(icon, |look| persona3::Colors { primary: look.settings.color(reload::PRIMARY).expect("one of its colors") });
+        }
     }
 }
 

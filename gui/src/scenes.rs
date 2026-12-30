@@ -1992,6 +1992,20 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
         in_reload(&s.looks);
         model::settings::themes::edit_active(s);
     }),
+    // The App icon's Edit…: the Persona 3 icons in their styles' colors, one following and one by hand with its picker open.
+    ("reload-settings-customize", |s| {
+        settings_scene(s, Tab::Appearance, demo_settings(false));
+        in_reload(&s.looks);
+        edit_icons(s, "full-moon", "dark-hour");
+    }),
+    ("reload-settings-customize-hand", |s| {
+        settings_scene(s, Tab::Appearance, demo_settings(false));
+        in_reload(&s.looks);
+        let key = style::icon::persona3::GREEN.key;
+        s.app_icon.set_tint("dark-hour", theme::Appearance::Dark, key, Tint::Color(style::setting::Rgb::Srgb([0x9a, 0x4d, 0xff])));
+        edit_icons(s, "full-moon", "dark-hour");
+        model::settings::customize::open_picker(s, model::settings::Side::Only(theme::Appearance::Dark), key);
+    }),
     ("reload-settings-customize-picker", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
         in_reload(&s.looks);
