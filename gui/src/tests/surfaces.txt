@@ -219,9 +219,10 @@
     ⌘0 → None, offered: None
  main palette:
     App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
+    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
+    App | Torrent list columns… | None | None | None | None | choices: false | Action(App(Columns))
     App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
     App | Zoom Out | Some("⌘-") | Some(ZoomOut) | None | None | choices: false | Action(App(ZoomOut))
-    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
     Settings | Settings… | Some("⌘,") | None | None | None | choices: false | Place(Settings)
     Settings | General | None | None | Some("Settings") | None | choices: false | Place(Tab(General))
     Settings | Network | None | None | Some("Settings") | None | choices: false | Place(Tab(Network))
@@ -231,9 +232,6 @@
     Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
     Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
-    Settings | Details | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("look"))
-    Settings | Colors | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("colors"))
-    Settings | Every color | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("every-color"))
  Settings isn't shown
 == Album selected
  menu bar, main in front:
@@ -483,9 +481,11 @@
     Torrents | Remove (keep files) | Some("⌫") | Some(Remove) | None | None | choices: false | Action(Torrents(Remove))
     Torrents | Delete (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
     App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
+    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
+    App | Torrent list columns… | None | None | None | None | choices: false | Action(App(Columns))
+    Torrents | Show Info | None | None | None | None | choices: false | Action(App(ShowTab(Info)))
     App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
     App | Zoom Out | Some("⌘-") | Some(ZoomOut) | None | None | choices: false | Action(App(ZoomOut))
-    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
     Settings | Settings… | Some("⌘,") | None | None | None | choices: false | Place(Settings)
     Settings | General | None | None | Some("Settings") | None | choices: false | Place(Tab(General))
     Settings | Network | None | None | Some("Settings") | None | choices: false | Place(Tab(Network))
@@ -495,9 +495,269 @@
     Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
     Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
-    Settings | Details | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("look"))
-    Settings | Colors | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("colors"))
-    Settings | Every color | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("every-color"))
+ Settings isn't shown
+== Album selected, Info in sight
+ menu bar, main in front:
+  Phantom:
+    About Phantom
+    Settings…  [⌘,]  #settings
+    —
+    Hide Phantom  ⌘H
+    —
+    Quit Phantom  ⌘Q
+  File:
+    Add File…  [⇧⌘A]  #add-file
+    —
+    Close Window  [⌘W]  #close-window
+  Edit:
+    Undo  ⌘Z  (greyed)  @undo:
+    Redo  ⇧⌘Z  (greyed)  (hidden)  @redo:
+    —
+    Cut  ⌘X  (greyed)  (hidden)  @cut:
+    Copy Magnet Link  ⌘C  @copy:
+    Paste and Add  ⌘V  @paste:
+    Select All  ⌘A  @selectAll:
+  Torrent:
+    Pause  (Space)  #pause
+    Check  #check
+    —
+    Open  (⌘O)  #open
+    Reveal in Finder  (⇧⌘O)  #reveal
+    Move To…  #move
+    Rename…  #rename
+    —
+    Remove (Keep Files)  (⌫)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  #delete
+  View:
+    Columns ▸
+        ✓ Name  #column-name
+        ✓ Progress  #column-progress
+        ✓ Status  #column-status
+        ✓ Size  #column-size
+        ✓ Down  #column-down
+        ✓ Up  #column-up
+        ✓ Peers  #column-peers
+        ✓ ETA  #column-eta
+    Sort By ▸
+        Name  #sort-name
+        Progress  #sort-progress
+        Status  #sort-status
+        Size  #sort-size
+        Down  #sort-down
+        Up  #sort-up
+        Peers  #sort-peers
+        ETA  #sort-eta
+    —
+    Actual Size  [⌘0]  (greyed)  #actual-size
+    Zoom In  [⌘+]  #zoom-in
+    Zoom Out  [⌘-]  #zoom-out
+    —
+    Command Palette…  [⌘P]  #palette
+  Window:
+    Minimize  ⌘M  @performMiniaturize:
+    Zoom
+    —
+    Phantom  #main-window
+  Help:
+ menu bar, no window in front:
+  Phantom:
+    About Phantom
+    Settings…  [⌘,]  #settings
+    —
+    Hide Phantom  ⌘H
+    —
+    Quit Phantom  ⌘Q
+  File:
+    Add File…  [⇧⌘A]  #add-file
+    —
+    Close Window  [⌘W]  (greyed)  #close-window
+  Edit:
+    Undo  ⌘Z  (greyed)  @undo:
+    Redo  ⇧⌘Z  (greyed)  (hidden)  @redo:
+    —
+    Cut  ⌘X  (greyed)  (hidden)  @cut:
+    Copy  ⌘C  (greyed)  @copy:
+    Paste  ⌘V  (greyed)  @paste:
+    Select All  ⌘A  (greyed)  @selectAll:
+  Torrent:
+    Pause  (Space)  (greyed)  #pause
+    Check  (greyed)  #check
+    —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
+    Move To…  (greyed)  #move
+    Rename…  (greyed)  #rename
+    —
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
+  View:
+    Columns ▸  (greyed)
+        ✓ Name  (greyed)  #column-name
+        ✓ Progress  (greyed)  #column-progress
+        ✓ Status  (greyed)  #column-status
+        ✓ Size  (greyed)  #column-size
+        ✓ Down  (greyed)  #column-down
+        ✓ Up  (greyed)  #column-up
+        ✓ Peers  (greyed)  #column-peers
+        ✓ ETA  (greyed)  #column-eta
+    Sort By ▸  (greyed)
+        Name  (greyed)  #sort-name
+        Progress  (greyed)  #sort-progress
+        Status  (greyed)  #sort-status
+        Size  (greyed)  #sort-size
+        Down  (greyed)  #sort-down
+        Up  (greyed)  #sort-up
+        Peers  (greyed)  #sort-peers
+        ETA  (greyed)  #sort-eta
+    —
+    Actual Size  [⌘0]  (greyed)  #actual-size
+    Zoom In  [⌘+]  #zoom-in
+    Zoom Out  [⌘-]  #zoom-out
+    —
+    Command Palette…  [⌘P]  (greyed)  #palette
+  Window:
+    Minimize  ⌘M  (greyed)  @performMiniaturize:
+    Zoom
+    —
+    Phantom  #main-window
+  Help:
+ menu bar, panel in front:
+  Phantom:
+    About Phantom
+    Settings…  [⌘,]  #settings
+    —
+    Hide Phantom  ⌘H
+    —
+    Quit Phantom  ⌘Q
+  File:
+    Add File…  [⇧⌘A]  (greyed)  #add-file
+    —
+    Close Window  [⌘W]  #close-window
+  Edit:
+    Undo  ⌘Z  @undo:
+    Redo  ⇧⌘Z  @redo:
+    —
+    Cut  ⌘X  @cut:
+    Copy  ⌘C  @copy:
+    Paste  ⌘V  @paste:
+    Select All  ⌘A  @selectAll:
+  Torrent:
+    Pause  (Space)  (greyed)  #pause
+    Check  (greyed)  #check
+    —
+    Open  (⌘O)  (greyed)  #open
+    Reveal in Finder  (⇧⌘O)  (greyed)  #reveal
+    Move To…  (greyed)  #move
+    Rename…  (greyed)  #rename
+    —
+    Remove (Keep Files)  (⌫)  (greyed)  #remove
+    Delete (Files to the Trash)  (⌘⌫)  (greyed)  #delete
+  View:
+    Columns ▸  (greyed)
+        ✓ Name  (greyed)  #column-name
+        ✓ Progress  (greyed)  #column-progress
+        ✓ Status  (greyed)  #column-status
+        ✓ Size  (greyed)  #column-size
+        ✓ Down  (greyed)  #column-down
+        ✓ Up  (greyed)  #column-up
+        ✓ Peers  (greyed)  #column-peers
+        ✓ ETA  (greyed)  #column-eta
+    Sort By ▸  (greyed)
+        Name  (greyed)  #sort-name
+        Progress  (greyed)  #sort-progress
+        Status  (greyed)  #sort-status
+        Size  (greyed)  #sort-size
+        Down  (greyed)  #sort-down
+        Up  (greyed)  #sort-up
+        Peers  (greyed)  #sort-peers
+        ETA  (greyed)  #sort-eta
+    —
+    Actual Size  [⌘0]  (greyed)  #actual-size
+    Zoom In  [⌘+]  (greyed)  #zoom-in
+    Zoom Out  [⌘-]  (greyed)  #zoom-out
+    —
+    Command Palette…  [⌘P]  (greyed)  #palette
+  Window:
+    Minimize  ⌘M  @performMiniaturize:
+    Zoom
+    —
+    Phantom  #main-window
+  Help:
+ row menu:
+    Pause  None Some(Pause) None  #pause
+    Check  None Some(Verify) None  #check
+    —
+    Move to ▸ Some(MoveTo) open: false  #move
+        Downloads  Some("Default") None None  #move-to:/Users/me/Downloads
+        —
+        Other…  None None None  #move-other
+    Rename…  None Some(Rename) None  #rename
+    —
+    Copy ▸ Some(Copy) open: false  #copy-sub
+        Name  None None None  #copy-name
+        Path  None None None  #copy-path
+        Info hash  None None None  #copy-hash
+        Magnet link  Some("⌘C") None None  #copy-magnet
+    —
+    Remove (keep files)  Some("⌫") Some(Remove) None  #remove
+    Delete (files to the Trash)  Some("⌘⌫") Some(Trash) None  #delete
+ file menu:
+ keys (torrent list):
+    Space → None, offered: None
+    ⌘O → Some("open"), offered: Some(true)
+    ↩ → Some("open"), offered: Some(true)
+    ⇧⌘O → Some("reveal"), offered: Some(true)
+    ⌘C → Some("copy-magnet"), offered: Some(true)
+    ⌫ → Some("remove"), offered: Some(true)
+    ⌘⌫ → Some("delete"), offered: Some(true)
+    ⇧⌘A → Some("add-file"), offered: Some(true)
+    ⌘Z → Some("undo"), offered: Some(true)
+    ⌘P → Some("palette"), offered: Some(true)
+    ⌘+ → Some("zoom-in"), offered: Some(true)
+    ⌘= → Some("zoom-in"), offered: Some(true)
+    ⌘- → Some("zoom-out"), offered: Some(true)
+    ⌘0 → Some("actual-size"), offered: Some(true)
+ keys (file list):
+    Space → None, offered: None
+    ⌘O → Some("open"), offered: Some(false)
+    ↩ → Some("open"), offered: Some(false)
+    ⇧⌘O → Some("reveal"), offered: Some(false)
+    ⌘C → Some("copy-file-path"), offered: Some(false)
+    ⌫ → None, offered: None
+    ⌘⌫ → Some("trash"), offered: Some(false)
+    ⇧⌘A → None, offered: None
+    ⌘Z → None, offered: None
+    ⌘P → None, offered: None
+    ⌘+ → None, offered: None
+    ⌘= → None, offered: None
+    ⌘- → None, offered: None
+    ⌘0 → None, offered: None
+ main palette:
+    Torrents | Pause | None | Some(Pause) | None | None | choices: false | Action(Torrents(Pause))
+    Torrents | Check | None | Some(Verify) | None | None | choices: false | Action(Torrents(Check))
+    Torrents | Move to… | None | Some(MoveTo) | None | None | choices: false | Action(Torrents(MoveTo))
+    Torrents | Rename… | None | Some(Rename) | None | None | choices: false | Action(Torrents(Rename))
+    Torrents | Copy name | None | Some(Copy) | None | None | choices: false | Action(Torrents(CopyName))
+    Torrents | Copy path | None | Some(Copy) | None | None | choices: false | Action(Torrents(CopyPath))
+    Torrents | Copy info hash | None | Some(Copy) | None | None | choices: false | Action(Torrents(CopyHash))
+    Torrents | Copy magnet link | Some("⌘C") | Some(Copy) | None | None | choices: false | Action(Torrents(CopyMagnet))
+    Torrents | Remove (keep files) | Some("⌫") | Some(Remove) | None | None | choices: false | Action(Torrents(Remove))
+    Torrents | Delete (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
+    App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
+    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
+    App | Torrent list columns… | None | None | None | None | choices: false | Action(App(Columns))
+    Torrents | Show Files | None | None | None | None | choices: false | Action(App(ShowTab(Files)))
+    App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
+    App | Zoom Out | Some("⌘-") | Some(ZoomOut) | None | None | choices: false | Action(App(ZoomOut))
+    Settings | Settings… | Some("⌘,") | None | None | None | choices: false | Place(Settings)
+    Settings | General | None | None | Some("Settings") | None | choices: false | Place(Tab(General))
+    Settings | Network | None | None | Some("Settings") | None | choices: false | Place(Tab(Network))
+    Settings | Appearance | None | None | Some("Settings") | None | choices: false | Place(Tab(Appearance))
+    Settings | App icon… | None | None | Some("Appearance") | None | choices: false | Place(AppIcon)
+    Settings | Themes | None | None | Some("Appearance") | None | choices: true | Setting(Themes)
+    Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
+    Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
+    Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
  Settings isn't shown
 == Album's first file selected, the file list focused
  menu bar, main in front:
@@ -774,9 +1034,11 @@
     Files | Priority: Off | None | None | None | None | choices: false | Action(Files(Priority(Off)))
     Files | Move to Trash | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Files(MoveToTrash))
     App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
+    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
+    App | Torrent list columns… | None | None | None | None | choices: false | Action(App(Columns))
+    Torrents | Show Info | None | None | None | None | choices: false | Action(App(ShowTab(Info)))
     App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
     App | Zoom Out | Some("⌘-") | Some(ZoomOut) | None | None | choices: false | Action(App(ZoomOut))
-    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
     Settings | Settings… | Some("⌘,") | None | None | None | choices: false | Place(Settings)
     Settings | General | None | None | Some("Settings") | None | choices: false | Place(Tab(General))
     Settings | Network | None | None | Some("Settings") | None | choices: false | Place(Tab(Network))
@@ -786,9 +1048,6 @@
     Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
     Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
-    Settings | Details | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("look"))
-    Settings | Colors | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("colors"))
-    Settings | Every color | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("every-color"))
  Settings isn't shown
 == Cut (paused) selected
  menu bar, main in front:
@@ -1040,9 +1299,11 @@
     Torrents | Remove (keep files) | Some("⌫") | Some(Remove) | None | None | choices: false | Action(Torrents(Remove))
     Torrents | Delete (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
     App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
+    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
+    App | Torrent list columns… | None | None | None | None | choices: false | Action(App(Columns))
+    Torrents | Show Info | None | None | None | None | choices: false | Action(App(ShowTab(Info)))
     App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
     App | Zoom Out | Some("⌘-") | Some(ZoomOut) | None | None | choices: false | Action(App(ZoomOut))
-    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
     Settings | Settings… | Some("⌘,") | None | None | None | choices: false | Place(Settings)
     Settings | General | None | None | Some("Settings") | None | choices: false | Place(Tab(General))
     Settings | Network | None | None | Some("Settings") | None | choices: false | Place(Tab(Network))
@@ -1052,9 +1313,6 @@
     Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
     Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
-    Settings | Details | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("look"))
-    Settings | Colors | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("colors"))
-    Settings | Every color | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("every-color"))
  Settings isn't shown
 == Cut selected, a check and a move under way
  menu bar, main in front:
@@ -1316,9 +1574,11 @@
     Torrents | Remove (keep files) | Some("⌫") | Some(Remove) | None | None | choices: false | Action(Torrents(Remove))
     Torrents | Delete (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
     App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
+    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
+    App | Torrent list columns… | None | None | None | None | choices: false | Action(App(Columns))
+    Torrents | Show Info | None | None | None | None | choices: false | Action(App(ShowTab(Info)))
     App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
     App | Zoom Out | Some("⌘-") | Some(ZoomOut) | None | None | choices: false | Action(App(ZoomOut))
-    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
     Settings | Settings… | Some("⌘,") | None | None | None | choices: false | Place(Settings)
     Settings | General | None | None | Some("Settings") | None | choices: false | Place(Tab(General))
     Settings | Network | None | None | Some("Settings") | None | choices: false | Place(Tab(Network))
@@ -1328,9 +1588,6 @@
     Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
     Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
-    Settings | Details | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("look"))
-    Settings | Colors | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("colors"))
-    Settings | Every color | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("every-color"))
  Settings isn't shown
 == every torrent selected
  menu bar, main in front:
@@ -1582,9 +1839,10 @@
     Torrents | Remove 3 torrents (keep files) | Some("⌫") | Some(Remove) | None | None | choices: false | Action(Torrents(Remove))
     Torrents | Delete 3 torrents (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
     App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
+    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
+    App | Torrent list columns… | None | None | None | None | choices: false | Action(App(Columns))
     App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
     App | Zoom Out | Some("⌘-") | Some(ZoomOut) | None | None | choices: false | Action(App(ZoomOut))
-    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
     Settings | Settings… | Some("⌘,") | None | None | None | choices: false | Place(Settings)
     Settings | General | None | None | Some("Settings") | None | choices: false | Place(Tab(General))
     Settings | Network | None | None | Some("Settings") | None | choices: false | Place(Tab(Network))
@@ -1594,9 +1852,6 @@
     Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
     Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
-    Settings | Details | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("look"))
-    Settings | Colors | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("colors"))
-    Settings | Every color | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("every-color"))
  Settings isn't shown
 == a removed: something to undo
  menu bar, main in front:
@@ -1821,9 +2076,10 @@
     App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
     App | Undo Remove | Some("⌘Z") | Some(Undo) | None | None | choices: false | Action(App(Undo))
     App | Dismiss all notices | None | Some(Close) | None | None | choices: false | Action(App(DismissAll))
+    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
+    App | Torrent list columns… | None | None | None | None | choices: false | Action(App(Columns))
     App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
     App | Zoom Out | Some("⌘-") | Some(ZoomOut) | None | None | choices: false | Action(App(ZoomOut))
-    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
     Settings | Settings… | Some("⌘,") | None | None | None | choices: false | Place(Settings)
     Settings | General | None | None | Some("Settings") | None | choices: false | Place(Tab(General))
     Settings | Network | None | None | Some("Settings") | None | choices: false | Place(Tab(Network))
@@ -1833,9 +2089,6 @@
     Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
     Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
-    Settings | Details | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("look"))
-    Settings | Colors | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("colors"))
-    Settings | Every color | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("every-color"))
  Settings isn't shown
 == the row menu open
  menu bar, main in front:
@@ -2091,9 +2344,11 @@
     App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
     App | Undo Remove | Some("⌘Z") | Some(Undo) | None | None | choices: false | Action(App(Undo))
     App | Dismiss all notices | None | Some(Close) | None | None | choices: false | Action(App(DismissAll))
+    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
+    App | Torrent list columns… | None | None | None | None | choices: false | Action(App(Columns))
+    Torrents | Show Info | None | None | None | None | choices: false | Action(App(ShowTab(Info)))
     App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
     App | Zoom Out | Some("⌘-") | Some(ZoomOut) | None | None | choices: false | Action(App(ZoomOut))
-    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
     Settings | Settings… | Some("⌘,") | None | None | None | choices: false | Place(Settings)
     Settings | General | None | None | Some("Settings") | None | choices: false | Place(Tab(General))
     Settings | Network | None | None | Some("Settings") | None | choices: false | Place(Tab(Network))
@@ -2103,9 +2358,6 @@
     Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
     Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
-    Settings | Details | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("look"))
-    Settings | Colors | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("colors"))
-    Settings | Every color | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("every-color"))
  Settings isn't shown
 == the main palette open
  menu bar, main in front:
@@ -2361,9 +2613,11 @@
     App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
     App | Undo Remove | Some("⌘Z") | Some(Undo) | None | None | choices: false | Action(App(Undo))
     App | Dismiss all notices | None | Some(Close) | None | None | choices: false | Action(App(DismissAll))
+    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
+    App | Torrent list columns… | None | None | None | None | choices: false | Action(App(Columns))
+    Torrents | Show Info | None | None | None | None | choices: false | Action(App(ShowTab(Info)))
     App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
     App | Zoom Out | Some("⌘-") | Some(ZoomOut) | None | None | choices: false | Action(App(ZoomOut))
-    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
     Settings | Settings… | Some("⌘,") | None | None | None | choices: false | Place(Settings)
     Settings | General | None | None | Some("Settings") | None | choices: false | Place(Tab(General))
     Settings | Network | None | None | Some("Settings") | None | choices: false | Place(Tab(Network))
@@ -2373,9 +2627,6 @@
     Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
     Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
-    Settings | Details | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("look"))
-    Settings | Colors | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("colors"))
-    Settings | Every color | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("every-color"))
  Settings isn't shown
 == a clash dialog
  menu bar, main in front:
@@ -2631,9 +2882,11 @@
     App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
     App | Undo Remove | Some("⌘Z") | Some(Undo) | None | None | choices: false | Action(App(Undo))
     App | Dismiss all notices | None | Some(Close) | None | None | choices: false | Action(App(DismissAll))
+    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
+    App | Torrent list columns… | None | None | None | None | choices: false | Action(App(Columns))
+    Torrents | Show Info | None | None | None | None | choices: false | Action(App(ShowTab(Info)))
     App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
     App | Zoom Out | Some("⌘-") | Some(ZoomOut) | None | None | choices: false | Action(App(ZoomOut))
-    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
     Settings | Settings… | Some("⌘,") | None | None | None | choices: false | Place(Settings)
     Settings | General | None | None | Some("Settings") | None | choices: false | Place(Tab(General))
     Settings | Network | None | None | Some("Settings") | None | choices: false | Place(Tab(Network))
@@ -2643,9 +2896,6 @@
     Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
     Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
-    Settings | Details | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("look"))
-    Settings | Colors | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("colors"))
-    Settings | Every color | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("every-color"))
  Settings isn't shown
 == the link field focused
  menu bar, main in front:
@@ -2901,9 +3151,11 @@
     App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
     App | Undo Remove | Some("⌘Z") | Some(Undo) | None | None | choices: false | Action(App(Undo))
     App | Dismiss all notices | None | Some(Close) | None | None | choices: false | Action(App(DismissAll))
+    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
+    App | Torrent list columns… | None | None | None | None | choices: false | Action(App(Columns))
+    Torrents | Show Info | None | None | None | None | choices: false | Action(App(ShowTab(Info)))
     App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
     App | Zoom Out | Some("⌘-") | Some(ZoomOut) | None | None | choices: false | Action(App(ZoomOut))
-    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
     Settings | Settings… | Some("⌘,") | None | None | None | choices: false | Place(Settings)
     Settings | General | None | None | Some("Settings") | None | choices: false | Place(Tab(General))
     Settings | Network | None | None | Some("Settings") | None | choices: false | Place(Tab(Network))
@@ -2913,9 +3165,6 @@
     Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
     Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
-    Settings | Details | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("look"))
-    Settings | Colors | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("colors"))
-    Settings | Every color | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("every-color"))
  Settings isn't shown
 == Settings on General
  menu bar, main in front:
@@ -3237,9 +3486,11 @@
     App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
     App | Undo Remove | Some("⌘Z") | Some(Undo) | None | None | choices: false | Action(App(Undo))
     App | Dismiss all notices | None | Some(Close) | None | None | choices: false | Action(App(DismissAll))
+    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
+    App | Torrent list columns… | None | None | None | None | choices: false | Action(App(Columns))
+    Torrents | Show Info | None | None | None | None | choices: false | Action(App(ShowTab(Info)))
     App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
     App | Zoom Out | Some("⌘-") | Some(ZoomOut) | None | None | choices: false | Action(App(ZoomOut))
-    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
     Settings | Settings… | Some("⌘,") | None | None | None | choices: false | Place(Settings)
     Settings | General | None | None | Some("Settings") | None | choices: false | Place(Tab(General))
     Settings | Network | None | None | Some("Settings") | None | choices: false | Place(Tab(Network))
@@ -3249,13 +3500,17 @@
     Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
     Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
-    Settings | Details | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("look"))
-    Settings | Colors | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("colors"))
-    Settings | Every color | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("every-color"))
  over Settings: icons false, customize false, edit false, save as false
  ⌘P in Settings by the menu: opens
  ⌘P in Settings by the key: opens
  settings palette:
+    App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
+    App | Undo Remove | Some("⌘Z") | Some(Undo) | None | None | choices: false | Action(App(Undo))
+    App | Dismiss all notices | None | Some(Close) | None | None | choices: false | Action(App(DismissAll))
+    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
+    App | Torrent list columns… | None | None | None | None | choices: false | Action(App(Columns))
+    App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
+    App | Zoom Out | Some("⌘-") | Some(ZoomOut) | None | None | choices: false | Action(App(ZoomOut))
     Settings | General | None | None | Some("Settings") | None | choices: false | Place(Tab(General))
     Settings | Network | None | None | Some("Settings") | None | choices: false | Place(Tab(Network))
     Settings | Appearance | None | None | Some("Settings") | None | choices: false | Place(Tab(Appearance))
@@ -3264,9 +3519,6 @@
     Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
     Here | Keep awake | None | None | None | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
-    Settings | Details | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("look"))
-    Settings | Colors | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("colors"))
-    Settings | Every color | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("every-color"))
 == Settings on Network
  menu bar, main in front:
   Phantom:
@@ -3587,9 +3839,11 @@
     App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
     App | Undo Remove | Some("⌘Z") | Some(Undo) | None | None | choices: false | Action(App(Undo))
     App | Dismiss all notices | None | Some(Close) | None | None | choices: false | Action(App(DismissAll))
+    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
+    App | Torrent list columns… | None | None | None | None | choices: false | Action(App(Columns))
+    Torrents | Show Info | None | None | None | None | choices: false | Action(App(ShowTab(Info)))
     App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
     App | Zoom Out | Some("⌘-") | Some(ZoomOut) | None | None | choices: false | Action(App(ZoomOut))
-    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
     Settings | Settings… | Some("⌘,") | None | None | None | choices: false | Place(Settings)
     Settings | General | None | None | Some("Settings") | None | choices: false | Place(Tab(General))
     Settings | Network | None | None | Some("Settings") | None | choices: false | Place(Tab(Network))
@@ -3599,13 +3853,17 @@
     Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
     Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
-    Settings | Details | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("look"))
-    Settings | Colors | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("colors"))
-    Settings | Every color | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("every-color"))
  over Settings: icons false, customize false, edit false, save as false
  ⌘P in Settings by the menu: opens
  ⌘P in Settings by the key: opens
  settings palette:
+    App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
+    App | Undo Remove | Some("⌘Z") | Some(Undo) | None | None | choices: false | Action(App(Undo))
+    App | Dismiss all notices | None | Some(Close) | None | None | choices: false | Action(App(DismissAll))
+    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
+    App | Torrent list columns… | None | None | None | None | choices: false | Action(App(Columns))
+    App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
+    App | Zoom Out | Some("⌘-") | Some(ZoomOut) | None | None | choices: false | Action(App(ZoomOut))
     Settings | General | None | None | Some("Settings") | None | choices: false | Place(Tab(General))
     Settings | Network | None | None | Some("Settings") | None | choices: false | Place(Tab(Network))
     Settings | Appearance | None | None | Some("Settings") | None | choices: false | Place(Tab(Appearance))
@@ -3614,9 +3872,6 @@
     Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
     Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Here | UPnP | None | None | None | Some("On") | choices: false | Setting(Service("upnp"))
-    Settings | Details | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("look"))
-    Settings | Colors | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("colors"))
-    Settings | Every color | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("every-color"))
 == Settings on Appearance
  menu bar, main in front:
   Phantom:
@@ -3937,9 +4192,11 @@
     App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
     App | Undo Remove | Some("⌘Z") | Some(Undo) | None | None | choices: false | Action(App(Undo))
     App | Dismiss all notices | None | Some(Close) | None | None | choices: false | Action(App(DismissAll))
+    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
+    App | Torrent list columns… | None | None | None | None | choices: false | Action(App(Columns))
+    Torrents | Show Info | None | None | None | None | choices: false | Action(App(ShowTab(Info)))
     App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
     App | Zoom Out | Some("⌘-") | Some(ZoomOut) | None | None | choices: false | Action(App(ZoomOut))
-    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
     Settings | Settings… | Some("⌘,") | None | None | None | choices: false | Place(Settings)
     Settings | General | None | None | Some("Settings") | None | choices: false | Place(Tab(General))
     Settings | Network | None | None | Some("Settings") | None | choices: false | Place(Tab(Network))
@@ -3949,13 +4206,19 @@
     Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
     Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
-    Settings | Details | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("look"))
-    Settings | Colors | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("colors"))
-    Settings | Every color | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("every-color"))
  over Settings: icons false, customize false, edit false, save as false
  ⌘P in Settings by the menu: opens
  ⌘P in Settings by the key: opens
  settings palette:
+    Here | Save as… | None | None | None | None | choices: false | Action(Sheet(SaveAs))
+    Here | Edit App icon… | None | None | None | None | choices: false | Action(Sheet(EditIcon))
+    App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
+    App | Undo Remove | Some("⌘Z") | Some(Undo) | None | None | choices: false | Action(App(Undo))
+    App | Dismiss all notices | None | Some(Close) | None | None | choices: false | Action(App(DismissAll))
+    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
+    App | Torrent list columns… | None | None | None | None | choices: false | Action(App(Columns))
+    App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
+    App | Zoom Out | Some("⌘-") | Some(ZoomOut) | None | None | choices: false | Action(App(ZoomOut))
     Settings | General | None | None | Some("Settings") | None | choices: false | Place(Tab(General))
     Settings | Network | None | None | Some("Settings") | None | choices: false | Place(Tab(Network))
     Settings | Appearance | None | None | Some("Settings") | None | choices: false | Place(Tab(Appearance))
@@ -3964,9 +4227,6 @@
     Here | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
     Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
-    Here | Details | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("look"))
-    Here | Colors | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("colors"))
-    Here | Every color | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("every-color"))
 == the App icon sheet
  menu bar, main in front:
   Phantom:
@@ -4086,7 +4346,7 @@
     Zoom In  [⌘+]  #zoom-in
     Zoom Out  [⌘-]  #zoom-out
     —
-    Command Palette…  [⌘P]  (greyed)  #palette
+    Command Palette…  [⌘P]  #palette
   Window:
     Minimize  ⌘M  @performMiniaturize:
     Zoom
@@ -4286,24 +4546,26 @@
     Torrents | Delete (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
     App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
     App | Dismiss all notices | None | Some(Close) | None | None | choices: false | Action(App(DismissAll))
+    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
+    App | Torrent list columns… | None | None | None | None | choices: false | Action(App(Columns))
+    Torrents | Show Info | None | None | None | None | choices: false | Action(App(ShowTab(Info)))
     App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
     App | Zoom Out | Some("⌘-") | Some(ZoomOut) | None | None | choices: false | Action(App(ZoomOut))
-    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
     Settings | Settings… | Some("⌘,") | None | None | None | choices: false | Place(Settings)
-    Settings | General | None | None | Some("Settings") | None | choices: false | Place(Tab(General))
-    Settings | Network | None | None | Some("Settings") | None | choices: false | Place(Tab(Network))
-    Settings | Appearance | None | None | Some("Settings") | None | choices: false | Place(Tab(Appearance))
-    Settings | App icon… | None | None | Some("Appearance") | None | choices: false | Place(AppIcon)
     Settings | Themes | None | None | Some("Appearance") | None | choices: true | Setting(Themes)
-    Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
-    Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
-    Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
-    Settings | Details | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("look"))
-    Settings | Colors | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("colors"))
-    Settings | Every color | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("every-color"))
  over Settings: icons true, customize false, edit false, save as false
- ⌘P in Settings by the menu: nothing
- ⌘P in Settings by the key: nothing
+ ⌘P in Settings by the menu: opens
+ ⌘P in Settings by the key: opens
+ settings palette:
+    Sheet | Done | None | None | None | None | choices: false | Action(Sheet(Done))
+    Sheet | Add image… | None | None | None | None | choices: false | Action(Sheet(AddImage))
+    App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
+    App | Dismiss all notices | None | Some(Close) | None | None | choices: false | Action(App(DismissAll))
+    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
+    App | Torrent list columns… | None | None | None | None | choices: false | Action(App(Columns))
+    App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
+    App | Zoom Out | Some("⌘-") | Some(ZoomOut) | None | None | choices: false | Action(App(ZoomOut))
+    Settings | Themes | None | None | Some("Appearance") | None | choices: true | Setting(Themes)
 == Customize, in the App icon sheet's place
  menu bar, main in front:
   Phantom:
@@ -4423,7 +4685,7 @@
     Zoom In  [⌘+]  #zoom-in
     Zoom Out  [⌘-]  #zoom-out
     —
-    Command Palette…  [⌘P]  (greyed)  #palette
+    Command Palette…  [⌘P]  #palette
   Window:
     Minimize  ⌘M  @performMiniaturize:
     Zoom
@@ -4623,24 +4885,26 @@
     Torrents | Delete (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
     App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
     App | Dismiss all notices | None | Some(Close) | None | None | choices: false | Action(App(DismissAll))
+    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
+    App | Torrent list columns… | None | None | None | None | choices: false | Action(App(Columns))
+    Torrents | Show Info | None | None | None | None | choices: false | Action(App(ShowTab(Info)))
     App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
     App | Zoom Out | Some("⌘-") | Some(ZoomOut) | None | None | choices: false | Action(App(ZoomOut))
-    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
     Settings | Settings… | Some("⌘,") | None | None | None | choices: false | Place(Settings)
-    Settings | General | None | None | Some("Settings") | None | choices: false | Place(Tab(General))
-    Settings | Network | None | None | Some("Settings") | None | choices: false | Place(Tab(Network))
-    Settings | Appearance | None | None | Some("Settings") | None | choices: false | Place(Tab(Appearance))
-    Settings | App icon… | None | None | Some("Appearance") | None | choices: false | Place(AppIcon)
     Settings | Themes | None | None | Some("Appearance") | None | choices: true | Setting(Themes)
-    Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
-    Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
-    Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
-    Settings | Details | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("look"))
-    Settings | Colors | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("colors"))
-    Settings | Every color | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("every-color"))
  over Settings: icons false, customize true, edit false, save as false
- ⌘P in Settings by the menu: nothing
- ⌘P in Settings by the key: nothing
+ ⌘P in Settings by the menu: opens
+ ⌘P in Settings by the key: opens
+ settings palette:
+    Sheet | Done | None | None | None | None | choices: false | Action(Sheet(Done))
+    Sheet | Cancel | None | None | None | None | choices: false | Action(Sheet(Cancel))
+    App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
+    App | Dismiss all notices | None | Some(Close) | None | None | choices: false | Action(App(DismissAll))
+    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
+    App | Torrent list columns… | None | None | None | None | choices: false | Action(App(Columns))
+    App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
+    App | Zoom Out | Some("⌘-") | Some(ZoomOut) | None | None | choices: false | Action(App(ZoomOut))
+    Settings | Themes | None | None | Some("Appearance") | None | choices: true | Setting(Themes)
 == the Theme sheet, of the current theme
  menu bar, main in front:
   Phantom:
@@ -4960,60 +5224,24 @@
     Torrents | Delete (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
     App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
     App | Dismiss all notices | None | Some(Close) | None | None | choices: false | Action(App(DismissAll))
+    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
+    App | Torrent list columns… | None | None | None | None | choices: false | Action(App(Columns))
+    Torrents | Show Info | None | None | None | None | choices: false | Action(App(ShowTab(Info)))
     App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
     App | Zoom Out | Some("⌘-") | Some(ZoomOut) | None | None | choices: false | Action(App(ZoomOut))
-    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
     Settings | Settings… | Some("⌘,") | None | None | None | choices: false | Place(Settings)
-    Settings | General | None | None | Some("Settings") | None | choices: false | Place(Tab(General))
-    Settings | Network | None | None | Some("Settings") | None | choices: false | Place(Tab(Network))
-    Settings | Appearance | None | None | Some("Settings") | None | choices: false | Place(Tab(Appearance))
-    Settings | App icon… | None | None | Some("Appearance") | None | choices: false | Place(AppIcon)
-    Settings | Themes | None | None | Some("Appearance") | None | choices: true | Setting(Themes)
-    Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
-    Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
-    Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
-    Settings | Details | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("look"))
-    Settings | Colors | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("colors"))
-    Settings | Every color | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("every-color"))
  over Settings: icons false, customize false, edit true, save as false
  ⌘P in Settings by the menu: opens
  ⌘P in Settings by the key: opens
  settings palette:
     Sheet | Done | None | None | None | None | choices: false | Action(Sheet(Done))
     Sheet | Cancel | None | None | None | None | choices: false | Action(Sheet(Cancel))
-    Sheet | Split Style | None | None | None | None | choices: false | Action(Sheet(Split("theme")))
-    Sheet | Join Tone | None | None | None | None | choices: false | Action(Sheet(Join("tone")))
-    Sheet | Split Corners | None | None | None | None | choices: false | Action(Sheet(Split("corners")))
-    Sheet | Split Motion | None | None | None | None | choices: false | Action(Sheet(Split("motion")))
-    Sheet | Join Background | None | None | None | None | choices: false | Action(Sheet(Join("background")))
-    Sheet | Join Surface | None | None | None | None | choices: false | Action(Sheet(Join("surface")))
-    Sheet | Join Text | None | None | None | None | choices: false | Action(Sheet(Join("text")))
-    Sheet | Join Accent | None | None | None | None | choices: false | Action(Sheet(Join("accent")))
-    Sheet | Join Border | None | None | None | None | choices: false | Action(Sheet(Join("border")))
-    Sheet | Join Danger | None | None | None | None | choices: false | Action(Sheet(Join("danger")))
-    Sheet | Join Warning | None | None | None | None | choices: false | Action(Sheet(Join("warning")))
-    Sheet | Join Success | None | None | None | None | choices: false | Action(Sheet(Join("success")))
-    Sheet | Join Muted text | None | None | None | None | choices: false | Action(Sheet(Join("muted_text")))
-    Sheet | Join Faint text | None | None | None | None | choices: false | Action(Sheet(Join("faint_text")))
-    Sheet | Join Window | None | None | None | None | choices: false | Action(Sheet(Join("window")))
-    Sheet | Join Sheet and dialog | None | None | None | None | choices: false | Action(Sheet(Join("sheet")))
-    Sheet | Join Panel | None | None | None | None | choices: false | Action(Sheet(Join("panel")))
-    Sheet | Join Hover | None | None | None | None | choices: false | Action(Sheet(Join("hover")))
-    Sheet | Join Pressed | None | None | None | None | choices: false | Action(Sheet(Join("pressed")))
-    Sheet | Join Track | None | None | None | None | choices: false | Action(Sheet(Join("track")))
-    Sheet | Join Off | None | None | None | None | choices: false | Action(Sheet(Join("off")))
-    Sheet | Join Hairline | None | None | None | None | choices: false | Action(Sheet(Join("hairline")))
-    Sheet | Join Strong border | None | None | None | None | choices: false | Action(Sheet(Join("strong_border")))
-    Sheet | Join Focus ring | None | None | None | None | choices: false | Action(Sheet(Join("focus_ring")))
-    Sheet | Join Danger fill | None | None | None | None | choices: false | Action(Sheet(Join("danger_fill")))
-    Sheet | Join Danger edge | None | None | None | None | choices: false | Action(Sheet(Join("danger_edge")))
-    Sheet | Join Warning fill | None | None | None | None | choices: false | Action(Sheet(Join("warning_fill")))
-    Sheet | Join Warning edge | None | None | None | None | choices: false | Action(Sheet(Join("warning_edge")))
-    Sheet | Join Success fill | None | None | None | None | choices: false | Action(Sheet(Join("success_fill")))
-    Sheet | Join Success edge | None | None | None | None | choices: false | Action(Sheet(Join("success_edge")))
-    Settings | Details | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("look"))
-    Settings | Colors | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("colors"))
-    Settings | Every color | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("every-color"))
+    App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
+    App | Dismiss all notices | None | Some(Close) | None | None | choices: false | Action(App(DismissAll))
+    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
+    App | Torrent list columns… | None | None | None | None | choices: false | Action(App(Columns))
+    App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
+    App | Zoom Out | Some("⌘-") | Some(ZoomOut) | None | None | choices: false | Action(App(ZoomOut))
 == the Theme sheet, the halves differing
  menu bar, main in front:
   Phantom:
@@ -5333,21 +5561,12 @@
     Torrents | Delete (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
     App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
     App | Dismiss all notices | None | Some(Close) | None | None | choices: false | Action(App(DismissAll))
+    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
+    App | Torrent list columns… | None | None | None | None | choices: false | Action(App(Columns))
+    Torrents | Show Info | None | None | None | None | choices: false | Action(App(ShowTab(Info)))
     App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
     App | Zoom Out | Some("⌘-") | Some(ZoomOut) | None | None | choices: false | Action(App(ZoomOut))
-    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
     Settings | Settings… | Some("⌘,") | None | None | None | choices: false | Place(Settings)
-    Settings | General | None | None | Some("Settings") | None | choices: false | Place(Tab(General))
-    Settings | Network | None | None | Some("Settings") | None | choices: false | Place(Tab(Network))
-    Settings | Appearance | None | None | Some("Settings") | None | choices: false | Place(Tab(Appearance))
-    Settings | App icon… | None | None | Some("Appearance") | None | choices: false | Place(AppIcon)
-    Settings | Themes | None | None | Some("Appearance") | None | choices: true | Setting(Themes)
-    Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
-    Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
-    Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
-    Settings | Details | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("look"))
-    Settings | Colors | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("colors"))
-    Settings | Every color | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("every-color"))
  over Settings: icons false, customize false, edit true, save as false
  ⌘P in Settings by the menu: opens
  ⌘P in Settings by the key: opens
@@ -5355,39 +5574,12 @@
     Sheet | Done | None | None | None | None | choices: false | Action(Sheet(Done))
     Sheet | Cancel | None | None | None | None | choices: false | Action(Sheet(Cancel))
     Sheet | Restore Defaults | None | None | None | None | choices: false | Action(Sheet(Restore(Both)))
-    Sheet | Split Style | None | None | None | None | choices: false | Action(Sheet(Split("theme")))
-    Sheet | Split Tone | None | None | None | None | choices: false | Action(Sheet(Split("tone")))
-    Sheet | Join Corners | None | None | None | None | choices: false | Action(Sheet(Join("corners")))
-    Sheet | Split Motion | None | None | None | None | choices: false | Action(Sheet(Split("motion")))
-    Sheet | Split Background | None | None | None | None | choices: false | Action(Sheet(Split("background")))
-    Sheet | Split Surface | None | None | None | None | choices: false | Action(Sheet(Split("surface")))
-    Sheet | Split Text | None | None | None | None | choices: false | Action(Sheet(Split("text")))
-    Sheet | Split Accent | None | None | None | None | choices: false | Action(Sheet(Split("accent")))
-    Sheet | Split Border | None | None | None | None | choices: false | Action(Sheet(Split("border")))
-    Sheet | Split Danger | None | None | None | None | choices: false | Action(Sheet(Split("danger")))
-    Sheet | Split Warning | None | None | None | None | choices: false | Action(Sheet(Split("warning")))
-    Sheet | Split Success | None | None | None | None | choices: false | Action(Sheet(Split("success")))
-    Sheet | Split Muted text | None | None | None | None | choices: false | Action(Sheet(Split("muted_text")))
-    Sheet | Split Faint text | None | None | None | None | choices: false | Action(Sheet(Split("faint_text")))
-    Sheet | Split Window | None | None | None | None | choices: false | Action(Sheet(Split("window")))
-    Sheet | Split Sheet and dialog | None | None | None | None | choices: false | Action(Sheet(Split("sheet")))
-    Sheet | Split Panel | None | None | None | None | choices: false | Action(Sheet(Split("panel")))
-    Sheet | Split Hover | None | None | None | None | choices: false | Action(Sheet(Split("hover")))
-    Sheet | Split Pressed | None | None | None | None | choices: false | Action(Sheet(Split("pressed")))
-    Sheet | Split Track | None | None | None | None | choices: false | Action(Sheet(Split("track")))
-    Sheet | Split Off | None | None | None | None | choices: false | Action(Sheet(Split("off")))
-    Sheet | Split Hairline | None | None | None | None | choices: false | Action(Sheet(Split("hairline")))
-    Sheet | Split Strong border | None | None | None | None | choices: false | Action(Sheet(Split("strong_border")))
-    Sheet | Split Focus ring | None | None | None | None | choices: false | Action(Sheet(Split("focus_ring")))
-    Sheet | Split Danger fill | None | None | None | None | choices: false | Action(Sheet(Split("danger_fill")))
-    Sheet | Split Danger edge | None | None | None | None | choices: false | Action(Sheet(Split("danger_edge")))
-    Sheet | Split Warning fill | None | None | None | None | choices: false | Action(Sheet(Split("warning_fill")))
-    Sheet | Split Warning edge | None | None | None | None | choices: false | Action(Sheet(Split("warning_edge")))
-    Sheet | Split Success fill | None | None | None | None | choices: false | Action(Sheet(Split("success_fill")))
-    Sheet | Split Success edge | None | None | None | None | choices: false | Action(Sheet(Split("success_edge")))
-    Settings | Details | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("look"))
-    Settings | Colors | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("colors"))
-    Settings | Every color | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("every-color"))
+    App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
+    App | Dismiss all notices | None | Some(Close) | None | None | choices: false | Action(App(DismissAll))
+    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
+    App | Torrent list columns… | None | None | None | None | choices: false | Action(App(Columns))
+    App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
+    App | Zoom Out | Some("⌘-") | Some(ZoomOut) | None | None | choices: false | Action(App(ZoomOut))
 == the Theme sheet, a theme in each half
  menu bar, main in front:
   Phantom:
@@ -5707,21 +5899,12 @@
     Torrents | Delete (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
     App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
     App | Dismiss all notices | None | Some(Close) | None | None | choices: false | Action(App(DismissAll))
+    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
+    App | Torrent list columns… | None | None | None | None | choices: false | Action(App(Columns))
+    Torrents | Show Info | None | None | None | None | choices: false | Action(App(ShowTab(Info)))
     App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
     App | Zoom Out | Some("⌘-") | Some(ZoomOut) | None | None | choices: false | Action(App(ZoomOut))
-    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
     Settings | Settings… | Some("⌘,") | None | None | None | choices: false | Place(Settings)
-    Settings | General | None | None | Some("Settings") | None | choices: false | Place(Tab(General))
-    Settings | Network | None | None | Some("Settings") | None | choices: false | Place(Tab(Network))
-    Settings | Appearance | None | None | Some("Settings") | None | choices: false | Place(Tab(Appearance))
-    Settings | App icon… | None | None | Some("Appearance") | None | choices: false | Place(AppIcon)
-    Settings | Themes | None | None | Some("Appearance") | None | choices: true | Setting(Themes)
-    Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
-    Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
-    Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
-    Settings | Details | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("look"))
-    Settings | Colors | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("colors"))
-    Settings | Every color | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("every-color"))
  over Settings: icons false, customize false, edit true, save as false
  ⌘P in Settings by the menu: opens
  ⌘P in Settings by the key: opens
@@ -5730,9 +5913,12 @@
     Sheet | Cancel | None | None | None | None | choices: false | Action(Sheet(Cancel))
     Sheet | Restore Defaults ☀ | None | None | None | None | choices: false | Action(Sheet(Restore(Only(Light))))
     Sheet | Restore Defaults | None | None | None | None | choices: false | Action(Sheet(Restore(Both)))
-    Settings | Details | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("look"))
-    Settings | Colors | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("colors"))
-    Settings | Every color | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("every-color"))
+    App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
+    App | Dismiss all notices | None | Some(Close) | None | None | choices: false | Action(App(DismissAll))
+    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
+    App | Torrent list columns… | None | None | None | None | choices: false | Action(App(Columns))
+    App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
+    App | Zoom Out | Some("⌘-") | Some(ZoomOut) | None | None | choices: false | Action(App(ZoomOut))
 == Save as…
  menu bar, main in front:
   Phantom:
@@ -5852,7 +6038,7 @@
     Zoom In  [⌘+]  #zoom-in
     Zoom Out  [⌘-]  #zoom-out
     —
-    Command Palette…  [⌘P]  (greyed)  #palette
+    Command Palette…  [⌘P]  #palette
   Window:
     Minimize  ⌘M  @performMiniaturize:
     Zoom
@@ -6053,9 +6239,11 @@
     App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
     App | Undo Edit of the current theme | Some("⌘Z") | Some(Undo) | None | None | choices: false | Action(App(Undo))
     App | Dismiss all notices | None | Some(Close) | None | None | choices: false | Action(App(DismissAll))
+    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
+    App | Torrent list columns… | None | None | None | None | choices: false | Action(App(Columns))
+    Torrents | Show Info | None | None | None | None | choices: false | Action(App(ShowTab(Info)))
     App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
     App | Zoom Out | Some("⌘-") | Some(ZoomOut) | None | None | choices: false | Action(App(ZoomOut))
-    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
     Settings | Settings… | Some("⌘,") | None | None | None | choices: false | Place(Settings)
     Settings | General | None | None | Some("Settings") | None | choices: false | Place(Tab(General))
     Settings | Network | None | None | Some("Settings") | None | choices: false | Place(Tab(Network))
@@ -6065,12 +6253,26 @@
     Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
     Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
-    Settings | Details | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("look"))
-    Settings | Colors | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("colors"))
-    Settings | Every color | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("every-color"))
  over Settings: icons false, customize false, edit false, save as true
- ⌘P in Settings by the menu: nothing
- ⌘P in Settings by the key: nothing
+ ⌘P in Settings by the menu: opens
+ ⌘P in Settings by the key: opens
+ settings palette:
+    Here | Edit App icon… | None | None | None | None | choices: false | Action(Sheet(EditIcon))
+    App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
+    App | Undo Edit of the current theme | Some("⌘Z") | Some(Undo) | None | None | choices: false | Action(App(Undo))
+    App | Dismiss all notices | None | Some(Close) | None | None | choices: false | Action(App(DismissAll))
+    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
+    App | Torrent list columns… | None | None | None | None | choices: false | Action(App(Columns))
+    App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
+    App | Zoom Out | Some("⌘-") | Some(ZoomOut) | None | None | choices: false | Action(App(ZoomOut))
+    Settings | General | None | None | Some("Settings") | None | choices: false | Place(Tab(General))
+    Settings | Network | None | None | Some("Settings") | None | choices: false | Place(Tab(Network))
+    Settings | Appearance | None | None | Some("Settings") | None | choices: false | Place(Tab(Appearance))
+    Here | App icon… | None | None | None | None | choices: false | Place(AppIcon)
+    Here | Themes | None | None | None | None | choices: true | Setting(Themes)
+    Here | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
+    Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
+    Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
 == Settings with a saved theme
  menu bar, main in front:
   Phantom:
@@ -6391,9 +6593,11 @@
     App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
     App | Undo Save Night | Some("⌘Z") | Some(Undo) | None | None | choices: false | Action(App(Undo))
     App | Dismiss all notices | None | Some(Close) | None | None | choices: false | Action(App(DismissAll))
+    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
+    App | Torrent list columns… | None | None | None | None | choices: false | Action(App(Columns))
+    Torrents | Show Info | None | None | None | None | choices: false | Action(App(ShowTab(Info)))
     App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
     App | Zoom Out | Some("⌘-") | Some(ZoomOut) | None | None | choices: false | Action(App(ZoomOut))
-    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
     Settings | Settings… | Some("⌘,") | None | None | None | choices: false | Place(Settings)
     Settings | General | None | None | Some("Settings") | None | choices: false | Place(Tab(General))
     Settings | Network | None | None | Some("Settings") | None | choices: false | Place(Tab(Network))
@@ -6403,13 +6607,19 @@
     Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
     Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
-    Settings | Details | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("look"))
-    Settings | Colors | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("colors"))
-    Settings | Every color | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("every-color"))
  over Settings: icons false, customize false, edit false, save as false
  ⌘P in Settings by the menu: opens
  ⌘P in Settings by the key: opens
  settings palette:
+    Here | Save as… | None | None | None | None | choices: false | Action(Sheet(SaveAs))
+    Here | Edit App icon… | None | None | None | None | choices: false | Action(Sheet(EditIcon))
+    App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
+    App | Undo Save Night | Some("⌘Z") | Some(Undo) | None | None | choices: false | Action(App(Undo))
+    App | Dismiss all notices | None | Some(Close) | None | None | choices: false | Action(App(DismissAll))
+    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
+    App | Torrent list columns… | None | None | None | None | choices: false | Action(App(Columns))
+    App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
+    App | Zoom Out | Some("⌘-") | Some(ZoomOut) | None | None | choices: false | Action(App(ZoomOut))
     Settings | General | None | None | Some("Settings") | None | choices: false | Place(Tab(General))
     Settings | Network | None | None | Some("Settings") | None | choices: false | Place(Tab(Network))
     Settings | Appearance | None | None | Some("Settings") | None | choices: false | Place(Tab(Appearance))
@@ -6418,9 +6628,7 @@
     Here | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
     Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
-    Here | Details | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("look"))
-    Here | Colors | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("colors"))
-    Here | Every color | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("every-color"))
+    Here | Edit Night… | None | None | None | None | choices: false | EditSaved(Name("Night"))
 == the Theme sheet, of the saved theme
  menu bar, main in front:
   Phantom:
@@ -6740,21 +6948,12 @@
     Torrents | Delete (files to the Trash) | Some("⌘⌫") | Some(Trash) | None | None | choices: false | Action(Torrents(Delete))
     App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
     App | Dismiss all notices | None | Some(Close) | None | None | choices: false | Action(App(DismissAll))
+    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
+    App | Torrent list columns… | None | None | None | None | choices: false | Action(App(Columns))
+    Torrents | Show Info | None | None | None | None | choices: false | Action(App(ShowTab(Info)))
     App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
     App | Zoom Out | Some("⌘-") | Some(ZoomOut) | None | None | choices: false | Action(App(ZoomOut))
-    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
     Settings | Settings… | Some("⌘,") | None | None | None | choices: false | Place(Settings)
-    Settings | General | None | None | Some("Settings") | None | choices: false | Place(Tab(General))
-    Settings | Network | None | None | Some("Settings") | None | choices: false | Place(Tab(Network))
-    Settings | Appearance | None | None | Some("Settings") | None | choices: false | Place(Tab(Appearance))
-    Settings | App icon… | None | None | Some("Appearance") | None | choices: false | Place(AppIcon)
-    Settings | Themes | None | None | Some("Appearance") | None | choices: true | Setting(Themes)
-    Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
-    Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
-    Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
-    Settings | Details | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("look"))
-    Settings | Colors | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("colors"))
-    Settings | Every color | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("every-color"))
  over Settings: icons false, customize false, edit true, save as false
  ⌘P in Settings by the menu: opens
  ⌘P in Settings by the key: opens
@@ -6763,9 +6962,12 @@
     Sheet | Cancel | None | None | None | None | choices: false | Action(Sheet(Cancel))
     Sheet | Restore Defaults ☀ | None | None | None | None | choices: false | Action(Sheet(Restore(Only(Light))))
     Sheet | Restore Defaults | None | None | None | None | choices: false | Action(Sheet(Restore(Both)))
-    Settings | Details | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("look"))
-    Settings | Colors | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("colors"))
-    Settings | Every color | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("every-color"))
+    App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
+    App | Dismiss all notices | None | Some(Close) | None | None | choices: false | Action(App(DismissAll))
+    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
+    App | Torrent list columns… | None | None | None | None | choices: false | Action(App(Columns))
+    App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
+    App | Zoom Out | Some("⌘-") | Some(ZoomOut) | None | None | choices: false | Action(App(ZoomOut))
 == Settings again, nothing over it
  menu bar, main in front:
   Phantom:
@@ -7086,9 +7288,11 @@
     App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
     App | Undo Save Night | Some("⌘Z") | Some(Undo) | None | None | choices: false | Action(App(Undo))
     App | Dismiss all notices | None | Some(Close) | None | None | choices: false | Action(App(DismissAll))
+    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
+    App | Torrent list columns… | None | None | None | None | choices: false | Action(App(Columns))
+    Torrents | Show Info | None | None | None | None | choices: false | Action(App(ShowTab(Info)))
     App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
     App | Zoom Out | Some("⌘-") | Some(ZoomOut) | None | None | choices: false | Action(App(ZoomOut))
-    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
     Settings | Settings… | Some("⌘,") | None | None | None | choices: false | Place(Settings)
     Settings | General | None | None | Some("Settings") | None | choices: false | Place(Tab(General))
     Settings | Network | None | None | Some("Settings") | None | choices: false | Place(Tab(Network))
@@ -7098,13 +7302,19 @@
     Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
     Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
-    Settings | Details | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("look"))
-    Settings | Colors | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("colors"))
-    Settings | Every color | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("every-color"))
  over Settings: icons false, customize false, edit false, save as false
  ⌘P in Settings by the menu: opens
  ⌘P in Settings by the key: opens
  settings palette:
+    Here | Save as… | None | None | None | None | choices: false | Action(Sheet(SaveAs))
+    Here | Edit App icon… | None | None | None | None | choices: false | Action(Sheet(EditIcon))
+    App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
+    App | Undo Save Night | Some("⌘Z") | Some(Undo) | None | None | choices: false | Action(App(Undo))
+    App | Dismiss all notices | None | Some(Close) | None | None | choices: false | Action(App(DismissAll))
+    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
+    App | Torrent list columns… | None | None | None | None | choices: false | Action(App(Columns))
+    App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
+    App | Zoom Out | Some("⌘-") | Some(ZoomOut) | None | None | choices: false | Action(App(ZoomOut))
     Settings | General | None | None | Some("Settings") | None | choices: false | Place(Tab(General))
     Settings | Network | None | None | Some("Settings") | None | choices: false | Place(Tab(Network))
     Settings | Appearance | None | None | Some("Settings") | None | choices: false | Place(Tab(Appearance))
@@ -7113,9 +7323,7 @@
     Here | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
     Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
-    Here | Details | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("look"))
-    Here | Colors | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("colors"))
-    Here | Every color | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("every-color"))
+    Here | Edit Night… | None | None | None | None | choices: false | EditSaved(Name("Night"))
 == Settings closed
  menu bar, main in front:
   Phantom:
@@ -7370,9 +7578,11 @@
     App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
     App | Undo Save Night | Some("⌘Z") | Some(Undo) | None | None | choices: false | Action(App(Undo))
     App | Dismiss all notices | None | Some(Close) | None | None | choices: false | Action(App(DismissAll))
+    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
+    App | Torrent list columns… | None | None | None | None | choices: false | Action(App(Columns))
+    Torrents | Show Info | None | None | None | None | choices: false | Action(App(ShowTab(Info)))
     App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
     App | Zoom Out | Some("⌘-") | Some(ZoomOut) | None | None | choices: false | Action(App(ZoomOut))
-    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
     Settings | Settings… | Some("⌘,") | None | None | None | choices: false | Place(Settings)
     Settings | General | None | None | Some("Settings") | None | choices: false | Place(Tab(General))
     Settings | Network | None | None | Some("Settings") | None | choices: false | Place(Tab(Network))
@@ -7382,9 +7592,6 @@
     Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
     Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
-    Settings | Details | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("look"))
-    Settings | Colors | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("colors"))
-    Settings | Every color | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("every-color"))
  Settings isn't shown
 == Cut being put back by an undo, selected, nothing open
  menu bar, main in front:
@@ -7629,9 +7836,11 @@
     App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
     App | Undo Save Night | Some("⌘Z") | Some(Undo) | None | None | choices: false | Action(App(Undo))
     App | Dismiss all notices | None | Some(Close) | None | None | choices: false | Action(App(DismissAll))
+    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
+    App | Torrent list columns… | None | None | None | None | choices: false | Action(App(Columns))
+    Torrents | Show Info | None | None | None | None | choices: false | Action(App(ShowTab(Info)))
     App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
     App | Zoom Out | Some("⌘-") | Some(ZoomOut) | None | None | choices: false | Action(App(ZoomOut))
-    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
     Settings | Settings… | Some("⌘,") | None | None | None | choices: false | Place(Settings)
     Settings | General | None | None | Some("Settings") | None | choices: false | Place(Tab(General))
     Settings | Network | None | None | Some("Settings") | None | choices: false | Place(Tab(Network))
@@ -7641,9 +7850,6 @@
     Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
     Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
-    Settings | Details | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("look"))
-    Settings | Colors | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("colors"))
-    Settings | Every color | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("every-color"))
  Settings isn't shown
 == Cut being put back by an undo, its row menu open
  menu bar, main in front:
@@ -7890,9 +8096,11 @@
     App | Add file… | Some("⇧⌘A") | Some(AddFile) | None | None | choices: false | Action(App(AddFile))
     App | Undo Save Night | Some("⌘Z") | Some(Undo) | None | None | choices: false | Action(App(Undo))
     App | Dismiss all notices | None | Some(Close) | None | None | choices: false | Action(App(DismissAll))
+    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
+    App | Torrent list columns… | None | None | None | None | choices: false | Action(App(Columns))
+    Torrents | Show Info | None | None | None | None | choices: false | Action(App(ShowTab(Info)))
     App | Zoom In | Some("⌘+") | Some(ZoomIn) | None | None | choices: false | Action(App(ZoomIn))
     App | Zoom Out | Some("⌘-") | Some(ZoomOut) | None | None | choices: false | Action(App(ZoomOut))
-    App | Sort by… | None | None | None | None | choices: true | Setting(SortBy)
     Settings | Settings… | Some("⌘,") | None | None | None | choices: false | Place(Settings)
     Settings | General | None | None | Some("Settings") | None | choices: false | Place(Tab(General))
     Settings | Network | None | None | Some("Settings") | None | choices: false | Place(Tab(Network))
@@ -7902,7 +8110,4 @@
     Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
     Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
-    Settings | Details | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("look"))
-    Settings | Colors | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("colors"))
-    Settings | Every color | None | None | Some("Appearance ▸ Edit…") | None | choices: false | Place(Section("every-color"))
  Settings isn't shown

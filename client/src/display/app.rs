@@ -439,6 +439,41 @@ pub fn torrents_listed(shown: usize, of: usize) -> String {
     format!("{shown} of {of} torrents")
 }
 
+/// The command that sorts the list by a column.
+pub fn sort_by() -> &'static str {
+    "Sort by…"
+}
+
+/// The command that opens the list header's menu of columns.
+pub const fn columns() -> &'static str {
+    "Torrent list columns…"
+}
+
+/// The command that brings a tab of the details pane into sight: "Show Info".
+pub fn show_tab(tab: &str) -> &'static str {
+    if tab == pane_tabs()[0] { "Show Files" } else { "Show Info" }
+}
+
+/// The command that opens a saved theme's sheet: "Edit Night…".
+pub fn edit_theme(name: &str) -> String {
+    format!("Edit {name}…")
+}
+
+/// The command that saves the current theme under a name.
+pub fn save_as() -> &'static str {
+    "Save as…"
+}
+
+/// The command that opens the App icon's settings.
+pub fn edit_app_icon() -> &'static str {
+    "Edit App icon…"
+}
+
+/// The command that adds an image as an App icon.
+pub fn add_image() -> &'static str {
+    "Add image…"
+}
+
 /// The action that undoes it.
 pub fn undo() -> &'static str {
     "Undo"

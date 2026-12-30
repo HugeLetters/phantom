@@ -155,17 +155,6 @@ pub fn apply(s: &mut Phantom, step: Step, _: &mut Tx) {
     }
 }
 
-/// The step a command is, if it's a zoom command.
-pub fn step_of(command: crate::commands::Command) -> Option<Step> {
-    use crate::commands::{Command, InApp};
-    match command {
-        Command::App(InApp::ZoomIn) => Some(Step::In),
-        Command::App(InApp::ZoomOut) => Some(Step::Out),
-        Command::App(InApp::ActualSize) => Some(Step::Actual),
-        _ => None,
-    }
-}
-
 /// The zoom a window last showed, so its view can tell its size in window points from the view's
 /// (`Cx::window_size` is in view points, the window's over the zoom).
 #[derive(Default)]

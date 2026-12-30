@@ -208,27 +208,19 @@ fn wide<S: 'static>(app: App<S>) -> App<S> {
 }
 
 /// Settings' keys: ⌘W closes it (a theme's sheet first), as Escape does (its page's own, see `views::settings`); ⌘, raises
-/// it; ⌘P opens the command palette (where the sheet over it leaves it); ⌘Z, once no field took it as
-/// its text's, is the main window's (#221, #255): the newest change, whichever; ⌘Q quits; nothing else
-/// of the main window's shortcuts.
+/// it; ⌘P opens the command palette; the app's other keys (⌘Z, once no field took it as its text's, the
+/// zoom's, Add file…'s) do what they do in the main window (#221, #255); ⌘Q quits; nothing of the
+/// list's shortcuts.
 fn settings_on_key(s: &mut SettingsWindow, ev: &KeyEvent, tx: &mut Tx) -> bool {
     match ev.key {
         Key::Command(',') => model::settings::open(s),
         Key::Command('w') => model::settings::close_front(s),
         Key::Command('q') => tx.quit(),
-        _ if shortcuts::command_of(ev) == Some(commands::InApp::Palette.into()) => {
-            if model::palette::opens(s) {
-                model::palette::open(s);
-            }
-        }
-        _ if shortcuts::command_of(ev) == Some(commands::InApp::Undo.into()) => s.main.post(|s, _| changes::press(s)),
-        _ if shortcuts::command_of(ev).and_then(model::zoom::step_of).is_some() => {
-            let step = shortcuts::command_of(ev).and_then(model::zoom::step_of).expect("a zoom key");
-            if s.zoom.borrow_mut().step(step) {
-                s.main.post(|_, _| {});
-            }
-        }
-        _ => return false,
+        _ => match shortcuts::command_of(ev) {
+            Some(commands::Command::App(commands::InApp::Palette)) => model::palette::open(s),
+            Some(commands::Command::App(c)) => model::settings::palette::run_in_app(s, c),
+            _ => return false,
+        },
     }
     true
 }

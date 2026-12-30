@@ -364,7 +364,9 @@ fn act(d: &mut Desk, m: &mut Model, step: Step) {
                         }
                         m.edit(Target::Active);
                     }
-                    Posted::Place(_) => {
+                    // A page leaves the sheet open over it.
+                    Posted::Place(Place::Settings | Place::Tab(_)) => {}
+                    Posted::Place(Place::AppIcon) => {
                         undone = false;
                         m.discard();
                     }

@@ -56,8 +56,10 @@ fn drawn_rows(rt: &Runtime<Phantom>, only_commands: bool) -> Vec<(String, Option
             let priority = matches!(row.label.as_deref(), Some("Priority: High" | "Priority: Normal" | "Priority: Low" | "Priority: Off"));
             // A setting or a choice has none: its place and value take the room.
             let setting = elements.iter().any(|c| c.path.starts_with(&below) && c.key.as_deref() == Some("place"));
-            // Nor has Sort by…, a row that opens the columns.
-            let opens = row.label.as_deref().is_some_and(|l| l.ends_with("has choices"));
+            // Nor has one that opens the columns, or shows a tab of the details.
+            let opens = row.label.as_deref().is_some_and(|l| {
+                l.ends_with("has choices") || matches!(l, "Show Files" | "Show Info") || l == client::display::app::columns()
+            });
             if !setting && !opens && rt.state.palette.sub.is_none() && !settings(row) {
                 assert_eq!(icon, !priority, "{:?} has its icon, a priority has none", row.label);
             }
@@ -100,9 +102,10 @@ fn the_palette_lists_what_the_row_menu_offers_and_the_apps_commands() {
     let app_commands = || {
         vec![
             ("Add file…".to_owned(), Some(shortcuts::shown("⇧⌘A"))),
+            ("Sort by…, has choices".to_owned(), None),
+            (client::display::app::columns().to_owned(), None),
             ("Zoom In".to_owned(), Some(shortcuts::shown("⌘+"))),
             ("Zoom Out".to_owned(), Some(shortcuts::shown("⌘-"))),
-            ("Sort by…, has choices".to_owned(), None),
         ]
     };
     for selection in ["one", "all"] {
@@ -256,14 +259,15 @@ fn the_palette_lists_the_selected_files_commands_as_the_file_menu_words_them() {
 
     cmd_p(&mut rt);
     let drawn = drawn_palette(&rt);
-    let torrent_commands = without.len() - 4;
-    let files: Vec<(String, Option<String>)> = drawn[torrent_commands..drawn.len() - 4].to_vec();
+    // The app's are the last five.
+    let torrent_commands = without.len() - 5;
+    let files: Vec<(String, Option<String>)> = drawn[torrent_commands..drawn.len() - 5].to_vec();
     // The palette has no heading over the priorities, so each item names what it sets.
     let in_palette: Vec<(String, Option<String>)> = file_menu
         .iter()
         .flat_map(|(l, k)| match l.as_str() {
-            // The menu's Priority ▸ is the palette's four.
-            "Priority" => ["High", "Normal", "Low", "Off"].map(|p| (format!("Priority: {p}"), None)).to_vec(),
+            // The menu's Priority ▸ is the palette's four, hidden until typed.
+            "Priority" => Vec::new(),
             // Copy ▸ is a command each in the palette (#87), the path with ⌘C.
             "Copy" => vec![
                 ("Copy file name".to_owned(), None),
@@ -292,7 +296,7 @@ fn the_palette_lists_the_selected_files_commands_as_the_file_menu_words_them() {
             press(&mut rt, Key::Backspace);
         }
     }
-    assert_eq!(drawn.get(drawn.len() - 4).map(|(l, _)| l.as_str()), Some("Add file…"));
+    assert_eq!(drawn.get(drawn.len() - 5).map(|(l, _)| l.as_str()), Some("Add file…"));
     type_text(&mut rt, "move to trash");
     assert!(labels(&rt).iter().any(|l| l == "Move to Trash"), "filtering finds a file command: {:?}", labels(&rt));
     press(&mut rt, Key::Enter);
@@ -303,6 +307,21 @@ fn the_palette_lists_the_selected_files_commands_as_the_file_menu_words_them() {
 
 /// The palette is never narrower than its minimum, and anchored on its left: when a long command
 /// widens it (Undo names what it takes back), or a filter narrows it again, only its right edge moves.
+/// With nothing to list the palette still opens, and its words are there to read, in a low window too.
+#[test]
+fn no_command_matches_is_read_whole() {
+    let mut rt = app(MemoryService::new().with_torrents(vec![torrent(0, "a")]));
+    for size in [(960.0, 600.0), (640.0, 320.0)] {
+        rt.set_viewport(size, 2.0);
+        cmd_p(&mut rt);
+        type_text(&mut rt, "qwerty");
+        let rect = |key: &str| rt.elements().iter().find(|e| !e.exiting && e.key.as_deref() == Some(key)).expect("shown").rect;
+        let ([_, list, _, tall], [_, line, _, high]) = (rect("scroll"), rect("empty"));
+        assert!(high > 0.0 && line >= list && line + high <= list + tall + 0.1, "{size:?}: {line}+{high} in {list}+{tall}");
+        press(&mut rt, Key::Escape);
+    }
+}
+
 #[test]
 fn the_palette_has_a_minimum_width_and_widens_to_the_right() {
     let mut rt = app(MemoryService::new().with_torrents(vec![torrent(0, "a"), torrent(1, "b")]));
@@ -772,8 +791,11 @@ fn return_runs_the_highlighted_command_not_a_heading() {
     tap(&mut rt, "files/viewport/rows/2");
     settle(&mut rt);
     cmd_p(&mut rt);
+    // Listed once typed; "o" lists the torrent's and the file's commands alike.
+    type_text(&mut rt, "o");
     let all = labels(&rt);
     let off = all.iter().position(|l| l == "Priority: Off").expect("the Off priority");
+    assert!(off > 0, "below a torrent's: {all:?}");
     for _ in 0..off {
         press(&mut rt, Key::Down);
     }
@@ -884,8 +906,8 @@ fn the_magnifier_tooltip_lists_the_keys_inside_the_window() {
     }
 }
 
-/// With nothing typed the palette lists every entry: Recent, then the selection's commands, then
-/// the app's, then every setting and place, scrolling; typing filters as before.
+/// With nothing typed the palette lists every entry that isn't hidden until typed: Recent, then the
+/// selection's commands, then the app's, then the places and Themes, scrolling; typing filters as before.
 #[test]
 fn nothing_typed_lists_every_entry_recent_and_the_selection_first() {
     let mut rt = app(with_an_album());
@@ -894,7 +916,8 @@ fn nothing_typed_lists_every_entry_recent_and_the_selection_first() {
     let listed = crate::model::palette::listed(&rt.state);
     assert_eq!(headings(&rt), ["Album", "Phantom", "Settings"]);
     assert_eq!(labels(&rt).len(), listed.len(), "every entry is a row");
-    assert!(labels(&rt).iter().any(|l| l.starts_with("Keep awake")), "a setting, found by scrolling");
+    assert!(labels(&rt).iter().any(|l| l == "Settings…"), "a place, found by scrolling");
+    assert!(!labels(&rt).iter().any(|l| l.starts_with("Keep awake")), "a switch is hidden until typed");
     let mut seen = Vec::new();
     for e in &listed {
         assert!(!seen.contains(&e.kind), "one row each: {}", e.label);
@@ -1145,7 +1168,6 @@ fn a_word_that_begins_a_name_ranks_over_a_whole_word_further_in() {
         crate::model::palette::listed(&rt.state).first().map(|e| e.label.clone()).unwrap_or_default()
     };
     assert_eq!(first("the"), "Themes");
-    assert_eq!(first("color"), "Colors");
     // Elsewhere the reveal command is "Show in Files".
     assert_eq!(first("files"), if cfg!(target_os = "macos") { "Remove (keep files)" } else { "Show in Files" });
     assert_eq!(first("h"), "Copy info hash");

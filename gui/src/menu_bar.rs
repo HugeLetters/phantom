@@ -208,7 +208,6 @@ fn context(s: &Phantom, around: Around) -> Context<'_> {
     };
     let mut ctx = Context::main(s, focus);
     ctx.looked = ctx.looked.assuming_there(ctx.selected.torrents.iter().map(|t| t.id));
-    ctx.palette = crate::model::palette::opens(s);
     ctx
 }
 
@@ -332,7 +331,7 @@ fn palette_context(s: &Phantom, around: Around) -> Context<'_> {
     match around.front {
         Some(Which::Settings) => {
             let focus = if around.panel { Focus::Panel } else { Focus::List };
-            Context { palette: s.settings_told.palette, ..Context::empty(Which::Settings, focus) }
+            Context::empty(Which::Settings, focus)
         }
         Some(Which::Main) | None => context(s, around),
     }
@@ -347,11 +346,7 @@ pub fn run(s: &mut Phantom, pick: &Pick, around: Around, tx: &mut Tx) {
     match pick {
         Pick::Settings => s.settings.post(|w, _| crate::model::settings::open(w)),
         // In front, Settings opens its own palette.
-        Pick::App(InApp::Palette) if around.front == Some(Which::Settings) => s.settings.post(|w, _| {
-            if crate::model::palette::opens(w) {
-                crate::model::palette::open(w);
-            }
-        }),
+        Pick::App(InApp::Palette) if around.front == Some(Which::Settings) => s.settings.post(|w, _| crate::model::palette::open(w)),
         Pick::App(command) => {
             if *command == InApp::AddFile && around.front != Some(Which::Main) {
                 s.window.raise();

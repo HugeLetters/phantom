@@ -6,9 +6,9 @@ use rune::{Key, KeyEvent, Mods, Runtime};
 
 use super::*;
 use crate::changes::Target;
-use crate::commands::{Command, InApp, OnSheet, Sheet};
+use crate::commands::{Command, InApp, Sheet};
 use crate::model::palette::{self, Group, Host, Kind, Place};
-use crate::model::settings::{Control, SERVICE, Side, Tab};
+use crate::model::settings::{Control, SERVICE, Tab};
 use crate::style::ThemeHalf;
 use crate::style::setting::Value;
 use crate::style::theme::Appearance;
@@ -54,7 +54,7 @@ fn type_in(d: &mut Desk, text: &str) {
 /// Torrents aren't Settings': their names find nothing there (#1669).
 #[test]
 fn a_torrents_name_finds_nothing_in_settings() {
-    let mut d = in_settings_with(MemoryService::new().with_torrents(crate::scenes::tagged_example()));
+    let mut d = in_settings_with(MemoryService::new().with_torrents(crate::scenes::hidden_example()));
     open(&mut d);
     type_in(&mut d, "debian");
     assert!(d.settings.state.palette.is_open() && palette::listed(&d.settings.state).is_empty());
@@ -171,42 +171,17 @@ fn cmd_p_opens_the_palette_in_settings_and_escape_closes_it() {
     assert!(d.shown().settings, "Settings stays");
 }
 
-/// With nothing typed: this tab's settings first, then everything else; the tabs are entries; no
-/// "Settings…" (it's here), nothing about the torrents.
+/// A tab's switches come under its name, first, once typed. With nothing typed the palette is the
+/// same on every tab (`palette_places`).
 #[test]
-fn the_entries_follow_the_tab_shown() {
-    // The on/off settings of a tab: the only service settings the palette lists, as actions.
-    let switches = |tab: Tab| -> Vec<String> {
-        SERVICE.iter().filter(|s| s.tab == tab && matches!(s.control, Control::Switch(_))).map(|s| s.label().to_owned()).collect()
-    };
+fn the_tabs_own_settings_come_under_its_name() {
     let mut d = in_settings();
-    open(&mut d);
-    assert_eq!(headings(&d), ["General", "Settings"]);
-    let general: Vec<String> = switches(Tab::General);
-    assert_eq!(under(&d, "General"), general);
-    let rest = under(&d, "Settings");
-    for tab in Tab::ALL {
-        assert!(rest.contains(&tab.label().to_owned()), "{tab:?} is an entry");
-    }
-    assert!(!rest.contains(&"Settings…".to_owned()), "Settings is where it is");
-    assert!(
-        !names(&d).iter().any(|n| n == "Add file…" || n.starts_with("Undo") || n == "Pause"),
-        "no main-window command: {:?}",
-        names(&d)
-    );
-    assert!(!rest.contains(&"Listening port".to_owned()), "no row for a typed value: {rest:?}");
-    press(&mut d, Key::Escape);
-    show_tab(&mut d, Tab::Network);
-    open(&mut d);
-    assert_eq!(headings(&d), ["Network", "Settings"]);
-    assert_eq!(under(&d, "Network"), switches(Tab::Network));
-    press(&mut d, Key::Escape);
-    show_tab(&mut d, Tab::Appearance);
-    open(&mut d);
-    assert_eq!(headings(&d), ["Appearance", "Settings"]);
-    let here = under(&d, "Appearance");
-    for name in ["App icon…", "Themes", "Edit…", "Details", "Colors", "Every color"] {
-        assert!(here.contains(&name.to_owned()), "{name} is Appearance's: {here:?}");
+    for (tab, switch) in [(Tab::General, "Keep awake"), (Tab::Network, "UPnP")] {
+        show_tab(&mut d, tab);
+        search(&mut d, &switch.to_lowercase());
+        assert_eq!(headings(&d), [tab.label()]);
+        assert_eq!(names(&d), [switch]);
+        press(&mut d, Key::Escape);
     }
 }
 
@@ -221,89 +196,54 @@ fn a_tab_entry_switches_the_tab_in_place() {
     assert_eq!(tab(&d), Some(Tab::Network));
     open(&mut d);
     assert_eq!(headings(&d)[0], "Recent");
-    assert_eq!(names(&d)[0], "Network", "Recent: the last place picked");
-    assert_eq!(headings(&d), ["Recent", "Network", "Settings"]);
+    assert_eq!(under(&d, "Recent"), ["Network"], "the last place picked");
 }
 
-/// With the Theme sheet open: its own commands first, then the Look's settings; nothing behind the
-/// sheet (the tabs, the service's settings, the themes).
+/// With the Theme sheet open, its buttons come under its name once typed.
 #[test]
-fn the_theme_sheets_commands_come_first_and_what_is_behind_it_is_left_out() {
+fn the_theme_sheets_buttons_come_under_its_name() {
     let mut d = in_settings();
     edit_active(&mut d);
-    open(&mut d);
-    assert_eq!(headings(&d), ["Current theme", "Settings"]);
-    let sheet = under(&d, "Current theme");
-    assert_eq!(sheet[..2], ["Done", "Cancel"]);
-    assert!(
-        sheet.contains(&"Split Style".to_owned()) && sheet.contains(&"Split Corners".to_owned()),
-        "a Split for each joined row: {sheet:?}"
-    );
-    assert!(!sheet.iter().any(|n| n.starts_with("Restore")), "nothing to restore on a fresh look: {sheet:?}");
-    assert!(sheet.contains(&"Join Tone".to_owned()), "Tone's halves differ by default: it's a split row");
-    let rest = under(&d, "Settings");
-    assert!(rest.contains(&"Colors".to_owned()), "the editor's sections: {rest:?}");
-    for behind in ["General", "Network", "Keep awake", "UPnP", "Themes", "App icon…", "Edit…"] {
-        assert!(!rest.contains(&behind.to_owned()), "{behind} is behind the sheet");
-    }
-    // Typing finds a sheet command first.
-    type_in(&mut d, "done");
+    search(&mut d, "done");
+    assert_eq!(headings(&d), ["Current theme"]);
     assert_eq!(names(&d), ["Done"]);
-}
-
-/// Split and Join name the row, and each is offered where it applies: Tone is split by default
-/// (Join), Corners joined (Split); one style in each half has no Split or Join.
-#[test]
-fn split_and_join_are_offered_where_they_apply() {
-    let mut d = in_settings();
-    edit_active(&mut d);
-    open(&mut d);
-    let sheet = under(&d, "Current theme");
-    assert!(sheet.contains(&"Join Tone".to_owned()), "{sheet:?}");
-    assert!(sheet.contains(&"Split Corners".to_owned()));
-    type_in(&mut d, "split corners");
-    press(&mut d, Key::Enter);
-    assert!(!is_open(&d));
-    let editor = d.settings.state.sheet.as_ref().and_then(|s| s.editor()).expect("the sheet");
-    assert!(editor.split.contains("corners"), "Corners is split now");
-    open(&mut d);
-    assert!(under(&d, "Current theme").contains(&"Join Corners".to_owned()));
-    type_in(&mut d, "join corners");
-    press(&mut d, Key::Enter);
-    let editor = d.settings.state.sheet.as_ref().and_then(|s| s.editor()).expect("the sheet");
-    assert!(!editor.split.contains("corners"), "and joined again");
-    // A style in each half: no row is joined or split.
-    d.main.state.looks.borrow_mut().set(Appearance::Dark, ThemeHalf::defaults(&crate::style::tests::SAMPLE));
-    d.settle();
-    open(&mut d);
-    let sheet = under(&d, "Current theme");
-    assert!(!sheet.iter().any(|n| n.starts_with("Split") || n.starts_with("Join")), "{sheet:?}");
 }
 
 /// Restore Defaults is one entry while both halves show one style, one for each half and both when
 /// they differ; only where there is something to restore.
 #[test]
 fn restore_defaults_is_offered_for_the_halves_that_differ_from_their_defaults() {
+    let restore = |d: &mut Desk| {
+        search(d, "restore");
+        // Undo matches too, once there's one to take back.
+        let found: Vec<String> = names(d).into_iter().filter(|n| n.starts_with("Restore")).collect();
+        // Once: a second would be the sheet's Cancel.
+        press(d, Key::Escape);
+        found
+    };
     let mut d = in_settings();
     set_look(&mut d, Appearance::Light, "corners", Value::Choice("round"));
     edit_active(&mut d);
-    open(&mut d);
-    let sheet = under(&d, "Current theme");
-    assert_eq!(sheet.iter().filter(|n| n.starts_with("Restore")).collect::<Vec<_>>(), ["Restore Defaults"], "one theme in both halves");
-    press(&mut d, Key::Escape);
+    assert_eq!(restore(&mut d), ["Restore Defaults"], "one theme in both halves");
     // A style in each half: Light's Corners is off its default, Dark's Pulse too.
     d.main.state.looks.borrow_mut().set(Appearance::Dark, ThemeHalf::defaults(&crate::style::tests::SAMPLE));
     set_look(&mut d, Appearance::Dark, "pulse", Value::Toggle(false));
-    open(&mut d);
-    let restore: Vec<String> = under(&d, "Current theme").into_iter().filter(|n| n.starts_with("Restore")).collect();
-    assert_eq!(restore, ["Restore Defaults ☀", "Restore Defaults ☾", "Restore Defaults"], "Light, Dark and both");
-    type_in(&mut d, "restore defaults ☾");
+    assert_eq!(restore(&mut d), ["Restore Defaults", "Restore Defaults ☀", "Restore Defaults ☾"], "Light, Dark and both");
+    search(&mut d, "restore defaults ☾");
     press(&mut d, Key::Enter);
     assert_eq!(look(&d, Appearance::Dark, "pulse"), Some(Value::Toggle(true)), "Dark restored");
     assert_eq!(look(&d, Appearance::Light, "corners"), Some(Value::Choice("round")), "Light kept");
-    open(&mut d);
-    let restore: Vec<String> = under(&d, "Current theme").into_iter().filter(|n| n.starts_with("Restore")).collect();
-    assert_eq!(restore, ["Restore Defaults ☀", "Restore Defaults"], "Dark has nothing left to restore");
+    assert_eq!(restore(&mut d), ["Restore Defaults", "Restore Defaults ☀"], "Dark has nothing left to restore");
+}
+
+/// The Theme sheet's buttons are what the palette finds by their names.
+fn assert_the_sheets_buttons(d: &mut Desk) {
+    press(d, Key::Escape);
+    for want in ["Done", "Cancel", "Restore Defaults"] {
+        search(d, &want.to_lowercase());
+        assert!(names(d).contains(&want.to_owned()), "{want} in {:?}", names(d));
+        press(d, Key::Escape);
+    }
 }
 
 /// The Look editor opening ends Save as… first, as Escape in it would: only the editor is open, and
@@ -326,10 +266,7 @@ fn opening_the_look_editor_from_the_palette_ends_save_as() {
     assert!(sheet.save_as.is_none(), "Save as… ended");
     assert!(sheet.editor().is_some(), "the editor is open");
     open(&mut d);
-    let names = names(&d);
-    for want in ["Done", "Cancel", "Restore Defaults"] {
-        assert!(names.contains(&want.to_owned()), "{want} in {names:?}");
-    }
+    assert_the_sheets_buttons(&mut d);
 }
 
 /// The same through the Edit… button.
@@ -346,10 +283,7 @@ fn opening_the_look_editor_by_its_button_ends_save_as() {
     assert!(sheet.save_as.is_none(), "Save as… ended");
     assert!(sheet.editor().is_some(), "the editor is open");
     open(&mut d);
-    let names = names(&d);
-    for want in ["Done", "Cancel", "Restore Defaults"] {
-        assert!(names.contains(&want.to_owned()), "{want} in {names:?}");
-    }
+    assert_the_sheets_buttons(&mut d);
 }
 
 /// Restore Defaults from the palette is the sheet's own: previewed, kept by Done as one step of
@@ -457,26 +391,21 @@ fn one_palette_is_open_at_a_time() {
     assert!(!d.main.state.palette.is_open(), "the main window's closed");
 }
 
-/// The main window's palette lists what it always did: its commands, the places and settings, the
-/// Settings… entry, no sheet command, and a pick acts through Settings.
+/// The main window's palette has the places and settings too, and no sheet's button; a pick acts
+/// through Settings.
 #[test]
-fn the_main_windows_palette_is_unchanged() {
+fn the_main_windows_palette_opens_a_place_in_settings() {
     let mut d = desk(with_an_album());
     d.settle();
     d.main.update(|s, _| palette::open(s));
     d.settle();
-    let all = labels_of(palette::listed(&d.main.state));
+    let all = labels_of(palette::entries(&d.main.state));
     for name in ["Settings…", "General", "Network", "Appearance", "App icon…", "Themes", "Edit…", "Keep awake"] {
         assert!(all.contains(&name.to_owned()), "{name}: {all:?}");
     }
-    assert!(!all.iter().any(|n| matches!(n.as_str(), "Done" | "Cancel") || n.starts_with("Split") || n.starts_with("Restore")));
+    assert!(!all.iter().any(|n| matches!(n.as_str(), "Done" | "Cancel") || n.starts_with("Restore")));
     let groups: Vec<Group> = palette::listed(&d.main.state).iter().map(|e| e.group).collect();
     assert!(!groups.contains(&Group::Here) && !groups.contains(&Group::Sheet));
-    d.main.update(palette::dismiss);
-    d.settle();
-    // A place opens Settings there.
-    d.main.update(|s, _| palette::open(s));
-    d.settle();
     for c in "network".chars() {
         d.main.key(plain(Key::Text(c.to_string())));
     }
@@ -488,10 +417,10 @@ fn the_main_windows_palette_is_unchanged() {
 
 // ---- The registry ----
 
-/// Every on/off service setting, and every section each style's editor shows, is in the main window's
-/// palette and in Settings' (on any tab, and in the Theme sheet for a section); a new one can't be missed.
+/// Every on/off service setting is in the main window's palette and in Settings' (on any tab); a new
+/// one can't be missed.
 #[test]
-fn every_setting_is_in_both_palettes() {
+fn every_switch_is_in_both_palettes() {
     let mut d = in_settings();
     let in_main = |d: &Desk| labels_of(palette::entries(&d.main.state));
     let in_settings = |d: &Desk| labels_of(palette::entries(&d.settings.state));
@@ -503,35 +432,15 @@ fn every_setting_is_in_both_palettes() {
             assert!(in_settings(&d).contains(&label), "{} in Settings on {tab:?}", setting.key);
         }
     }
-    for style in crate::style::styles() {
-        for half in Appearance::BOTH {
-            d.main.state.looks.borrow_mut().set(half, ThemeHalf::defaults(*style));
-        }
-        d.settle();
-        let mut style_settings: Vec<String> = style.settings().iter().filter_map(|s| s.section).map(|s| s.title.to_owned()).collect();
-        style_settings.dedup();
-        for with_sheet in [false, true] {
-            if with_sheet {
-                edit_active(&mut d);
-            }
-            for label in &style_settings {
-                let has = |names: Vec<String>| names.iter().any(|n| n == label || n.starts_with(&format!("{label} ")));
-                assert!(has(in_main(&d)), "{label} of {} in the main window (sheet: {with_sheet})", style.id());
-                assert!(has(in_settings(&d)), "{label} of {} in Settings (sheet: {with_sheet})", style.id());
-            }
-        }
-        d.settings.update(|s, _| crate::model::settings::close_over(s));
-        d.settle();
-    }
 }
 
 /// Every command is declared somewhere, and appears in each context it declares (with something to
 /// act on); in no other. The windows' contexts are the main window, Settings on each tab, and
-/// Settings with the Theme sheet open.
+/// Settings with each sheet open.
 #[test]
 fn every_command_appears_in_each_context_it_declares() {
     let main = (Which::Main, Sheet::Closed);
-    let settings = [(Which::Settings, Sheet::Closed), (Which::Settings, Sheet::Theme)];
+    let settings = [Sheet::Closed, Sheet::Theme, Sheet::AppIcon, Sheet::Customize].map(|sheet| (Which::Settings, sheet));
     for c in Command::all() {
         let contexts = std::iter::once(main).chain(settings).filter(|(window, sheet)| c.scope().holds(*window, *sheet)).count();
         assert!(contexts > 0, "{c:?} applies nowhere");
@@ -546,7 +455,7 @@ fn every_command_appears_in_each_context_it_declares() {
     let actions: Vec<Command> = listed.iter().filter_map(|e| if let Kind::Action(c) = e.kind { Some(c) } else { None }).collect();
     assert!(actions.len() > 5, "the selection's commands are listed: {actions:?}");
     assert!(actions.iter().all(|c| c.scope().holds(main.0, main.1)), "every command in the main window declares it");
-    // Settings: no main-window command, wherever.
+    // Settings: nothing of the list's, wherever.
     for sheet in [false, true] {
         if sheet {
             edit_active(&mut d);
@@ -556,37 +465,9 @@ fn every_command_appears_in_each_context_it_declares() {
             if let Kind::Action(c) = e.kind {
                 let ctx = d.settings.state.context();
                 assert!(c.scope().holds(ctx.window, ctx.sheet), "{c:?} in Settings (sheet: {sheet})");
-                assert!(matches!(c, Command::Sheet(_)));
+                assert!(matches!(c, Command::Sheet(_) | Command::App(_)), "{c:?}");
             }
         }
-    }
-    // Each sheet command is offered with the sheet open, given what it needs: Done and Cancel, a
-    // Split (and a Join) for the rows of one style, Restore Defaults for each half that differs.
-    set_look(&mut d, Appearance::Light, "corners", Value::Choice("round"));
-    set_look(&mut d, Appearance::Dark, "tone", Value::Choice("light"));
-    let sheet_commands = |d: &Desk| -> Vec<Command> {
-        palette::entries(&d.settings.state).into_iter().filter_map(|e| if let Kind::Action(c) = e.kind { Some(c) } else { None }).collect()
-    };
-    let has = |commands: &[Command], f: &dyn Fn(&OnSheet) -> bool| commands.iter().any(|c| matches!(c, Command::Sheet(s) if f(s)));
-    let one_style = sheet_commands(&d);
-    assert!(has(&one_style, &|s| *s == OnSheet::Done));
-    assert!(has(&one_style, &|s| *s == OnSheet::Cancel));
-    assert!(has(&one_style, &|s| matches!(s, OnSheet::Split(_))));
-    assert!(has(&one_style, &|s| matches!(s, OnSheet::Join(_))));
-    assert!(has(&one_style, &|s| *s == OnSheet::Restore(Side::Both)));
-    d.main.state.looks.borrow_mut().set(Appearance::Dark, ThemeHalf::defaults(&crate::style::tests::SAMPLE));
-    set_look(&mut d, Appearance::Dark, "pulse", Value::Toggle(false));
-    let two_styles = sheet_commands(&d);
-    for side in [Side::Only(Appearance::Light), Side::Only(Appearance::Dark), Side::Both] {
-        assert!(has(&two_styles, &move |s| *s == OnSheet::Restore(side)), "{side:?}");
-    }
-    // Every kind of sheet command was met.
-    for c in OnSheet::ALL {
-        let met = one_style.iter().chain(&two_styles).any(|m| match (m, c) {
-            (Command::Sheet(a), b) => std::mem::discriminant(a) == std::mem::discriminant(&b),
-            _ => false,
-        });
-        assert!(met, "{c:?} is never offered");
     }
 }
 

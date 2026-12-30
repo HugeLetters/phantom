@@ -14,7 +14,7 @@
 //! | [`OnTorrents`] | the selected torrents                      | the row menu, the palette, keys |
 //! | [`OnFiles`]    | the selected files of the pane's torrent   | the file menu, keys in the list |
 //! | [`InApp`]      | nothing selected: the app                  | the palette, the toolbar, keys  |
-//! | [`OnSheet`]    | the Theme sheet open over Settings          | the palette, in Settings        |
+//! | [`OnSheet`]    | the sheet open over Settings, or its tab   | the palette, in Settings        |
 //!
 //! Where a command is offered is graded ([`Command::offer`], an [`Offer`]) from the [`Context`] a
 //! surface is in:
@@ -51,6 +51,7 @@ use rune::Tx;
 use rune_kit::TableState;
 
 use crate::listed::listed_enum;
+use crate::model::layout::PaneTab;
 use crate::model::settings::{SettingsWindow, Side, Tab};
 use crate::model::zoom::{Step, Zoom};
 use crate::model::{Looked, Phantom, on_disk, selected_in_pane, selected_torrents};
@@ -118,49 +119,61 @@ impl Spec {
 }
 
 listed_enum! {
-    /// What's open over the Settings window, the topmost; the main window has none.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    /// What's open over the Settings window: at most one ([`crate::model::settings::Over`]). Save as… is no
+    /// sheet: it's a line on the Appearance tab, with nothing behind it.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
     pub enum Sheet {
+        #[default]
         Closed,
         /// A theme's editor sheet.
         Theme,
         /// The App icon's sheet.
         AppIcon,
-        /// The App icon's Customize, over its sheet.
+        /// The App icon's Customize, over its row.
         Customize,
-        /// Save as…, naming the current theme.
-        SaveAs,
     }
 }
 
 /// Where an entry (a command, a setting, a place) can appear at all: in these windows, with one of
-/// these open over it. Plain data, so a test can list every place an entry can be.
+/// these open over Settings; and whether the palette lists it at once there. Plain data, so a test can
+/// list every place an entry can be.
+///
+/// What the palette lists at once acts on what's selected or current, or on the app as a whole. What's
+/// one of a set (a tab, a page, a priority, a saved theme), an on or off setting or a button of the page
+/// or sheet in front is [`Scope::hidden_until_named`]. An entry that would replace a sheet over Settings has no
+/// sheet but [`Sheet::Closed`] in its scope, so neither window offers it while one's open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Scope {
     pub windows: &'static [Which],
     pub sheets: &'static [Sheet],
+    /// Hidden in the palette until a word typed is in its name or a keyword ([`Entry::hidden_until`](
+    /// crate::model::palette::Entry::hidden_until)).
+    pub hidden_until_named: bool,
 }
 
 impl Scope {
-    /// The main window: the selection's commands and the app's.
-    pub const MAIN: Scope = Scope { windows: &[Which::Main], sheets: &[Sheet::Closed] };
-    /// Both windows, with nothing over Settings: what's behind a sheet isn't offered, the sheet
-    /// being modal.
-    pub const CLOSED: Scope = Scope { windows: &Which::ALL, sheets: &[Sheet::Closed] };
-    /// Both windows, and over the Theme sheet, which edits it: a setting of the Look.
-    pub const STYLE_SETTINGS: Scope = Scope { windows: &Which::ALL, sheets: &[Sheet::Closed, Sheet::Theme] };
-    /// The Theme sheet's own.
-    pub const THEME_SHEET: Scope = Scope { windows: &[Which::Settings], sheets: &[Sheet::Theme] };
-    /// The Theme sheet's and Customize's: what both have, Restore Defaults.
-    pub const RESTORE_SHEET: Scope = Scope { windows: &[Which::Settings], sheets: &[Sheet::Theme, Sheet::Customize] };
-    /// Anywhere.
-    pub const EVERYWHERE: Scope = Scope { windows: &Which::ALL, sheets: &Sheet::ALL };
+    /// The main window, whatever is open over Settings: the selection's commands, and Settings….
+    pub const MAIN: Scope = Scope { windows: &[Which::Main], sheets: &Sheet::ALL, hidden_until_named: false };
+    /// Both windows, with nothing over Settings: what picking it would replace a sheet.
+    pub const CLOSED: Scope = Scope { windows: &Which::ALL, sheets: &[Sheet::Closed], hidden_until_named: false };
+    /// Anywhere: the app's commands that leave a sheet as it is.
+    pub const EVERYWHERE: Scope = Scope { windows: &Which::ALL, sheets: &Sheet::ALL, hidden_until_named: false };
+
+    /// Settings, with one of `sheets` open over it (or, with `Closed`, none): a button of that sheet or
+    /// of the page.
+    pub const fn over(sheets: &'static [Sheet]) -> Scope {
+        Scope { windows: &[Which::Settings], sheets, hidden_until_named: true }
+    }
+
+    /// The same, hidden until a word of it is typed.
+    pub const fn hidden_until_named(self) -> Scope {
+        Scope { hidden_until_named: true, ..self }
+    }
 
     pub fn holds(&self, window: Which, sheet: Sheet) -> bool {
         self.windows.contains(&window) && self.sheets.contains(&sheet)
     }
 }
-
 /// How a surface offers a command in a context ([`Command::offer`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Offer {
@@ -243,16 +256,20 @@ pub struct Context<'a> {
     /// There's a change ⌘Z would take back (`changes::can_undo`): with a sheet over Settings open,
     /// only one of its own steps.
     pub undo: bool,
-    /// The window's palette has an entry to offer.
-    pub palette: bool,
     /// The status bar has a notice.
     pub notices: bool,
     /// The zoom of every window.
     pub zoom: Zoom,
-    /// The Theme sheet's theme and rows, while it's open.
+    /// The Theme sheet's theme, while it's open.
     pub look: Option<ThemeSheet>,
     /// What Customize's Restore Defaults has to restore, while its sheet is open.
     pub customize: Option<CustomizeSheet>,
+    /// The details pane's tab in sight; none while the pane is closed.
+    pub tab_in_sight: Option<PaneTab>,
+    /// The current theme's Save as… is on: its line isn't open already.
+    pub can_save_as: bool,
+    /// The App icon has an Edit…: it has settings of its own.
+    pub can_edit_icon: bool,
     /// The selected torrents an undo is putting back, as their actions say ([`put_back`]).
     pub put_back: BTreeSet<TorrentId>,
     /// What `when` is asked as if: set only in the copies [`Command::offer`] asks why of.
@@ -269,12 +286,10 @@ fn coming_back(answer: &Answer) -> bool {
     matches!(answer, Answer::Refused { why: TorrentRefusal::BeingPutBack })
 }
 
-/// What the Theme sheet over Settings shows: its theme, and with one style in both halves each row
-/// by its key and name, joined or not (the Style row first).
+/// What the Theme sheet over Settings shows.
 #[derive(Clone)]
 pub struct ThemeSheet {
     pub theme: Theme,
-    pub rows: Option<Vec<(&'static str, &'static str, bool)>>,
 }
 
 /// What Restore Defaults reads of the App icon's Customize sheet: in each half, Light's first,
@@ -299,11 +314,13 @@ impl<'a> Context<'a> {
             looked: Looked::default(),
             mounted: None,
             undo: false,
-            palette: false,
             notices: false,
             zoom: Zoom::ACTUAL,
             look: None,
             customize: None,
+            tab_in_sight: None,
+            can_save_as: false,
+            can_edit_icon: false,
             put_back: BTreeSet::new(),
             assume: Assume::Nothing,
         }
@@ -322,6 +339,8 @@ impl<'a> Context<'a> {
             undo: crate::changes::can_undo(s),
             notices: !s.bar.entries().is_empty(),
             zoom: s.zoom.borrow().get(),
+            sheet: s.settings_told.sheet,
+            tab_in_sight: s.screen.pane_tabbed.get().then(|| s.prefs.tab()),
             ..Context::empty(Which::Main, focus)
         }
     }
@@ -441,12 +460,6 @@ impl<'a> Context<'a> {
             (None, Some(c)) => c.apart,
             (None, None) => false,
         }
-    }
-
-    /// Whether the Theme sheet's row `key` is joined; none while it shows no such row.
-    pub fn joined(&self, key: &str) -> Option<bool> {
-        let rows = self.look.as_ref()?.rows.as_ref()?;
-        rows.iter().find(|(k, ..)| *k == key).map(|(.., joined)| *joined)
     }
 }
 
@@ -964,7 +977,7 @@ impl OnFiles {
                 icon: None,
                 keys: Keys::NONE,
                 keywords: &["first", "sooner", "before"],
-                scope,
+                scope: scope.hidden_until_named(),
                 when: Some(|ctx, c| ctx.pane(c)),
                 run: |s, _, _| set_selected_files(s, Priority::High),
             },
@@ -975,7 +988,7 @@ impl OnFiles {
                 icon: None,
                 keys: Keys::NONE,
                 keywords: &["download", "include", "default"],
-                scope,
+                scope: scope.hidden_until_named(),
                 when: Some(|ctx, c| ctx.pane(c)),
                 run: |s, _, _| set_selected_files(s, Priority::Normal),
             },
@@ -986,7 +999,7 @@ impl OnFiles {
                 icon: None,
                 keys: Keys::NONE,
                 keywords: &["last", "later", "after"],
-                scope,
+                scope: scope.hidden_until_named(),
                 when: Some(|ctx, c| ctx.pane(c)),
                 run: |s, _, _| set_selected_files(s, Priority::Low),
             },
@@ -997,7 +1010,7 @@ impl OnFiles {
                 icon: None,
                 keys: Keys::NONE,
                 keywords: &["skip", "exclude", "ignore", "disable"],
-                scope,
+                scope: scope.hidden_until_named(),
                 when: Some(|ctx, c| ctx.pane(c)),
                 run: |s, _, _| set_selected_files(s, Priority::Off),
             },
@@ -1119,6 +1132,13 @@ listed_enum! {
         Undo,
         /// The notices' popover's Dismiss all, for the palette while there's a notice (#1513).
         DismissAll,
+        /// The list's columns in the order the palette's second step lists them, to sort by one.
+        SortBy,
+        /// The list header's menu of columns, opened by the keyboard.
+        Columns,
+        /// A tab of the details pane that isn't in sight, for the one torrent selected: it opens the
+        /// pane too.
+        ShowTab(PaneTab) => [PaneTab::Files, PaneTab::Info],
         /// Opens the command palette.
         Palette,
         /// The next zoom step up, for every window (#1018).
@@ -1140,7 +1160,7 @@ impl InApp {
                 icon: Some(Icon::AddFile),
                 keys: ADD_FILE_KEYS,
                 keywords: &["open", "torrent", "import", "new", "download"],
-                scope: Scope::MAIN,
+                scope: Scope::EVERYWHERE,
                 // Also with Settings in front, or no window: the main one comes back for it.
                 when: Some(|ctx, _| !matches!(ctx.focus, Focus::Modal | Focus::Panel)),
                 run: |s, _, tx| crate::model::add_torrent_file(s, tx),
@@ -1152,7 +1172,7 @@ impl InApp {
                 icon: Some(Icon::Undo),
                 keys: UNDO_KEYS,
                 keywords: &["revert", "back", "rollback", "restore"],
-                scope: Scope::MAIN,
+                scope: Scope::EVERYWHERE,
                 when: Some(|ctx, _| ctx.undo),
                 run: |s, _, _| crate::changes::press(s),
             },
@@ -1163,11 +1183,57 @@ impl InApp {
                 icon: Some(Icon::Close),
                 keys: Keys::NONE,
                 keywords: &["clear", "close", "notifications", "errors", "messages"],
-                scope: Scope::MAIN,
+                scope: Scope::EVERYWHERE,
                 when: Some(|ctx, _| ctx.live() && ctx.notices),
                 run: |s, _, _| s.bar.dismiss_all(),
             },
-            // It opens wherever its window's palette has something to offer: never listed itself.
+            InApp::SortBy => Decl {
+                id: "sort-by",
+                hide_when_off: false,
+                name: client::display::app::sort_by(),
+                icon: None,
+                keys: Keys::NONE,
+                keywords: &["order", "column", "arrange"],
+                scope: Scope::EVERYWHERE,
+                when: None,
+                run: |s, _, tx| crate::model::palette::sort_by(s, tx),
+            },
+            InApp::Columns => Decl {
+                id: "columns",
+                hide_when_off: false,
+                name: client::display::app::columns(),
+                icon: None,
+                keys: Keys::NONE,
+                keywords: &["show", "hide", "table", "header"],
+                scope: Scope::EVERYWHERE,
+                when: Some(|ctx, _| ctx.live()),
+                run: |s, _, tx| crate::views::columns_menu::open_by_header(s, tx),
+            },
+            InApp::ShowTab(tab) => Decl {
+                id: match tab {
+                    PaneTab::Files => "show-files",
+                    PaneTab::Info => "show-info",
+                },
+                hide_when_off: false,
+                name: client::display::app::show_tab(tab.title()),
+                icon: None,
+                keys: Keys::NONE,
+                keywords: match tab {
+                    PaneTab::Files => &["details", "contents"],
+                    PaneTab::Info => &["details", "about", "properties"],
+                },
+                scope: Scope::MAIN.hidden_until_named(),
+                when: Some(|ctx, c| {
+                    ctx.live() && ctx.selected.torrents.len() == 1 && matches!(c, InApp::ShowTab(tab) if ctx.tab_in_sight != Some(tab))
+                }),
+                run: |s, c, _| {
+                    if let InApp::ShowTab(tab) = c {
+                        s.prefs.set_tab(tab);
+                        s.screen.pane_opened.set(true);
+                    }
+                },
+            },
+            // It opens with nothing to list too: never listed itself.
             InApp::Palette => Decl {
                 id: "palette",
                 hide_when_off: false,
@@ -1176,7 +1242,7 @@ impl InApp {
                 keys: PALETTE_KEYS,
                 keywords: &[],
                 scope: Scope::EVERYWHERE,
-                when: Some(|ctx, _| ctx.live() && ctx.palette),
+                when: Some(|ctx, _| ctx.live()),
                 run: |s, _, _| crate::model::palette::open(s),
             },
             // The zoom is the app's: both windows show it, so a key works in either, and the
@@ -1188,7 +1254,7 @@ impl InApp {
                 icon: Some(Icon::ZoomIn),
                 keys: ZOOM_IN_KEYS,
                 keywords: &["bigger", "larger", "magnify", "scale", "text"],
-                scope: Scope::MAIN,
+                scope: Scope::EVERYWHERE,
                 when: Some(|ctx, _| ctx.zoom_open() && ctx.zoom.zoomed_in().is_some()),
                 run: |s, _, tx| crate::model::zoom::apply(s, Step::In, tx),
             },
@@ -1199,7 +1265,7 @@ impl InApp {
                 icon: Some(Icon::ZoomOut),
                 keys: ZOOM_OUT_KEYS,
                 keywords: &["smaller", "shrink", "scale", "text"],
-                scope: Scope::MAIN,
+                scope: Scope::EVERYWHERE,
                 when: Some(|ctx, _| ctx.zoom_open() && ctx.zoom.zoomed_out().is_some()),
                 run: |s, _, tx| crate::model::zoom::apply(s, Step::Out, tx),
             },
@@ -1210,7 +1276,7 @@ impl InApp {
                 icon: Some(Icon::ActualSize),
                 keys: ACTUAL_SIZE_KEYS,
                 keywords: &["reset", "zoom", "default", "100", "scale", "text"],
-                scope: Scope::MAIN,
+                scope: Scope::EVERYWHERE,
                 when: Some(|ctx, _| ctx.zoom_open() && ctx.zoom != Zoom::ACTUAL),
                 run: |s, _, tx| crate::model::zoom::apply(s, Step::Actual, tx),
             },
@@ -1232,32 +1298,35 @@ impl InApp {
 }
 
 listed_enum! {
-    /// What the Theme sheet over Settings offers (#434): leaving it, resetting it, and each row's Split
-    /// or Join. Each acts in the Settings window, on what the sheet edits.
-    ///
-    /// `ALL` has one of each, for what is the same in every use (the name, the icon, the keys): the
-    /// Split and Join of a row are made for each row the sheet shows, the key here being none.
+    /// What Settings' own buttons do, in the palette (#434): the open sheet's (leaving it, resetting it,
+    /// adding an image), and with none open the Appearance tab's (#1685). Each acts in the Settings
+    /// window, as its button does, and is listed once a word of it is typed.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum OnSheet {
-        /// Done: keeps what was edited.
+        /// Done: keeps what was done in it.
         Done,
-        /// Cancel: puts the themes back as they were when the sheet opened.
+        /// Cancel: puts everything back as it was when the sheet opened.
         Cancel,
-        /// Restore Defaults in this half (or both), on the Theme sheet and on Customize.
+        /// Restore Defaults in this half (or both), on a theme's sheet and on Customize.
         Restore(Side) => [Side::Only(Appearance::Light), Side::Only(Appearance::Dark), Side::Both],
-        /// A row's Split, by the row's key ([`STYLE`](crate::model::settings::STYLE) for the Style row).
-        Split(&'static str) => [""],
-        /// A row's Join.
-        Join(&'static str) => [""],
+        /// The App icon's sheet's Add image….
+        AddImage,
+        /// The current theme's Save as….
+        SaveAs,
+        /// The App icon's Edit…, which opens Customize.
+        EditIcon,
     }
 }
 
 impl OnSheet {
     /// Restore Defaults is offered only where there's something to restore, in one half while a
-    /// style is in each; Split and Join for each row the sheet shows, with one style in both halves.
+    /// style (or icon) is in each.
     pub fn decl(self) -> Decl<OnSheet, Run<OnSheet, SettingsWindow>> {
-        use crate::model::settings::{self as st, themes};
-        let (scope, keys, icon) = (Scope::THEME_SHEET, Keys::NONE, None);
+        use crate::model::settings as st;
+        let (keys, icon) = (Keys::NONE, None);
+        // A theme's sheet and the App icon's Customize: what's done in them is kept only by Done.
+        let scope = Scope::over(&[Sheet::Theme, Sheet::Customize]);
+        let page = Scope::over(&[Sheet::Closed]);
         match self {
             OnSheet::Done => Decl {
                 id: "done",
@@ -1266,9 +1335,9 @@ impl OnSheet {
                 icon,
                 keys,
                 keywords: &["save", "apply", "ok", "close", "finish"],
-                scope,
-                when: Some(|ctx, _| ctx.look.is_some()),
-                run: |w, _, _| themes::close(w),
+                scope: Scope::over(&[Sheet::Theme, Sheet::AppIcon, Sheet::Customize]),
+                when: None,
+                run: |w, _, _| st::done_over(w),
             },
             OnSheet::Cancel => Decl {
                 id: "cancel",
@@ -1278,8 +1347,8 @@ impl OnSheet {
                 keys,
                 keywords: &["discard", "dismiss", "revert"],
                 scope,
-                when: Some(|ctx, _| ctx.look.is_some()),
-                run: |w, _, _| themes::cancel(w),
+                when: None,
+                run: |w, _, _| st::close_over(w),
             },
             OnSheet::Restore(Side::Both) => Decl {
                 id: "restore-both",
@@ -1288,7 +1357,7 @@ impl OnSheet {
                 icon,
                 keys,
                 keywords: &["reset", "factory", "original"],
-                scope: Scope::RESTORE_SHEET,
+                scope,
                 when: Some(|ctx, _| ctx.restorable(Side::Both)),
                 run: |w, _, _| st::customize::restore_sheet_defaults(w, Side::Both),
             },
@@ -1299,7 +1368,7 @@ impl OnSheet {
                 icon,
                 keys,
                 keywords: &["reset", "factory", "original", "light", "sun"],
-                scope: Scope::RESTORE_SHEET,
+                scope,
                 when: Some(|ctx, _| ctx.two_styles() && ctx.restorable(Side::Only(Appearance::Light))),
                 run: |w, _, _| st::customize::restore_sheet_defaults(w, Side::Only(Appearance::Light)),
             },
@@ -1310,55 +1379,48 @@ impl OnSheet {
                 icon,
                 keys,
                 keywords: &["reset", "factory", "original", "dark", "moon"],
-                scope: Scope::RESTORE_SHEET,
+                scope,
                 when: Some(|ctx, _| ctx.two_styles() && ctx.restorable(Side::Only(Appearance::Dark))),
                 run: |w, _, _| st::customize::restore_sheet_defaults(w, Side::Only(Appearance::Dark)),
             },
-            OnSheet::Split(_) => Decl {
-                id: "split",
+            OnSheet::AddImage => Decl {
+                id: "add-image",
                 hide_when_off: false,
-                name: client::display::app::split(),
+                name: client::display::app::add_image(),
                 icon,
                 keys,
-                keywords: &["separate", "unlink", "divide", "detach"],
-                scope,
-                when: Some(|ctx, c| matches!(c, OnSheet::Split(key) if ctx.joined(key) == Some(true))),
-                run: |w, c, _| {
-                    if let OnSheet::Split(key) = c {
-                        st::split_row(w, key)
-                    }
-                },
+                keywords: &["icon", "picture", "custom"],
+                scope: Scope::over(&[Sheet::AppIcon]),
+                when: None,
+                run: |w, _, tx| st::choose_image(w, tx),
             },
-            OnSheet::Join(_) => Decl {
-                id: "join",
+            OnSheet::SaveAs => Decl {
+                id: "save-as",
                 hide_when_off: false,
-                name: client::display::app::join(),
+                name: client::display::app::save_as(),
                 icon,
                 keys,
-                keywords: &["merge", "combine", "unify", "link"],
-                scope,
-                when: Some(|ctx, c| matches!(c, OnSheet::Join(key) if ctx.joined(key) == Some(false))),
-                run: |w, c, _| {
-                    if let OnSheet::Join(key) = c {
-                        st::join_row(w, key)
-                    }
-                },
+                keywords: &["theme", "keep", "preset", "new"],
+                scope: page,
+                when: Some(|ctx, _| ctx.tab == Tab::Appearance && ctx.can_save_as),
+                run: |w, _, _| st::themes::save_as(w),
+            },
+            OnSheet::EditIcon => Decl {
+                id: "edit-icon",
+                hide_when_off: false,
+                name: client::display::app::edit_app_icon(),
+                icon,
+                keys,
+                keywords: &["customize", "tile", "dock", "logo"],
+                scope: page,
+                when: Some(|ctx, _| ctx.tab == Tab::Appearance && ctx.can_edit_icon),
+                run: |w, _, _| st::customize::open(w),
             },
         }
     }
 
     pub fn spec(self) -> Spec {
         self.decl().spec()
-    }
-
-    /// As the palette words it: a row's Split and Join name the row ("Split Corners"); Restore
-    /// Defaults marks a half (the sheet's pull-down says Light, Dark and Both; the palette's marks
-    /// are those a setting's halves have).
-    pub fn wording(self, row: &str) -> String {
-        match self {
-            OnSheet::Split(_) | OnSheet::Join(_) => format!("{} {row}", self.spec().name),
-            other => other.spec().name.to_owned(),
-        }
     }
 }
 
@@ -1688,7 +1750,8 @@ mod tests {
                 c,
                 Command::Torrents(OnTorrents::MoveTo | OnTorrents::Rename)
                     | Command::Files(OnFiles::Rename | OnFiles::MoveToFolder)
-                    | Command::App(InApp::AddFile | InApp::Palette)
+                    | Command::App(InApp::AddFile | InApp::Palette | InApp::SortBy | InApp::Columns)
+                    | Command::Sheet(OnSheet::SaveAs | OnSheet::EditIcon | OnSheet::AddImage)
             );
             assert_eq!(c.spec().name.ends_with('…'), asks, "{c:?}");
         }

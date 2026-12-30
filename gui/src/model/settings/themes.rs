@@ -152,6 +152,13 @@ pub fn edit(s: &mut SettingsWindow, i: usize) {
     open_sheet(s, Target::Saved(name));
 }
 
+/// [`edit`] for the saved theme named `name`, if it's still there.
+pub fn edit_named(s: &mut SettingsWindow, name: &Name) {
+    if let Some(i) = s.saved.list().iter().position(|p| p.name == *name) {
+        edit(s, i);
+    }
+}
+
 /// Edit… on the current theme: its sheet over Settings; its edits are the real settings.
 pub fn edit_active(s: &mut SettingsWindow) {
     follow_focus(s);

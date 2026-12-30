@@ -2294,6 +2294,14 @@ fn check_palette(s: &Phantom, listed: &[String], query: &str) {
     }
     offered.push("Add file…".into());
     offered.push("Sort by…, has choices".into());
+    offered.push(client::display::app::columns().into());
+    // Each tab of the details that isn't in sight, for one torrent selected alone.
+    if crate::commands::Context::main(s, crate::commands::Focus::List).selected.torrents.len() == 1 {
+        let in_sight = s.screen.pane_tabbed.get().then(|| s.prefs.tab());
+        use crate::model::layout::PaneTab;
+        let out_of_sight = [PaneTab::Files, PaneTab::Info].into_iter().filter(|tab| Some(*tab) != in_sight);
+        offered.extend(out_of_sight.map(|tab| client::display::app::show_tab(tab.title()).to_owned()));
+    }
     let zoom = s.zoom.borrow().get();
     offered.extend(zoom.zoomed_in().map(|_| "Zoom In".to_owned()));
     offered.extend(zoom.zoomed_out().map(|_| "Zoom Out".to_owned()));
@@ -2306,27 +2314,42 @@ fn check_palette(s: &Phantom, listed: &[String], query: &str) {
     }
     // What `matching` says, from each label's command: its keywords, and the section of its list.
     use crate::commands::Command;
-    use crate::model::palette::{InTag, in_tag};
+    use crate::model::palette::{UntilMet, until_met};
     let command_of = |label: &str| {
         let exact = |c: &Command| label == c.spec().name || label == format!("Priority: {}", c.spec().name);
         let worded = |c: &Command| label.starts_with(&format!("{} ", c.spec().name.trim_end_matches('…')));
         Command::all().find(exact).or_else(|| Command::all().find(worded))
     };
-    let matched = |l: &String, tag: Option<&InTag>| {
+    let matched = |l: &String, until: Option<&UntilMet>| {
         let command = command_of(l);
         let section = match command {
             Some(Command::Torrents(_)) => "torrent torrents",
             Some(Command::Files(_)) => "file files",
             _ => "phantom app",
         };
-        crate::model::palette::matched(query, l, command.map_or(&[], |c| c.spec().keywords), section, tag)
+        crate::model::palette::matched(query, l, command.map_or(&[], |c| c.spec().keywords), section, until)
     };
-    let found: Vec<(&String, bool)> = offered.iter().filter_map(|l| matched(l, None).map(|(_, typo)| (l, typo))).collect();
+    // The priorities and the details' tabs are hidden until one of their words is typed.
+    let hidden_until_typed = |l: &str| l.starts_with("Priority: ") || l == "Show Files" || l == "Show Info";
+    let found: Vec<(&String, bool)> = offered
+        .iter()
+        .filter_map(|l| {
+            let met = match hidden_until_typed(l) {
+                true => {
+                    let keywords = command_of(l).map_or(&[][..], |c| c.spec().keywords);
+                    let words: Vec<&str> = std::iter::once(l.as_str()).chain(keywords.iter().copied()).collect();
+                    Some(until_met(query, &words).and_then(UntilMet::at_word_starts)?)
+                }
+                false => None,
+            };
+            matched(l, met.as_ref()).map(|(_, typo)| (l, typo))
+        })
+        .collect();
     // Each other torrent's commands, by its name (#1669).
     let mut others: Vec<(u64, String, bool)> = Vec::new();
     for t in s.torrents.iter().filter(|t| one.is_none_or(|one| one.id != t.id)) {
-        let Some(tag) = in_tag(query, t.display_name()) else { continue };
-        others.extend(of(t, true, true).into_iter().filter_map(|l| matched(&l, Some(&tag)).map(|(_, typo)| (t.id, l, typo))));
+        let Some(met) = until_met(query, &[t.display_name()]) else { continue };
+        others.extend(of(t, true, true).into_iter().filter_map(|l| matched(&l, Some(&met)).map(|(_, typo)| (t.id, l, typo))));
     }
     // A typo is forgiven only where nothing matches as typed.
     let any_exact = found.iter().any(|(_, typo)| !typo) || others.iter().any(|(.., typo)| !typo);

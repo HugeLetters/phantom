@@ -130,14 +130,11 @@ fn typing_finds_settings_by_name_and_keyword_and_puts_the_best_group_first() {
     search(&mut d, "theme");
     assert!(names(&d).iter().all(|n| n != "Corners"), "no row for a Look setting: {:?}", names(&d));
     press(&mut d, Key::Escape);
-    // Every on/off setting has an entry, from the table; the theme's editor has one for each section.
+    // Every on/off setting has an entry, from the table.
     open(&mut d);
     let all: Vec<String> = crate::model::palette::settings_entries(&d.main.state).into_iter().map(|e| e.label).collect();
     for setting in crate::model::settings::SERVICE.iter().filter(|s| matches!(s.control, crate::model::settings::Control::Switch(_))) {
         assert!(all.contains(&setting.label().to_owned()), "{}", setting.key);
-    }
-    for section in ["Details", "Colors", "Every color"] {
-        assert!(all.contains(&section.to_owned()), "{section}: {all:?}");
     }
     assert!(!all.iter().any(|l| l == "Corners" || l == "Listening port"), "{all:?}");
     assert!(Tab::ALL.iter().all(|t| all.contains(&t.label().to_owned())));
@@ -148,8 +145,8 @@ fn typing_finds_settings_by_name_and_keyword_and_puts_the_best_group_first() {
 #[test]
 fn rows_read_their_name_value_and_place_and_the_field_is_labelled() {
     let mut d = desk_with_palette();
-    search(&mut d, "colors");
-    assert_eq!(read(&d, "Colors"), "Colors, Appearance, Edit…");
+    search(&mut d, "app icon");
+    assert_eq!(read(&d, "App icon…"), "App icon…, Appearance");
     let elements = d.main.elements();
     let field = elements.iter().find(|e| e.path.contains("palette-field") && e.label.is_some()).and_then(|e| e.label.clone());
     assert_eq!(field.as_deref(), Some("Commands and settings"));
@@ -490,25 +487,6 @@ fn app_icon_opens_its_sheet_in_settings() {
     let sheet = d.settings.state.sheet.as_ref().expect("Settings is open");
     assert_eq!(sheet.tab, Tab::Appearance);
     assert!(sheet.icons().is_some(), "the sheet of every icon is open");
-}
-
-/// One sheet is over Settings at a time: Edit… from the main window's palette, with the App icon's
-/// sheet open, ends that visit as Done does and opens the Look's in its place. Four `Option`s let
-/// both be open at once, the App icon's drawn over the editor, its undo session lost.
-#[test]
-fn a_sheet_over_settings_opens_in_the_place_of_the_one_open() {
-    let mut d = desk_with_palette();
-    search(&mut d, "app icon");
-    press(&mut d, Key::Enter);
-    d.settle();
-    assert!(d.settings.state.sheet.as_ref().is_some_and(|s| s.icons().is_some()), "the App icon's sheet is open");
-    search(&mut d, "edit");
-    assert_eq!(names(&d)[0], "Edit…");
-    press(&mut d, Key::Enter);
-    d.settle();
-    let sheet = d.settings.state.sheet.as_ref().expect("Settings is open");
-    assert!(sheet.edit().is_some(), "the Look's sheet is open");
-    assert!(sheet.icons().is_none(), "in the App icon's place");
 }
 
 /// A saved theme's name too long for the palette is cut in the middle, its ◐ ☀ ☾ kept, and whole on hover; a row

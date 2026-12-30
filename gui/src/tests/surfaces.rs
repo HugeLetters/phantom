@@ -2,8 +2,7 @@
 //! (each front window), the row menu, the file menu, the keys, the main window's palette, and
 //! whether ⌘P opens Settings' palette and what it lists there. It's compared with `surfaces.txt`,
 //! first written from the build before commands were declared once, so the declarations changed
-//! nothing a person sees but what they meant to: View ▸ Command Palette… is greyed where ⌘P opens
-//! nothing. `PHANTOM_WRITE_SURFACES=1` writes the file anew instead, for a change that means to.
+//! nothing a person sees but what they meant to. `PHANTOM_WRITE_SURFACES=1` writes the file anew instead, for a change that means to.
 
 use rune::{Key, KeyEvent, Mods};
 
@@ -11,11 +10,11 @@ use super::*;
 use crate::commands::{Command, on_files, on_files_offered, on_torrents, on_torrents_offered};
 use crate::menu_bar::{Around, Item, Keys, Menu, Own, Pick, build};
 use crate::model::palette::{self, Entry};
-use crate::model::settings::Tab;
+use crate::model::settings::{AppIcon, Tab};
 use crate::model::{common_priority, recent};
 use crate::shortcuts::command_of;
 use crate::style::setting::Value;
-use crate::style::theme::Appearance;
+use crate::style::theme::{Appearance, Looks};
 use crate::ui;
 
 const AROUNDS: [(&str, Around); 4] = [
@@ -224,10 +223,16 @@ fn walk(mut at: impl FnMut(&mut Desk, &str)) {
     let mut d = desk(service);
     d.main.set_viewport((960.0, 900.0), 2.0);
     d.settings.set_viewport((600.0, 900.0), 2.0);
+    // The shipped icons, so that the App icon has an Edit….
+    d.settings.state.app_icon = AppIcon::new(Some(super::settings::manifest()), None, Looks::default().app_icons(), |_| {});
     d.settle();
     step(&mut d, "nothing selected", &mut at);
     tap(&mut d.main, "rows/1");
     step(&mut d, "Album selected", &mut at);
+    d.main.state.prefs.set_tab(crate::model::layout::PaneTab::Info);
+    step(&mut d, "Album selected, Info in sight", &mut at);
+    d.main.state.prefs.set_tab(crate::model::layout::PaneTab::Files);
+    d.settle();
     tap(&mut d.main, "files/viewport/rows/0");
     step(&mut d, "Album's first file selected, the file list focused", &mut at);
     tap(&mut d.main, "rows/2");
@@ -381,12 +386,6 @@ fn every_surface_in_every_context_is_as_it_was() {
 #[test]
 fn every_command_is_offered_only_within_its_scope() {
     use crate::commands::{InApp, Sheet};
-    // A row's Split and Join stand for every row's.
-    let one = |c: Command| match c {
-        Command::Sheet(crate::commands::OnSheet::Split(_)) => Command::Sheet(crate::commands::OnSheet::Split("")),
-        Command::Sheet(crate::commands::OnSheet::Join(_)) => Command::Sheet(crate::commands::OnSheet::Join("")),
-        other => other,
-    };
     let mut seen: Vec<Command> = Vec::new();
     walk(|d, step| {
         if step.starts_with("Album's first file") {
@@ -406,7 +405,15 @@ fn every_command_is_offered_only_within_its_scope() {
         offered.extend(on_torrents(s).into_iter().map(|c| (main, c.into(), "the row menu")));
         offered.extend(on_files(s).into_iter().map(|c| (main, c.into(), "the file menu")));
         let actions = |entries: Vec<Entry>| -> Vec<Command> {
-            entries.into_iter().filter_map(|e| if let palette::Kind::Action(c) = e.kind { Some(c) } else { None }).collect()
+            entries
+                .into_iter()
+                .filter_map(|e| match e.kind {
+                    palette::Kind::Action(c) => Some(c),
+                    // Sort by… is a row that opens the columns.
+                    palette::Kind::Setting(palette::SettingRef::SortBy) => Some(InApp::SortBy.into()),
+                    _ => None,
+                })
+                .collect()
         };
         offered.extend(actions(palette::entries(s)).into_iter().map(|c| (main, c, "the main palette")));
         let settings = d.shown().settings.then(|| {
@@ -432,7 +439,7 @@ fn every_command_is_offered_only_within_its_scope() {
         }
         for ((window, sheet), c, surface) in offered {
             assert!(c.scope().holds(window, sheet), "{c:?} in {surface}, {window:?} with {sheet:?} open ({step})");
-            seen.push(one(c));
+            seen.push(c);
         }
     });
     for c in Command::all() {
