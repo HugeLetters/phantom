@@ -13,8 +13,8 @@ use crate::model::settings::{AppIcon, SettingsWindow};
 use crate::platform::app_icon::{Manifest, manifest_dir};
 use crate::style::setting::{Value, Values};
 use crate::style::theme::{Appearance, Looks};
-use crate::style::thieves::{PICTURES_CUT, POWER_SAVING, THIEVES, palette};
-use crate::style::{Style, ThemeHalf};
+use crate::style::thieves::{PICTURES_CUT, THIEVES, palette};
+use crate::style::{PowerSaving, Style, ThemeHalf};
 use crate::{scenes, views};
 
 /// Settings as `scene` has it, in Phantom Thieves' look, with the icons the app ships, read.
@@ -50,7 +50,7 @@ fn at_rest_alone() -> Runtime<SettingsWindow> {
     let mut rt = at_rest();
     for half in Appearance::BOTH {
         let mut settings = Values::defaults(THIEVES.settings());
-        assert!(settings.set(POWER_SAVING, Value::Choice("always")));
+        assert!(settings.set(PowerSaving::KEY, Value::Choice("always")));
         rt.state.looks.borrow_mut().set(half, ThemeHalf { style: &THIEVES, settings });
     }
     rt.update(|_, _| ());

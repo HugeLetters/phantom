@@ -253,7 +253,7 @@ fn thieves_sheet(width: f32, saving: &'static str) -> Desk {
     crate::style::BEGUN_LISTED.set(true);
     let mut d = theme_sheet(width, false, false);
     let mut look = crate::style::ThemeHalf::defaults(crate::style::find("phantom-thieves").expect("listed"));
-    assert!(look.settings.set(crate::style::thieves::POWER_SAVING, Value::Choice(saving)));
+    assert!(look.settings.set(crate::style::PowerSaving::KEY, Value::Choice(saving)));
     for half in Appearance::BOTH {
         d.main.state.looks.borrow_mut().set(half, look.clone());
     }
@@ -280,7 +280,7 @@ fn drawn_to(d: &mut Desk, [x, y, w, h]: [f32; 4]) -> f32 {
 /// nothing covers its slab's right end, at rest, under the pointer and with its list open.
 #[test]
 fn phantom_thieves_joined_dropdowns_are_whole_at_640() {
-    let saving = crate::style::begun()[0].settings().iter().find(|s| s.key == crate::style::thieves::POWER_SAVING).expect("its setting");
+    let saving = crate::style::begun()[0].settings().iter().find(|s| s.key == crate::style::PowerSaving::KEY).expect("its setting");
     let Kind::Choice { choices, .. } = saving.kind else { panic!("Power saving is a choice") };
     let cases = choices.iter().map(|c| ("edit-power-saving-both-trigger", c.id, c.label));
     for (key, saving, shows) in cases.chain([("edit-theme-both-trigger", "never", "Persona 5: Phantom Thieves")]) {

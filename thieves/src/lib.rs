@@ -4,7 +4,7 @@
 //! texts, the poster behind its windows with their panels and plates, what floats over them, and a band tall enough for the
 //! button to swell and tilt in. It draws dark in Light and in Dark, on the kit's neutral basis, and takes
 //! nothing from its parent: its settings are its primary color ([`palette::KEY`]), [`NAMES`], [`Motion::SETTING`]
-//! and [`POWER_SAVING`]. [examples/showcase.rs](../examples/showcase.rs) is a whole small app on it and the kit.
+//! and [`PowerSaving::SETTING`]. [examples/showcase.rs](../examples/showcase.rs) is a whole small app on it and the kit.
 //! In every build, listed in Settings under its own name while it's begun, so the work shows as it goes (tests meet it
 //! only through `style::begun`).
 //!
@@ -81,9 +81,6 @@ const SLAM: RowMotion = RowMotion { far: 900.0, out_of_sight: true, enter: 0.38,
 /// How names are set: in ransom letters, or plain with the inverted letter or without it.
 pub const NAMES: &str = "names";
 
-/// When the stars, the bars' stripes and arrows and a button's drift stand still (#1439).
-pub const POWER_SAVING: &str = "power-saving";
-
 static SETTINGS: [Setting; 4] = [
     Setting::new(palette::KEY, "Primary color", Kind::Color { follows: None }).with_keywords(&["red", "accent", "color"]),
     Setting::new(
@@ -101,20 +98,7 @@ static SETTINGS: [Setting; 4] = [
     )
     .with_keywords(&["letters", "cut-out", "font", "torrent name"]),
     Motion::SETTING,
-    Setting::new(
-        POWER_SAVING,
-        "Power saving",
-        Kind::Choice {
-            choices: &[
-                Choice { id: "on-battery", label: "On battery" },
-                Choice { id: "always", label: "Always" },
-                Choice { id: "never", label: "Never" },
-            ],
-            default: "on-battery",
-            show: Show::Dropdown,
-        },
-    )
-    .with_keywords(&["battery", "low power", "motion", "animation"]),
+    PowerSaving::SETTING,
 ];
 
 /// What [`NAMES`] says; Ransom, the default, is what an unset or unknown value means.
@@ -123,15 +107,6 @@ fn names(value: Option<Value>) -> text::Names {
         Some(Value::Choice("inverted")) => text::Names::Inverted,
         Some(Value::Choice("plain")) => text::Names::Plain,
         _ => text::Names::Ransom,
-    }
-}
-
-/// What [`POWER_SAVING`] says; On battery, the default, is what an unset or unknown value means.
-fn power_saving(value: Option<Value>) -> PowerSaving {
-    match value {
-        Some(Value::Choice("always")) => PowerSaving::Always,
-        Some(Value::Choice("never")) => PowerSaving::Never,
-        _ => PowerSaving::OnBattery,
     }
 }
 
@@ -241,7 +216,7 @@ impl Style for Thieves {
                 ..Spacing::neutral()
             },
             motion: Motion::chosen(settings.get(Motion::KEY)),
-            power_saving: power_saving(settings.get(POWER_SAVING)),
+            power_saving: PowerSaving::chosen(settings.get(PowerSaving::KEY)),
             pane_motion: SLAP,
             row_motion: Some(SLAM),
             resolved,

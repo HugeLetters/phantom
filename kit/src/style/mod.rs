@@ -174,6 +174,35 @@ pub enum PowerSaving {
 }
 
 impl PowerSaving {
+    /// The key of [`PowerSaving::SETTING`].
+    pub const KEY: &str = "power-saving";
+
+    /// The setting of a style that offers the choice, the same in each: On battery by default, Always, Never.
+    /// [`PowerSaving::chosen`] reads its value.
+    pub const SETTING: Setting = Setting::new(
+        PowerSaving::KEY,
+        "Power saving",
+        Kind::Choice {
+            choices: &[
+                Choice { id: "on-battery", label: "On battery" },
+                Choice { id: "always", label: "Always" },
+                Choice { id: "never", label: "Never" },
+            ],
+            default: "on-battery",
+            show: Show::Dropdown,
+        },
+    )
+    .with_keywords(&["battery", "low power", "motion", "animation"]);
+
+    /// What [`PowerSaving::SETTING`]'s value says; On battery, the default, is what an unset or unknown value means.
+    pub fn chosen(value: Option<Value>) -> PowerSaving {
+        match value {
+            Some(Value::Choice("always")) => PowerSaving::Always,
+            Some(Value::Choice("never")) => PowerSaving::Never,
+            _ => PowerSaving::OnBattery,
+        }
+    }
+
     pub fn saves(self, power: PowerState) -> bool {
         match self {
             PowerSaving::OnBattery => power.on_battery || power.saving,
