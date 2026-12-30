@@ -354,6 +354,7 @@ impl Ui {
         let data = SurfaceData {
             key,
             level: Level::Sheet,
+            kind: None,
             window,
             top: HEADER,
             width: Some(max_w),
@@ -659,7 +660,7 @@ impl Ui {
         row()
             .key(format!("halves-header-{which}"))
             .w_full()
-            .h(self.spacing.row)
+            .h(self.spacing.control)
             .px(self.spacing.s4)
             .gap(self.spacing.s2)
             .center_y()

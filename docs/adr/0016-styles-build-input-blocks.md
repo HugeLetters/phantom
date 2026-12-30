@@ -51,6 +51,12 @@ repeats the number: a row's button (`Size::InRow([w, h])`), a chip (`HalfPicture
 (`PictureData::side`), how far in a popover's tail is (`Float::Popover { tail }`). The other way round, where the size is
 the style's and the screen lays out round it, the screen measures what the style drew (the status bar's mark).
 
+**A list's row and a control are two lengths.** `Spacing::row` is how tall a list's or the files' row is, which a
+style may make taller (Persona 3 Reload: 30 points, 26.5 of white under 3.5 of room for the bar's edge); the list's
+least height, five rows, and the details pane's sizes count it. `Spacing::control` is how tall the segments in a row of
+settings are, the line that names a theme sheet's halves and, 4 points less, a Rename field in a list's row: 28 in every
+style, whatever its rows are. A dropdown is a button, as tall as the style makes one.
+
 **What an element is found by is the kit's.** The kit keys what a slot returns (the scrim, a mark, a picture)
 and hides it from screen readers where it says nothing. A slot that keeps state between frames is given a key for it
 (`ScrimData::key`, `MarkData::key`, `PictureData::key`).
@@ -284,7 +290,8 @@ at once, while Phantom still lays them out.
   over the window), whether its list selects **several**, its **index** among its siblings, and for
   a segmented control whose selection **slides**, whether this is the sliding **indicator**;
 - the flags: hovered (a press held on it counts), selected, focused (the list's cursor, or the
-  keyboard focus on a segment, a tab or a tile), in use (an App icon some appearance shows), off.
+  keyboard focus on a segment, a tab or a tile), the only one its list picks, which the keys move (`sole`: the folder
+  browser's row, the palette's), in use (an App icon some appearance shows), off.
   There's no pressed: a highlight shows no press of its own, in any style (the user, `b78475dc`:
   "not every state has to be telegraphed"), as Phantom's never did;
 - the content as the screen laid it out: a row's cells at their widths, a palette item, a tab's
@@ -348,7 +355,10 @@ the sliver for tabs, `4db16bef`, and for tabs and segments both, `2f6e5a27`).
 
 **What sits on it takes the style's ink.** A style has its own tokens, text included (the user,
 `131fadb7`): `Grounds::chosen` is the ink of everything on a chosen highlight, which hands its content
-a `ui` whose every text and icon ink is it ([grounds](../../design/ui-kit.md#grounds-what-a-part-sits-on)). Phantom
+a `ui` whose every text and icon ink is it ([grounds](../../design/ui-kit.md#grounds-what-a-part-sits-on)). Whatever is built
+in a highlight of any shape can ask its `Ui` what the highlight is doing (`Ui::within`), by the flags the highlight slot gets:
+the kit hands them down, to a table's cells too (`Ui::rows`), and outside a highlight they're all off. `Grounds::chosen` is given
+that `Ui`, so a style may have another ink on the row the keys are on. Phantom
 sets none, so its rows keep their inks on its blue; Phantom Thieves sets paper on its red band.
 
 ## Segments
@@ -432,8 +442,8 @@ with none sets its text in the faces Rune and the system have.
 what they move is drawn at paint or laid out again by Rune, so a hover builds the view once and not for
 each of its frames (100 torrents: 21.0 → 3.5 ms a frame). A padding can't be laid out that way, so a row
 that steps is an element of its own, its place, with the content between two spacers whose widths move.
-The price: three more elements for each row, and the tables tell each row's place in the list themselves,
-as the list would number the outer element.
+The price: three more elements for each row, and a table says how many rows it has (`out_of`), so that the kit puts
+each row's place in the list on its cells: the list would number the outer element.
 
 ## The Surface
 
@@ -447,8 +457,8 @@ finished dialog couldn't move its title.
   level (a dialog's or a sheet's), the window, the title's words and which of them are a file's name (what a
   style cuts when the title is too long), the width its content asks for if it does (a sheet's), whether it
   `closes` by a × of its own, the body and the buttons as the screen built them, and the padding at the
-  body's sides (`body_pad`: a sheet's body clips what it scrolls, so it's wider than its content). It
-  returns the frame's elements, never the scrim;
+  body's sides (`body_pad`: a sheet's body clips what it scrolls, so it's wider than its content), and what
+  the modal is for (below). It returns the frame's elements, never the scrim;
 - **scrim**, `Fn(&Ui, &ScrimData) -> El`: what covers the window under every modal
   ([below](#the-layer-of-modals)), and how far along its leaving is;
 - **room**, `Fn(&Ui, &SurfaceData) -> Room`: how wide the body is, and how much of the window's height
@@ -466,6 +476,10 @@ Done; `reach(el)` makes a piece drawn past the panel's box take the pointer as t
 
 **A destructive button** is an emphasis of the Button (`ui.button(..).destructive()`): one whose press
 sends the person's file to the Trash. Phantom draws it as a secondary one.
+
+**What it's for** (`SurfaceData::kind`, `Option<ModalKind>`) is said by the screen that opens it: a
+question, or one whose own action puts something in the Trash. A style may mark it, as Persona 3 Reload
+does with its "?" and "!"; every other style ignores it. A style doesn't work it out from the buttons.
 
 **A picture as the content** (`ui.button(..).picture(..)`, the ☀ ☾ ◐ chips): `ButtonData.picture` says what
 it shows, a theme's halves in their own colors or the two appearances alone, and `ButtonData.selected` whether

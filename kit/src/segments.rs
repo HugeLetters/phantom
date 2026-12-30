@@ -351,7 +351,7 @@ impl Segments<'_> {
 
 /// The height of [`choice`], and the room either side of each word in it.
 fn choice_box(ui: &Ui, small: bool) -> (f32, f32) {
-    if small { (FIELD_HEIGHT, ui.spacing().s3) } else { (ui.spacing().row, ui.spacing().s4) }
+    if small { (FIELD_HEIGHT, ui.spacing().s3) } else { (ui.spacing().control, ui.spacing().s4) }
 }
 
 /// How wide [`choice`] is with every word whole: equal columns, each the widest word and its padding.

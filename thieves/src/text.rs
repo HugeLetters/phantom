@@ -11,7 +11,7 @@ use super::lettering::{self, Base};
 use super::palette::Palette;
 use super::shapes::{key_seed, loose};
 use super::{backdrop, button, fonts, speed};
-use kit::{Cut, Figures, Ground, Plain, Role, TextData, TextSize, TextSlot, Tint, Tone, Ui};
+use kit::{Cut, Ground, Plain, Role, TextData, TextSize, TextSlot, Tint, Tone, Ui, signed_size, with_units};
 
 /// The block, whole.
 pub fn block(pal: Palette, names: Names) -> TextSlot {
@@ -147,51 +147,9 @@ fn plain(pal: Palette, names: Names, ui: &Ui, d: &TextData) -> Plain {
     Plain { font: face(&set(names, ui, d)), ink: ink(pal, ui, d) }
 }
 
-/// A value's parts: its figures and words, and the units after figures.
-fn parts(value: &str) -> Vec<(String, bool)> {
-    let mut parts: Vec<(String, bool)> = Vec::new();
-    let mut counted = false;
-    let mut add = |piece: &str, is_unit: bool| match parts.last_mut() {
-        Some((text, was)) if *was == is_unit => text.push_str(piece),
-        _ => parts.push((piece.to_owned(), is_unit)),
-    };
-    for word in value.split_inclusive(' ') {
-        let body = word.trim_end();
-        let number = body.starts_with(|c: char| c.is_ascii_digit());
-        // A word after a figure is its unit, and so is set the dot between two; a sign (an arrow, a dash) isn't.
-        let is_unit = body == "·" || (!number && counted && body.starts_with(char::is_alphabetic));
-        counted |= number;
-        match body.strip_suffix('%').filter(|_| number) {
-            Some(figure) => {
-                add(figure, false);
-                add(&word[figure.len()..], true);
-            }
-            None => add(word, is_unit),
-        }
-    }
-    parts
-}
-
-/// The space between two parts belongs to the unit's side, set small.
-fn spaced(mut parts: Vec<(String, bool)>) -> Vec<(String, bool)> {
-    for i in 1..parts.len() {
-        if parts[i].1 && parts[i - 1].0.ends_with(' ') {
-            let kept = parts[i - 1].0.trim_end().len();
-            let space = parts[i - 1].0.split_off(kept);
-            parts[i].0.insert_str(0, &space);
-        }
-    }
-    parts
-}
-
 fn value(s: &Set, shown: &str) -> Vec<(String, TextStyle)> {
     let font = |is_unit: bool| if is_unit { unit(s.size) } else { figures(s.size) }.lh(s.line);
-    spaced(parts(shown)).into_iter().map(|(text, is_unit)| (text, font(is_unit))).collect()
-}
-
-/// How wide a part of a value is, its signs drawn.
-fn figure_width(part: &str, font: TextStyle) -> f32 {
-    kit::signed_size(part, font, None).0
+    with_units(shown).into_iter().map(|(text, is_unit)| (text, font(is_unit))).collect()
 }
 
 /// The tint it lies on a plate for ([`speed::plate`]): on the red band it's a figure like any other.
@@ -216,7 +174,7 @@ fn measure_words(names: Names, ui: &Ui, d: &TextData, shown: &str, wrap: Option<
     match s.kind {
         Kind::Plain => rune::text::measure(shown, &[], face(&s), wrap),
         Kind::Capitals => rune::text::measure(&shown.to_uppercase(), &[], face(&s), wrap),
-        Kind::Figures => (value(&s, shown).iter().map(|(t, font)| figure_width(t, *font)).sum(), s.line),
+        Kind::Figures => (value(&s, shown).iter().map(|(t, font)| signed_size(t, *font, None).0).sum(), s.line),
         Kind::Ransom(_) | Kind::Inverted(_) => {
             let glyphs = glyphs(d, shown, &s);
             match wrap {
@@ -317,16 +275,7 @@ fn words(names: Names, ui: &Ui, d: &TextData, shown: &str, ink: Paint, ground: P
             if let [(_, font)] = parts[..] {
                 return one_face(d, shown, d.text, font, ink);
             }
-            let widths: Vec<f32> = parts.iter().map(|(t, font)| figure_width(t, *font)).collect();
-            let cut = d.cut != Cut::Never;
-            let parts = parts.into_iter().zip(widths).map(|((t, font), w)| {
-                let t = ui.signed(&t, font, ink).a11y_hidden();
-                // A column dragged narrow cuts each part in its box.
-                if cut { t.truncate().max_w(w.ceil()).min_w(0.0) } else { t.w(w) }
-            });
-            let row = row().items_baseline().h(s.line).min_w(0.0).children(parts.collect::<Vec<_>>());
-            // In a column, the heavy figures may reach into the padding before them ("999.9 MiB/s").
-            if d.figures == Figures::Column { row.ml(-ui.spacing().cell_pad) } else { row }
+            ui.in_parts(d, parts.into_iter().map(|(t, font)| (t, font, ink)).collect(), 0.0, s.line)
         }
         Kind::Ransom(_) | Kind::Inverted(_) => cut_out(d, shown, &s, ink, ground),
     }
@@ -367,26 +316,5 @@ fn cut_out(d: &TextData, shown: &str, s: &Set, ink: Paint, ground: Paint) -> El 
             row().flex_wrap().w_full().max_w(whole).min_w(0.0).shrink().children(words)
         }
         (cut, _) => line(&glyphs, cut),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_values_units_are_set_apart_from_its_figures() {
-        let split = |v: &str| spaced(parts(v));
-        let figure = |t: &str| (t.to_owned(), false);
-        let unit = |t: &str| (t.to_owned(), true);
-        assert_eq!(split("756.0 MiB"), [figure("756.0"), unit(" MiB")]);
-        assert_eq!(split("12 items"), [figure("12"), unit(" items")]);
-        assert_eq!(split("100%"), [figure("100"), unit("%")]);
-        assert_eq!(split("Normal"), [figure("Normal")]);
-        assert_eq!(split("1h 5m"), [figure("1h 5m")]);
-        assert_eq!(split("–"), [figure("–")]);
-        assert_eq!(split("1.7 GiB · 38.0 MiB Off"), [figure("1.7"), unit(" GiB · "), figure("38.0"), unit(" MiB Off")]);
-        assert_eq!(split("· 38.0 MiB Off"), [unit("· "), figure("38.0"), unit(" MiB Off")]);
-        assert_eq!(split("↓ 68.0 MiB/s · ↑ 1.5 MiB/s"), [figure("↓ 68.0"), unit(" MiB/s · "), figure("↑ 1.5"), unit(" MiB/s")]);
     }
 }

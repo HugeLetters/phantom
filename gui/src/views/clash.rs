@@ -30,7 +30,7 @@ use crate::model::moving::{
     Clash, apply_to_rest, cancel, choose, close_name, explain, rename, reveal, show_all, show_in_list, submit_name,
 };
 use crate::style::Sides;
-use crate::ui::{Asks, DialogButtons, Icon, Role, Ui};
+use crate::ui::{Asks, DialogButtons, Icon, ModalKind, Role, Ui};
 
 /// What a line's Reveal in Finder button and the gap before it take (the Replace dialog's too).
 pub(super) const REVEAL: f32 = 36.0;
@@ -66,7 +66,7 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
             _ => (clash.name.clone(), move_it),
         };
         let title = display::moving::clash_title(&display::moving::clash_new_name(&what, &clash.to), clash.at, clash.of);
-        let asks = Asks { key: "clash", title: &title, name: Some(&what), window };
+        let asks = Asks { key: "clash", title: &title, name: Some(&what), kind: Some(ModalKind::Question), window };
         let content = |ui: &Ui| {
             let go = ui.button("clash-move", go).primary().tab_stop().on_press_tx(submit_name).build();
             // The torrent's own name is one torrent's: the box is hidden meanwhile.
@@ -88,7 +88,7 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
     };
     let title = display::moving::clash_title(&question, clash.at, clash.of);
     let name = asked_name(clash);
-    let asks = Asks { key: "clash", title: &title, name: Some(&name), window };
+    let asks = Asks { key: "clash", title: &title, name: Some(&name), kind: Some(ModalKind::Question), window };
     let content = |ui: &Ui| {
         // What a choice does, in a tooltip under it while the pointer rests on it.
         let explained = |key: &'static str, button: El, message: &str| {

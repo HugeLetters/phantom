@@ -9,7 +9,7 @@ use rune::{El, KeyEvent, Tx};
 use super::clash::return_does;
 use crate::model::Phantom;
 use crate::model::opening::{What, answer_open_many};
-use crate::ui::{Asks, DialogButtons, Role, Ui};
+use crate::ui::{Asks, DialogButtons, ModalKind, Role, Ui};
 
 /// How many names it lists before "+N more".
 const NAMES: usize = 5;
@@ -39,6 +39,6 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
         let foot = DialogButtons::new(open).cancel(cancel);
         (ui.dialog_names("open-many-body", role, &names, (rest > 0).then(|| display::app::open_many_more(rest)), window), foot)
     };
-    let asks = Asks { key: "open-many", title: &title, name: None, window };
+    let asks = Asks { key: "open-many", title: &title, name: None, kind: Some(ModalKind::Question), window };
     ui.dialog(asks, content, |s: &mut Phantom| answer_open_many(s, false), on_key, layer);
 }

@@ -13,6 +13,7 @@
 //!
 //! [ADR 0016]: ../../docs/adr/0016-styles-build-input-blocks.md
 
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -47,6 +48,9 @@ pub struct HighlightFlags {
     /// It's the cursor: the row the keys move from in a list that selects several, or it has the
     /// keyboard focus (a segment, a tile).
     pub focused: bool,
+    /// It's chosen in a list where one always is alone, and the keys move the choice itself: the folder browser's row, the
+    /// palette's, a segment. There's no cursor apart from it, so it isn't `focused`.
+    pub sole: bool,
     /// What it stands for is in use, in part or whole (an App icon some appearance shows; a menu's row whose
     /// submenu is open).
     pub in_use: bool,
@@ -252,6 +256,7 @@ pub struct HighlightBuilder<'u> {
     shape: Shape,
     several: bool,
     index: Option<usize>,
+    out_of: Option<usize>,
     vacant: bool,
     bleed: f32,
     end_room: f32,
@@ -280,6 +285,11 @@ impl<'u> HighlightBuilder<'u> {
     /// Which one it is of its list ([`HighlightData::index`]).
     pub fn index(mut self, index: usize) -> Self {
         self.index = Some(index);
+        self
+    }
+    /// How many its list has: a screen reader hears which one of them it is.
+    pub fn out_of(mut self, all: usize) -> Self {
+        self.out_of = Some(all);
         self
     }
     /// It's a grid's place for one more ([`HighlightData::vacant`]).
@@ -380,29 +390,18 @@ impl<'u> HighlightBuilder<'u> {
     /// [`Self::build`], its content told what the highlight is doing too: for a part in it that moves with it (an
     /// App icon's picture).
     pub fn build_with(self, content: impl FnOnce(&Ui, HighlightFlags) -> El) -> El {
-        let ui = self.ui;
-        let tracked = ui.local::<Tracked>(&format!("{}\u{0}highlight", self.key));
-        let lit = {
-            let t = tracked.borrow();
-            self.lit_by_focus && !self.off && t.focused && (ui.locals.keys_show() || t.hovered)
-        };
-        let selected = self.selected || lit;
-        let flags = {
-            let t = tracked.borrow();
-            HighlightFlags {
-                hovered: t.hovered && !self.lit_by_focus,
-                selected,
-                focused: self.cursor || (t.focused && !self.lit_by_focus),
-                in_use: self.in_use,
-                off: self.off,
-            }
-        };
-        let content = match self.shape {
-            Shape::Row | Shape::Item if selected => marked(content(&ui.on(Ground::Chosen), flags), Ground::Chosen),
-            Shape::Row | Shape::Item | Shape::Tab | Shape::Segment => content(ui, flags),
+        let (ui, flags) = (self.ui, self.flags());
+        let content = {
+            let inside = self.content_ui(flags);
+            let content = content(&inside, flags);
+            let content = match (self.index, self.out_of) {
+                (Some(i), Some(all)) => content.position_in_set(i + 1, all),
+                _ => content,
+            };
+            if self.on_chosen(flags) { marked(content, Ground::Chosen) } else { content }
         };
         let part = Highlight {
-            selected,
+            selected: flags.selected,
             on_select: self.on_select,
             on_open: self.on_open,
             on_menu: self.on_menu,
@@ -410,7 +409,7 @@ impl<'u> HighlightBuilder<'u> {
             takes_focus: self.takes_focus,
             lit_by_focus: self.lit_by_focus,
             off: self.off,
-            tracked,
+            tracked: ui.local::<Tracked>(&format!("{}\u{0}highlight", self.key)),
             locals: ui.locals.clone(),
         };
         // The core's own parts are the content's: the screen keys it, names it and gives it its
@@ -450,6 +449,35 @@ impl<'u> HighlightBuilder<'u> {
     }
 }
 
+impl HighlightBuilder<'_> {
+    /// What it's doing now.
+    pub(super) fn flags(&self) -> HighlightFlags {
+        let tracked = self.ui.local::<Tracked>(&format!("{}\u{0}highlight", self.key));
+        let t = tracked.borrow();
+        let lit = self.lit_by_focus && !self.off && t.focused && (self.ui.locals.keys_show() || t.hovered);
+        let picks_one = self.index.is_some() && !(self.several || self.lit_by_focus || self.takes_focus);
+        HighlightFlags {
+            hovered: t.hovered && !self.lit_by_focus,
+            selected: self.selected || lit,
+            focused: self.cursor || (t.focused && !self.lit_by_focus),
+            sole: picks_one && self.selected && !self.off,
+            in_use: self.in_use,
+            off: self.off,
+        }
+    }
+
+    /// The `Ui` of what's in it while it's doing `flags`.
+    pub(super) fn content_ui(&self, flags: HighlightFlags) -> Cow<'_, Ui> {
+        let ui = if flags == self.ui.within { Cow::Borrowed(self.ui) } else { Cow::Owned(Ui { within: flags, ..self.ui.clone() }) };
+        if self.on_chosen(flags) { Cow::Owned(ui.on(Ground::Chosen).into_owned()) } else { ui }
+    }
+
+    /// Whether what's in it is on [`Ground::Chosen`].
+    fn on_chosen(&self, flags: HighlightFlags) -> bool {
+        flags.selected && matches!(self.shape, Shape::Row | Shape::Item)
+    }
+}
+
 impl Ui {
     /// A highlight keyed `key` (unique in the window), of `shape`:
     /// give it what the screen knows, then its content ([`HighlightBuilder::build`]).
@@ -460,6 +488,7 @@ impl Ui {
             shape,
             several: false,
             index: None,
+            out_of: None,
             vacant: false,
             bleed: 0.0,
             end_room: 0.0,

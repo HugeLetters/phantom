@@ -153,15 +153,16 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
     if let Some(torrent) = shown_torrent(&s.table, &s.torrents, &s.pane).filter(|_| connected) {
         let files = torrent.content.map(|_| s.pane.details.as_ref().filter(|d| d.id == torrent.id).map_or(1, |d| d.files.len()));
         let header = details::header_room(ui);
-        if layout::pane_most(room, sp.divider) >= layout::pane_least(header) {
+        if layout::pane_most(room, sp.row, sp.divider) >= layout::pane_least(header, sp.row) {
             s.screen.pane_opened.set(false);
         }
         let opened = s.screen.pane_opened.get();
-        let content = details::content(torrent, files);
+        let content = details::content(torrent, files, sp.row);
         let pane_at = |dragged, opened| layout::pane_with(room, content, dragged, s.torrents.len(), opened, header, sp.divider);
         let pane = pane_at(s.prefs.dragged(), opened);
         // How tall the divider can make it: a pane whose content is short stops at that.
-        let limits = [layout::pane_least(header), layout::pane_most(room, sp.divider).max(layout::pane_least(header))];
+        let least = layout::pane_least(header, sp.row);
+        let limits = [least, layout::pane_most(room, sp.row, sp.divider).max(least)];
         let [least, most] = limits.map(|to| pane_at(Some(to), true).height);
         let further = [pane.height < most - 0.01, pane.height > least + 0.01];
         s.screen.pane_tabbed.set(pane.header != layout::Header::Collapsed);

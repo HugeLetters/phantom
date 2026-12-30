@@ -30,6 +30,16 @@ pub enum Level {
     Sheet,
 }
 
+/// What a modal is for, said by the screen that opens it, for a style that marks it. Every other
+/// style ignores it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ModalKind {
+    /// It asks which way to go on.
+    Question,
+    /// Its own action puts something of the person's in the Trash.
+    Destructive,
+}
+
 /// What a style's surface block draws from.
 pub struct SurfaceData<'a> {
     /// The dialog's name; its elements are `<key>-dialog`, `<key>-title`. The key of
@@ -37,6 +47,8 @@ pub struct SurfaceData<'a> {
     /// one surface until the last.
     pub key: &'a str,
     pub level: Level,
+    /// `None`: nothing to mark, as a sheet or a folder browser.
+    pub kind: Option<ModalKind>,
     /// The window it's over, when known.
     pub window: Option<(f32, f32)>,
     /// What the window keeps free at its top: Settings' title band, which holds the traffic lights.
@@ -245,12 +257,13 @@ impl Ui {
     /// has let go of it by then, and its behaviour on it only while it's open.
     fn leaves_by_itself(&self, data: &SurfaceData, parts: SurfaceParts, wiring: SurfaceWiring, takes: f32) -> Vec<El> {
         let (ui, key, title) = (self.clone(), data.key.to_owned(), data.title.to_owned());
-        let &SurfaceData { level, window, top, width, closes, .. } = data;
+        let &SurfaceData { level, kind, window, top, width, closes, .. } = data;
         let name = data.name_in_title.clone();
         let leaving = wiring.leaving(key_of(data));
         let open = Cell::new(Some(wiring));
         self.with_exit(&format!("{key}\u{0}surface"), takes, move |gone| {
-            let data = SurfaceData { key: &key, level, window, top, width, closes, title: &title, name_in_title: name.clone(), gone };
+            let name_in_title = name.clone();
+            let data = SurfaceData { key: &key, level, kind, window, top, width, closes, title: &title, name_in_title, gone };
             let draw = |wiring: &SurfaceWiring| (ui.blocks.surface.draw)(&ui, &data, parts.clone(), wiring);
             match open.take() {
                 Some(open) => draw(&open),

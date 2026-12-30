@@ -179,6 +179,8 @@ fn a_file_is_renamed_in_the_styles_field_where_its_path_was() {
         rt.update(|s, _| Of::File.open(s));
         settle(&mut rt);
         assert!(FIELDS_BUILT.with(|b| b.borrow().iter().any(|(key, _)| key == "file-rename-field")), "{}: its own field", style.id());
+        let field = super::generated::rect_of(&rt, "file-rename-field").expect("the field");
+        assert!((field[3] - 24.0).abs() < 0.5, "{}: as tall in a row of any height: {field:?}", style.id());
         let folder = shown(&rt, "Disc 1/").expect("the folder");
         let name = shown(&rt, NAME).expect("the name");
         let id = style.id();

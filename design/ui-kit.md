@@ -203,6 +203,10 @@ A `Value`'s figures are `Free` (as any letters), `Equal` (`.figures()`: a number
 - **The part cuts** (`Cut`: at the end, in the middle, a path by whole segments), by the slot's own measure,
   to the `room` the screen gives; a slot gets what's left to show. With no room given the slot leaves the
   cut to Rune, in the text's box.
+- **A value's figures and units can be told apart** (`with_units`: "756.0", " MiB"), and `Ui::in_parts` sets each in a face
+  and ink of its own on one line, for a style that draws them so, as Phantom Thieves and Persona 3 Reload do.
+- **A title is in the strong ink** (`text_strong`), and what's under it in the plain one (`text_base`): a notice's line over
+  what it lists. Phantom and Phantom Thieves set both the same.
 - **Capitals are a style's look for a kind** (Phantom Thieves' `Status`). A screen passes the text as
   it's written, and a screen reader hears it so, whole, however it's drawn or cut.
 - **`.plain()`** is a text being typed over (Rename).
@@ -451,6 +455,11 @@ Settings' tabs are the segments slot's (below).
 A highlight shows **no press** in any style: the `pressed` flag is gone (`b78475dc`). What sits on a
 chosen highlight takes the style's ink there ([`Chosen`](#grounds-what-a-part-sits-on)): Phantom
 sets none, Phantom Thieves paper on its red band.
+
+**What's in a highlight knows what it's doing.** Any part built in one, of any shape, can ask its `Ui` (`Ui::within`): the flags
+are those the highlight slot gets, and all off outside one. The kit hands them down: `build` to its content, and `Ui::rows`,
+which makes a table's rows and cells from one description of the row, to the cells. A style can so set a selected row's words in
+another ink where the keys are, or a name under the pointer. No screen passes them.
 
 A highlight may draw past its list's edges, where a look leaves room there (`Spacing::list_bleed`). Phantom Thieves
 leaves 5 points, over its panel's black, for the right end of a table's red band alone: the last column's text lies

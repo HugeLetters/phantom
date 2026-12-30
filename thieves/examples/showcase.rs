@@ -102,7 +102,7 @@ fn view(s: &Showcase, cx: &mut Cx<Showcase>) -> El {
     });
 
     if s.dialog {
-        let asks = Asks { key: "ask", title: "Steal the treasure?", name: None, window: ui.window_size() };
+        let asks = Asks { key: "ask", title: "Steal the treasure?", name: None, kind: None, window: ui.window_size() };
         let close = |s: &mut Showcase| s.dialog = false;
         ui.dialog(
             asks,

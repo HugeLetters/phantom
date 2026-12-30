@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use rune::{El, KeyEvent, Tx, col, el, row};
 
-use super::surface::{Acts, Level, SurfaceData, SurfaceParts};
+use super::surface::{Acts, Level, ModalKind, SurfaceData, SurfaceParts};
 use super::{Cut, Role, Ui};
 
 /// A dialog's buttons by role; [`Ui::dialog`] and [`Ui::over_sheet`] place them, so no dialog
@@ -63,6 +63,8 @@ pub struct Asks<'a> {
     pub title: &'a str,
     /// The file's or torrent's name in the title: what a style cuts where the title is too long.
     pub name: Option<&'a str>,
+    /// What it's for, for a look that marks it.
+    pub kind: Option<ModalKind>,
     /// The window's size, when known.
     pub window: Option<(f32, f32)>,
 }
@@ -72,6 +74,7 @@ impl Asks<'_> {
         SurfaceData {
             key: self.key,
             level: Level::Dialog,
+            kind: self.kind,
             window: self.window,
             top: 0.0,
             width: None,
@@ -132,7 +135,7 @@ impl Ui {
     /// How wide a line of a dialog's body is in a window of `window` (width, height), if known:
     /// what the look's frame leaves.
     pub fn dialog_room(&self, window: Option<(f32, f32)>) -> f32 {
-        self.surface_room(&Asks { key: "", title: "", name: None, window }.surface()).width
+        self.surface_room(&Asks { key: "", title: "", name: None, kind: None, window }.surface()).width
     }
 
     /// `names`, each a `role`, one to a line, each cut in the middle where it's too long for the dialog (whole on

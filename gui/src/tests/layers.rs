@@ -21,7 +21,7 @@ fn view(s: &Window, _: &mut Cx<Window>) -> El {
     let ui = crate::style::Look::phantom(true).ui.in_window(&s.locals);
     let mut layer = vec![el().key("under").absolute(0.0, 0.0).size(10.0, 10.0)];
     for (i, key) in KEYS.into_iter().enumerate().filter(|(i, _)| s.open[*i]) {
-        let asks = Asks { key, title: key, name: None, window: Some((600.0, 400.0)) };
+        let asks = Asks { key, title: key, name: None, kind: None, window: Some((600.0, 400.0)) };
         let content = |ui: &Ui| {
             let verb = ui.button(format!("{key}-verb"), "OK").first_focus(true).on_press(|_: &mut Window| {}).build();
             (el().h(20.0), DialogButtons::new(verb))

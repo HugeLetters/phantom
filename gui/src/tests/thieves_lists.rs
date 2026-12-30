@@ -682,7 +682,7 @@ fn the_file_asked_about_lies_whole_on_its_band() {
         let ui = s.ui.in_window(&s.locals).on(Ground::Secondary).into_owned();
         let path = std::path::Path::new("Planet Earth/S01E01.mkv");
         let lines = (0..8).map(|i| FileLine { path, below: path, current: i == s.current, answer: None });
-        let asks = Asks { key: "asks", title: "?", name: None, window: Some((960.0, 600.0)) };
+        let asks = Asks { key: "asks", title: "?", name: None, kind: None, window: Some((960.0, 600.0)) };
         el().key("root").w_full().h_full().child(rune::col().w(484.0).child(file_lines(&ui, "all", lines, asks)).absolute(40.0, 10.0))
     };
     for current in 0..8 {

@@ -207,8 +207,8 @@ impl Style for Thieves {
                 slip: Some(float::slip(pal, on())),
                 // What sits on the red band reads in paper, as the design's selected rows and tabs do; in a
                 // dialog's list or the palette's, whose own text is paper, in white.
-                chosen: Rc::new(move |list| {
-                    Some(if matches!(list, Ground::Secondary | Ground::Raised) { pal.bright_on_primary } else { pal.on_primary })
+                chosen: Rc::new(move |ui| {
+                    Some(if matches!(ui.ground(), Ground::Secondary | Ground::Raised) { pal.bright_on_primary } else { pal.on_primary })
                 }),
             },
             // Room for a hovered button, swollen and tilted, below the window's top and over the list's

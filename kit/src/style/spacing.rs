@@ -31,6 +31,9 @@ pub struct Spacing {
     pub list_bleed: f32,
     /// The same room past a list on a dialog or a sheet, whose body has padding round it to draw in.
     pub dialog_bleed: f32,
+    /// How tall the segments in a row of settings are, and the line that names a theme sheet's halves; a field that
+    /// opens in a list's row is 4 points less. Not a list's row (`row`), which a style may make taller.
+    pub control: f32,
     /// The band's height, which the toolbar fills.
     pub toolbar: f32,
     /// The room between the toolbar and the list, for a style whose controls and panels draw past their boxes
@@ -121,6 +124,7 @@ impl Spacing {
             toolbar: 40.0,
             under_toolbar: 0.0,
             row: 28.0,
+            control: 28.0,
             table_header: 30.0,
             cell_pad: 10.0,
             row_step: 0.0,

@@ -39,7 +39,7 @@ const APART: f32 = 6.0;
 pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec<El>) {
     let Some(f) = s.placing.folders.as_ref().filter(|_| crate::overlay::up(s) == Some(Overlay::Folders)) else { return };
     let file = placing::asked_file(s, f);
-    let asks = Asks { key: "folders", title: &f.title, name: file.as_deref(), window };
+    let asks = Asks { key: "folders", title: &f.title, name: file.as_deref(), kind: None, window };
     let [cancel, move_, folder_name] = display::moving::place_choices();
     let presses =
         |button: El, act: fn(&mut Phantom)| button.on_key(move |s: &mut Phantom, ev: &KeyEvent, _: &mut Tx| return_does(ev, || act(s)));
