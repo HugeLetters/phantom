@@ -1,15 +1,16 @@
-//! The Phantom Thieves' column grip ([SPEC: Column titles](../../design/persona5/SPEC.md#the-list), the
+//! The Phantom Thieves' column title ([SPEC: Column titles](../../design/persona5/SPEC.md#the-list), the
 //! user's choice): a red zigzag under the title the pointer is on, thicker while pressed. A title being dragged is
 //! a red slab with off-white letters, wiped in from the left, that glides from place to place as its column moves;
 //! let go, the slab draws back to the left while it lands.
 
-use rune::{Color, El, Live, Shape, canvas, el, row};
-use rune_kit::SortDir;
+use std::rc::Rc;
+
+use rune::{El, Live, Shape, canvas_with, el, row};
 
 use super::lettering::{self, Base, Glyph};
 use super::palette::Palette;
 use super::shapes::{Zigzag, clip_convex};
-use kit::{Cut, Glide, GripData, Icon, Moves, Spring, Ui};
+use kit::{Cut, Glide, Moves, Spring, TitleData, Ui};
 
 const HOVER: Spring = Spring { omega: 22.0, zeta: 1.0 };
 const TAKEN: Spring = Spring { omega: 20.0, zeta: 0.62 };
@@ -62,7 +63,7 @@ impl Default for Slab {
     }
 }
 
-/// Where the wipe's edge is, from the grip's left.
+/// Where the wipe's edge is, from the slab's left.
 fn edge(taken: f32, width: f32) -> f32 {
     -6.0 + (width + 14.0) * taken.clamp(0.0, 1.0)
 }
@@ -116,57 +117,59 @@ fn slab(pal: Palette, taken: f32, [w, h]: [f32; 2], shape: Shape) -> Shape {
     if wiped.len() > 2 { shape.fill(wiped, pal.primary) } else { shape }
 }
 
-/// The title as the slab has it, where the header has it.
-fn title(ui: &Ui, d: &GripData, ink: Color, ground: Color, h: f32) -> El {
-    let words = lettering::line(&glyphs(d.title), ink, ground, LINE, Cut::Never);
-    let mark = d.sorted.map(|way| {
-        let icon = if way == SortDir::Ascending { Icon::SortAscending } else { Icon::SortDescending };
-        rune::icon(ui.icon(icon), MARK).color(ink)
-    });
-    let line = row().size(d.width, h).center_y().px(d.pad).pin(Some(0.0), Some(0.0), None, None);
+/// The title's words in the slab's letters, with its mark, where its place has them.
+fn on_slab(ui: &Ui, d: &TitleData, pal: Palette, [w, h]: [f32; 2]) -> El {
+    let (ink, pad) = (pal.on_primary, d.pad);
+    let line = row().size(w, h).center_y().gap(MARK_GAP).px(pad).pin(Some(0.0), Some(0.0), None, None);
     let line = if d.end { line.justify_end() } else { line };
-    line.child(row().gap(MARK_GAP).center_y().child(words).children(mark))
+    line.child(lettering::line(&glyphs(d.title), ink, pal.primary, LINE, Cut::Never)).children(d.mark(ui, ink))
 }
 
-/// One of the grip's drawings: at some amounts, over a title's words (where they start, and how wide), in a box this large.
-type Draw = fn(Palette, Amounts, (f32, f32), [f32; 2], Shape) -> Shape;
+/// One of the title's drawings: at some amounts, in a box this large.
+type Draw = Rc<dyn Fn(Amounts, [f32; 2], Shape) -> Shape>;
 
-/// The column grip's slot ([`kit::ColumnGrip`]).
-pub fn column_grip(pal: Palette, ui: &Ui, d: &GripData, hovered: bool, grip: El) -> El {
+/// The column title's slot ([`kit::ColumnTitle`]).
+pub fn column_title(pal: Palette, ui: &Ui, d: &TitleData, place: El) -> El {
     let (w, h) = (d.width, ui.spacing().table_header);
-    let doing = Doing { hovered, pressed: d.pressed, dragged: d.dragged, still: ui.reduced_motion(), start: d.start, width: w };
-    let moving = ui.moves::<Slab>(&format!("column-grip-{}", d.key), |s| s.doing = doing);
-    let words = lettering::width(&glyphs(d.title));
-    let marked = if d.sorted.is_some() { MARK_GAP + MARK } else { 0.0 };
-    let under = (if d.end { w - d.pad - words - marked } else { d.pad }, words);
+    let doing =
+        Doing { hovered: d.hovered(), pressed: d.pressed(), dragged: d.dragged, still: ui.reduced_motion(), start: d.start, width: w };
+    let moving = ui.moves::<Slab>(&d.key, |s| s.doing = doing);
     let (on_its_way, at) = (moving.borrow().on_its_way(), moving.borrow().at);
+    // Its own words lie under the slab's: they show at its column's new place while the slab glides there.
+    let words = d.words(ui);
+    let mark = d.mark(ui, words.ink());
+    let place = place.child(words.in_cell()).children(mark);
+    if !on_its_way && at.hover <= 0.001 && at.taken <= SEEN {
+        return place;
+    }
+    let layer = || el().h(h).pin(Some(0.0), Some(0.0), Some(0.0), None).instant_changes();
     // On its way, it's drawn from its springs as it's painted, and the view isn't built for it.
     let draw = |of: Draw| {
+        let now = moving.clone();
         let drawing = if on_its_way {
-            let now = moving.clone();
-            ui.canvas_on_clock(|_| f64::INFINITY, move |_, _, shape| of(pal, now.borrow().at, under, [w, h], shape))
+            ui.canvas_on_clock(|_| f64::INFINITY, move |size, _, shape| of(now.borrow().at, size, shape))
         } else {
-            canvas(of(pal, at, under, [w, h], Shape::new()))
+            canvas_with(move |size, _| of(at, size, Shape::new()))
         };
-        drawing.size(w, h).pin(Some(0.0), Some(0.0), None, None).instant_changes()
+        drawing.pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).instant_changes()
     };
-    let layer = || el().size(w, h).pin(Some(0.0), Some(0.0), None, None).instant_changes();
-    let mut over = layer().inert().child(draw(|pal, a, under, [_, h], s| underline(pal, a, under, h, s)));
+    let (long, marked) = (lettering::width(&glyphs(d.title)), if d.sorted.is_some() { MARK_GAP + MARK } else { 0.0 });
+    let (end, pad) = (d.end, d.pad);
+    let line = Rc::new(move |a, [w, h]: [f32; 2], shape| {
+        let from = if end { w - pad - long - marked } else { pad };
+        underline(pal, a, (from, long), h, shape)
+    });
+    let mut over = layer().inert().child(draw(line));
     if d.dragged || at.taken > SEEN {
         let now = moving.borrow();
         let letters = el().h(h).instant_changes().live_width(&now.shown).clip_rounded(0.0).pin(Some(0.0), Some(0.0), None, None);
-        let taken = layer().live_offset(&now.offset).pixel_snap(false);
-        over = over.child(taken.child(draw(|pal, a, _, size, s| slab(pal, a.taken, size, s))).child(letters.child(title(
-            ui,
-            d,
-            pal.on_primary,
-            pal.primary,
-            h,
-        ))));
+        let taken = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).instant_changes().live_offset(&now.offset).pixel_snap(false);
+        let taken = taken.child(draw(Rc::new(move |a: Amounts, size, s| slab(pal, a.taken, size, s))));
+        // Over the titles it passes, the next columns' too.
+        over = over.child(taken.child(letters.child(on_slab(ui, d, pal, [w, h])))).raise();
     }
-    grip.child(over)
+    place.child(over)
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;

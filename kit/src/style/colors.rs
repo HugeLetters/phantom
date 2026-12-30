@@ -22,7 +22,7 @@ pub struct Colors {
     pub dialog_wash: Option<Color>,
     /// A dialog's edge, over the scrim on the card behind.
     pub dialog_edge: Color,
-    /// A column grip while it's dragged or hovered, over a table header.
+    /// A column title while it's pressed or dragged.
     pub grip_active: Color,
     /// A quiet tile's fill in a sheet.
     pub tile_fill: Color,

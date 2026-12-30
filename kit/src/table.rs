@@ -2,9 +2,10 @@
 //! [`Ui::table`], which draws it in the current look. Cells that need the look's colors come
 //! from here too.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
-use rune::{Align, El, el, row};
+use rune::{Align, Drag, El, Phase, Tx, el, row};
 
 pub use rune_kit::{Cell, Table, TableColumn};
 use rune_kit::{SortDir, TableState, TableStyle};
@@ -15,30 +16,195 @@ use super::{Button, Cut, HighlightBuilder, Icon, Mark, MarkData, Role, Said, Tex
 /// The ids of the empty columns at a table's left and right ends ([`Ui::table`]): a screen's cell there is empty.
 pub const TABLE_ROOM: [&str; 2] = ["room-left", "room-right"];
 
-/// What a screen knows of a column's title under its grip ([`Ui::column_grip`]). Lengths are in points.
-#[derive(Clone, Copy)]
-pub struct GripData<'a> {
-    /// The column's id: the key of its local state ([`Ui::local`]) too.
-    pub key: &'a str,
+/// What a style draws a column's title from ([`Ui::table`]). Lengths are in points.
+pub struct TitleData<'a> {
+    /// The key of its local state ([`Ui::local`]), unique in the window.
+    pub key: String,
     pub title: &'a str,
-    /// The title lies at the right end of its column, its sort mark after it.
+    /// It lies at the right end of its column, its sort mark after it.
     pub end: bool,
-    /// The room between the title and that end of the grip.
-    pub pad: f32,
-    /// The list is sorted by this column, this way.
+    /// The table is sorted by it, this way.
     pub sorted: Option<SortDir>,
-    /// A press is held on it, or it's being dragged.
-    pub pressed: bool,
-    /// The drag has gone far enough to move the column.
+    /// Its column is being moved.
     pub dragged: bool,
-    /// The grip's left edge in the list, which changes as the column moves, and its width.
+    /// Its place's left edge in the table, which changes as the column moves, and its width.
     pub start: f32,
     pub width: f32,
+    /// The room between the place's ends and the title.
+    pub pad: f32,
+    pointer: Rc<RefCell<Pointer>>,
 }
 
-/// Draws what's over a column's title, as wide as its grip and as tall as the header: the grip has its cursor
-/// and hover already, so what the slot adds takes no pointer. `hovered` is the pointer over it.
-pub type ColumnGrip = Rc<dyn Fn(&Ui, &GripData, bool, El) -> El>;
+/// What the pointer does with a title, kept between frames, and what its style asked of it.
+#[derive(Default)]
+struct Pointer {
+    over: bool,
+    held: bool,
+    dragged: bool,
+    asks_over: bool,
+    asks_held: bool,
+}
+
+impl<'a> TitleData<'a> {
+    /// The pointer is over it. The view is built for the pointer only where a style asks.
+    pub fn hovered(&self) -> bool {
+        self.pointer.borrow_mut().asks_over = true;
+        self.pointer.borrow().over
+    }
+
+    /// A press is held on it.
+    pub fn pressed(&self) -> bool {
+        self.pointer.borrow_mut().asks_held = true;
+        self.pointer.borrow().held
+    }
+
+    /// Its words, as the look sets them.
+    pub fn words<'u>(&'u self, ui: &'u Ui) -> Text<'u> {
+        let words = ui.text(Role::Column, self.title);
+        if self.sorted.is_some() { words } else { words.quiet() }
+    }
+
+    /// The look's sort mark in `ink`, if the table is sorted by it.
+    pub fn mark(&self, ui: &Ui, ink: rune::Color) -> Option<El> {
+        let icon = if self.sorted? == SortDir::Ascending { Icon::SortAscending } else { Icon::SortDescending };
+        Some(rune::icon(ui.icon(icon), Ui::SORT_MARK - Ui::MARK_GAP).key("sort").color(ink))
+    }
+}
+
+/// Draws a column's title in its place: a row as tall as the header, clear of its column's edges, set at the title's
+/// end. The place takes the pointer already, so what the slot adds takes none.
+pub type ColumnTitle = Rc<dyn Fn(&Ui, &TitleData, El) -> El>;
+
+/// Where a drag of a title takes its column.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ColumnMove {
+    /// The pointer is this far from the table's left end.
+    To(f32),
+    Dropped,
+    Cancelled,
+}
+
+type OnSort<S> = Rc<dyn Fn(&mut S, &str, SortDir, &mut Tx)>;
+type OnMove<S> = Rc<dyn Fn(&mut S, &str, ColumnMove)>;
+type OnEdge = Rc<dyn Fn(&str) -> Option<El>>;
+
+/// What a table's titles do: each sorts, and what else a table turns on.
+pub struct Titles<S> {
+    key: &'static str,
+    state: Rc<dyn Fn(&mut S) -> &mut TableState>,
+    sort: OnSort<S>,
+    movable: Option<OnMove<S>>,
+    edge: Option<OnEdge>,
+}
+
+impl<S: 'static> Titles<S> {
+    /// A press on a title sorts `state`'s table by it, the other way if it already is, and tells `sort`.
+    /// `key` is the table's.
+    pub fn new(
+        key: &'static str,
+        state: impl Fn(&mut S) -> &mut TableState + 'static,
+        sort: impl Fn(&mut S, &str, SortDir, &mut Tx) + 'static,
+    ) -> Self {
+        Titles { key, state: Rc::new(state), sort: Rc::new(sort), movable: None, edge: None }
+    }
+
+    /// A drag of a title moves its column.
+    pub fn movable(mut self, to: impl Fn(&mut S, &str, ColumnMove) + 'static) -> Self {
+        self.movable = Some(Rc::new(to));
+        self
+    }
+
+    /// What's on a column's right edge in place of the table's own handle, pinned to it.
+    pub fn edge(mut self, edge: impl Fn(&str) -> Option<El> + 'static) -> Self {
+        self.edge = Some(Rc::new(edge));
+        self
+    }
+
+    /// `column`'s title in `ui`'s look, `start` points from the table's left end: what the table's header cell holds.
+    fn title(&self, ui: &Ui, state: &TableState, column: &TableColumn, start: f32) -> El {
+        let (id, pad) = (column.id().to_owned(), ui.spacing.cell_pad);
+        let key = format!("{}\u{0}{id}\u{0}title", self.key);
+        let pointer = ui.local::<Pointer>(&key);
+        {
+            let mut p = pointer.borrow_mut();
+            (p.asks_over, p.asks_held) = (false, false);
+        }
+        let sorted = state.sort().filter(|(by, _)| *by == id).map(|(_, way)| way);
+        let end = matches!(column.alignment(), Align::End);
+        let place = row().key("place").h_full().px(pad - EDGE).gap(Ui::MARK_GAP).center_y().cursor(rune::Cursor::Pointer);
+        let place = if end { place.justify_end() } else { place };
+        // The table leaves its own mark's room free, past which the title's place goes on.
+        let past = pad + if sorted.is_some() { Ui::SORT_MARK } else { 0.0 };
+        let place = place.pin(Some(EDGE - pad), Some(0.0), Some(EDGE - past), Some(0.0));
+
+        let (over, held, locals) = (pointer.clone(), pointer.clone(), ui.locals.clone());
+        let place = place.on_hover_change_any(move |inside, tx| {
+            over.borrow_mut().over = inside;
+            if over.borrow().asks_over { locals.hovers(tx) } else { tx.live_only() }
+        });
+        let place = place.on_pressing_change_any(move |on, tx| {
+            held.borrow_mut().held = on;
+            if !held.borrow().asks_held {
+                tx.live_only();
+            }
+        });
+        let (states, sort, by) = (self.state.clone(), self.sort.clone(), id.clone());
+        let mut place = place.on_press(move |s: &mut S, tx: &mut Tx| {
+            let state = states(s);
+            let way = state.next_sort(&by);
+            state.set_sort(by.as_str(), way);
+            sort(s, &by, way, tx);
+        });
+        if let Some(to) = self.movable.clone() {
+            let (drag, by) = (pointer.clone(), id.clone());
+            place = place.on_drag(move |s: &mut S, d: &mut Drag, _: &mut Tx| {
+                let mut p = drag.borrow_mut();
+                match d.phase {
+                    Phase::Down => d.data = start + EDGE + d.x,
+                    Phase::Move if p.dragged || d.dx.abs() > DRAG_SLOP => {
+                        p.dragged = true;
+                        to(s, &by, ColumnMove::To(d.data + d.dx));
+                    }
+                    Phase::Move => {}
+                    Phase::Up if std::mem::take(&mut p.dragged) => {
+                        to(s, &by, if d.cancelled() { ColumnMove::Cancelled } else { ColumnMove::Dropped })
+                    }
+                    Phase::Up => {}
+                }
+            });
+        }
+        let dragged = pointer.borrow().dragged;
+        let data = TitleData {
+            key,
+            title: column.title(),
+            end,
+            sorted,
+            dragged,
+            start: start + EDGE,
+            width: ui.drawn_width(state, column) - 2.0 * EDGE,
+            pad: pad - EDGE,
+            pointer,
+        };
+        // The header says the title to a screen reader, and takes its press: all of the style's drawing is hidden.
+        let place = (ui.blocks.column_title)(ui, &data, place).a11y_hidden();
+        let edge = self
+            .edge
+            .as_ref()
+            .and_then(|edge| edge(&id))
+            // Half of it lies on the next column's header, which would take its press.
+            .map(|edge| el().key("edge").pin(Some(-pad), Some(0.0), Some(-past), Some(0.0)).child(edge.raise()));
+        el().key("title").grow(1.0).h(ui.spacing.table_header).child(place).children(edge)
+    }
+}
+
+/// What a title's place leaves free at each side of its column: the handle of its edge.
+const EDGE: f32 = 5.0;
+
+/// How far a press on a title travels before it's a drag of its column, not a click that sorts.
+const DRAG_SLOP: f32 = 4.0;
+
+/// What the table draws for its own sort mark: nothing, as the title's slot draws it.
+static NO_MARK: rune::Icon = rune::Icon { name: "no-mark", view: 14.0, body: "" };
 
 impl Text<'_> {
     /// As a table's cell shows it: one line, its end cut where the column is narrower, whole on hover.
@@ -79,36 +245,48 @@ impl Ui {
     /// tint or outline of its own on them. The selected row shows where the focus is, so the table
     /// has no ring of its own: its panel's edge would clip it to a line along the top.
     ///
-    /// It has `columns`, their titles the look's texts ([`Role::Column`]) over the look's background for them
-    /// ([`Backing::Header`]), as `state`, the table's, says it's sorted. The rest of a header is the table's:
-    /// the sort mark's place, beside the title and in its ink, its press, and what a screen reader hears. The mark
-    /// itself is an icon of the look's ([`Icon::SortAscending`], [`Icon::SortDescending`]).
+    /// It has `columns`. Each title is drawn by the look's style ([`ColumnTitle`]) over its background for them
+    /// ([`Backing::Header`]), as `state`, the table's, says it's sorted; `titles` says what a press and a drag of one do.
+    /// What a screen reader hears of a header is the table's.
     ///
     /// No column is narrower than its header ([`Ui::titled`]), as it's laid out or dragged.
     ///
     /// Where the look leaves room past the list's edges or steps its rows, an empty column at each end
     /// ([`TABLE_ROOM`]) is that room, in the header and in every row, so both divide the same width.
-    pub fn table<S: 'static>(&self, s: &S, state: &TableState, mut table: Table<S>, columns: impl IntoIterator<Item = TableColumn>) -> El {
+    pub fn table<S: 'static>(
+        &self,
+        s: &S,
+        state: &TableState,
+        mut table: Table<S>,
+        columns: impl IntoIterator<Item = TableColumn>,
+        titles: Titles<S>,
+    ) -> El {
+        let mut start = 0.0;
         for column in self.with_ends(columns) {
             if !column.title().is_empty() {
-                let title = self.text(Role::Column, column.title());
-                let sorted = state.sort().is_some_and(|(by, _)| by == column.id());
-                let title = if sorted { title } else { title.quiet() };
-                table = table.header_el(column.id(), title.in_cell().a11y_hidden());
+                table = table.header_el(column.id(), titles.title(self, state, &column, start));
             }
+            start += self.drawn_width(state, &column);
             table = table.column(column);
         }
+        let sort = titles.sort.clone();
+        // A screen reader presses the header itself.
+        table = table.on_sort(move |s, column, way, tx| sort(s, column, way, tx));
         let style = self.rows_style();
         let room = self.table_room();
         let header = el().pin(Some(room), Some(0.0), Some(room), None).h(self.spacing.table_header);
         let header = self.backdrop("table-header", Backing::Header, true, header);
         let mut k = self.k.clone();
-        k.glyph.chevron_up = self.icon(Icon::SortAscending);
-        k.glyph.chevron_down = self.icon(Icon::SortDescending);
+        (k.glyph.chevron_up, k.glyph.chevron_down) = (&NO_MARK, &NO_MARK);
+        k.c.hover = rune::Color::TRANSPARENT;
         let table = table.style(style).cursor_outline(false).build(s, &k).no_focus_ring();
         table.child(header.paint_order(-1).inert().a11y_hidden())
     }
 
+    /// How wide `column` was laid out last, or will be if it wasn't yet.
+    fn drawn_width(&self, state: &TableState, column: &TableColumn) -> f32 {
+        state.laid_out_width(column.id()).or(column.fixed_width()).unwrap_or(column.min_width())
+    }
     /// Rows that left `table`'s list, over it on their way out ([`Ui::table`]): pictures in the same columns, with
     /// nothing in the header, that no pointer, key or screen reader finds.
     pub fn table_leaving<S: 'static>(&self, s: &S, mut table: Table<S>, columns: impl IntoIterator<Item = TableColumn>) -> El {
@@ -174,8 +352,9 @@ impl Ui {
         self.text(Role::Status, word).width() + 2.0 * self.spacing.cell_pad
     }
 
-    /// The room a header's sort mark takes beside its title.
+    /// The room a header's sort mark takes beside its title, the gap before it included.
     const SORT_MARK: f32 = 16.0;
+    const MARK_GAP: f32 = 2.0;
 
     /// How wide a column's header is with its sort mark, padding included.
     pub fn header_width(&self, title: &str) -> f32 {
@@ -194,19 +373,6 @@ impl Ui {
         // Its `min` as it is: what nothing is clamped to.
         let least = column.clamp(0.0).max(header);
         column.min(least)
-    }
-
-    /// What a drag moves a column by, over its header cell, as the look draws it. The screen puts its press and
-    /// drag on it.
-    pub fn column_grip(&self, data: GripData) -> El {
-        let over = self.local::<bool>(&format!("{}\u{0}grip", data.key));
-        let hovered = *over.borrow();
-        let locals = self.locals.clone();
-        let grip = el().grow(1.0).h_full().cursor(rune::Cursor::Pointer).on_hover_change_any(move |inside, tx| {
-            *over.borrow_mut() = inside;
-            locals.hovers(tx);
-        });
-        super::heard::round(grip, |grip| (self.blocks.column_grip)(self, &data, hovered, grip))
     }
 
     /// A status that carries a warning: its text in the warning color and the warning sign after it, the

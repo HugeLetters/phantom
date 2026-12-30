@@ -94,7 +94,7 @@ pub use signs::has_sign;
 pub use signs::signed_size;
 pub use status::Tone;
 pub use surface::{Level, ModalKind, Room, ScrimData, Surface, SurfaceData, SurfaceParts, SurfaceWiring};
-pub use table::{Cell, ColumnGrip, GripData, TABLE_ROOM, Table, TableColumn};
+pub use table::{Cell, ColumnMove, ColumnTitle, TABLE_ROOM, Table, TableColumn, TitleData, Titles};
 pub use text::{Cut, Role, Text, TextSlot, shorten_middle, shorten_path, tip};
 pub use text::{Figures, Plain, TextData, TextSize, Tint};
 #[cfg(feature = "harness")]

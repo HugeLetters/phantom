@@ -13,7 +13,7 @@
 mod backdrop;
 mod button;
 mod chip;
-mod column_grip;
+mod column_title;
 mod cut;
 mod divider;
 mod dropdown;
@@ -194,7 +194,7 @@ impl Style for Thieves {
                     scroll_thumb: Some(backdrop::SCROLL_THUMB),
                 },
                 divider: Rc::new(move |ui, d, gap| divider::divider(pal, ui, d, gap)),
-                column_grip: Rc::new(move |ui, d, hovered, grip| column_grip::column_grip(pal, ui, d, hovered, grip)),
+                column_title: Rc::new(move |ui, d, place| column_title::column_title(pal, ui, d, place)),
                 page_cut: Some(page_cut::block(pal)),
                 picture: Rc::new(move |ui, d| picture::picture(pal, ui, d)),
                 picker: Rc::new(move |ui, d, field| picker::picker(pal, ui, d, field)),

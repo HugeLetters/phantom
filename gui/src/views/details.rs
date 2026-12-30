@@ -32,7 +32,7 @@ use crate::model::layout::{Header, HeaderRoom, INFO_LINE, INFO_PAD, LINE, NAME_L
 use crate::model::{Phantom, copy_magnet, cycle_priority, placing, renaming, reveal_target, size_label, sort_files};
 use crate::shortcuts;
 use crate::ui::{
-    Cell, Cut, Ground, HighlightBuilder, Icon, Mark, MarkData, PanelPlace, Role, Table, TableColumn, Text, TextSize, Tone, Ui,
+    Cell, Cut, Ground, HighlightBuilder, Icon, Mark, MarkData, PanelPlace, Role, Table, TableColumn, Text, TextSize, Titles, Tone, Ui,
 };
 
 /// How the pane is drawn: its header's shape and its width, for fitting the header's sides.
@@ -442,14 +442,18 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
     ];
     let table = ui
         .rows(table, file_row, move |ui, s, i, column| file_cell(ui, s, i, column, settable), |_, _, row| row)
-        .on_sort(|s: &mut Phantom, column, dir, _| {
+        // Double-click, or Return: Open, as in the torrent list.
+        .on_open(|s: &mut Phantom, _, _| crate::model::opening::open_file(s));
+    let titles = Titles::new(
+        "files",
+        |s: &mut Phantom| &mut s.pane.files,
+        |s, column, dir, _| {
             if let Some(details) = &mut s.pane.details {
                 sort_files(details, column, dir);
             }
-        })
-        // Double-click, or Return: Open, as in the torrent list.
-        .on_open(|s: &mut Phantom, _, _| crate::model::opening::open_file(s));
-    let table = ui.table(s, &s.pane.files, table, columns).chain_on_focus_change(|s: &mut Phantom, on, tx: &mut Tx| {
+        },
+    );
+    let table = ui.table(s, &s.pane.files, table, columns, titles).chain_on_focus_change(|s: &mut Phantom, on, tx: &mut Tx| {
         s.screen.files_focus = ListFocus::new(on, tx.focus_visible());
         let row = s.pane.files.cursor().map(str::to_owned).or_else(|| files(s).first().map(|f| f.index.to_string()));
         if let Some(row) = row.filter(|_| s.screen.files_focus == ListFocus::Keyboard) {

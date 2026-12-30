@@ -23,9 +23,9 @@ fn window(look: &'static Reload) -> Runtime<Phantom> {
     rt
 }
 
-/// Where the grip of `column` is.
-fn grip(rt: &Runtime<Phantom>, column: Column) -> [f32; 4] {
-    let path = format!("grips/{}/grip", column.id());
+/// Where the title of `column` takes the pointer.
+fn title(rt: &Runtime<Phantom>, column: Column) -> [f32; 4] {
+    let path = format!("table/header/{}/inner/title/place", column.id());
     rt.elements().into_iter().find(|e| !e.exiting && e.path.ends_with(&path)).unwrap_or_else(|| panic!("no {path}")).rect
 }
 
@@ -56,7 +56,7 @@ fn a_triangle_behind_the_sorted_title_points_the_way_it_sorts() {
         let mut rt = window(look);
         let mut ways = Vec::new();
         for _ in 0..2 {
-            let (x, y) = middle(grip(&rt, Column::Size));
+            let (x, y) = middle(title(&rt, Column::Size));
             rt.pointer_move(x, y);
             rt.pointer_down(x, y);
             rt.pointer_up(x, y);
@@ -64,7 +64,7 @@ fn a_triangle_behind_the_sorted_title_points_the_way_it_sorts() {
             settle(&mut rt);
             let way = rt.state.table.sort().filter(|(by, _)| *by == Column::Size.id()).expect("sorted by it").1;
             let (top, rows) = seen(&mut rt, color);
-            let [_, y, _, h] = grip(&rt, Column::Size);
+            let [_, y, _, h] = title(&rt, Column::Size);
             assert!(top as f32 >= y * 2.0 && (top + rows.len()) as f32 <= (y + h + 4.0) * 2.0, "{look}: in the header");
             let (head, foot) = (rows[2], rows[rows.len() - 3]);
             assert!(rows.len() > 50, "{look}: as tall as the header: {rows:?}");
@@ -78,7 +78,7 @@ fn a_triangle_behind_the_sorted_title_points_the_way_it_sorts() {
     }
 }
 
-/// The files in the details pane have titles of the same names, and no grips.
+/// The files in the details pane have titles of the same names.
 #[test]
 fn the_pane_with_the_files_leaves_the_lists_titles_as_they_are() {
     for (look, color) in LOOKS {
@@ -103,10 +103,10 @@ fn steps(look: &'static Reload, reduced: bool, waits: f64) -> [u32; 5] {
     wait(&mut rt, 0.2);
     let at = |rt: &mut Runtime<Phantom>| {
         wait(rt, waits);
-        let [x, y, _, h] = grip(rt, Column::Size);
+        let [x, y, _, h] = title(rt, Column::Size);
         light(rt, x + 5.0, y + h / 2.0)
     };
-    let (x, y) = middle(grip(&rt, Column::Size));
+    let (x, y) = middle(title(&rt, Column::Size));
     let rest = at(&mut rt);
     rt.pointer_move(x, y);
     let pointed = at(&mut rt);
@@ -139,7 +139,7 @@ fn under_reduce_motion_its_box_is_there_in_a_frame_or_two() {
 #[test]
 fn once_there_it_asks_for_no_frame() {
     let mut rt = window(&FULL_MOON);
-    let (x, y) = middle(grip(&rt, Column::Size));
+    let (x, y) = middle(title(&rt, Column::Size));
     rt.pointer_move(2.0, 2.0);
     settle(&mut rt);
     let mut window = Asleep::new(rt, 3.0, |s| &s.screen.locals);

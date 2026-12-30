@@ -591,12 +591,17 @@ gap with its height, cursor, drag and hover on it, and draws in it. It takes no 
 Phantom's slot is its grey bar, the same whatever the flags. Phantom Thieves shows
 nothing but under the pointer and in a drag (the user, 2026-12-25).
 
-## The column grip
+## The column title
 
-The column grip is a slot of the Rule part (§2, part 10): what a drag moves a list's column by, over its title.
-`Fn(&Ui, &GripData, bool, El) -> El`: the slot gets the title, the end it's set at, its sort, whether it's pressed or
-dragged, its place and width, whether the pointer is over it, and the grip with its cursor on it. It takes no wiring,
-and what it adds takes no pointer. Phantom's slot tints the grip.
+The column title is a slot: each title in any table's header. `Fn(&Ui, &TitleData, El) -> El`: the slot gets the
+title, the end it's set at, its sort, whether its column is being moved, its place's width and left edge, and the
+place, with the cursor, hover, press and drag on it. `TitleData::hovered` and `pressed` say what the pointer does; the
+view is built for the pointer only where a style asks. It takes no wiring, what it adds takes no pointer, and none
+of it is heard: a screen reader hears the header's title and sort from the table.
+
+Every title sorts. A table turns on more by what it passes in `Titles`: a drag that moves a column, and a handle of
+its own on a column's edge. The torrent list passes both, the file list neither. A style isn't told which table it
+draws. Phantom's slot tints the title's background under the pointer, more strongly while pressed or dragged.
 
 ## The page cut
 
@@ -717,8 +722,8 @@ window's root draws `draw(gone)`, `gone` running up to 1 on the window's clock, 
   else is open, and the hatch still jumps as one's drawing takes over from the other's.
 - **A popup that waits for its sheet to settle:** a press while the sheet opens would seem to do nothing, and
   closing would still part them.
-- **Rows: the cells handed as columns, the slot laying them out.** The header and the column
-  grips are laid out by the same widths; a style that laid out its own cells would part them.
+- **Rows: the cells handed as columns, the slot laying them out.** The header is laid out by the
+  same widths; a style that laid out its own cells would part them.
 - **A field's slot builds the editor from the value and Phantom's handlers:** each style would
   rebuild what IME, the caret and selection need, and could get it wrong in a way only that style
   shows; the `Editor` keeps the editing in one place and lets a style change only how it looks.

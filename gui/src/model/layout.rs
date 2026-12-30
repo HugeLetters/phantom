@@ -459,8 +459,6 @@ pub struct WindowPrefs {
     pub dragging: Option<f32>,
     /// The column being dragged along the header: the order changes as it goes, kept when let go.
     pub moving: Option<ColumnDrag>,
-    /// The last press on a header moved its column: it doesn't sort too.
-    pub moved: bool,
     /// The column whose edge is being dragged: kept when let go.
     pub resizing: Option<ColumnResize>,
     keep: Option<Rc<dyn Fn(&'static str, serde_json::Value)>>,
@@ -476,7 +474,7 @@ pub const PANE_TAB: &str = "details_tab";
 impl WindowPrefs {
     /// As `kept` says, each change kept through `keep`.
     pub fn new(kept: Kept, keep: impl Fn(&'static str, serde_json::Value) + 'static) -> Self {
-        Self { kept, dragging: None, moving: None, moved: false, resizing: None, keep: Some(Rc::new(keep)) }
+        Self { kept, dragging: None, moving: None, resizing: None, keep: Some(Rc::new(keep)) }
     }
 
     /// As the `gui.json` at `path` says ([`Kept::read_at`]), each change kept there.
@@ -559,15 +557,10 @@ impl WindowPrefs {
         self.kept(COLUMN_WIDTHS, serde_json::to_value(&self.kept.widths).expect("JSON"));
     }
 
-    /// A drag on `column`'s header began.
-    pub fn start_move(&mut self, column: Column) {
-        self.moving = Some(ColumnDrag { column, before: self.kept.order.clone() });
-    }
-
-    /// The dragged column is over index `to` of those `shown` (in order, the dragged one among
+    /// `column`, dragged by its title, is over index `to` of those `shown` (in order, the dragged one among
     /// them): it goes there, the others shown shifting, the rest keeping their places.
-    pub fn move_to(&mut self, shown: &[Column], to: usize) {
-        let Some(moving) = &self.moving else { return };
+    pub fn move_to(&mut self, column: Column, shown: &[Column], to: usize) {
+        let moving = self.moving.get_or_insert_with(|| ColumnDrag { column, before: self.kept.order.clone() });
         let mut moved: Vec<Column> = shown.iter().copied().filter(|c| *c != moving.column).collect();
         moved.insert(to.min(moved.len()), moving.column);
         self.kept.order = self.kept.order.with_shown(shown, &moved);
@@ -712,8 +705,7 @@ mod tests {
             prop_assume!(!shown.is_empty());
             let dragged = shown[which % shown.len()];
             let mut prefs = WindowPrefs { kept: Kept { order: order.clone(), hidden: hidden.clone(), ..Kept::default() }, ..WindowPrefs::default() };
-            prefs.start_move(dragged);
-            prefs.move_to(&shown, to);
+            prefs.move_to(dragged, &shown, to);
             let after = prefs.order().clone();
             prop_assert!(ColumnOrder::try_from(after.columns().to_vec()).is_ok(), "every column once");
             let now_shown: Vec<Column> = after.columns().iter().copied().filter(|c| !hidden.contains(c)).collect();

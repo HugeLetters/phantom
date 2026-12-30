@@ -525,8 +525,8 @@ figures, one small wedge for › and ▸, and the chips' ☀ ☾ ◐. Punctuatio
   titles: up for the smallest first, down for the largest. A column is as wide as its title
   and that mark at least. A title at its column's end moves over the padding before it for the mark,
   so there the mark takes nearly no room. What wider titles add comes out of Name. A cell has 8 points either side.
-- **A title under the pointer and dragged** (`thieves/src/column_grip.rs`, the torrent list's, whose
-  columns move; the user, 2026-12-28):
+- **A title under the pointer and dragged** (`thieves/src/column_title.rs`; the user, 2026-12-28). Every
+  table's titles look alike under the pointer (the user, 2026-12-30); only the torrent list's columns move.
   - **Under the pointer,** a red zigzag under the title's words, 1.9 points thick, 3 while pressed.
   - **Dragged,** the title is a red slab cut on the slant, over its column, with off-white letters and its sort
     mark, a cyan sliver behind its right end. It wipes in from the left with a small overshoot.
