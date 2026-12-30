@@ -1009,6 +1009,24 @@ fn a_torrent_fetching_info_gives_its_reason_once() {
     assert_eq!(texts(&rt, "details-location"), ["Not on disk until its info arrives"]);
 }
 
+/// The one-line header's dot stands between the size and where it is: with no size yet there's none.
+#[test]
+fn a_one_line_header_has_its_dot_only_after_a_size() {
+    for style in [&crate::style::phantom::PHANTOM as &'static dyn crate::style::AppStyle, &crate::style::thieves::THIEVES] {
+        let (mut rt, fetching) = with_an_album_and_a_magnet_fetching();
+        progress::in_style(&mut rt, style);
+        for size in [(640.0, 320.0), (960.0, 320.0)] {
+            rt.set_viewport(size, 2.0);
+            for (id, dots) in [(1, 1), (fetching, 0)] {
+                tap(&mut rt, &format!("rows/{id}"));
+                settle(&mut rt);
+                let said = texts(&rt, "details-header");
+                assert_eq!(said.iter().filter(|t| *t == "·").count(), dots, "{}, {size:?}: {said:?}", style.id());
+            }
+        }
+    }
+}
+
 #[test]
 fn switching_from_a_torrent_fetching_info_to_one_with_info_shows_it_whole() {
     let (mut rt, fetching) = with_an_album_and_a_magnet_fetching();

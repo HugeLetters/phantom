@@ -201,7 +201,8 @@ fn pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
             } else {
                 room - name_room
             };
-            let dot = dot.build();
+            // Between the size and where it is: with no size yet, nothing to part.
+            let dot = (!fetching).then(|| dot.build());
             let name = heading(name_room, true);
             let name = if further > 0.0 { name.mr(further) } else { name };
             let line = row()
@@ -212,7 +213,7 @@ fn pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
                 .center_y()
                 .child(name)
                 .child(size)
-                .child(row().gap(ui.spacing().s4).min_w(0.0).shrink().grow(1.0).child(dot).child(where_(path_room)));
+                .child(row().gap(ui.spacing().s4).min_w(0.0).shrink().grow(1.0).children(dot).child(where_(path_room)));
             let line = if reach.lead > 0.0 { line.ml(reach.lead) } else { line };
             let line = match reason {
                 Some((line_, _)) if !collapsed => line.help(line_),
