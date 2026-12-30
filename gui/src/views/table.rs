@@ -11,7 +11,7 @@ use std::rc::Rc;
 use super::ListFocus;
 use client::display;
 use proto::{Status, TorrentInfo};
-use rune::{Align, BoolHandler, Cursor, Drag, El, Live, Phase, PointerHandler, Tx, el, row};
+use rune::{Align, BoolHandler, Cursor, Drag, El, Live, Phase, PointerHandler, RetainedRegion, Tx, el, row};
 
 use super::row_motion::{self, Left};
 use super::{columns_menu, row_menu, saying_finer, sentences, space, speed, speed_finer, status_reason};
@@ -104,7 +104,7 @@ fn lit<'u>(s: &Phantom, ui: &'u Ui, id: proto::TorrentId, i: usize) -> Highlight
 /// The rows of the torrents that left, over the list on their way out ([`super::row_motion`]).
 fn leaving(s: &Phantom, ui: &Ui, fitted: &Fitted, left: Vec<(Rc<Left>, Live<[f32; 2]>)>) -> El {
     let (count, left) = (left.len(), Rc::new(left));
-    let (ids, cells, cui, rui) = (left.clone(), left.clone(), ui.clone(), ui.clone());
+    let (ids, cells, cui, rui) = (left.clone(), left.clone(), Rc::new(ui.clone()), ui.clone());
     let table = Table::new_static(move |_: &Phantom| count, move |_, i| Cow::Owned(ids[i].0.torrent.id.to_string()))
         .cell(move |s: &Phantom, i, column| cell(s, &cui, &cells[i].0.torrent, column))
         .row(move |s: &Phantom, i, cells| {
@@ -115,14 +115,19 @@ fn leaving(s: &Phantom, ui: &Ui, fitted: &Fitted, left: Vec<(Rc<Left>, Live<[f32
 }
 
 /// Torrent `t`'s cell in `column`.
-fn cell(s: &Phantom, plain: &Ui, t: &TorrentInfo, column: &str) -> Cell {
+fn cell(s: &Phantom, plain: &Rc<Ui>, t: &TorrentInfo, column: &str) -> Cell {
     let id = t.id;
     // What the row sits on.
-    let cui = plain.on(if s.table.is_selected(&id.to_string()) { Ground::Chosen } else { plain.ground() });
+    let ground = if s.table.is_selected(&id.to_string()) { Ground::Chosen } else { plain.ground() };
+    let cui = plain.on(ground);
     let content = match (column, t.content) {
         (room, _) if TABLE_ROOM.contains(&room) => return plain.cell(el(), Align::Start),
         (TOGGLE_ID, _) => {
-            return plain.cell(layout_toggle(s, &cui, t), Align::Center);
+            // Drawn alone as the pointer comes to its row or leaves it ([`hover`]).
+            let (ui, t, alone) = (plain.clone(), t.clone(), plain.local::<RetainedRegion>(&toggle_key(id)));
+            let toggle = row().w_full().h_full().center();
+            let toggle = toggle.retained(&alone.borrow(), move |s, _| layout_toggle(s, &ui.on(ground), &t));
+            return plain.cell(toggle, Align::Center);
         }
         ("name", _) => {
             let room = s.table.laid_out_width("name").map(|column| cui.cell_room(column));
@@ -179,8 +184,8 @@ pub fn torrent_table(
     // The list offers the torrent commands, for its selection, but Rename…: the details pane's
     // header offers it, as its field is the header's name (ADR 0013).
     s.mounted.offer(crate::commands::OnTorrents::ALL.into_iter().filter(|c| *c != crate::commands::OnTorrents::Rename));
-    let cui = ui.clone();
-    let rui = ui.clone();
+    let cui = Rc::new(ui.clone());
+    let rui = cui.clone();
     let table = Table::new(
         |s: &Phantom| &s.table,
         |s: &mut Phantom| &mut s.table,
@@ -199,11 +204,8 @@ pub fn torrent_table(
             let menu = PointerHandler::new(move |s: &mut Phantom, press: rune::PointerEvent, tx: &mut Tx| {
                 row_menu::open(s, id, press.window(), tx)
             });
-            let hovered = BoolHandler::new(move |s: &mut Phantom, inside, tx: &mut Tx| {
-                if !hover(id)(s, inside) {
-                    tx.live_only();
-                }
-            });
+            let hui = rui.clone();
+            let hovered = BoolHandler::new(move |s: &mut Phantom, inside, tx: &mut Tx| hover(s, &hui, id, inside, tx));
             let row = lit(s, &rui, id, i)
                 .cursor(s.screen.list_focus.marks(s.table.cursor(), &key, i, s.torrents.iter().map(|t| t.id.to_string())))
                 .on_menu(menu)
@@ -244,18 +246,22 @@ pub(crate) const PAUSE_UNAVAILABLE_TIP: &str = "Pause: it won't start by itself 
 /// The toggle's column id.
 const TOGGLE_ID: &str = "toggle";
 
-/// Tells the model which row the pointer is on, for its toggle's strength; whether that changed.
-fn hover(id: proto::TorrentId) -> impl Fn(&mut Phantom, bool) -> bool + 'static {
-    move |s: &mut Phantom, inside| {
-        let hot = if inside {
-            Some(id)
-        } else if s.screen.hot == Some(id) {
-            None
-        } else {
-            s.screen.hot
-        };
-        std::mem::replace(&mut s.screen.hot, hot) != hot
+/// Tells the model which row the pointer is on, for its toggle's strength: only that toggle is drawn again, and the one
+/// it was on.
+fn hover(s: &mut Phantom, ui: &Ui, id: proto::TorrentId, inside: bool, tx: &mut Tx) {
+    let was = s.screen.hot;
+    s.screen.hot = if inside { Some(id) } else { was.filter(|hot| *hot != id) };
+    if s.screen.hot == was {
+        return tx.live_only();
     }
+    for id in [was, s.screen.hot].into_iter().flatten() {
+        tx.retained_only(ui.local::<RetainedRegion>(&toggle_key(id)).borrow().token());
+    }
+}
+
+/// What torrent `id`'s toggle is found by.
+fn toggle_key(id: proto::TorrentId) -> String {
+    format!("toggle-button-{id}")
 }
 
 /// A row's toggle: what a click on it does to its torrent alone, strong while its row is selected
@@ -267,7 +273,7 @@ fn layout_toggle(s: &Phantom, ui: &Ui, t: &TorrentInfo) -> El {
     let strong = s.screen.hot == Some(id) || s.table.is_selected(&id.to_string());
     let (command, offer) = crate::commands::row_toggle(s, t);
     let pausing = command == crate::commands::OnTorrents::Pause;
-    let key = format!("toggle-button-{id}");
+    let key = toggle_key(id);
     let button = match offer {
         crate::commands::Offer::Enabled => {
             let button = ui.row_toggle(key, pausing, strong, None).on_press(move |s: &mut Phantom| crate::model::toggle_row(s, id));
@@ -283,7 +289,7 @@ fn layout_toggle(s: &Phantom, ui: &Ui, t: &TorrentInfo) -> El {
             ui.row_toggle(key, pausing, strong, Some(&sentences::note(&toggle_off_tip(t, &offer)))).on_press_disabled(|_: &mut Phantom| {})
         }
     };
-    row().w_full().h_full().center().child(button.build())
+    button.build()
 }
 
 /// Torrent `t`'s Status cell: its status, but Restoring once an undo has been putting it back for a

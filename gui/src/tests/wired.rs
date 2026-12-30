@@ -1218,7 +1218,7 @@ fn in_every_style_every_row_takes_a_click_a_shift_click_and_a_right_click_where_
                 settle(&mut rt);
                 let key = id.to_string();
                 assert!(rt.state.table.is_selected(&key) && rt.state.table.selected_len() == 1, "{at}: a click at {fx} selects it alone");
-                assert!(last_row(id).hovered, "{at}: hovered at {fx}");
+                assert_eq!(rt.state.screen.hot, Some(id), "{at}: hovered at {fx}");
             }
             // ⇧-click another: the rows between too.
             let [ox, oy, ow, oh] = row_rect(&rt, other);
@@ -1263,19 +1263,25 @@ fn in_every_style_a_pointer_at_a_rows_edge_stays_on_it_hovered_and_selected() {
         for fy in [0.1, 0.5, 0.9] {
             for fx in [0, 1] {
                 let mut rt = rows_in(style);
+                // Rune paints Phantom's hover: the row's slot isn't told.
+                let told = crate::style::tests::draws_its_own(style, |blocks| &blocks.highlight);
                 let [x, y, w, h] = row_rect(&rt, 1);
                 let (px, py) = (if fx == 0 { x + 0.75 } else { x + w - 0.75 }, y + h * fy);
                 let at = format!("{}: row 1 at its {} end, {fy} down", style.id(), ["left", "right"][fx]);
                 rt.pointer_move(px, py);
                 rt.frame(FRAME);
                 let (during, last) = row_builds(&mut rt, 1, (px, py), 40);
-                assert!(during.iter().all(|f| f.hovered) && last.hovered, "{at}: hovered, steadily: {during:?}");
+                assert!(during.iter().all(|f| f.hovered == told) && last.hovered == told, "{at}: hovered, steadily: {during:?}");
+                assert_eq!(rt.state.screen.hot, Some(1), "{at}: the list hears it");
                 rt.pointer_down(px, py);
                 rt.frame(FRAME);
                 rt.pointer_up(px, py);
                 rt.frame(FRAME);
                 let (during, last) = row_builds(&mut rt, 1, (px, py), 40);
-                assert!(during.iter().all(|f| f.hovered && f.selected) && last.selected, "{at}: selected, still hovered: {during:?}");
+                assert!(
+                    during.iter().all(|f| f.hovered == told && f.selected) && last.selected,
+                    "{at}: selected, still hovered: {during:?}"
+                );
                 assert_eq!(rt.state.table.selected_len(), 1, "{at}: the click selected it");
             }
         }

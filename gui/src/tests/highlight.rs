@@ -134,6 +134,8 @@ fn pixels(rt: &mut Runtime<Window>) -> Vec<u8> {
 fn in_every_style_every_highlight_is_hovered_and_picked_at_its_edges_steadily() {
     for style in every_style() {
         for case in CASES {
+            // Rune paints Phantom's hover, but for a grid's row, whose picture is told.
+            let told = draws_its_own(style) || case.2.is_none();
             for (fx, fy) in [(0.02, 0.5), (0.98, 0.5), (0.5, 0.1), (0.5, 0.9)] {
                 let mut rt = window(style, case);
                 let [x, y, w, h] = content_rect(&rt, case.0);
@@ -142,17 +144,17 @@ fn in_every_style_every_highlight_is_hovered_and_picked_at_its_edges_steadily() 
                 rt.pointer_move(p.0, p.1);
                 rt.frame(FRAME);
                 let during = builds(&mut rt, p, 30);
-                assert!(during.iter().all(|f| f.hovered) && last().hovered, "{at}: hovered, steadily: {during:?}");
+                assert!(during.iter().all(|f| f.hovered == told) && last().hovered == told, "{at}: hovered, steadily: {during:?}");
                 rt.pointer_down(p.0, p.1);
                 rt.frame(FRAME);
                 let during = builds(&mut rt, p, 10);
-                assert!(during.iter().all(|f| f.hovered), "{at}: still hovered while held, steadily: {during:?}");
+                assert!(during.iter().all(|f| f.hovered == told), "{at}: still hovered while held, steadily: {during:?}");
                 rt.pointer_up(p.0, p.1);
                 rt.frame(FRAME);
                 assert_eq!(rt.state.picks.get(), 1, "{at}: the press picked it");
                 rt.update(|s, _| s.selected = true);
                 let during = builds(&mut rt, p, 30);
-                assert!(during.iter().all(|f| f.hovered && f.selected), "{at}: picked, still hovered: {during:?}");
+                assert!(during.iter().all(|f| f.hovered == told && f.selected), "{at}: picked, still hovered: {during:?}");
                 assert_eq!(content_rect(&rt, case.0), [x, y, w, h], "{at}: the content stays at its place");
             }
         }
