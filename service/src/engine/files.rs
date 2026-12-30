@@ -128,24 +128,30 @@ pub fn glance(destination: &AbsolutePath) -> Result<Option<Unavailable>, super::
 }
 
 /// [`unavailable`], asked of the drive itself, however long it takes.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "io::ErrorKind is non-exhaustive, with dozens of kinds; every one but those named means the folder can't be opened"
-)]
 pub fn reachable(destination: &AbsolutePath) -> Option<Unavailable> {
     if let Some(Drive { name, .. }) = platform::drive(destination).filter(|drive| !drive.connected) {
         return Some(Unavailable::DriveNotConnected { name });
     }
-    let path = destination.to_owned();
     super::drives::wait_if_silenced(destination);
-    match std::fs::read_dir(destination) {
-        Ok(_) => None,
-        Err(e) => Some(match e.kind() {
-            std::io::ErrorKind::NotFound => Unavailable::FolderMissing { path },
-            std::io::ErrorKind::PermissionDenied => Unavailable::NoPermission { path },
-            std::io::ErrorKind::NotADirectory => Unavailable::NotAFolder { path },
-            _ => Unavailable::CantOpen { path },
-        }),
+    std::fs::read_dir(destination).err().map(|e| why(&e, destination.to_owned()))
+}
+
+/// Why the file at `file` couldn't be looked at, as `e` says: its folder can't be opened.
+pub fn cant_open(e: &std::io::Error, file: &Path) -> Unavailable {
+    let folder = file.parent().unwrap_or(file);
+    why(e, AbsolutePath::new(folder).expect("a torrent's files are at absolute paths"))
+}
+
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "io::ErrorKind is non-exhaustive, with dozens of kinds; every one but those named means the folder can't be opened"
+)]
+fn why(e: &std::io::Error, path: AbsolutePath) -> Unavailable {
+    match e.kind() {
+        std::io::ErrorKind::NotFound => Unavailable::FolderMissing { path },
+        std::io::ErrorKind::PermissionDenied => Unavailable::NoPermission { path },
+        std::io::ErrorKind::NotADirectory => Unavailable::NotAFolder { path },
+        _ => Unavailable::CantOpen { path },
     }
 }
 
