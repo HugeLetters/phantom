@@ -74,8 +74,11 @@ impl Ui {
                 .keycap_shape(line, 0.0, 0.0, space, space)
                 .row_gap(0.0);
         }
+        let cap = look.key;
         look.fill(ui.colors.raised_fill)
             .ink(k.c.text_base)
+            // Keys in the text's own ink, at the system look's strengths: its own colors are for a light card.
+            .keycaps(k.c.text_base.alpha(0.08), k.c.text_base.alpha(0.7), cap.font, cap.upper)
             .ring(1.0, ui.colors.tooltip_edge)
             .radius(k.radius.md)
             .font(k.ty.text_small)

@@ -7,7 +7,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use crate::model::Phantom;
 use crate::scenes::{MAIN, SETTINGS, Scene};
 use crate::service::MemoryService;
-use crate::style::{AppStyle, phantom::PHANTOM, thieves::THIEVES};
+use crate::style::oklab::{self, over};
+use crate::style::{AppStyle, Look, phantom::PHANTOM, thieves::THIEVES};
 use rune::Runtime;
 use rune::render::{Instance, KIND_GLYPH, KIND_RECT};
 
@@ -194,6 +195,19 @@ fn in_dark_a_tooltips_edge_is_fainter_than_the_notices_popovers_but_shows() {
     assert!(own < wanted && behind < wanted, "fainter than the popover's {wanted}: {own}, {behind}");
     assert!(own >= 2.0, "against its fill: {own}");
     assert!(behind >= 1.5, "against the pane behind: {behind}");
+}
+
+/// The keys a tooltip lists (the palette's magnifier) read on their own box, at least 4.5:1, and the box shows on
+/// the tooltip, in Phantom's Dark and Light.
+#[test]
+fn a_tooltips_keys_read_on_their_box_and_the_box_shows() {
+    for dark in [true, false] {
+        let look = Look::phantom(dark).ui.help_look();
+        let cap = over(look.key.fill, look.fill);
+        let (read, shows) = (oklab::contrast(look.key.ink, cap), oklab::contrast(cap, look.fill));
+        assert!(read >= 4.5, "dark {dark}: the keys on their box: {read}");
+        assert!(shows >= 1.1, "dark {dark}: the box on the tooltip: {shows}");
+    }
 }
 
 fn settle_popover(rt: &mut Runtime<Phantom>) {
