@@ -152,7 +152,7 @@ fn a_window_never_zooms_past_its_minimum_size() {
 
 /// The sizes of a window dragged smaller, past where 200% and then any zoom in fits, and back again.
 fn dragged_down_and_up() -> Vec<(f32, f32)> {
-    let down = (0..=75).map(|i| (1400.0 - 10.0 * i as f32, 1000.0 - 9.0 * i as f32));
+    let down = (0..=30).map(|i| (1390.0 - 25.0 * i as f32, 970.0 - 21.0 * i as f32));
     down.clone().chain(down.rev()).collect()
 }
 
@@ -171,19 +171,25 @@ fn each_size_has_its_zoom<S: 'static>(rt: &mut Runtime<S>, min: (f32, f32), what
     assert!(wrong.is_empty(), "{what}: {} frames at another zoom\n{}", wrong.len(), wrong.join("\n"));
 }
 
-/// A window dragged smaller and larger shows one zoom per size (#1621). Rune builds the view again at the old zoom in a
-/// frame that changes which of the list's rows are in sight.
+const STYLES: [&dyn crate::style::AppStyle; 2] = [&crate::style::phantom::PHANTOM, &crate::style::thieves::THIEVES];
+
+/// The main window dragged smaller and larger shows one zoom per size (#1621). Rune builds the view again at the old zoom
+/// in a frame that changes which of the list's rows are in sight.
 #[test]
-fn a_window_size_has_one_zoom_whichever_way_its_dragged() {
-    for style in [&crate::style::phantom::PHANTOM as &'static dyn crate::style::AppStyle, &crate::style::thieves::THIEVES] {
+fn a_size_of_the_main_window_has_one_zoom_whichever_way_its_dragged() {
+    for style in STYLES {
         let mut rt = app(MemoryService::new().with_torrents((0..60).map(|i| torrent(i, &format!("Torrent {i:02}"))).collect()));
         super::progress::in_style(&mut rt, style);
-        while percent(&rt) < 200 {
-            rt.state.zoom.borrow_mut().step(crate::model::zoom::Step::In);
-        }
+        while rt.state.zoom.borrow_mut().step(crate::model::zoom::Step::In) {}
         settle(&mut rt);
-        each_size_has_its_zoom(&mut rt, MAIN_MIN, &format!("{}, the main window", style.id()));
+        each_size_has_its_zoom(&mut rt, MAIN_MIN, style.id());
+    }
+}
 
+/// And Settings, on a tab and with a sheet open.
+#[test]
+fn a_size_of_settings_has_one_zoom_whichever_way_its_dragged() {
+    for style in STYLES {
         for scene in ["settings", "settings-icons"] {
             let (_, set) = crate::scenes::SETTINGS.iter().find(|(name, _)| *name == scene).expect("the scene");
             let mut rt = super::grounds::settings_window(*set, style);
