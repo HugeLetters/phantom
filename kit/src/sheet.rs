@@ -299,20 +299,28 @@ impl Ui {
         el().key(key.to_owned()).equal_columns(1).child(button.w_full().grid_cell(0)).child(sizer)
     }
 
-    /// A row of the themes: `name`, then columns: `both` (◐; empty for the current theme),
-    /// `light`, `dark`, `edit` and `last`, which go under the name, right-aligned, when the window is
-    /// too narrow for one line. The columns are the same width in every row, so they line up; the
-    /// last is as wide as a "Save as…" button, the widest it holds.
+    /// A row of the themes, one line at every width: `name`, then columns: `both` (◐; none for the
+    /// current theme, whose name has that room), `light`, `dark`, `edit` and `last`. The columns are
+    /// the same width in every row and end at the right, so they line up; the last is as wide as a
+    /// "Save as…" button, the widest it holds. A name that doesn't fit is cut in its middle, whole on
+    /// hover while it is.
     #[allow(clippy::too_many_arguments)]
     pub fn theme_row(&self, key: &str, name: &str, both: Option<El>, light: El, dark: El, edit: El, last: El) -> El {
-        let name = self.text(Role::Text, name).large().cut(Cut::Wrap).build().grow(1.0).min_w(96.0);
-        let both = both.unwrap_or_else(|| el().key("no-both").size(CHIP, CHIP).a11y_hidden());
+        let name = self.text(Role::Text, name).large().cut(Cut::Middle).whole_on_hover().build();
+        let name = self.clipped(name.min_w(0.0).shrink()).grow(1.0);
         // An unseen "Save as…" in the same cell sets its width; the real button fills it.
         let last = self.theme_last_column(last);
         let edit = self.theme_edit_column(edit);
-        let chips = row().gap(CHIPS_APART).center_y().child(both).child(light).child(dark);
+        let chips = row().gap(CHIPS_APART).center_y().children(both).child(light).child(dark);
         let controls = row().gap(self.spacing.s3).center_y().child(chips).child(edit).child(last);
-        self.theme_line(key).gap(self.spacing.s6).flex_wrap().justify_end().child(name).child(controls)
+        self.theme_line(key).gap(self.spacing.s6).child(name).child(controls)
+    }
+
+    /// A cut `text` in the room its row leaves it. A look's letters may not cut as short, so it's
+    /// clipped, with the room their ink reaches into left around it.
+    pub fn clipped(&self, text: El) -> El {
+        let slack = self.spacing.s2;
+        row().min_w(0.0).shrink().px(slack).py(slack).mx(-slack).my(-slack).clip_rounded(0.0).child(text)
     }
 
     /// The frame of a line of the themes' card, keyed `key`: a theme's row and Save as…'s line. One
