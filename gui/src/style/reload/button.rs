@@ -11,8 +11,7 @@ use rune::{Color, El, LineCap, Shape, canvas_with, el, icon, row, text};
 use super::capsule::{Body, Inks, Presses, SHADOW_SMALL, counted, reach};
 use super::motion::{Doing, Motion, PAD, drawn};
 use super::palette::Palette;
-use super::{On, fonts, on};
-use kit::blocks::Button;
+use super::{On, disc, fonts, on};
 use kit::wiring::Attach;
 use kit::{After, ButtonData, ButtonWiring, Emphasis, Ground, Icon, Role, Size, Tone, Ui, natural_width};
 
@@ -39,10 +38,10 @@ fn stands_for(ui: &Ui, emphasis: Emphasis) -> Option<Color> {
     }
 }
 
-/// The button's slot, in `pal`; the `parents` draws a picture's.
-pub fn button(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, pal: &Rc<Palette>, parents: &Button) -> El {
-    if b.picture.is_some() {
-        return parents(ui, b, wiring);
+/// The button's slot, in `pal`.
+pub fn button(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, pal: &Rc<Palette>) -> El {
+    if let Some(picture) = b.picture {
+        return disc::chip(ui, b, picture, wiring, pal);
     }
     if b.size == Size::Tiny && b.icon.is_none() {
         return tiny(ui, b, wiring, pal);
@@ -200,7 +199,7 @@ fn tiny(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, pal: &Rc<Palette>) -> El
 }
 
 /// A button's part, which `content` builds from how it moves, over its `body`: the pointer's, the keyboard's, and pressed.
-fn pressable(
+pub fn pressable(
     ui: &Ui,
     b: &ButtonData,
     wiring: &ButtonWiring,

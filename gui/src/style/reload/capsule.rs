@@ -1,7 +1,7 @@
 //! The one body every control has: a flat pill with a thin edge. What it's doing shows round it, never in it:
 //! - **under the pointer:** a flat colored copy of it comes out at its upper right, and nothing else changes;
 //! - **pressed** (buttons only): it moves up onto that copy, its letters with it;
-//! - **focused:** a thin outline round it, which gives way to the copy;
+//! - **focused:** a thin outline round it, or a tight one round a small round control, which gives way to the copy;
 //! - **off:** drained of color, with no edge.
 //!
 //! The copy and the outline are outside the control's box. The box, which never moves, takes the pointer, and so does
@@ -28,6 +28,8 @@ const EDGE: f32 = 1.2;
 const OUTLINE: [f32; 2] = [2.0, 3.6];
 /// How far the dark that sets the outline off from the scenery reaches past the control.
 const DARK: f32 = 4.7;
+/// The same outline's two sides where it's tight ([`Body::tight`]): 27 points across round a control of 22.
+const TIGHT: [f32; 2] = [1.05, 2.35];
 
 /// A control's inks where `ui` draws.
 #[derive(Clone)]
@@ -64,6 +66,8 @@ pub struct Body {
     pub out: f32,
     pub outline: Color,
     pub dark: Option<Color>,
+    /// The outline is a tight one, the control under it as it was, with a hairline in this between the two.
+    pub tight: Option<Color>,
 }
 
 impl Body {
@@ -81,6 +85,7 @@ impl Body {
             out: SHADOW,
             outline: c.outline,
             dark: inks.dark,
+            tight: None,
         }
     }
 
@@ -102,14 +107,18 @@ impl Body {
         }
         let focus = a.focus * (1.0 - a.hover);
         if focus > 0.0 {
-            d = outline(d, at(right, down), round, focus, self.outline, self.dark);
+            d = match self.tight {
+                Some(hairline) => tight(d, at(right, down), round, focus, self.outline, hairline),
+                None => outline(d, at(right, down), round, focus, self.outline, self.dark),
+            };
         }
         // Whole before the shadow is far out, so that doesn't show through it.
         let there = if self.bare { (3.0 * a.hover.max(a.press)).min(1.0) } else { 1.0 };
         let fill = self.fill.mix(self.pressed, a.press);
         let fill = fill.alpha(fill.a * there);
         let lit = a.hover * (1.0 - a.press);
-        let edge = self.edge.map(|e| self.edge_hovered.map_or(e, |to| e.mix(to, lit)).mix(fill, focus));
+        let gives_way = if self.tight.is_some() { 0.0 } else { focus };
+        let edge = self.edge.map(|e| self.edge_hovered.map_or(e, |to| e.mix(to, lit)).mix(fill, gives_way));
         face(d, at(right, down), round, fill, edge)
     }
 }
@@ -128,6 +137,13 @@ pub fn outline(d: Shape, rect: [f32; 4], round: f32, much: f32, ink: Color, dark
         None => d,
     };
     ring(d, rect, round, OUTLINE, ink.alpha(much))
+}
+
+/// The same, tight: right outside what's at `rect`, a `hairline` between them.
+fn tight(d: Shape, rect: [f32; 4], round: f32, much: f32, ink: Color, hairline: Color) -> Shape {
+    let [inner, _] = TIGHT;
+    let d = d.rounded_rect(grown(rect, inner), round + inner, hairline.alpha(much));
+    ring(d, rect, round, TIGHT, ink.alpha(much))
 }
 
 /// A line `wide` in `ink` just inside what's at `rect`, over whatever is there.

@@ -410,6 +410,14 @@ pub(super) mod tests {
         add(3.0, of!(controls: glyph_on_bar), &[("on_chosen", c.on_chosen), ("on_row_pressed", c.on_row_pressed)]);
         add(3.0, of!(controls: unlit edge_on_scenery wrong), &[("pill", c.pill)]);
         add(3.0, of!(controls: chosen outline), &[("deep", s.deep)]);
+        // Settings' round buttons: under an App icon they're on its sheet or the strip of what's in use, where a sign, read on
+        // its pill, tells the button and not its edge; and one in use on the white bar is dark. The tight ring and a changed
+        // color's white frame are told from the dark hairline by them.
+        add(3.0, of!(controls: edge chosen outline), &[("panel", s.panel)]);
+        add(3.0, of!(controls: chosen outline), &[("strip", s.strip)]);
+        add(3.0, of!(controls: edge chosen outline), &[("pill", c.pill)]);
+        add(3.0, of!(controls: outline), &cards);
+        add(3.0, of!(controls: on_chosen), &[("bar", s.bar)]);
         if p.light {
             // Not a white trough's own: by night a bar's dark is told by the line round it.
             add(3.0, of!(gauge: live finished paused failed rim), &[("trough", p.gauge.dark)]);

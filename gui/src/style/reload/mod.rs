@@ -19,6 +19,7 @@ mod capsule;
 mod circles;
 mod columns;
 mod dark_hour;
+mod disc;
 mod divider;
 mod field;
 mod float;
@@ -188,10 +189,10 @@ impl Style for Reload {
         let parent = parent(!pal.light);
         let tokens = tokens::tokens(parent.tokens, &pal);
         let colors = Colors::of(&tokens);
-        let (buttons, backdrops) = (parent.blocks.button.clone(), parent.blocks.backdrop.draw.clone());
-        let pickers = parent.blocks.picker.clone();
+        let backdrops = parent.blocks.backdrop.draw.clone();
+        let (pictures, pickers) = (parent.blocks.picture.clone(), parent.blocks.picker.clone());
         // One for each block that draws.
-        let [rows, grounds, bars, presses, fields, flips, grips, gaps, chosen, picks] = [(); 10].map(|()| pal.clone());
+        let [rows, grounds, bars, presses, fields, flips, grips, gaps, chosen, discs, picks] = [(); 11].map(|()| pal.clone());
         Built {
             blocks: Blocks {
                 highlight: Rc::new(move |ui, h, content, wiring| highlight::highlight(ui, h, content, wiring, &rows)),
@@ -205,7 +206,7 @@ impl Style for Reload {
                 },
                 text: text::block(&pal, parent.blocks.text.plain.clone()),
                 progress_bar: Rc::new(move |ui, d| progress::bar(ui, d, &bars)),
-                button: Rc::new(move |ui, b, wiring| button::button(ui, b, wiring, &presses, &buttons)),
+                button: Rc::new(move |ui, b, wiring| button::button(ui, b, wiring, &presses)),
                 field: Rc::new(move |ui, d, editor, wiring| field::field(ui, d, editor, wiring, &fields)),
                 toggle: Rc::new(move |ui, t, wiring| toggle::toggle(ui, t, wiring, &flips)),
                 segments: segments::slot(&pal),
@@ -214,6 +215,7 @@ impl Style for Reload {
                 divider: Rc::new(move |ui, d, gap| divider::divider(ui, d, gap, &gaps)),
                 icons: Rc::new(icons::icon),
                 mark: signs::block(&pal),
+                picture: Rc::new(move |ui, d| disc::picture(ui, d, &discs, &pictures)),
                 picker: Rc::new(move |ui, d, field| picker::picker(ui, d, field, &picks, &pickers)),
                 ..parent.blocks
             },

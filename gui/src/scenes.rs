@@ -1916,6 +1916,40 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
         model::settings::themes::edit_active(s);
         model::settings::toggle_menu(s, model::settings::STYLE, model::settings::Side::Only(theme::Appearance::Light));
     }),
+    // Three saved themes: one in use whole, one with a light half and a dark one, and one with neither half in use.
+    ("reload-settings-themes", |s| {
+        settings_scene(s, Tab::Appearance, demo_settings(false));
+        in_reload(&s.looks);
+        let icons = s.looks.borrow().app_icons();
+        s.app_icon.follow(icons);
+        let own = s.looks.borrow().theme().clone();
+        let turned = Theme { light: own.dark.clone(), dark: own.light.clone() };
+        let named = [("Night", own), ("Day", Theme::fresh()), ("Sea", turned)];
+        let saved = named.map(|(name, theme)| saved::SavedTheme { name: saved::Name::parse(name).expect("a name"), theme });
+        s.saved.set(saved.into());
+    }),
+    // One icon in both halves: its row is chosen whole.
+    ("reload-settings-icons-one", |s| {
+        settings_scene(s, Tab::Appearance, demo_settings(false));
+        in_reload(&s.looks);
+        s.app_icon.choice = Some(platform::app_icon::Icons::One { icon: "full-moon".into() });
+        model::settings::choose_icons(s);
+    }),
+    // One style in both halves: its rows are in one card.
+    ("reload-settings-theme-joined", |s| {
+        settings_scene(s, Tab::Appearance, demo_settings(false));
+        in_reload(&s.looks);
+        let dark = s.looks.borrow().theme().dark.clone();
+        s.looks.borrow_mut().set(theme::Appearance::Light, dark);
+        model::settings::themes::edit_active(s);
+    }),
+    // A color's picker over the current theme's sheet.
+    ("reload-settings-picker", |s| {
+        settings_scene(s, Tab::Appearance, demo_settings(false));
+        in_reload(&s.looks);
+        model::settings::themes::edit_active(s);
+        model::settings::open_picker(s, model::settings::Side::Only(theme::Appearance::Light), "secondary");
+    }),
     ("reload-settings-icons", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
         in_reload(&s.looks);

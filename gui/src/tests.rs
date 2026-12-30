@@ -51,6 +51,7 @@ mod reload_notices;
 mod reload_opening;
 mod reload_plunge;
 mod reload_scenery;
+mod reload_settings;
 mod reload_signs;
 mod reload_title;
 mod rename_in_place;
