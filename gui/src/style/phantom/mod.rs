@@ -113,6 +113,7 @@ impl Style for Phantom {
         let mut tokens = Kit::neutral(dark);
         tokens.radius = radius(settings.get(CORNERS));
         let resolved = colors::apply(&mut tokens, settings);
+        let backdrop = backdrop::block(tokens.c.border_weak);
         Built {
             colors: Colors::of(&tokens),
             grounds: Default::default(),
@@ -129,7 +130,7 @@ impl Style for Phantom {
                 segments: segments::slot(),
                 surface: surface::block(),
                 text: text::block(),
-                backdrop: backdrop::block(),
+                backdrop,
                 divider: Rc::new(divider::divider),
                 column_grip: Rc::new(column_grip::column_grip),
                 page_cut: None,

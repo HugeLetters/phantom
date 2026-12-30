@@ -50,14 +50,7 @@ impl Style for Rimmed {
     }
     fn build(&self, settings: &Values, parent: crate::style::Parent) -> Built {
         let mut built = PHANTOM.build(settings, parent);
-        built.blocks.backdrop = Backdrop {
-            draw: std::rc::Rc::new(rim),
-            exit: None,
-            draws_tips: false,
-            header_lines: true,
-            cuts_scroll: false,
-            scroll_thumb: None,
-        };
+        built.blocks.backdrop = Backdrop { draw: std::rc::Rc::new(rim), ..built.blocks.backdrop };
         built
     }
 }
@@ -88,6 +81,7 @@ fn both_windows_draw_their_backgrounds_through_the_slot() {
     assert_eq!(of(&main, "app"), (Backing::Window(WindowPlace::Main), Ground::Main));
     assert_eq!(of(&main, "list"), (Backing::Panel(PanelPlace::Above), Ground::Panel));
     assert_eq!(of(&main, "details"), (Backing::Panel(PanelPlace::Below), Ground::Panel));
+    assert_eq!(of(&main, "status-bar"), (Backing::Panel(PanelPlace::Foot), Ground::Panel));
     let settings = drawn(&mut settings_window(scene(SETTINGS, "thieves-settings-appearance"), &RIMMED));
     assert_eq!(of(&settings, "settings-sheet"), (Backing::Window(WindowPlace::Settings), Ground::Main));
     for card in ["themes-card", "app-icon-card", "zoom-card"] {

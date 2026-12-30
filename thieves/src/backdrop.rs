@@ -38,6 +38,9 @@ pub fn backdrop(pal: Palette, ui: &Ui, d: &BackdropData, el: El) -> El {
     match d.backing {
         // The black under all of it is the black shard; the rest of the poster covers the stars that reach past it.
         Backing::Window(_) => el.fill(pal.black).child(stars(pal, ui, SHARD)).child(poster(pal, ui, d.key)),
+        Backing::Panel(PanelPlace::Foot) => {
+            el.child(covers(ui, d.key, [FOOT, 0.0])).child(kept(pal, ui, d.key, move |w, h| foot(pal, w, h)))
+        }
         // Where the pane lands between two pixels, as in a resize, it's drawn there: rounded, its top and its
         // height would go apart, and its bends tremble.
         Backing::Panel(place) => {
@@ -46,7 +49,6 @@ pub fn backdrop(pal: Palette, ui: &Ui, d: &BackdropData, el: El) -> El {
             let covers = covers(ui, d.key, TORN);
             el.child(covers).child(sheet.pixel_snap(false)).child(foot.pixel_snap(false).paint_order(1))
         }
-        Backing::StatusBar => el.child(covers(ui, d.key, [FOOT, 0.0])).child(kept(pal, ui, d.key, move |w, h| foot(pal, w, h))),
         Backing::Header => el.child(kept(pal, ui, d.key, move |w, h| header(pal, w, h))),
         // Its rows have plates of their own.
         Backing::Card => el,
@@ -160,7 +162,7 @@ fn pane(place: PanelPlace, w: f32, h: f32) -> Paper {
     const DETAILS: u32 = 91;
     let tear = Edge::of(LIST, Side::Foot);
     let (seed, foot, top_edge, top, up_from) = match place {
-        PanelPlace::Above => (LIST, tear, Edge::of(LIST, Side::Top), [-0.5, 3.5], None),
+        PanelPlace::Above | PanelPlace::Foot => (LIST, tear, Edge::of(LIST, Side::Top), [-0.5, 3.5], None),
         // Its foot stays where it is while the gap is dragged.
         PanelPlace::Below => (DETAILS, Edge::of(DETAILS, Side::Foot), Edge { against: true, ..tear }, [1.0; 2], Some(h)),
     };

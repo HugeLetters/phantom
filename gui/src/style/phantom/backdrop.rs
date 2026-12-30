@@ -1,15 +1,15 @@
-//! Phantom's backgrounds: plain fills, a panel's and a card's rounded, nothing for a row, the status bar or a list's header,
-//! a hairline between a menu's groups, and a raised surface for what floats.
+//! Phantom's backgrounds: plain fills, a panel's and a card's rounded, nothing for a row, a panel at the foot or a list's
+//! header, a hairline between two groups, and a raised surface for what floats.
 
 use std::rc::Rc;
 
-use rune::El;
+use rune::{Color, El};
 use rune_kit::popover;
 
-use kit::{Backdrop, BackdropData, Backing, Float, Ui, WindowPlace};
+use kit::{Backdrop, BackdropData, Backing, Float, PanelPlace, Ui, WindowPlace};
 
-pub fn block() -> Backdrop {
-    Backdrop { draw: Rc::new(backdrop), exit: None, draws_tips: false, header_lines: true, cuts_scroll: false, scroll_thumb: None }
+pub fn block(table_lines: Color) -> Backdrop {
+    Backdrop { draw: Rc::new(backdrop), exit: None, draws_tips: false, table_lines, cuts_scroll: false, scroll_thumb: None }
 }
 
 fn backdrop(ui: &Ui, d: &BackdropData, el: El) -> El {
@@ -17,12 +17,17 @@ fn backdrop(ui: &Ui, d: &BackdropData, el: El) -> El {
     match d.backing {
         Backing::Window(WindowPlace::Main) => el.fill(c.page),
         Backing::Window(WindowPlace::Settings) => el.fill(c.layer_01),
-        Backing::Panel(_) | Backing::Card => {
+        Backing::Panel(PanelPlace::Above | PanelPlace::Below) | Backing::Card => {
             let el = el.radius(ui.tokens().radius.md).fill(c.bg_base);
             let el = if d.bleeds { el } else { el.clip_rounded(ui.tokens().radius.md) };
             if d.backing == Backing::Card { el.border(1.0, ui.colors().border_on_page) } else { el }
         }
-        Backing::Row | Backing::UnderHead { .. } | Backing::StatusBar | Backing::Header | Backing::Cut { .. } | Backing::ScrollThumb => el,
+        Backing::Row
+        | Backing::UnderHead { .. }
+        | Backing::Panel(PanelPlace::Foot)
+        | Backing::Header
+        | Backing::Cut { .. }
+        | Backing::ScrollThumb => el,
         Backing::Rule => el.fill(c.border_muted),
         Backing::Search => {
             // In the last point of the row's height, under the field.

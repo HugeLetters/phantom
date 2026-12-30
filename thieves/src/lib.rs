@@ -189,7 +189,7 @@ impl Style for Thieves {
                     draw: Rc::new(move |ui, d, el| backdrop::backdrop(pal, ui, d, el)),
                     exit: Some(float::CLOSES),
                     draws_tips: true,
-                    header_lines: false,
+                    table_lines: rune::Color::TRANSPARENT,
                     cuts_scroll: true,
                     scroll_thumb: Some(backdrop::SCROLL_THUMB),
                 },

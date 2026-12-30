@@ -240,7 +240,7 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
     // The totals are in the middle of their line.
     let totals = status_top + (status_line - cx.layout_with("totals", |[.., h]| h).unwrap_or(status_line)) / 2.0;
     let room = totals - (sp.tail + 4.0) - top - sp.s1;
-    let status = ui.status_panel(|ui| {
+    let status = ui.panel("status-bar", PanelPlace::Foot, false, |ui| {
         let bar = status_bar::status_bar(s, ui, width, room, &mut overlays);
         row().key("status-panel").w_full().px(sp.margin).pt(status_room[0]).pb(status_room[1]).child(bar)
     });

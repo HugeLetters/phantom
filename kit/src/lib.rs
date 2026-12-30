@@ -238,13 +238,6 @@ impl Ui {
         ground::marked(ui.backdrop(key, Backing::Panel(place), bleeds, panel), Ground::Panel)
     }
 
-    /// The main window's status bar, `bar` built for [`Ground::Panel`] with its room to the window's sides
-    /// and foot in it.
-    pub fn status_panel(&self, bar: impl FnOnce(&Ui) -> El) -> El {
-        let ui = self.on(Ground::Panel);
-        ground::marked(ui.backdrop("status-bar", Backing::StatusBar, false, bar(&ui)), Ground::Panel)
-    }
-
     /// How far past a list's left and right edges a highlight may draw here: the look's
     /// [`crate::style::Spacing::list_bleed`], and on a dialog its [`crate::style::Spacing::dialog_bleed`]. 0 where
     /// the look leaves none.

@@ -107,7 +107,7 @@ impl Ui {
     fn rows_style(&self) -> TableStyle {
         let clear = rune::Color::TRANSPARENT;
         let style = TableStyle { selected: clear, stripe: clear, text: self.text(Role::Column, "").ink(), ..self.table_style() };
-        if self.blocks.backdrop.header_lines { style } else { TableStyle { rule: clear, ..style } }
+        TableStyle { rule: self.blocks.backdrop.table_lines, ..style }
     }
 
     /// How wide a table's room column is past each of its list's edges, where the look leaves room
