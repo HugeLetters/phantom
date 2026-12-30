@@ -294,7 +294,7 @@ pub fn in_menu(s: &mut Phantom, ev: &KeyEvent, tx: &mut Tx) -> bool {
 /// The entry of `entries`, or of their submenus, that shows `hint`: its id, and whether it can be
 /// picked.
 fn showing(entries: &[Entry], hint: &str) -> Option<(String, bool)> {
-    let shows = |h: &Option<String>| h.as_deref().is_some_and(|h| h.trim_end_matches(main_menu::HINT_END) == hint);
+    let shows = |h: &Option<String>| h.as_deref() == Some(hint);
     entries.iter().find_map(|entry| match entry {
         Entry::Choice { id, hint: h, .. } if shows(h) => Some((id.to_string(), true)),
         Entry::Disabled { id, hint: h, .. } if shows(h) => Some((id.to_string(), false)),
