@@ -85,7 +85,7 @@ pub fn column_title(ui: &Ui, d: &TitleData, place: El, pal: &Palette) -> El {
     });
     let lit = (to > 0.0 || glow.on_its_way()).then(|| {
         // By default an element fades in and out, and the box would twice.
-        let lit = el().h(h).pin(all, all, all, None).instant_changes().transition(Transition::none()).inert();
+        let lit = el().key("lit").h(h).pin(all, all, all, None).instant_changes().transition(Transition::none()).inert();
         lit.radius(ui.tokens().radius.sm).fill(skin.light).live_opacity(&glow.at)
     });
     place.children(lit).children(behind).child(words.in_cell()).children(d.mark(ui, ink))
