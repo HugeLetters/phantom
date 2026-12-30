@@ -153,6 +153,10 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
    system's tick) before the read started: its time may be new with its bytes not all in. It's read
    again at the next pass (#961).
 
+   **Known and accepted (the user, 30 December 2026, #1604):** on a drive that keeps file times only in
+   steps (FAT32: 2 s), an edit made within a step of setting the file Off, that leaves its size as it was,
+   can go unnoticed: Phantom tells a changed file by its size and time, and neither changed.
+
    Setting the file Normal again drops its stub and checks the torrent. A file missing is downloaded;
    one of yours there that changed is Files don't match, and Replace is offered (but for the cut-short file
    of rule 2).
