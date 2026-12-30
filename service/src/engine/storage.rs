@@ -50,6 +50,8 @@ pub enum At {
     Length,
     /// A read with its file in hand, as one from a disk that doesn't answer.
     Reading,
+    /// A write about to look which file it goes into.
+    Write,
     /// A write with its file locked, as one a disk doesn't answer holds it.
     Writing,
     /// A grant about to make a file, just after it's made, and before a granted one is written or lengthened.
@@ -602,6 +604,17 @@ impl Files {
         let _changing = self.torrent.changes.read().unwrap_or_else(std::sync::PoisonError::into_inner);
         #[cfg(test)]
         self.at(At::Change);
+        #[cfg(test)]
+        self.at(At::Write);
+        // A file set Off is written into no more (rule 6), so whatever changes it from now on is a person's.
+        if self.torrent.is_off(index) && !self.layout.is_stubbed(index) {
+            self.files.change(index, |_, opened| {
+                if let Opened::Open(file) = opened {
+                    *opened = Opened::Closed(Some(file.clone()));
+                }
+                Ok(())
+            })?;
+        }
         let written = self.files.read(index, |_, opened| {
             match opened {
                 Opened::Open(file) => match file.open() {

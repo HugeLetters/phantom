@@ -127,9 +127,10 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
      Files that changed together are let go of together, once each is read.
    - **a file that's gone:** Phantom stops offering its pieces. One it can't look at isn't gone: it stays as
      it was, and the torrent runs on (#1656).
-   - **a part-downloaded file that's still the torrent's** gets no stub: its part of a shared piece is
-     kept in Phantom's own data until the file is set Normal again, or comes back from the Trash. Then
-     Phantom writes those bytes into the file at once, even if the torrent is stopped, and downloads
+   - **a part-downloaded file that's still the torrent's** gets no stub: its part of a shared piece,
+     and what still arrives of it just after it's set Off (#1604), is kept in Phantom's own data until the
+     file is set Normal again, or comes back from the Trash. Then Phantom writes those bytes into the
+     file at once, even if the torrent is stopped, and downloads
      nothing again (#1640). Till they're in, a stopped torrent shows Paused, not Done, and a Remove
      waits for them: Done means every file it gets is whole on disk. It writes only its own missing
      bytes, and only into the very file it noted, unchanged since. It doesn't write into one you
