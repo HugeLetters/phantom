@@ -143,6 +143,9 @@ fn nothing_is_built_while_the_bar_moves() {
 #[test]
 fn a_held_key_keeps_the_bar_close() {
     let mut rt = list(&FULL_MOON, 40);
+    // Tall enough that the list doesn't scroll: rows are captured where they were.
+    rt.set_viewport((960.0, 1200.0), 2.0);
+    wait(&mut rt, 1.0);
     let rest = |rt: &mut Runtime<Phantom>, row: u64| pixels(rt, &row.to_string());
     let plain: Vec<_> = (0..12).map(|i| rest(&mut rt, i)).collect();
     for step in 1..9 {
@@ -181,9 +184,7 @@ fn from_far_the_bar_sets_off_two_rows_away() {
     press(&mut rt, Key::End, false);
     rt.frame(FRAME);
     rt.frame(FRAME);
-    let soon = pixels(&mut rt, "39");
-    wait(&mut rt, 2.0);
-    assert!(near(&soon, &pixels(&mut rt, "39")), "the last row, not built before, has the bar at once");
+    assert!(rt.elements().iter().all(|e| e.exiting || !e.path.contains("on-the-mark")), "a row not built before has the bar at once");
 }
 
 /// How far below the row keyed `row` the window on it is: how far the bar has yet to go, in points.
