@@ -3,8 +3,8 @@
 use rune::oklch;
 use rune_kit::Kit;
 
-use super::fonts;
 use super::palette::Palette;
+use super::{float, fonts};
 use kit::style::oklab::{self, ink_over, lerp_oklab};
 
 /// What the kit's shades are of a look's, by night and by day: the parent's own, for its dark tone and its light one.
@@ -40,6 +40,9 @@ const DAY: Factors = Factors {
     hairline: 1.3,
     state: [[-0.05, 0.04 / 0.15], [-0.15, 0.08 / 0.15]],
 };
+
+/// How opaque the line between two rows of a card is.
+const ROWS_RULE: f32 = 0.55;
 
 /// `kit`, one of `pal`'s tone, in its colors and faces.
 pub fn tokens(mut kit: Kit, pal: &Palette) -> Kit {
@@ -100,6 +103,10 @@ pub fn tokens(mut kit: Kit, pal: &Palette) -> Kit {
     for each in [&mut c.border_weak, &mut c.border_muted, &mut c.border_strong, &mut c.border_disabled] {
         *each = border.alpha((border.a * f.hairline).min(1.0));
     }
+    // The line between a card's rows is as that between the parts of what floats.
+    c.border_weak = pal.modal.rule.alpha(ROWS_RULE);
+    kit.radius.md = float::ROUND;
+    let c = &mut kit.c;
     let lightness = oklab::oklch(panel).0;
     for (state, color) in [(&mut c.danger, skin.danger), (&mut c.warning, skin.warning), (&mut c.success, skin.success)] {
         let (_, chroma, hue) = oklab::oklch(color);
@@ -165,6 +172,7 @@ mod tests {
             use kit::style::Style;
             let mut theirs = phantom::PHANTOM.build(&settings, phantom::built).tokens;
             theirs.c.scrim = pal.modal.dim.alpha(pal.shares.dim);
+            theirs.c.border_weak = pal.modal.rule.alpha(ROWS_RULE);
             let ours = tokens(phantom::built(!light).tokens, &pal);
             let split = |c| format!("{c:?}").replace("}, ", "},\n");
             for (a, b) in split(theirs.c).lines().zip(split(ours.c).lines()) {

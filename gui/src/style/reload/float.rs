@@ -12,7 +12,7 @@ use kit::style::Colors;
 use kit::{Grounds, Tokens};
 
 /// How round the corners are.
-const ROUND: f32 = 2.0;
+pub const ROUND: f32 = 2.0;
 /// A menu's room over its first row and under its last, and that over and under a line in it.
 pub const MENU_PAD: f32 = 4.0;
 pub const MENU_RULE: [f32; 2] = [4.0, 0.0];

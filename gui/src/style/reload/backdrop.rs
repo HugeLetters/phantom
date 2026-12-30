@@ -9,7 +9,7 @@ use rune::El;
 use super::full_moon::Water;
 use super::palette::Palette;
 use super::scenery::scenery;
-use super::{columns, notice, opening, plunge};
+use super::{columns, float, notice, opening, plunge};
 use kit::backdrop::DrawBackdrop;
 use kit::{BackdropData, Backing, Float, PanelPlace, Ui, WindowPlace};
 
@@ -30,8 +30,9 @@ pub fn backdrop(ui: &Ui, d: &BackdropData, el: El, pal: &Rc<Palette>, water: Wat
         Backing::Panel(PanelPlace::Foot) | Backing::Row | Backing::UnderHead { .. } | Backing::Cut { .. } | Backing::ScrollThumb => el,
         Backing::Panel(PanelPlace::Below) => plunge::pane(ui, d.key, el, pal),
         Backing::Card => {
-            let round = ui.tokens().radius.md;
-            el.radius(round).fill(skin.card.alpha(pal.shares.card)).clip_rounded(round).border(1.0, skin.line)
+            // The box of what floats, on the scenery.
+            let (round, edge) = (float::ROUND, pal.modal.edge);
+            el.radius(round).fill(skin.card.alpha(pal.shares.card)).clip_rounded(round).border(1.0, edge)
         }
         Backing::Float(Float::Popover { tail: Some(at) }) => notice::notice(ui, d, parents(ui, d, el), at, pal),
         Backing::Float(kind) => {
