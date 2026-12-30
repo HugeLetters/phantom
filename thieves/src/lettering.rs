@@ -114,6 +114,11 @@ fn inverted(chars: &[char], seed: u32) -> Option<usize> {
     pick(&pool).filter(|&k| k < NEAR).or_else(|| pick(&near)).or_else(|| pick(&pool))
 }
 
+/// What a text's letters are picked by: all of it, however much is shown.
+fn seed(whole: &[char]) -> u32 {
+    key_seed(&whole.iter().collect::<String>())
+}
+
 /// How each letter of `whole` is set: its face, and whether it's the inverted one.
 fn styles(whole: &[char], base: Base, size: f32) -> Vec<(TextStyle, bool)> {
     let n = whole.len();
@@ -121,7 +126,7 @@ fn styles(whole: &[char], base: Base, size: f32) -> Vec<(TextStyle, bool)> {
     if whole.iter().any(|&c| right_to_left(c)) {
         return vec![(plain, false); n];
     }
-    let seed = key_seed(&whole.iter().collect::<String>());
+    let seed = seed(whole);
     let letter = |k: usize| latin(whole[k]) || cyrillic(whole[k]);
     let first = (0..n).find(|&k| !whole[k].is_whitespace()).unwrap_or(0);
     let rnd = |k: usize, salt: u32| noise(seed.wrapping_add(k as u32 * 13).wrapping_add(salt));
@@ -191,9 +196,27 @@ fn places(whole: &[char], shown: &[char]) -> Vec<Option<usize>> {
 /// `shown`, all of `whole` or what of it there's room for, in ransom letters of `size`, each `line` high.
 pub(super) fn glyphs(whole: &str, shown: &str, base: Base, size: f32, line: f32) -> Vec<Glyph> {
     let whole: Vec<char> = whole.chars().collect();
-    let chars: Vec<char> = shown.chars().collect();
     let styles = styles(&whole, base, size);
-    let at = places(&whole, &chars);
+    set_as(&whole, shown, &styles, base, size, line)
+}
+
+/// [`glyphs`] with no letter cut out but the inverted one, which is the one `glyphs` inverts: the rest in
+/// `base`'s face.
+pub(super) fn inverted_glyphs(whole: &str, shown: &str, base: Base, size: f32, line: f32) -> Vec<Glyph> {
+    let whole: Vec<char> = whole.chars().collect();
+    let plain = base.style(size);
+    let boxed = match whole.iter().any(|&c| right_to_left(c)) {
+        true => None,
+        false => inverted(&whole, seed(&whole)),
+    };
+    let styles: Vec<(TextStyle, bool)> = (0..whole.len()).map(|k| (plain, boxed == Some(k))).collect();
+    set_as(&whole, shown, &styles, base, size, line)
+}
+
+/// The glyphs of `shown`, each letter of `whole` set as `styles` says.
+fn set_as(whole: &[char], shown: &str, styles: &[(TextStyle, bool)], base: Base, size: f32, line: f32) -> Vec<Glyph> {
+    let chars: Vec<char> = shown.chars().collect();
+    let at = places(whole, &chars);
     let mut out: Vec<Glyph> = Vec::new();
     for (k, &c) in chars.iter().enumerate() {
         if mark(c)
@@ -351,6 +374,24 @@ mod tests {
             let letters = set(name, name);
             let boxed: Vec<usize> = (0..letters.len()).filter(|&i| letters[i].2).collect();
             assert!(matches!(boxed[..], [at] if at > 0 && at < NEAR), "{name}: {boxed:?}");
+        }
+    }
+
+    #[test]
+    fn inverted_only_boxes_ransoms_letter_and_sets_the_rest_plain() {
+        let plain = Base::Rounded.style(14.0).lh(18.0);
+        let names =
+            ["Big Buck Bunny (2008)", "Сезон 5 - Дорога домой", "シーズン6 - 長い道のり", "debian-13.7.0-amd64-netinst.iso", "שלום Big"];
+        for name in names {
+            for shown in [name.to_owned(), format!("{}…", name.chars().take(9).collect::<String>())] {
+                let inverted: Vec<(char, TextStyle, bool)> = inverted_glyphs(name, &shown, Base::Rounded, 14.0, 18.0)
+                    .iter()
+                    .flat_map(|g| g.text.chars().map(|c| (c, g.font, g.boxed)))
+                    .collect();
+                let boxed = |set: &[(char, TextStyle, bool)]| set.iter().map(|&(c, _, boxed)| (c, boxed)).collect::<Vec<_>>();
+                assert_eq!(boxed(&inverted), boxed(&set(name, &shown)), "{shown}");
+                assert!(inverted.iter().all(|&(_, font, _)| font == plain), "{shown}");
+            }
         }
     }
 

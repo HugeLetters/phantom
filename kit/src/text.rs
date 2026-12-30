@@ -24,8 +24,10 @@ pub enum Role {
     Heading,
     /// A list's column's ([`Ui::table`]); quiet but for the one it's sorted by.
     Column,
-    /// A torrent's, an App icon's, the folder shown in the folder browser, the app's state.
+    /// A torrent's, an App icon's, the folder shown in the folder browser.
     Name,
+    /// The app's own state, in a few words ("Connected", "Peers can't connect").
+    State,
     /// The plain text of a list or a form: a file, a folder, a setting's name, a tooltip's words.
     Text,
     /// What goes with something else: a path, an explanation, a note, a caption.

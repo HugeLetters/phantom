@@ -14,11 +14,33 @@ use super::{backdrop, button, fonts, speed};
 use kit::{Cut, Figures, Ground, Plain, Role, TextData, TextSize, TextSlot, Tint, Tone, Ui};
 
 /// The block, whole.
-pub fn block(pal: Palette) -> TextSlot {
+pub fn block(pal: Palette, names: Names) -> TextSlot {
     TextSlot {
-        draw: Rc::new(move |ui, d, shown| draw(pal, ui, d, shown)),
-        measure: Rc::new(measure),
-        plain: Rc::new(move |ui, d| plain(pal, ui, d)),
+        draw: Rc::new(move |ui, d, shown| draw(pal, names, ui, d, shown)),
+        measure: Rc::new(move |ui, d, shown, wrap| measure(names, ui, d, shown, wrap)),
+        plain: Rc::new(move |ui, d| plain(pal, names, ui, d)),
+    }
+}
+
+/// How a name is set ([`super::NAMES`]): a torrent's, an App icon's, the folder's in the folder browser, the
+/// details pane's.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Names {
+    /// In ransom letters.
+    Ransom,
+    /// Plain, but for the one inverted letter ransom letters would have.
+    Inverted,
+    /// Plain.
+    Plain,
+}
+
+impl Names {
+    fn kind(self) -> Kind {
+        match self {
+            Names::Ransom => Kind::Ransom(Base::Rounded),
+            Names::Inverted => Kind::Inverted(Base::Rounded),
+            Names::Plain => Kind::Plain,
+        }
     }
 }
 
@@ -32,20 +54,23 @@ struct Set {
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Kind {
     Ransom(Base),
+    /// Plain but for one inverted letter.
+    Inverted(Base),
     Plain,
     Capitals,
     Figures,
 }
 
-fn set(ui: &Ui, d: &TextData) -> Set {
+fn set(names: Names, ui: &Ui, d: &TextData) -> Set {
     let large = d.size == TextSize::Large;
     let (size, line, kind) = match d.role {
         // A panel's is a name.
-        Role::Title if ui.ground() == Ground::Panel => (17.0, 22.0, Kind::Ransom(Base::Rounded)),
+        Role::Title if ui.ground() == Ground::Panel => (17.0, 22.0, names.kind()),
         Role::Title => (21.0, 26.0, Kind::Ransom(Base::Geometric)),
         Role::Heading if large => (17.0, 22.0, Kind::Ransom(Base::Geometric)),
         Role::Heading | Role::Column => (13.5, 18.0, Kind::Ransom(Base::Geometric)),
-        Role::Name => (14.0, 18.0, Kind::Ransom(Base::Rounded)),
+        Role::Name => (14.0, 18.0, names.kind()),
+        Role::State => (14.0, 18.0, Kind::Ransom(Base::Rounded)),
         Role::Text if large => (14.5, 19.0, Kind::Plain),
         Role::Text => (13.5, 18.0, Kind::Plain),
         Role::Detail if d.size == TextSize::Small => (12.0, 16.0, Kind::Plain),
@@ -64,7 +89,7 @@ fn set(ui: &Ui, d: &TextData) -> Set {
 fn face(s: &Set) -> TextStyle {
     let font = match s.kind {
         Kind::Plain => TextStyle::new(s.size, 700.0).family(Family::Named(fonts::ROUNDED)),
-        Kind::Ransom(base) => base.style(s.size),
+        Kind::Ransom(base) | Kind::Inverted(base) => base.style(s.size),
         Kind::Capitals | Kind::Figures => figures(s.size),
     };
     font.lh(s.line)
@@ -115,11 +140,11 @@ fn behind(pal: Palette, ui: &Ui, d: &TextData) -> Paint {
     }
 }
 
-fn plain(pal: Palette, ui: &Ui, d: &TextData) -> Plain {
+fn plain(pal: Palette, names: Names, ui: &Ui, d: &TextData) -> Plain {
     if d.role == Role::Key {
         return button::key_plain(pal, d.index);
     }
-    Plain { font: face(&set(ui, d)), ink: ink(pal, ui, d) }
+    Plain { font: face(&set(names, ui, d)), ink: ink(pal, ui, d) }
 }
 
 /// A value's parts: its figures and words, and the units after figures.
@@ -174,7 +199,7 @@ fn plated(ui: &Ui, d: &TextData) -> Option<Tint> {
     d.tint.filter(|_| ui.ground() != Ground::Chosen)
 }
 
-fn measure(ui: &Ui, d: &TextData, shown: &str, wrap: Option<f32>) -> (f32, f32) {
+fn measure(names: Names, ui: &Ui, d: &TextData, shown: &str, wrap: Option<f32>) -> (f32, f32) {
     if d.role == Role::Key {
         return button::key_size(d.index, shown);
     }
@@ -182,18 +207,18 @@ fn measure(ui: &Ui, d: &TextData, shown: &str, wrap: Option<f32>) -> (f32, f32) 
         return speed::size(shown);
     }
     let pad = plate(ui, d).map_or([0.0; 2], |(pad, _)| pad);
-    let (w, h) = measure_words(ui, d, shown, wrap.map(|w| w - 2.0 * pad[0]));
+    let (w, h) = measure_words(names, ui, d, shown, wrap.map(|w| w - 2.0 * pad[0]));
     (w + 2.0 * pad[0], h + 2.0 * pad[1])
 }
 
-fn measure_words(ui: &Ui, d: &TextData, shown: &str, wrap: Option<f32>) -> (f32, f32) {
-    let s = set(ui, d);
+fn measure_words(names: Names, ui: &Ui, d: &TextData, shown: &str, wrap: Option<f32>) -> (f32, f32) {
+    let s = set(names, ui, d);
     match s.kind {
         Kind::Plain => rune::text::measure(shown, &[], face(&s), wrap),
         Kind::Capitals => rune::text::measure(&shown.to_uppercase(), &[], face(&s), wrap),
         Kind::Figures => (value(&s, shown).iter().map(|(t, font)| figure_width(t, *font)).sum(), s.line),
-        Kind::Ransom(base) => {
-            let glyphs = lettering::glyphs(d.text, shown, base, s.size, s.line);
+        Kind::Ransom(_) | Kind::Inverted(_) => {
+            let glyphs = glyphs(d, shown, &s);
             match wrap {
                 Some(room) => {
                     let lines = lettering::wrap(glyphs, room);
@@ -234,7 +259,7 @@ const NAME_PLATE: [f32; 2] = [12.0, 3.0];
 /// palette's, from the edge of its paper to the other.
 const STRIP: [f32; 2] = [21.0, 2.5];
 
-fn draw(pal: Palette, ui: &Ui, d: &TextData, shown: &str) -> El {
+fn draw(pal: Palette, names: Names, ui: &Ui, d: &TextData, shown: &str) -> El {
     if d.role == Role::Key {
         return button::key_chip(pal, d.index, shown);
     }
@@ -245,7 +270,7 @@ fn draw(pal: Palette, ui: &Ui, d: &TextData, shown: &str) -> El {
         let ([x, y], seed) = (STRIP, key_seed(d.text));
         let strip = move |w: f32, h: f32| rune::Shape::new().fill(loose(w, h, 11.0, seed), pal.paper);
         let strip = backdrop::kept(pal, ui, &format!("{}\u{0}strip", d.text), strip).pin(Some(-x), Some(-y), Some(-x), Some(-y));
-        return row().min_w(0.0).shrink().child(strip).child(words(ui, d, shown, pal.black, pal.paper).min_w(0.0));
+        return row().min_w(0.0).shrink().child(strip).child(words(names, ui, d, shown, pal.black, pal.paper).min_w(0.0));
     }
     if titles_a_panel(ui, d) {
         let [x, y] = NAME_PLATE;
@@ -255,25 +280,30 @@ fn draw(pal: Palette, ui: &Ui, d: &TextData, shown: &str) -> El {
             Some(-x),
             Some(-y),
         );
-        return row().min_w(0.0).shrink().child(tag).child(words(ui, d, shown, pal.black, pal.paper).min_w(0.0));
+        return row().min_w(0.0).shrink().child(tag).child(words(names, ui, d, shown, pal.black, pal.paper).min_w(0.0));
     }
     let (ink, behind) = (ink(pal, ui, d), behind(pal, ui, d));
     match plate(ui, d) {
-        None => words(ui, d, shown, ink, behind),
+        None => words(names, ui, d, shown, ink, behind),
         Some(([x, y], draws)) => {
             // By its words, as a text has no key.
             let kept = backdrop::kept(pal, ui, &format!("{}\u{0}{:?}", d.text, d.role), move |w, h| draws(pal, w, h));
             let (ink, behind) = if d.role == Role::Heading { (pal.black, pal.paper) } else { (ink, behind) };
-            let plate = row().self_start().min_w(0.0).shrink().px(x).py(y).child(kept).child(words(ui, d, shown, ink, behind).min_w(0.0));
+            let plate =
+                row().self_start().min_w(0.0).shrink().px(x).py(y).child(kept).child(words(names, ui, d, shown, ink, behind).min_w(0.0));
             // A text that wraps fills its room, up to its words in one line: its plate has to as well.
-            if d.cut == Cut::Wrap { plate.w_full().max_w((measure_words(ui, d, shown, None).0 + 2.0 * x + 0.5).ceil()) } else { plate }
+            if d.cut == Cut::Wrap {
+                plate.w_full().max_w((measure_words(names, ui, d, shown, None).0 + 2.0 * x + 0.5).ceil())
+            } else {
+                plate
+            }
         }
     }
 }
 
 /// The words themselves, in `ink` on `ground`.
-fn words(ui: &Ui, d: &TextData, shown: &str, ink: Paint, ground: Paint) -> El {
-    let s = set(ui, d);
+fn words(names: Names, ui: &Ui, d: &TextData, shown: &str, ink: Paint, ground: Paint) -> El {
+    let s = set(names, ui, d);
     match s.kind {
         Kind::Plain => one_face(d, shown, d.text, face(&s), ink),
         Kind::Capitals => one_face(d, &shown.to_uppercase(), &d.text.to_uppercase(), face(&s), ink),
@@ -293,7 +323,7 @@ fn words(ui: &Ui, d: &TextData, shown: &str, ink: Paint, ground: Paint) -> El {
             // In a column, the heavy figures may reach into the padding before them ("999.9 MiB/s").
             if d.figures == Figures::Column { row.ml(-ui.spacing().cell_pad) } else { row }
         }
-        Kind::Ransom(base) => ransom(d, shown, &s, base, ink, ground),
+        Kind::Ransom(_) | Kind::Inverted(_) => cut_out(d, shown, &s, ink, ground),
     }
 }
 
@@ -308,10 +338,19 @@ fn one_face(d: &TextData, shown: &str, whole: &str, font: TextStyle, ink: Paint)
     }
 }
 
-/// A text in ransom letters: a line of them is cut where its box is narrower, and wrapped by its words
+/// The letters of a text that has cut-out ones: all of them, or the inverted one alone.
+fn glyphs(d: &TextData, shown: &str, s: &Set) -> Vec<lettering::Glyph> {
+    match s.kind {
+        Kind::Ransom(base) => lettering::glyphs(d.text, shown, base, s.size, s.line),
+        Kind::Inverted(base) => lettering::inverted_glyphs(d.text, shown, base, s.size, s.line),
+        Kind::Plain | Kind::Capitals | Kind::Figures => unreachable!("set in one face"),
+    }
+}
+
+/// A text with cut-out letters: a line of them is cut where its box is narrower, and wrapped by its words
 /// where the screen doesn't know its room.
-fn ransom(d: &TextData, shown: &str, s: &Set, base: Base, ink: Paint, ground: Paint) -> El {
-    let glyphs = lettering::glyphs(d.text, shown, base, s.size, s.line);
+fn cut_out(d: &TextData, shown: &str, s: &Set, ink: Paint, ground: Paint) -> El {
+    let glyphs = glyphs(d, shown, s);
     let line = |glyphs: &[lettering::Glyph], cut: Cut| lettering::line(glyphs, ink, ground, s.line, cut);
     let lines = |lines: Vec<Vec<lettering::Glyph>>| lines.iter().map(|glyphs| line(glyphs, Cut::Never)).collect::<Vec<_>>();
     match (d.cut, d.room) {
