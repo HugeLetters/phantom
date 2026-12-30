@@ -150,6 +150,7 @@ fn pill(ui: &Ui, b: &ButtonData) -> El {
     let button = if b.fill { button.w_full() } else { button };
     if b.flags.disabled { button.opacity(DISABLED) } else { button }
 }
+
 /// A dropdown: rune-kit's `Select` trigger, which draws its own hover, press and
 /// focus, so it's handed the press and put in place rather than wired over.
 fn dropdown(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, open: bool) -> El {

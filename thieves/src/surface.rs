@@ -32,7 +32,8 @@ pub fn block(pal: Palette) -> Surface {
     }
 }
 
-/// `t` with every warning in the style's one yellow (its text and its sign), and the error's sign in the primary.
+/// `t` with every warning in the style's one yellow (its text and its sign), and the error's sign in the red of what's
+/// wrong, whatever the primary.
 pub fn signed(pal: Palette, mut t: Tokens) -> Tokens {
     (t.kit.c.warning.icon, t.kit.c.warning.fg) = (pal.yellow, pal.yellow);
     t.kit.c.danger.icon = pal.wrong;
