@@ -103,8 +103,8 @@ pub struct HighlightAttach {
     pub open: bool,
     /// Its menu, on a right-click. Off, [`HighlightWiring::on_menu`].
     pub menu: bool,
-    /// The pointer coming and going: [`HighlightFlags::hovered`]. Off, it stays false; Phantom still
-    /// hears the pointer for what it does with it (a torrent row's toggle shows stronger). On a row lit by the
+    /// The pointer coming and going: [`HighlightFlags::hovered`]. Off, it stays false, and no view is built for the
+    /// pointer; Phantom still hears it for what it does with it (a torrent row's toggle shows stronger). On a row lit by the
     /// focus ([`HighlightBuilder::lit_by_focus`]) it's the light: off, the style has Rune paint it
     /// (`El::focus_highlight`), and [`HighlightFlags::selected`] doesn't follow it.
     pub hover: bool,
@@ -175,8 +175,12 @@ impl Highlight {
             let (screen, locals) = (self.hover.clone(), self.locals.clone());
             part = part.chain_on_hover_change_handler(BoolHandler::from_erased(move |state, inside, tx| {
                 tracked.borrow_mut().hovered = attach.hover && inside;
-                if let Some(screen) = &screen {
-                    screen.call(state, inside, tx);
+                match &screen {
+                    // The view draws the flag, whatever else the screen has built again.
+                    Some(screen) if attach.hover => tx.chain_step(|tx| screen.call(state, inside, tx)),
+                    Some(screen) => screen.call(state, inside, tx),
+                    None if attach.hover => {}
+                    None => tx.live_only(),
                 }
                 locals.hovers(tx);
             }));

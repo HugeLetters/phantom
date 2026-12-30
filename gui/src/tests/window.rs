@@ -988,6 +988,34 @@ fn the_toggle_is_muted_until_its_row_is_hovered_or_selected() {
     assert_eq!([glyph(&rt, 0), glyph(&rt, 1)], [Some(rest), Some(strong)], "the padding is the row's");
 }
 
+/// In Phantom's look the pointer going from row to row, in the list and in Files, builds no view: Rune paints the row's
+/// light, and only the toggles of the two rows are drawn again (#1433).
+#[test]
+fn in_phantom_the_pointer_over_the_rows_builds_no_view() {
+    let album = super::files::album([false; 3], [false; 3], None);
+    let mut rt = app(album.with_torrents(vec![torrent(2, "Two"), torrent(3, "Three")]).paused());
+    resize(&mut rt, 960.0, 600.0);
+    // Rune builds the view again in a debug build, to check that nothing it says is stale.
+    rt.check_live_only(false);
+    tap(&mut rt, "rows/1");
+    super::wait(&mut rt, 1.0);
+    let rest = glyph(&rt, 2).expect("a glyph");
+    let views = rt.state.screen.locals.views();
+    for row in [2, 3, 2] {
+        let (x, y) = rt.find(&format!("rows/{row}/name")).expect("a row");
+        rt.pointer_move(x, y);
+        super::wait(&mut rt, 0.4);
+        assert_eq!([2, 3].map(|id| glyph(&rt, id) == Some(rest)), [2, 3].map(|id| id != row), "the toggle of row {row} alone is lit");
+    }
+    for row in [0, 1, 2] {
+        let (x, y) = rt.find(&format!("files/viewport/rows/{row}/path")).expect("a file's row");
+        rt.pointer_move(x, y);
+        super::wait(&mut rt, 0.4);
+    }
+    assert_eq!(rt.state.screen.locals.views(), views, "views built");
+    assert_eq!(rt.retained_stats().last_fallback, None, "the toggles are drawn alone");
+}
+
 /// The toggle looks like a button: a small rounded fill at rest (in the light look as in the dark),
 /// a hover and a press state, inside its row's height, so the row doesn't grow.
 #[test]

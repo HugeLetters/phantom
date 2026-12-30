@@ -10,7 +10,8 @@ use kit::{Ground, HighlightAttach, HighlightData, HighlightWiring, Shape, Ui};
 const LIT: f32 = 0.16;
 const LIT_OVER: f32 = 0.24;
 
-/// It leaves the wiring to be attached to all of it, but for a menu's row, whose light Rune paints.
+/// Rune paints its hover, and a menu's light, with no view built; only a grid's row is told of the pointer, for the
+/// picture in it.
 pub fn highlight(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiring) -> El {
     let k = ui.tokens();
     let c = &k.c;
@@ -23,7 +24,7 @@ pub fn highlight(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiri
             None => r,
         }
     };
-    match h.shape {
+    let drawn = match h.shape {
         // A table's, from side to side of its panel.
         Shape::Row if ui.ground() == Ground::Panel => {
             let style = ui.table_style();
@@ -35,13 +36,12 @@ pub fn highlight(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiri
         }
         Shape::Item if h.lit_by_focus => {
             let r = content.radius(k.radius.sm);
-            let r = match (f.in_use, f.off) {
+            match (f.in_use, f.off) {
                 // At once, as the focus's it takes over from when its submenu opens under the pointer.
                 (true, _) => r.fill(c.hover).motion(rune::Spring::NONE),
                 (false, true) => r,
                 (false, false) => r.focus_highlight(c.hover),
-            };
-            wiring.attach_highlight(r, HighlightAttach { hover: false, ..HighlightAttach::ALL })
+            }
         }
         Shape::Row if h.vacant => content.radius(k.radius.md).hover(c.hover).focus_ring(2.0, 1.0, c.border_focus),
         // A grid's.
@@ -100,5 +100,6 @@ pub fn highlight(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiri
             let mark = el().h(2.0).w_full().radius(1.0).fill(if f.selected { c.text_accent } else { rune::Color::TRANSPARENT });
             rune::col().h_full().justify_end().gap(ui.spacing().tab_mark_gap).child(content).child(mark)
         }
-    }
+    };
+    wiring.attach_highlight(drawn, HighlightAttach { hover: h.shape == Shape::Row && h.index.is_none(), ..HighlightAttach::ALL })
 }
