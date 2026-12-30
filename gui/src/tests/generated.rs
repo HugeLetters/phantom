@@ -32,6 +32,7 @@ use rune::{Key, KeyEvent, Mods, Runtime};
 
 use super::{Desk, FRAME, REVEAL, Showing, desk, drawn_menu, enabled, on_screen, pick_choice_then, settle, toggle_of, with_an_album};
 use crate::bar::machine::NoticeId;
+use crate::commands::OnTorrents;
 use crate::model::{Phantom, add, applying, details_torrent, link_problem, selected_files, selected_torrents, shown_torrent, size_label};
 use crate::notice::{Notice, Severity};
 use crate::platform::{Show, Shown};
@@ -1272,9 +1273,11 @@ impl StateMachineTest for Screen {
                     resumed = applying(&rt.state.torrents, &selected_torrents(&rt.state.table), Do::Resume);
                 }
                 let before = sut.shown.all().len();
-                // Every shortcut shown is the table's for its item.
+                // Every shortcut shown is the table's for its item; Space is shown by the one of Pause and Resume it does.
+                let toggle = crate::commands::toggle(&rt.state);
+                let shows = |c: &OnTorrents| !matches!(c, OnTorrents::Pause | OnTorrents::Resume) || *c == toggle;
                 for (label, hint) in menu_hints(rt, "row-menu") {
-                    assert_eq!(hint, item_shortcut(&label).map(shortcuts::hint), "the shortcut shown by {label:?}");
+                    assert_eq!(hint, item_shortcut(&label).filter(shows).map(shortcuts::hint), "the shortcut shown by {label:?}");
                 }
                 let hint = label.as_ref().and_then(|l| menu_hints(rt, "row-menu").into_iter().find(|(m, _)| m == l)).and_then(|(_, h)| h);
                 match (leave, &label) {
@@ -1285,10 +1288,15 @@ impl StateMachineTest for Screen {
                         step(rt);
                         // Off the link field, which keeps ⌫ and Return for its text.
                         rt.update(|_, tx| tx.blur());
+                        // Only the focused list has Space.
+                        if command.keys().list_only {
+                            rt.update(|_, tx| tx.focus("torrents", true));
+                            step(rt);
+                        }
                         rt.key(shortcuts::keys(command)[0].event());
                         step(rt);
                         // ⌫ removes at once, so the item was Remove.
-                        if command == crate::commands::OnTorrents::Remove.into() {
+                        if command == OnTorrents::Remove.into() {
                             assert!(label.starts_with("Remove"), "⌫ shows by Remove, not {label:?}");
                         }
                     }
@@ -1388,10 +1396,7 @@ impl StateMachineTest for Screen {
                 close_notes(rt);
                 let torrent = rt.state.torrents.iter().find(|t| t.id == *id).cloned();
                 let toggle = torrent.as_ref().map(|t| crate::commands::row_toggle(&rt.state, t));
-                if rows.clash.is_none()
-                    && toggle == Some((crate::commands::OnTorrents::Resume, crate::commands::Offer::Enabled))
-                    && on_screen(rt, &key)
-                {
+                if rows.clash.is_none() && toggle == Some((OnTorrents::Resume, crate::commands::Offer::Enabled)) && on_screen(rt, &key) {
                     resumed = vec![*id];
                 }
                 press(rt, &key);
@@ -1467,14 +1472,14 @@ impl StateMachineTest for Screen {
                     step(rt);
                 }
                 rt.update(|_, tx| tx.blur());
-                rt.key(shortcuts::keys(crate::commands::OnTorrents::Remove)[0].event());
+                rt.key(shortcuts::keys(OnTorrents::Remove)[0].event());
                 step(rt);
                 assert_eq!(rt.state.table.selected_len(), 0, "⌫ removes what is selected, and the selection goes with it");
             }
             // ⌫, with focus off the link field: the selection is removed at once, with no menu.
             Action::Remove => {
                 rt.update(|_, tx| tx.blur());
-                rt.key(shortcuts::keys(crate::commands::OnTorrents::Remove)[0].event());
+                rt.key(shortcuts::keys(OnTorrents::Remove)[0].event());
                 step(rt);
                 assert_eq!(rt.state.table.selected_len(), 0, "⌫ removes what is selected, and the selection goes with it");
             }
@@ -2403,11 +2408,12 @@ pub(super) fn assert_labels_aligned(rt: &Runtime<Phantom>, menu: &str) {
 
 /// The shortcut that does what the row menu's item labelled `label` does.
 fn item_shortcut(label: &str) -> Option<crate::commands::OnTorrents> {
-    use crate::commands::OnTorrents;
     match label {
         "Open" => Some(OnTorrents::Open),
         REVEAL => Some(OnTorrents::Reveal),
         "Copy magnet link" => Some(OnTorrents::CopyMagnet),
+        "Pause" => Some(OnTorrents::Pause),
+        "Resume" => Some(OnTorrents::Resume),
         l if l.starts_with("Remove") => Some(OnTorrents::Remove),
         l if l.starts_with("Delete") => Some(OnTorrents::Delete),
         _ => None,

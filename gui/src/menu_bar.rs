@@ -7,7 +7,8 @@
 //! but the commands that hide when off ([`commands::Decl::hide_when_off`]) are left out then.
 //! What's behind an open dialog, menu or palette, or behind Settings or a file picker, is greyed.
 //! A key runs once: the Torrent menu's are only shown ([`Keys::Shown`]) and run in the window
-//! (`shortcuts`), so a field keeps its ⌫ and Space; the others are AppKit's to match
+//! (`shortcuts`), so a field keeps its ⌫ and Space, and only where they'd do the item's command
+//! ([`Command::keys_in`]); the others are AppKit's to match
 //! ([`Keys::Matched`]), and the window never sees one it matched.
 //!
 //! The same menus are the band's main menu (☰) off the Mac (`views::main_menu`): an item of
@@ -17,7 +18,7 @@ use client::display::Sentence;
 use proto::TorrentId;
 use rune::Tx;
 
-use crate::commands::{self, Command, Context, Focus, InApp, OnFiles, OnTorrents, Spec, TOGGLE_KEY};
+use crate::commands::{self, Command, Context, Focus, InApp, OnFiles, OnTorrents, Spec};
 use crate::model::layout::Column;
 use crate::model::{Phantom, selected_torrents};
 use crate::overlay::{self, Overlay};
@@ -156,7 +157,7 @@ pub fn build(s: &Phantom, around: Around) -> Vec<Menu> {
             ],
         },
         edit(s, &ctx, field, settings),
-        torrent(s, &ctx, main && s.screen.files_focused && s.mounted.offers(commands::OnFiles::MoveToTrash)),
+        torrent(s, &ctx),
         view(s, live, around),
         Menu {
             name: "Window",
@@ -203,6 +204,8 @@ fn context(s: &Phantom, around: Around) -> Context<'_> {
         Focus::Modal
     } else if main_field(s) {
         Focus::Field
+    } else if s.screen.files_focused {
+        Focus::Files
     } else {
         Focus::List
     };
@@ -254,29 +257,26 @@ fn edit(s: &Phantom, ctx: &Context, field: bool, settings: bool) -> Menu {
     }
 }
 
-/// `files`: the file list has the focus.
-fn torrent(s: &Phantom, ctx: &Context, files: bool) -> Menu {
-    use OnTorrents::{CancelCheck, CancelMove, Check, Delete, MoveTo, Open, Pause, Remove, Rename, Reveal};
+fn torrent(s: &Phantom, ctx: &Context) -> Menu {
+    use OnTorrents::{CancelCheck, CancelMove, Check, Delete, MoveTo, Open, Remove, Rename, Reveal};
     let ids = selected_torrents(&s.table);
     let selected = commands::Selected::of(&s.table, &s.torrents);
-    let item = |c: OnTorrents, keys: Option<Chord>| {
-        // ⌫ and ⌘⌫ are the file list's while it has the focus, so the items showing them show no
-        // key then (and AppKit matches none), but still work picked.
-        let keys = if files && matches!(c, Remove | Delete) { None } else { keys };
+    let of = |c: OnTorrents| {
         let offer = Command::from(c).offer(ctx);
         let Spec { id, icon, .. } = c.spec();
         // The row menu's words, Delete being beside Remove here as there; title case, as the bar has it.
         let name = c.wording(selected.counted(c), true);
-        let item = own(id, &title_case(&name), keys.map_or(Keys::None, Keys::Shown), offer.enabled(), Pick::Torrents(c, ids.clone()), icon);
+        // One whose key is something else's now shows none (and AppKit matches none), but still works picked.
+        let keys = Command::from(c).keys_in(ctx).first().map_or(Keys::None, |k| Keys::Shown(*k));
+        let item = own(id, &title_case(&name), keys, offer.enabled(), Pick::Torrents(c, ids.clone()), icon);
         let item = saying(item, offer.why());
         // Cancel Check and the like are left out while they don't apply ([`Command::listed_in_bar`]).
         Command::from(c).listed_in_bar(ctx).then_some(item)
     };
-    let of = |c: OnTorrents| item(c, c.spec().keys.first().copied());
     let sep = Some(Item::Separator);
     // The row menu's order: what it does to the torrent, where its files are, taking it off the list.
     let items = vec![
-        item(commands::toggle(s).unwrap_or(Pause), Some(TOGGLE_KEY)),
+        of(ctx.toggle),
         of(Check),
         of(CancelCheck),
         of(CancelMove),

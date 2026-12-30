@@ -88,9 +88,9 @@ fn palette_lines(entries: &[Entry]) -> Vec<String> {
         .collect()
 }
 
-/// Every chord any command has, and the toggle's.
+/// Every chord any command has, Space first.
 fn chords() -> Vec<crate::shortcuts::Chord> {
-    let mut all: Vec<crate::shortcuts::Chord> = vec![crate::commands::TOGGLE_KEY];
+    let mut all: Vec<crate::shortcuts::Chord> = crate::shortcuts::keys(crate::commands::OnTorrents::Pause).to_vec();
     for c in Command::all() {
         for k in c.spec().keys {
             if !all.contains(k) {
@@ -112,15 +112,11 @@ fn main_surfaces(d: &Desk, out: &mut Vec<String>) {
         }
     }
     out.push(" row menu:".into());
-    let rows = crate::views::row_menu::entries(
-        &on_torrents_offered(s),
-        &crate::commands::Selected::of(&s.table, &s.torrents),
-        &recent::offered(s),
-        None,
-    );
+    let ctx = crate::commands::Context::main(s, crate::commands::Focus::List);
+    let rows = crate::views::row_menu::entries(&on_torrents_offered(s), &ctx, &recent::offered(s), None);
     ui_entries(&rows, "    ", out);
     out.push(" file menu:".into());
-    let files = crate::views::file_menu::entries(&on_files_offered(s), common_priority(&s.table, &s.torrents, &s.pane), None);
+    let files = crate::views::file_menu::entries(&on_files_offered(s), &ctx, common_priority(&s.table, &s.torrents, &s.pane), None);
     ui_entries(&files, "    ", out);
     out.push(" keys (torrent list):".into());
     for chord in chords() {

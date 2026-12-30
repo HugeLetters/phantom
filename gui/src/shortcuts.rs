@@ -11,7 +11,7 @@
 //! | Remove     | ⌫ (Delete off macOS), with no confirmation |
 //! | Delete     | ⌘⌫ (Ctrl+Delete off macOS), with no confirmation |
 //! | Copy       | ⌘C: each selected one's link   |
-//! | Resume or Pause | Space in the list ([`on_list_key`]) |
+//! | Resume or Pause | Space, only with the list focused ([`Keys::in_list`], [`on_list_key`]): one key, which does the one [`toggle`](crate::commands::toggle) says |
 //! | Undo       | ⌘Z: the newest change          |
 //! | Command palette… | ⌘P: the command palette        |
 //! | Zoom In, Zoom Out, Actual Size | ⌘+ (also ⌘=), ⌘−, ⌘0: every window's zoom |
@@ -26,18 +26,32 @@
 //! The torrent list keeps them for torrents.
 //!
 //! Keys a focused control takes (Return and ⌫ in the link field) are its own: Rune hands the app
-//! only those the focused control leaves.
+//! only those the focused control leaves. A command shows its key only where the key does it
+//! ([`Command::keys_in`]): of Resume and Pause, one; in the menu bar, none that the file list or a
+//! field has taken.
+//!
+//! Answered outside the declarations, as no command is behind them (`every_key_the_window_answers_to_is_a_commands`
+//! lists the main window's):
+//!
+//! - ⌘, ⌘W ⌘Q in both windows (`main`): Settings, which is a place, and what every macOS app has. The menu
+//!   bar's items for them show them, and the palette's Settings….
+//! - Escape: leaves what's open, else clears the selection.
+//! - Edit's ⌘X ⌘V ⇧⌘Z ⌘A, macOS's ⌘M ⌘H, off the Mac Alt and F10 (☰): the platform's, Rune's or AppKit's to match.
+//! - Arrows, Home, End and Return in a list, a menu, a dialog, the palette or the notices, Space and Return on a
+//!   focused control: how each is moved in and pressed. The palette's own are in its tip (`kit::palette`);
+//!   ⌘Z with nothing typed there is Undo's, as the palette holds the window's keys.
 //!
 //! While a menu is open (the row menu, the file menu, the columns menu, the main menu ☰), a key it
 //! shows beside an item runs that item, on the menu's selection, and closes the menu, as AppKit's
-//! menus do ([`in_menu`], #612); every other shortcut waits until it's closed. The palette and
+//! menus do ([`in_menu`], #612; Space on a lit item picks that one, and runs its own only where none is
+//! lit, `kit::menu`); every other shortcut waits until it's closed. The palette and
 //! the clash dialog take none. The notices popover is modal for the list's keys (#789): while it's
 //! open a torrent's or a file's shortcut and Space do nothing, and Escape closes it first; the
 //! app's (⌘Z, ⌘P) still run. One rule decides it all, [`overlay::blocks_keys`].
 
 use rune::{ChordKey, ChordMod, Key, KeyEvent, KeyPlatform, Mods, Tx};
 
-use crate::commands::{Command, Context, Focus, OnFiles, OnTorrents, TOGGLE_KEY, on_files, on_torrents, toggle};
+use crate::commands::{Command, Context, Focus, OnFiles, OnTorrents, on_files, on_torrents};
 use crate::menu::{Menu, Open};
 use crate::model::opening::{ask_torrents, press_torrents};
 use crate::model::{Phantom, look_at_file};
@@ -70,6 +84,8 @@ pub enum Named {
 pub struct Keys {
     common: &'static [Chord],
     off_mac: Option<&'static [Chord]>,
+    /// Only the focused torrent list has them ([`on_list_key`]), not the window ([`on_key`]).
+    pub list_only: bool,
 }
 
 impl Keys {
@@ -77,12 +93,17 @@ impl Keys {
 
     /// `keys` on every platform.
     pub const fn all(keys: &'static [Chord]) -> Keys {
-        Keys { common: keys, off_mac: None }
+        Keys { common: keys, off_mac: None, list_only: false }
     }
 
     /// These keys, with `keys` instead off macOS.
     pub const fn off_mac(self, keys: &'static [Chord]) -> Keys {
         Keys { off_mac: Some(keys), ..self }
+    }
+
+    /// These keys, only the focused torrent list's.
+    pub const fn in_list(self) -> Keys {
+        Keys { list_only: true, ..self }
     }
 
     /// The keys on `platform`.
@@ -207,10 +228,11 @@ pub fn keys_on(command: impl Into<Command>, platform: KeyPlatform) -> &'static [
     command.into().keys().on(platform)
 }
 
-/// The command's hint: its first key.
+/// The hint of a command whose keys do it whatever is selected: its first key. Where that isn't
+/// known, [`Command::hint`].
 pub fn hint(command: impl Into<Command>) -> String {
     let command = command.into();
-    command.spec().hint().unwrap_or_else(|| panic!("{command:?} has no key"))
+    command.spec().keys.first().unwrap_or_else(|| panic!("{command:?} has no key")).hint()
 }
 
 /// The keys of [`hint`], one each.
@@ -218,9 +240,10 @@ pub fn keycaps(command: impl Into<Command>) -> Vec<String> {
     command.into().spec().keys.first().map(|k| k.rune().keycaps_on(PLATFORM)).unwrap_or_default()
 }
 
-/// The command `ev` is in the torrent list (a torrent's or the app's), if any.
+/// The command `ev` is in the main window (a torrent's or the app's), if any; not one of the focused
+/// list's alone, which [`on_list_key`] runs.
 pub fn command_of(ev: &KeyEvent) -> Option<Command> {
-    let pressed = |c: &Command| c.spec().keys.iter().any(|k| k.matches(ev));
+    let pressed = |c: &Command| !c.keys().list_only && c.spec().keys.iter().any(|k| k.matches(ev));
     Command::all().filter(|c| !matches!(c, Command::Files(_) | Command::Sheet(_))).find(pressed)
 }
 
@@ -245,7 +268,9 @@ pub fn shown(mac: &str) -> String {
 /// The command in the torrent list whose shown hint is `hint`, if any.
 #[cfg(test)]
 pub fn by_hint(shown: &str) -> Option<Command> {
-    Command::all().filter(|c| !matches!(c, Command::Files(_) | Command::Sheet(_))).find(|c| c.spec().hint().as_deref() == Some(shown))
+    Command::all()
+        .filter(|c| !matches!(c, Command::Files(_) | Command::Sheet(_)))
+        .find(|c| c.spec().keys.first().is_some_and(|k| k.hint() == shown))
 }
 
 /// Runs the shortcut `ev` is, while no overlay holds it ([`overlay::blocks_keys`]: a menu, the
@@ -313,14 +338,17 @@ pub fn open_by_return(s: &mut Phantom) {
     }
 }
 
-/// Space while the torrent list has the focus, before the list itself sees it: the selection pauses
-/// or resumes, once per press. Whether it was that.
+/// A key only the focused torrent list has ([`Keys::in_list`]: Space, which pauses or resumes the
+/// selection), before the list itself sees it: once per press. Whether it was one.
 pub fn on_list_key(s: &mut Phantom, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if !TOGGLE_KEY.matches(ev) || overlay::blocks_keys(s, Shortcuts::List) {
+    let matches = |keys: &[Chord]| keys.iter().any(|k| k.matches(ev));
+    let mut own = OnTorrents::ALL.into_iter().filter(|c| c.decl().keys.list_only && matches(c.spec().keys)).peekable();
+    if own.peek().is_none() || overlay::blocks_keys(s, Shortcuts::List) {
         return false;
     }
-    if let Some(command) = toggle(s).filter(|c| on_torrents(s).contains(c) && !tx.key_repeat()) {
-        crate::commands::run_on_torrents(s, command, &crate::model::selection(s), tx);
+    let ctx = Context::main(s, Focus::List);
+    if let Some(command) = own.find(|c| matches(Command::from(*c).keys_in(&ctx)) && !tx.key_repeat()) {
+        run(s, command, tx);
     }
     true
 }
@@ -357,16 +385,23 @@ mod tests {
     use super::*;
     use crate::commands::{InApp, OnFiles};
 
-    /// Every key of every command of the torrent list is that command's and no other's, and every
-    /// hint names its own.
+    /// Every key of every command of the main window is that command's and no other's, and every hint
+    /// names its own, whichever of Resume and Pause their one key does.
     #[test]
     fn each_key_and_hint_is_its_commands_alone() {
-        for command in Command::all().filter(|c| !matches!(c, Command::Files(_) | Command::Sheet(_))) {
-            for key in command.spec().keys {
-                assert_eq!(command_of(&key.event()), Some(command), "{key:?}");
-            }
-            if let Some(shown) = command.spec().hint() {
-                assert_eq!(by_hint(&shown), Some(command), "{command:?}");
+        let all = || Command::all().filter(|c| !matches!(c, Command::Files(_) | Command::Sheet(_)));
+        for toggle in [OnTorrents::Resume, OnTorrents::Pause] {
+            let ctx = Context { toggle, ..Context::empty(crate::windows::Which::Main, Focus::List) };
+            for command in all() {
+                for key in command.keys_in(&ctx) {
+                    let theirs: Vec<Command> = all().filter(|c| c.keys_in(&ctx).iter().any(|k| k.matches(&key.event()))).collect();
+                    assert_eq!(theirs, [command], "{key:?}");
+                    // The window's, or the focused list's alone.
+                    assert_eq!(command_of(&key.event()), Some(command).filter(|c| !c.keys().list_only), "{key:?}");
+                }
+                if let Some(shown) = command.hint(&ctx) {
+                    assert_eq!(all().filter(|c| c.hint(&ctx).as_ref() == Some(&shown)).collect::<Vec<_>>(), [command], "{shown}");
+                }
             }
         }
     }
@@ -384,7 +419,7 @@ mod tests {
         ];
         let mut hints: Vec<String> = commands.into_iter().map(|c| keys_on(c, platform)[0].hint_on(platform)).collect();
         hints.push(keys_on(OnTorrents::Open, platform)[1].hint_on(platform));
-        hints.extend([TOGGLE_KEY, chord(Named::Letter(','), true, false)].map(|k| k.hint_on(platform)));
+        hints.extend([keys_on(OnTorrents::Pause, platform)[0], chord(Named::Letter(','), true, false)].map(|k| k.hint_on(platform)));
         hints
     }
 

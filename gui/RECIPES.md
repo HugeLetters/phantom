@@ -11,7 +11,7 @@ no key match in `shortcuts.rs`, no `when` rule in a view.
 
 1. **Declare it** in `gui/src/commands.rs`: a variant of the `listed_enum!` of its kind
    (`OnTorrents`, `OnFiles`, `InApp`, `OnSheet`) and its arm in that kind's `decl`. Keys go in a
-   const beside `OPEN_KEYS`. `run` calls a function in `model`, never view code. Its `scope` says where
+   const beside `OPEN_KEYS`; a surface shows them by `Command::hint`, never by hand. `run` calls a function in `model`, never view code. Its `scope` says where
    it belongs and, with `triggered_by_name()`, that the palette lists it only once a trigger word is typed. A kind that
    acts on torrents or files also takes its arm in `action` (a new `proto::Action` is
    [proto/RECIPES.md](../proto/RECIPES.md)) and in `group`; one worded for a selection, its arm in `wording`.
@@ -31,6 +31,7 @@ Tests, in `gui/src/commands.rs` unless said:
 - `no_two_commands_in_one_scope_share_an_id_or_a_key`,
   `an_ellipsis_ends_only_a_command_that_asks_first` (add a command that asks first to its list)
   and `every_listed_command_has_keywords` cover it once declared.
+- `gui/src/tests/menu_keys.rs` covers its key: shown wherever it's listed, exactly where it does it.
 - What `run` does: a test through `model` against the fake, in `gui/src/tests/`, and a step in
   `gui/src/tests/generated.rs` when it changes state.
 - `gui/src/tests/surfaces.txt`: rewrite with `PHANTOM_WRITE_SURFACES=1` and read the diff; it

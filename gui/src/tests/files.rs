@@ -314,12 +314,12 @@ fn the_priority_submenu_stays_inside_the_smallest_window() {
 /// lists Priority ▸, greyed, with the tip the other greyed items have, and it opens nothing.
 #[test]
 fn priority_is_greyed_with_its_tip_while_the_torrent_comes_back() {
-    use crate::commands::{Offer, OnFiles};
+    use crate::commands::{Context, Focus, Offer, OnFiles};
     use crate::ui::Entry;
     use proto::{Answer, TorrentRefusal};
     let off = Offer::Disabled(Some(Answer::Refused { why: TorrentRefusal::BeingPutBack }));
     let items: Vec<(OnFiles, Offer)> = Priority::ALL.map(|p| (OnFiles::Priority(p), off.clone())).to_vec();
-    let entries = crate::views::file_menu::entries(&items, None, None);
+    let entries = crate::views::file_menu::entries(&items, &Context::empty(crate::windows::Which::Main, Focus::List), None, None);
     let [Entry::Disabled { label, why, .. }] = entries.as_slice() else { panic!("one greyed item, {}", entries.len()) };
     assert_eq!(label, "Priority");
     assert_eq!(why.as_ref().map(|w| w.shown.as_str()), Some("Coming back from an Undo"));

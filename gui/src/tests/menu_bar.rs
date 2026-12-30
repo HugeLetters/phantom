@@ -277,10 +277,11 @@ fn a_fields_keys_never_reach_the_torrents() {
     assert_eq!(rt.state.torrents.len(), 2, "one, once");
 }
 
-/// With the file list focused, ⌘⌫ is the files' (Trash) and ⌫ nothing of the torrent's: Remove and
-/// Delete show no key, stay pickable, and follow the focus back to the list.
+/// With the file list focused, ⌘⌫ is the files' (Trash) and Space nothing of the torrent's: Delete and
+/// Pause show no key, stay pickable, and follow the focus back to the list. ⌫, no file command's, is
+/// still Remove's.
 #[test]
-fn the_file_lists_focus_takes_removes_keys_off_its_items() {
+fn the_file_lists_focus_takes_its_keys_off_the_torrents_items() {
     let file = |index: usize| proto::File {
         index,
         path: format!("0{index}.flac").into(),
@@ -298,17 +299,14 @@ fn the_file_lists_focus_takes_removes_keys_off_its_items() {
         .with_files(1, (0..3).map(file).collect()));
     settle(&mut rt);
     select(&mut rt, 1);
-    let keys = |rt: &Runtime<Phantom>| (item(&rt.state, MAIN, "remove"), item(&rt.state, MAIN, "delete"));
-    let (remove, delete) = keys(&rt);
-    assert!(matches!(remove.keys, Keys::Shown(_)) && matches!(delete.keys, Keys::Shown(_)), "the list's keys");
+    let shown = |rt: &Runtime<Phantom>| ["pause", "delete", "remove"].map(|id| item(&rt.state, MAIN, id).keys != Keys::None);
+    assert_eq!(shown(&rt), [true; 3], "the list's keys");
     tap(&mut rt, "files/viewport/rows/0");
     assert!(focused_in_files(&rt), "the file list has the focus");
-    let (remove, delete) = keys(&rt);
-    assert_eq!((remove.keys, delete.keys), (Keys::None, Keys::None), "no key");
-    assert!(remove.enabled && delete.enabled, "still pickable");
+    assert_eq!(shown(&rt), [false, false, true]);
+    assert!(["pause", "delete", "remove"].iter().all(|id| enabled(&rt.state, MAIN, id)), "still pickable");
     select(&mut rt, 1);
-    let (remove, delete) = keys(&rt);
-    assert!(matches!(remove.keys, Keys::Shown(_)) && matches!(delete.keys, Keys::Shown(_)), "the list again");
+    assert_eq!(shown(&rt), [true; 3], "the list again");
 }
 
 /// Space in the list, and Torrent ▸ Pause or Resume, go by the focused torrent.
@@ -348,7 +346,7 @@ fn space_on_an_error_resumes_like_its_row_button() {
     let failure = proto::TorrentFailure::DiskFull;
     let mut rt = app(MemoryService::new().with_torrents(vec![crate::scenes::t(1, "Album", Status::Error { failure }, 1, 2, 0, 0, 0)]));
     select(&mut rt, 1);
-    assert_eq!(crate::commands::toggle(&rt.state), Some(OnTorrents::Resume));
+    assert_eq!(crate::commands::toggle(&rt.state), OnTorrents::Resume);
 }
 
 /// Space does what the focused torrent's row button does, in every status.
@@ -377,7 +375,7 @@ fn space_matches_the_row_button_in_every_status() {
         select(&mut rt, 1);
         rt.state.torrents[0].status = status.clone();
         let t = rt.state.torrents[0].clone();
-        assert_eq!(crate::commands::toggle(&rt.state), Some(crate::commands::row_toggle(&rt.state, &t).0), "{status:?}");
+        assert_eq!(crate::commands::toggle(&rt.state), crate::commands::row_toggle(&rt.state, &t).0, "{status:?}");
     }
 }
 

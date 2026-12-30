@@ -263,6 +263,7 @@ fn a_main_menu_has_a_gutter_only_where_an_item_shows_an_icon_or_a_check() {
 /// command's declaration (#710).
 #[test]
 fn the_main_menus_torrent_menu_shows_the_row_menus_icons() {
+    use crate::commands::{Context, Focus};
     use crate::commands::{Offer, OnTorrents};
     let mut rt = on_linux(MemoryService::new().with_torrents(vec![torrent(0, "Running")]), LAYOUTS[0], true);
     tap(&mut rt, "rows/0");
@@ -283,7 +284,7 @@ fn the_main_menus_torrent_menu_shows_the_row_menus_icons() {
             .collect()
     };
     let every: Vec<(OnTorrents, Offer)> = OnTorrents::ALL.into_iter().map(|c| (c, Offer::Enabled)).collect();
-    let row = icons(&crate::views::row_menu::entries(&every, &crate::commands::Selected { torrents: Vec::new() }, &[], None));
+    let row = icons(&crate::views::row_menu::entries(&every, &Context::empty(Which::Main, Focus::List), &[], None));
     let main = crate::views::main_menu::drawn(&rt.state);
     let Some(Entry::Sub { entries, .. }) = main.iter().find(|e| matches!(e, Entry::Sub { label, .. } if label == "Torrent")) else {
         panic!("no Torrent ▸")

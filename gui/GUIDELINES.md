@@ -336,9 +336,16 @@ Off macOS the app says what that platform says (`shortcuts.rs`, `client::display
   "Drive MyDisk isn't connected", "Coming back from an Undo"). Where something else stops it
   (nothing selected, a dialog up, the command's own rule) there's no tip; the toggle falls back to
   the status word (`commands::Offer::why`).
+- **A command shows its key wherever it's listed, but only where the key would do it**: of Resume and Pause,
+  whose one key is Space, the one Space does to the selection; in the menu bar no key that the file
+  list or a text field has while it's focused. None on what acts on a torrent that isn't the selection:
+  another torrent's commands in the palette, a row's Resume or Pause button. The key and the rule are in the command's
+  declaration (`Command::keys_in`, `commands.rs`). Enforced:
+  `a_command_shows_its_key_exactly_where_the_key_does_it` in `gui/src/tests/menu_keys.rs` (#1786).
 - **A key an open menu shows runs its item**, as AppKit's menus do: on the menu's selection, closing
   the menu (the row, file and main menus; the main menu's submenus too, as the menu bar's keys work
-  while one of its menus is open). Other shortcuts wait until the menu is closed; the palette and
+  while one of its menus is open). Space is also what presses a lit item, so it runs its own only while
+  none is lit. Other shortcuts wait until the menu is closed; the palette and
   the clash dialog take none (`shortcuts::in_menu`, `gui/src/tests/menu_keys.rs`, #612).
 - **The status bar's popovers (the notices', and "Peers can't connect"'s) are modal for the list's keys**: while one's open a torrent's or a file's
   shortcut and Space do nothing, and Escape closes it first; the app's keys (⌘Z, ⌘P) still run.

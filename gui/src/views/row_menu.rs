@@ -10,7 +10,7 @@ use proto::{AbsolutePath, TorrentId};
 use rune::{El, PointerPress, Tx};
 
 use super::sentences::note;
-use crate::commands::{Offer, OnTorrents, Selected, on_torrents, on_torrents_offered, run_on_torrents};
+use crate::commands::{Command, Context, Focus, Offer, OnTorrents, on_torrents, on_torrents_offered, run_on_torrents};
 use crate::menu::{Event, Menu, Open};
 use crate::model::recent;
 use crate::model::{Phantom, look_at_disk, select_for_menu, selection};
@@ -76,7 +76,7 @@ impl Sub {
 /// The entries of the row menu `open`, as it's drawn now.
 pub fn drawn(s: &Phantom, open: Open) -> Vec<Entry> {
     let sub = s.screen.row_sub.filter(|(o, _)| *o == open).map(|(_, sub)| sub);
-    entries(&on_torrents_offered(s), &Selected::of(&s.table, &s.torrents), &recent::offered(s), sub)
+    entries(&on_torrents_offered(s), &Context::main(s, Focus::List), &recent::offered(s), sub)
 }
 
 /// What a pick in the menu does: Move to and Copy open or close their submenus; a folder of Move to
@@ -137,11 +137,11 @@ fn move_to_entries(folders: &[recent::Offered]) -> Vec<Entry> {
     entries
 }
 
-/// The menu's entries for the `selected` torrents: the items, a separator between groups, those an
+/// The menu's entries for the torrents selected in `ctx`: the items, a separator between groups, those an
 /// undo putting the selection back keeps off greyed, saying so in their tip
 /// (`Offer::comes_back`, #468); Move to with its
 /// submenu of `folders` and Copy with its submenu of the copies, whichever is `open`.
-pub fn entries(items: &[(OnTorrents, Offer)], selected: &Selected, folders: &[recent::Offered], open: Option<Sub>) -> Vec<Entry> {
+pub fn entries(items: &[(OnTorrents, Offer)], ctx: &Context, folders: &[recent::Offered], open: Option<Sub>) -> Vec<Entry> {
     let can_delete = items.iter().any(|(item, _)| *item == OnTorrents::Delete);
     let mut entries = Vec::new();
     for (i, (item, offer)) in items.iter().enumerate() {
@@ -152,14 +152,14 @@ pub fn entries(items: &[(OnTorrents, Offer)], selected: &Selected, folders: &[re
         if item.is_copy() {
             if !items[..i].iter().any(|(c, _)| c.is_copy()) {
                 let copies: Vec<(OnTorrents, Offer)> = items.iter().filter(|(c, _)| c.is_copy()).cloned().collect();
-                entries.push(copy_sub(&copies, selected.torrents.len(), open == Some(Sub::Copy)));
+                entries.push(copy_sub(&copies, ctx, open == Some(Sub::Copy)));
             }
             continue;
         }
         let spec = item.spec();
         let label = match item {
             OnTorrents::MoveTo => client::display::moving::move_to_submenu().into(),
-            item => item.wording(selected.counted(*item), can_delete),
+            item => item.wording(ctx.selected.counted(*item), can_delete),
         };
         entries.push(match (item, offer) {
             (_, Offer::Disabled(_) | Offer::Hidden) => Entry::Disabled {
@@ -177,7 +177,9 @@ pub fn entries(items: &[(OnTorrents, Offer)], selected: &Selected, folders: &[re
                 entries: move_to_entries(folders),
                 open: open == Some(Sub::MoveTo),
             },
-            (_, Offer::Enabled) => Entry::Choice { id: spec.id.into(), label, hint: spec.hint(), icon: spec.icon, checked: None },
+            (_, Offer::Enabled) => {
+                Entry::Choice { id: spec.id.into(), label, hint: Command::from(*item).hint(ctx), icon: spec.icon, checked: None }
+            }
         });
     }
     entries
@@ -186,7 +188,7 @@ pub fn entries(items: &[(OnTorrents, Offer)], selected: &Selected, folders: &[re
 /// Copy ▸ for the `copies` the list offers: a submenu of them, each worded for what it copies
 /// (Name, Path, Info hash, Magnet link, Original name) and the magnet link with its key; greyed, with
 /// the first one's tip, while an undo puts the torrents back and none can be done.
-fn copy_sub(copies: &[(OnTorrents, Offer)], torrents: usize, open: bool) -> Entry {
+fn copy_sub(copies: &[(OnTorrents, Offer)], ctx: &Context, open: bool) -> Entry {
     use client::display::app::{copy_item, copy_magnet_item, copy_submenu};
     let (id, label, icon) = (COPY.into(), copy_submenu().to_owned(), Some(crate::ui::Icon::Copy));
     if !copies.iter().any(|(_, offer)| offer.enabled()) {
@@ -199,10 +201,12 @@ fn copy_sub(copies: &[(OnTorrents, Offer)], torrents: usize, open: bool) -> Entr
             let spec = item.spec();
             let label = match item.copies() {
                 Some(what) => copy_item(what).to_owned(),
-                None => copy_magnet_item(torrents).to_owned(),
+                None => copy_magnet_item(ctx.selected.torrents.len()).to_owned(),
             };
             match offer {
-                Offer::Enabled => Entry::Choice { id: spec.id.into(), label, hint: spec.hint(), icon: None, checked: None },
+                Offer::Enabled => {
+                    Entry::Choice { id: spec.id.into(), label, hint: Command::from(*item).hint(ctx), icon: None, checked: None }
+                }
                 Offer::Disabled(_) | Offer::Hidden => Entry::Disabled {
                     id: spec.id.into(),
                     label,

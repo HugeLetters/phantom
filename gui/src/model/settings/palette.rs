@@ -112,7 +112,7 @@ impl Host for SettingsWindow {
         let ctx = self.context();
         let group = if ctx.sheet == Sheet::Closed { Group::Here } else { Group::Sheet };
         let buttons = OnSheet::ALL.into_iter().map(Command::Sheet).filter(|c| c.offer(&ctx) == Offer::Enabled);
-        let mut entries: Vec<Entry> = buttons.map(|c| command_entry(c, group, c.spec().name.to_owned())).collect();
+        let mut entries: Vec<Entry> = buttons.map(|c| command_entry(c, &ctx, group, c.spec().name.to_owned())).collect();
         entries.extend(app_commands(&ctx, |c| match (c, &self.palette.app.undo) {
             (InApp::Undo, Some(undo)) => undo.clone(),
             _ => c.spec().name.to_owned(),

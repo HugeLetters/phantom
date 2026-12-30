@@ -417,7 +417,7 @@ Undo".
 
 **Focused torrent**:
 The selected torrent the keyboard is on. Space in the list, and Torrent ▸ Pause or Resume, go by
-it: the one its row's button shows decides, ❚❚ pauses every selected torrent, ▶ resumes every one (an Error shows ▶: Space retries it).
+it (so with running and paused torrents selected, the menus show Space beside only one of the two): the one its row's button shows decides, ❚❚ pauses every selected torrent, ▶ resumes every one (an Error shows ▶: Space retries it).
 _Avoid_: current torrent, active torrent
 
 **Show all N** (#1332):
