@@ -1992,7 +1992,8 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
         in_reload(&s.looks);
         model::settings::themes::edit_active(s);
     }),
-    // The App icon's Edit…: the Persona 3 icons in their styles' colors, one following and one by hand with its picker open.
+    // The App icon's Edit…: the Persona 3 icons in their styles' colors, one following and one by hand with its picker open; and
+    // Phantom's ghost following.
     ("reload-settings-customize", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
         in_reload(&s.looks);
@@ -2005,6 +2006,12 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
         s.app_icon.set_tint("dark-hour", theme::Appearance::Dark, key, Tint::Color(style::setting::Rgb::Srgb([0x9a, 0x4d, 0xff])));
         edit_icons(s, "full-moon", "dark-hour");
         model::settings::customize::open_picker(s, model::settings::Side::Only(theme::Appearance::Dark), key);
+    }),
+    ("reload-settings-customize-ghost", |s| {
+        settings_scene(s, Tab::Appearance, demo_settings(false));
+        in_reload(&s.looks);
+        tint(s, &[(theme::Appearance::Light, Tint::Follow), (theme::Appearance::Dark, Tint::Follow)]);
+        edit_icons(s, "phantom", "phantom");
     }),
     ("reload-settings-customize-picker", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));

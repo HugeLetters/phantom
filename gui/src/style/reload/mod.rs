@@ -62,9 +62,9 @@ use full_moon::Water;
 use kit::style::setting::{Choice, Kind, Setting, Show, Value, Values};
 use kit::style::{Built, Colors, Motion, PaneMotion, Parent, PowerSaving, RowMotion, Sides, Spacing, Style};
 use kit::{Backdrop, Blocks, Ground, Grounds, HighlightFlags, Pace, Ui};
-pub use palette::PRIMARY;
 #[cfg(test)]
 pub use palette::{DARK, LIGHT, SECONDARY, TONE};
+pub use palette::{GHOST, PRIMARY};
 use palette::{Look, Palette};
 /// How far the title bar reaches past the name over the details.
 #[cfg(test)]
@@ -293,6 +293,37 @@ mod tests {
                 assert_eq!(half.app_icon(appearance), id, "{style}");
             }
             assert!(icons.icon(id).is_some(), "{style}'s ships");
+        }
+    }
+
+    /// Phantom's ghost on Follow theme: lit on a dark tile by night, dark on a bright one by day, in the picked color, and it and
+    /// its eyes read whatever that is.
+    #[test]
+    fn phantoms_ghost_takes_the_styles_colors_and_reads_in_any() {
+        use crate::style::Look;
+        use crate::style::icon::ghost::GHOST;
+        use kit::style::oklab::contrast;
+        use kit::style::setting::Rgb;
+        for style in BOTH {
+            let ghost = |tone, primary| {
+                let mut theme = ThemeHalf::defaults(style);
+                assert!(theme.settings.set(TONE, Value::Choice(tone)) && theme.settings.set(PRIMARY, Value::Color(primary)));
+                GHOST.colors(&Look::build(&theme), Appearance::Light).expect("it gives it colors")
+            };
+            for tone in [DARK, LIGHT] {
+                let todays = ghost(tone, None);
+                assert!((todays.tile.color().luminance() < todays.ghost.color().luminance()) == (tone == DARK), "{style}, {tone}");
+                assert_ne!(ghost(tone, Some(Rgb::Srgb([0xe0, 0x1e, 0x2c]))), todays, "{style}, {tone}: a picked color counts");
+                let hues =
+                    (0..360).step_by(20).flat_map(|hue| [(0.6, 0.2), (0.3, 0.1), (0.9, 0.05)].map(|(l, c)| rune::oklch(l, c, hue as f32)));
+                let grays = [0x808080, 0x101018, 0xf4f4f4].map(Color::srgb);
+                for pick in hues.chain(grays).map(|c| Some(Rgb::of(c))).chain([None]) {
+                    let icon = ghost(tone, pick);
+                    let [tile, ghost, eyes] = [icon.tile, icon.ghost, icon.eyes].map(Rgb::color);
+                    let least = contrast(tile, ghost).min(contrast(eyes, ghost));
+                    assert!(least >= 4.5, "{style}, {tone}, {pick:?}: {least:.2}:1");
+                }
+            }
         }
     }
 }

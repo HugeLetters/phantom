@@ -273,6 +273,15 @@ Sea of Souls), where it would be mustard. The Tone changes nothing in them.
   *Original* keeps an icon in its own.
 - A style that gives them no color (Phantom, Phantom Thieves) leaves them as drawn.
 
+**Phantom's ghost**, with its Tile on Follow theme, goes by the Tone and the picked color:
+
+| Tone | tile | ghost | eyes |
+|---|---|---|---|
+| Dark | the panels' dark blue or green | the light under the pointer: cyan, light green | the scenery's veil |
+| Light | the light under the pointer: azure, leaf green | the ink | the panels' white |
+
+So by night it's lit, as the Dark Hour icons' edges are, and by day it's dark on a bright ground, as Memento Mori's figure is.
+
 ## Not built yet
 
 - the white bar's slide from row to row: it jumps (phantom#1781);

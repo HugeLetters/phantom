@@ -66,11 +66,15 @@ impl AppStyle for reload::Reload {
         self.app_icon
     }
 
-    /// Persona 3's icons in its primary color.
+    /// Persona 3's icons in its primary color, Phantom's ghost in colors of its own.
     fn icon_colors(&self, icons: &mut IconColors) {
         for icon in &persona3::ICONS {
             icons.register(icon, |look| persona3::Colors { primary: look.settings.color(reload::PRIMARY).expect("one of its colors") });
         }
+        icons.register(&GHOST, |look| {
+            let [tile, ghost, eyes] = reload::GHOST.map(|key| look.settings.color(key).expect("one of its colors"));
+            ghost::Colors { tile, ghost, eyes }
+        });
     }
 }
 

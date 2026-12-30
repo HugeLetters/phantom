@@ -29,6 +29,8 @@ pub const DARK: &str = "dark";
 /// The color all but the errors come from, and the one beside it.
 pub const PRIMARY: &str = "primary";
 pub const SECONDARY: &str = "secondary";
+/// What it gives Phantom's own App icon, among the colors it came to, as those go by the Tone too: the tile, the ghost, the eyes.
+pub const GHOST: [&str; 3] = ["ghost-tile", "ghost", "ghost-eyes"];
 
 pub const TONE_SETTING: Setting = Setting::new(
     TONE,
@@ -241,6 +243,12 @@ fn resolved(p: &Palette, set: &Picks, primary: Option<Rgb>, secondary: Option<Rg
     let srgb = |hex: Hex| Rgb::of(Color::srgb(hex));
     resolved.set_color(PRIMARY, primary.unwrap_or_else(|| srgb(set.main)));
     resolved.set_color(SECONDARY, secondary.unwrap_or_else(|| srgb(set.second)));
+    // By night a lit ghost on a dark tile; by day a dark one on a bright tile, as Memento Mori's figure is before its sky.
+    let s = &p.skin;
+    let ghost = if p.light { [s.light, s.ink, s.panel] } else { [s.panel, s.light, s.deep] };
+    for (key, color) in GHOST.into_iter().zip(ghost) {
+        resolved.set_color(key, Rgb::of(color));
+    }
     let button = set.button();
     if button != set.main {
         let [too, drawn] = if rule::light(button) > rule::light(set.main) { ["dark", "lighter"] } else { ["light", "darker"] };
