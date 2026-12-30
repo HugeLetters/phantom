@@ -77,7 +77,7 @@ pub struct BackdropData<'a> {
     /// How wide a [`Backing::Float`] is at most, where that's known before it's laid out.
     pub width: Option<f32>,
     /// Of a [`Backing::Rule`] or a [`Backing::Card`] across a theme's editor's two halves ([`Ui::halves_card`]): the other
-    /// half's look. Each look draws its own half of a line; a card is there only where the two are one page.
+    /// half's look. Each look draws its own half of a line; a card is there only where the two are one.
     pub beside: Option<&'a Ui>,
 }
 

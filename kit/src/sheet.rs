@@ -57,9 +57,15 @@ impl HalvesOn {
         light.tokens().c.bg_base == dark.tokens().c.bg_base
     }
 
-    /// The halves' pages under a row: their looks' own, or none on one page, where the row lies on its look's card.
+    /// Both halves are one look, whose card they lie on together. Two styles may share a page's color, but not all their
+    /// lengths.
+    fn one_look([light, dark]: [&Ui; 2]) -> bool {
+        HalvesOn::one_page([light, dark]) && light.spacing == dark.spacing
+    }
+
+    /// The halves' pages under a row: their looks' own, or none where they lie on one look's card.
     fn pages(looks: [&Ui; 2]) -> [rune::Color; 2] {
-        if HalvesOn::one_page(looks) { [rune::Color::TRANSPARENT; 2] } else { looks.map(|look| look.tokens().c.bg_base) }
+        if HalvesOn::one_look(looks) { [rune::Color::TRANSPARENT; 2] } else { looks.map(|look| look.tokens().c.bg_base) }
     }
 }
 
@@ -554,11 +560,11 @@ impl Ui {
     /// other is ([`BackdropData::beside`](super::BackdropData::beside)). A line that's a section's
     /// header or a group's (`(line, true)`) has none above or below it.
     ///
-    /// Where both halves are one page they lie on their look's own card, each row across both; in one that leaves room
+    /// Where both halves are one look they lie on its own card, each row across both; in one that leaves room
     /// between its rows, as any card's ([`Ui::card_with_headers`]).
     pub fn halves_card(&self, lines: Vec<(El, bool)>, looks: [&Ui; 2]) -> El {
-        let one_page = HalvesOn::one_page(looks);
-        if one_page && matches!(looks[0].spacing.card_rows, CardRows::Gap(_)) {
+        let one_look = HalvesOn::one_look(looks);
+        if one_look && matches!(looks[0].spacing.card_rows, CardRows::Gap(_)) {
             return looks[0].card_with_headers("halves-card", lines);
         }
         let k = &self.k;
@@ -578,7 +584,7 @@ impl Ui {
             after_header = header;
             card = card.child(line);
         }
-        if !one_page {
+        if !one_look {
             return card.radius(k.radius.md).clip_rounded(k.radius.md);
         }
         let data = BackdropData { key: "halves-card", backing: Backing::Card, bleeds: false, gone: 0.0, width: None, beside: Some(dark) };

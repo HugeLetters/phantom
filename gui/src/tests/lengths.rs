@@ -226,4 +226,13 @@ fn one_look_in_both_halves_is_that_looks_card() {
         shown(settings_window(scene(SETTINGS, "settings-customize-different-icons"), style));
         assert!(CARDS.get() > 0);
     }
+    // Two styles whose pages are the same color by chance aren't one look: neither has the other's rows on its card.
+    CARDS.set(0);
+    let [lined, apart] = [&LINED, &APART].map(|style| Look::build(&ThemeHalf::defaults(style)).ui);
+    let halves = |looks| lined.halves_card(vec![(rune::el(), false), (rune::el(), false)], looks);
+    halves([&lined, &apart]);
+    halves([&apart, &lined]);
+    assert_eq!(CARDS.get(), 0);
+    halves([&lined, &lined]);
+    assert_eq!(CARDS.get(), 1);
 }
