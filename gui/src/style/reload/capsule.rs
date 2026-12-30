@@ -122,14 +122,27 @@ pub fn face(d: Shape, [x, y, w, h]: [f32; 4], round: f32, fill: Color, edge: Opt
 }
 
 /// The keyboard's outline round what's at `rect`, as strong as `much`.
-pub fn outline(d: Shape, [x, y, w, h]: [f32; 4], round: f32, much: f32, ink: Color, dark: Option<Color>) -> Shape {
-    let grown = |by: f32| [x - by, y - by, w + 2.0 * by, h + 2.0 * by];
+pub fn outline(d: Shape, rect: [f32; 4], round: f32, much: f32, ink: Color, dark: Option<Color>) -> Shape {
     let d = match dark {
-        Some(dark) => d.rounded_rect(grown(DARK), round + DARK, dark.alpha(much)),
+        Some(dark) => d.rounded_rect(grown(rect, DARK), round + DARK, dark.alpha(much)),
         None => d,
     };
-    let ring = OUTLINE.iter().fold(rune::Path::new(), |p, by| rounded(p, grown(*by), round + by));
-    d.fill_path_with(&ring, rune::FillRule::EvenOdd, ink.alpha(much))
+    ring(d, rect, round, OUTLINE, ink.alpha(much))
+}
+
+/// A line `wide` in `ink` just inside what's at `rect`, over whatever is there.
+pub fn edged(d: Shape, rect: [f32; 4], round: f32, wide: f32, ink: Color) -> Shape {
+    ring(d, rect, round, [-wide, 0.0], ink)
+}
+
+fn grown([x, y, w, h]: [f32; 4], by: f32) -> [f32; 4] {
+    [x - by, y - by, w + 2.0 * by, h + 2.0 * by]
+}
+
+/// What's between two outlines of `rect`, each this far out from it.
+fn ring(d: Shape, rect: [f32; 4], round: f32, sides: [f32; 2], ink: Color) -> Shape {
+    let ring = sides.iter().fold(rune::Path::new(), |p, by| rounded(p, grown(rect, *by), (round + by).max(0.0)));
+    d.fill_path_with(&ring, rune::FillRule::EvenOdd, ink)
 }
 
 /// `path` with a rectangle whose corners are `r` round.

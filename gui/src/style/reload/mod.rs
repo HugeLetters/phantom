@@ -32,6 +32,7 @@ mod motion;
 mod notice;
 mod opening;
 mod palette;
+mod picker;
 mod plunge;
 mod progress;
 mod rule;
@@ -188,8 +189,9 @@ impl Style for Reload {
         let tokens = tokens::tokens(parent.tokens, &pal);
         let colors = Colors::of(&tokens);
         let (buttons, backdrops) = (parent.blocks.button.clone(), parent.blocks.backdrop.draw.clone());
+        let pickers = parent.blocks.picker.clone();
         // One for each block that draws.
-        let [rows, grounds, bars, presses, fields, flips, grips, gaps, chosen] = [(); 9].map(|()| pal.clone());
+        let [rows, grounds, bars, presses, fields, flips, grips, gaps, chosen, picks] = [(); 10].map(|()| pal.clone());
         Built {
             blocks: Blocks {
                 highlight: Rc::new(move |ui, h, content, wiring| highlight::highlight(ui, h, content, wiring, &rows)),
@@ -212,6 +214,7 @@ impl Style for Reload {
                 divider: Rc::new(move |ui, d, gap| divider::divider(ui, d, gap, &gaps)),
                 icons: Rc::new(icons::icon),
                 mark: signs::block(&pal),
+                picker: Rc::new(move |ui, d, field| picker::picker(ui, d, field, &picks, &pickers)),
                 ..parent.blocks
             },
             grounds: float::grounds(
