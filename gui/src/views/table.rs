@@ -17,7 +17,7 @@ use super::row_motion::{self, Left};
 use super::{columns_menu, row_menu, saying_finer, sentences, space, speed, speed_finer, status_reason};
 use crate::model::layout::{self, Column, Fitted};
 use crate::model::{Phantom, follow_selection, sort};
-use crate::ui::{Cell, Cut, GripData, HighlightBuilder, Role, Shape, Table, TableColumn, Text, Tint, Tone, Ui};
+use crate::ui::{Cell, ColumnMove, Cut, HighlightBuilder, Role, Shape, Table, TableColumn, Text, Tint, Titles, Tone, Ui};
 
 /// The room the space warning's icon takes in a Status cell.
 const SPACE_ICON: f32 = 18.0;
@@ -60,7 +60,7 @@ const NAME_LEAST: f32 = 120.0;
 
 /// A column as the table declares it, its width aside: never narrower than its header ([`Ui::titled`]).
 fn declared(ui: &Ui, c: Column) -> TableColumn {
-    // The table's own resize handles are off: the edges are the grips' ([`grips`]), which keep the
+    // The table's own resize handles are off: the edges are the list's ([`titles`]), which keep the
     // widths in the person's choices and know Name takes the rest.
     let column = TableColumn::new(c.id(), c.title()).sortable().resizable(false);
     ui.titled(match c {
@@ -216,13 +216,13 @@ pub fn torrent_table(
                 (None, None) => row,
             },
         )
-        .on_sort(|s: &mut Phantom, column, dir, _| sort(&mut s.torrents, column, dir))
         // Double-click (which selects its row first), or Return: Open, for the one torrent
         // selected, never the cursor's with several selected.
         .on_open(|s: &mut Phantom, _, _| crate::shortcuts::open_by_return(s))
         .on_select(|s: &mut Phantom, _, _| follow_selection(&mut *s.service, &s.table, &s.torrents, &mut s.pane));
+    let titles = titles(s, ui, fitted, width - layout::TOGGLE);
     // A right-click on the header (the rows have their own menu) lists the columns.
-    ui.table(s, &s.table, table, columns(s, ui, fitted))
+    ui.table(s, &s.table, table, columns(s, ui, fitted), titles)
         .grow(1.0)
         .min_h(0.0)
         .on_secondary_press_local(columns_menu::open)
@@ -235,7 +235,6 @@ pub fn torrent_table(
                 tx.scroll_into_view_in("table", row);
             }
         })
-        .child(grips(s, ui, fitted, width - layout::TOGGLE))
         .children(moving.map(|m| m.leaving()).filter(|left| !left.is_empty()).map(|left| leaving(s, ui, fitted, left)))
 }
 
@@ -303,18 +302,12 @@ pub(crate) fn toggle_off_tip(t: &TorrentInfo, offer: &crate::commands::Offer) ->
     offer.why().unwrap_or_else(|| display::status(&t.status).into())
 }
 
-/// How far a press travels before it's a drag of its column, not a click that sorts.
-const DRAG_SLOP: f32 = 4.0;
-
-/// Over the table's own header, a grip on each column and a handle on its right edge, both laid
-/// out as the table lays its cells out (Name taking the rest, no less than its least). A click on
-/// a grip sorts by it, as the header's own cell would; a drag moves the column along the header,
-/// the others making way as it passes them, kept when let go, put back on Escape. A drag on a
-/// handle (not Status's: as wide as its longest word) moves that edge under the pointer, the
+/// What the list's titles do that Files' don't: a drag moves a column, and a drag of an
+/// edge ([`resize_handle`], not Status's: as wide as its longest word) moves that edge under the pointer, the
 /// columns left of it staying and those right of it shifting; room that frees at the right end
-/// stays empty until a hidden column fits whole. Kept when let go; a double-click puts it back
+/// stays empty until a hidden column fits whole. All kept when let go; a double-click on an edge puts it back
 /// (Name: to taking the rest).
-fn grips(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
+fn titles(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> Titles<Phantom> {
     let fixed: f32 = fitted.iter().filter_map(|(_, w)| *w).sum();
     let rest = width - ui.spacing().row_step - fixed;
     let spans: Vec<(Column, f32)> = fitted.iter().map(|(c, w)| (*c, w.unwrap_or(rest.max(dragged(s, ui, *c))))).collect();
@@ -325,59 +318,25 @@ fn grips(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> El {
         .and_then(|_| spans.iter().find(|(c, _)| *c == Column::Name))
         .map(|(_, w)| *w);
     let shown: Vec<Column> = spans.iter().map(|(c, _)| *c).collect();
-    let [left, right] = ui.table_ends();
-    let mut grips =
-        row().key("grips").pin(Some(left), Some(0.0), Some(right), None).h(ui.spacing().table_header).child(el().w(layout::TOGGLE));
-    let mut start = layout::TOGGLE;
-    for (c, w) in fitted.iter().copied() {
-        let cell = match w {
-            Some(w) => row().w(w),
-            None => row().w(0.0).grow(1.0).shrink().min_w(dragged(s, ui, c)),
-        };
-        let active = s.prefs.moving.as_ref().is_some_and(|m| m.column == c);
-        let (all, shown, left) = (spans.clone(), shown.clone(), start + GRIP_INSET);
-        let drawn = spans.iter().find(|(s, _)| *s == c).map_or(0.0, |(_, w)| *w);
-        let data = GripData {
-            key: c.id(),
-            title: c.title(),
-            end: matches!(declared(ui, c).alignment(), Align::End),
-            pad: ui.spacing().cell_pad - GRIP_INSET,
-            sorted: s.table.sort().filter(|(by, _)| *by == c.id()).map(|(_, way)| way),
-            pressed: active,
-            dragged: active && s.prefs.moved,
-            start: start + GRIP_INSET,
-            width: drawn - 2.0 * GRIP_INSET,
-        };
-        let grip = ui.column_grip(data).key("grip").on_press(move |s: &mut Phantom| sort_by(s, c)).on_drag(
-            move |s: &mut Phantom, d: &mut Drag, _: &mut Tx| match d.phase {
-                Phase::Down => {
-                    s.prefs.moved = false;
-                    s.prefs.start_move(c);
-                    d.data = left + d.x;
-                }
-                Phase::Move if d.dx.abs() > DRAG_SLOP || s.prefs.moved => {
-                    s.prefs.moved = true;
-                    s.prefs.move_to(&shown, layout::drop_index(&all, c, d.data + d.dx));
-                }
-                Phase::Move => {}
-                Phase::Up => s.prefs.end_move(d.cancelled()),
-            },
-        );
-        let mut cell = cell.key(c.id()).h_full().px(GRIP_INSET).child(grip);
-        // Status is as wide as its longest word: no edge to drag.
-        if c != Column::Status {
-            let bounds = declared(ui, c);
-            let bounds = (bounds.clamp(0.0), bounds.clamp(f32::MAX));
-            cell = cell.child(resize_handle(c, drawn, width - (start - layout::TOGGLE), bounds, name));
-        }
-        grips = grips.child(cell);
-        start += drawn;
-    }
-    grips
+    let (all, [left, _], eui) = (spans.clone(), ui.table_ends(), ui.clone());
+    Titles::new("table", |s: &mut Phantom| &mut s.table, |s, column, dir, _| sort(&mut s.torrents, column, dir))
+        .movable(move |s, column, to| {
+            let Some(c) = Column::from_id(column) else { return };
+            match to {
+                ColumnMove::To(x) => s.prefs.move_to(c, &shown, layout::drop_index(&all, c, x - left)),
+                ColumnMove::Dropped => s.prefs.end_move(false),
+                ColumnMove::Cancelled => s.prefs.end_move(true),
+            }
+        })
+        .edge(move |column| {
+            let at = spans.iter().position(|(c, _)| c.id() == column && *c != Column::Status)?;
+            let (c, drawn) = spans[at];
+            let before: f32 = spans[..at].iter().map(|(_, w)| w).sum();
+            let bounds = declared(&eui, c);
+            Some(resize_handle(c, drawn, width - before, (bounds.clamp(0.0), bounds.clamp(f32::MAX)), name))
+        })
 }
-
-/// The drag target on a column's right edge, in the room the table's own handle took (the grips
-/// leave it free): the column is at `drawn` points as the drag starts, and goes where the pointer
+/// The drag target on a column's right edge, in the room the table's own handle took: the column is at `drawn` points as the drag starts, and goes where the pointer
 /// does, within its `bounds` and the `room` the list has from its left edge (a column never drags
 /// itself out of the list). `name` is Name's drawn width if it takes the rest, which another
 /// column's drag fixes. Pressed and let go without moving, it changes
@@ -400,18 +359,6 @@ fn resize_handle(c: Column, drawn: f32, room: f32, (least, most): (f32, f32), na
             Phase::Up => s.prefs.end_resize(false),
         })
         .on_double_press(move |s: &mut Phantom| s.prefs.reset_width(c))
-}
-
-/// What a grip leaves free at each side of its column: the table's resize handle.
-const GRIP_INSET: f32 = 5.0;
-
-/// A click on a column's grip: the list sorts by it, the other way if it already does, as a click
-/// on the table's own header cell would. Not after a drag of it.
-fn sort_by(s: &mut Phantom, c: Column) {
-    if std::mem::take(&mut s.prefs.moved) {
-        return;
-    }
-    crate::model::sort_by(s, c);
 }
 
 /// A torrent's status: one that needs the user looks like an error, the rest are quiet.

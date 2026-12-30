@@ -441,7 +441,7 @@ fn what_a_style_draws_is_never_heard() {
         let backdrop = own.backdrop.draw;
         b.blocks.backdrop.draw = Rc::new(move |ui, d, content| noisy(with_noise(backdrop(ui, d, content))));
         b.blocks.divider = Rc::new(move |ui, d, gap| noisy(with_noise((own.divider)(ui, d, gap))));
-        b.blocks.column_grip = Rc::new(move |ui, d, hovered, grip| noisy((own.column_grip)(ui, d, hovered, grip)));
+        b.blocks.column_title = Rc::new(move |ui, d, place| noisy(with_noise((own.column_title)(ui, d, place))));
         b.blocks.picture = Rc::new(move |ui, d| noisy((own.picture)(ui, d)));
         b.blocks.picker = Rc::new(move |ui, d, field| noisy((own.picker)(ui, d, field)));
     });

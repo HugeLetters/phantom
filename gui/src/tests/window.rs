@@ -40,7 +40,7 @@ fn shown(rt: &Runtime<Phantom>) -> Vec<Column> {
     header(rt).into_iter().map(|(c, _)| c).collect()
 }
 
-/// The element keyed `key`, or whose path ends with it (`grips/size`).
+/// The element keyed `key`, or whose path ends with it (`table/header/size`).
 fn element(rt: &Runtime<Phantom>, key: &str) -> rune::ElementInfo {
     element_in(&rt.elements(), key).clone()
 }
@@ -233,9 +233,9 @@ fn a_column_drags_to_another_place_and_is_kept() {
     rt.state.prefs = kept.prefs();
     resize(&mut rt, 1400.0, 540.0);
     assert_eq!(shown(&rt), Column::ALL);
-    let size = rect(&rt, "grips/size")[0];
-    let name = rect(&rt, "grips/name")[0];
-    drag(&mut rt, "grips/size/grip", name - size);
+    let size = rect(&rt, "table/header/size")[0];
+    let name = rect(&rt, "table/header/name")[0];
+    drag(&mut rt, "table/header/size/inner/title/place", name - size);
     let expected = [Column::Size, Column::Name, Column::Progress, Column::Status, Column::Down, Column::Up, Column::Peers, Column::Eta];
     assert_eq!(shown(&rt), expected, "Size first");
     let cell = |rt: &Runtime<Phantom>, column: &str| {
@@ -249,7 +249,7 @@ fn a_column_drags_to_another_place_and_is_kept() {
     again.state.prefs = kept.prefs();
     resize(&mut again, 1400.0, 540.0);
     assert_eq!(shown(&again), expected, "the same after a restart");
-    tap(&mut again, "grips/peers/grip");
+    tap(&mut again, "table/header/peers/inner/title/place");
     assert_eq!(again.state.table.sort(), Some(("peers", rune_kit::SortDir::Ascending)), "a click sorts");
 }
 
@@ -260,7 +260,7 @@ fn a_cancelled_drag_puts_the_column_back() {
     let mut rt = app(listed());
     rt.state.prefs = kept.prefs();
     resize(&mut rt, 1400.0, 540.0);
-    let (x, y) = rt.find("grips/eta/grip").unwrap();
+    let (x, y) = rt.find("table/header/eta/inner/title/place").unwrap();
     rt.pointer_down(x, y);
     for step in 1..=20 {
         rt.pointer_move(x - step as f32 * 30.0, y);
@@ -307,7 +307,7 @@ fn the_columns_menu_hides_any_column_but_the_last() {
         let grip = rt
             .elements()
             .into_iter()
-            .find(|e| !e.exiting && e.path.contains("/grips/") && e.key.as_deref() == Some("grip"))
+            .find(|e| !e.exiting && e.path.contains("/table/header/") && e.key.as_deref() == Some("place"))
             .expect("the header");
         let (x, y) = (grip.rect[0] + grip.rect[2] / 2.0, grip.rect[1] + grip.rect[3] / 2.0);
         rt.secondary_down(x, y);
@@ -370,7 +370,8 @@ fn the_last_column_on_screen_stays_though_others_are_wanted() {
     let mut rt = app(listed());
     resize(&mut rt, 300.0, 540.0);
     assert_eq!(shown(&rt), [Column::Name], "only Name has room");
-    let grip = rt.elements().into_iter().find(|e| !e.exiting && e.path.contains("/grips/") && e.key.as_deref() == Some("grip")).unwrap();
+    let grip =
+        rt.elements().into_iter().find(|e| !e.exiting && e.path.contains("/table/header/") && e.key.as_deref() == Some("place")).unwrap();
     let (x, y) = (grip.rect[0] + grip.rect[2] / 2.0, grip.rect[1] + grip.rect[3] / 2.0);
     rt.secondary_down(x, y);
     rt.secondary_up(x, y);
@@ -393,7 +394,8 @@ fn the_column_showing_when_all_are_hidden_is_ticked_in_the_menu() {
     rt.state.prefs = WindowPrefs::unkept(Kept { hidden: Column::ALL.into_iter().collect(), ..Kept::default() });
     resize(&mut rt, 1400.0, 540.0);
     assert_eq!(shown(&rt), [Column::Name]);
-    let grip = rt.elements().into_iter().find(|e| !e.exiting && e.path.contains("/grips/") && e.key.as_deref() == Some("grip")).unwrap();
+    let grip =
+        rt.elements().into_iter().find(|e| !e.exiting && e.path.contains("/table/header/") && e.key.as_deref() == Some("place")).unwrap();
     let (x, y) = (grip.rect[0] + grip.rect[2] / 2.0, grip.rect[1] + grip.rect[3] / 2.0);
     rt.secondary_down(x, y);
     rt.secondary_up(x, y);
@@ -941,7 +943,7 @@ fn the_toggle_is_no_column_and_stays_first() {
         assert!(rt.find("rows/0/toggle").is_some() && !header(&rt).is_empty());
     }
     assert!(!rt.state.prefs.order().columns().iter().any(|c| c.id() == "toggle"));
-    let grip = element(&rt, "grips/eta");
+    let grip = element(&rt, "table/header/eta");
     rt.secondary_down(grip.rect[0] + grip.rect[2] / 2.0, grip.rect[1] + grip.rect[3] / 2.0);
     rt.secondary_up(grip.rect[0] + grip.rect[2] / 2.0, grip.rect[1] + grip.rect[3] / 2.0);
     settle(&mut rt);
@@ -1210,7 +1212,48 @@ fn a_toggle_clicked_with_nothing_selected_selects_nothing() {
 
 /// Presses the resize handle of `column` and drags it by `dx`.
 fn resize_column(rt: &mut Runtime<Phantom>, column: Column, dx: f32) {
-    drag(rt, &format!("grips/{}/resize", column.id()), dx);
+    drag(rt, &format!("table/header/{}/inner/title/edge/resize", column.id()), dx);
+}
+
+/// A column's resize handle lies over the edge: half of it on the next column's title, which neither sorts by a
+/// press there nor moves.
+#[test]
+fn a_resize_handle_takes_a_press_on_both_sides_of_its_edge() {
+    for off in [-3.0, 3.0] {
+        let mut rt = app(listed());
+        resize(&mut rt, 1400.0, 540.0);
+        let (before, own) = (shown(&rt), width_of(&rt, Column::Size));
+        let edge = right_of(&rt, Column::Size);
+        let [_, y, _, h] = rect(&rt, "table/header/size");
+        let (x, y) = (edge + off, y + h / 2.0);
+        rt.pointer_down(x, y);
+        for step in 1..=10 {
+            rt.pointer_move(x + step as f32 * 3.0, y);
+            rt.frame(FRAME);
+        }
+        rt.pointer_up(x + 30.0, y);
+        settle(&mut rt);
+        assert!((width_of(&rt, Column::Size) - own - 30.0).abs() < 1.0, "{off} from the edge: {own} then {}", width_of(&rt, Column::Size));
+        // None changed places: the last ones may no longer fit beside a wider Size.
+        assert!(before.starts_with(&shown(&rt)), "{off} from the edge: {:?}", shown(&rt));
+        assert_eq!(rt.state.table.sort(), None, "{off} from the edge");
+    }
+}
+
+/// A title dragged away and back, let go where it was pressed, is no click.
+#[test]
+fn a_title_dragged_and_brought_back_does_not_sort() {
+    let mut rt = app(listed());
+    resize(&mut rt, 1400.0, 540.0);
+    let (x, y) = rt.find("table/header/size/inner/title/place").unwrap();
+    rt.pointer_down(x, y);
+    for dx in [10.0, 20.0, 10.0, 0.0] {
+        rt.pointer_move(x + dx, y);
+        rt.frame(FRAME);
+    }
+    rt.pointer_up(x, y);
+    settle(&mut rt);
+    assert_eq!((shown(&rt), rt.state.table.sort()), (Column::ALL.to_vec(), None));
 }
 
 /// The right edge of `column`'s header cell.
@@ -1263,7 +1306,7 @@ fn name_keeps_its_width_while_another_column_is_dragged() {
 fn a_drag_follows_the_pointer_and_a_column_appears_when_it_fits() {
     let mut rt = app(listed());
     resize(&mut rt, 800.0, 540.0);
-    let (x, y) = rt.find("grips/name/resize").unwrap();
+    let (x, y) = rt.find("table/header/name/inner/title/edge/resize").unwrap();
     let start = right_of(&rt, Column::Name);
     let (mut count, mut gap, mut appeared) = (shown(&rt).len(), false, false);
     assert!(count < Column::ALL.len());
@@ -1337,7 +1380,7 @@ fn a_window_resize_goes_to_name_unless_it_was_sized() {
 fn assert_grips_over_cells(rt: &Runtime<Phantom>, at: &str) {
     let elements = rt.elements();
     for (c, cell) in header(rt) {
-        let grip = element_in(&elements, &format!("grips/{}", c.id())).rect;
+        let grip = element_in(&elements, &format!("table/header/{}", c.id())).rect;
         assert!((grip[0] - cell[0]).abs() < 0.5 && (grip[2] - cell[2]).abs() < 0.5, "{at}: {c:?}: grip {grip:?} over its cell {cell:?}");
     }
     let (last, end) = ends(rt);
@@ -1357,7 +1400,7 @@ fn every_edge_follows_the_pointer_until_it_stops_and_escape_puts_it_back() {
                 continue;
             }
             let start = right_of(&rt, c);
-            let (x, y) = rt.find(&format!("grips/{}/resize", c.id())).unwrap();
+            let (x, y) = rt.find(&format!("table/header/{}/inner/title/edge/resize", c.id())).unwrap();
             rt.pointer_down(x, y);
             let mut stopped = false;
             for step in 1..=40 {
@@ -1386,7 +1429,7 @@ fn a_drag_back_to_where_it_began_puts_the_edge_back() {
     let mut rt = app(listed());
     resize(&mut rt, 1400.0, 540.0);
     let own = width_of(&rt, Column::Size);
-    let (x, y) = rt.find("grips/size/resize").unwrap();
+    let (x, y) = rt.find("table/header/size/inner/title/edge/resize").unwrap();
     rt.pointer_down(x, y);
     rt.pointer_move(x + 20.0, y);
     rt.frame(FRAME);
@@ -1446,7 +1489,7 @@ fn names_edge_drags_when_it_is_the_only_column() {
         resize(&mut rt, 1000.0, 540.0);
         assert_eq!(shown(&rt), [Column::Name]);
         let start = right_of(&rt, Column::Name);
-        let (x, y) = rt.find("grips/name/resize").unwrap();
+        let (x, y) = rt.find("table/header/name/inner/title/edge/resize").unwrap();
         rt.pointer_down(x, y);
         for step in 1..=20 {
             let dx = -10.0 * step as f32;
@@ -1469,7 +1512,7 @@ fn shrinking_name_brings_back_a_hidden_column() {
     resize(&mut rt, 800.0, 540.0);
     let before = shown(&rt);
     assert!(before.len() < Column::ALL.len(), "something is hidden at 800: {before:?}");
-    let name = rect(&rt, "grips/name")[2];
+    let name = rect(&rt, "table/header/name")[2];
     resize_column(&mut rt, Column::Name, -(name - 130.0));
     let after = shown(&rt);
     assert!(after.len() > before.len(), "a column comes back: {before:?} then {after:?}");
@@ -1488,7 +1531,7 @@ fn every_resize_handle_can_be_grabbed_after_resizing() {
         resize_column(&mut rt, c, dx);
     }
     for (c, cell) in header(&rt) {
-        let grip = rect(&rt, &format!("grips/{}", c.id()));
+        let grip = rect(&rt, &format!("table/header/{}", c.id()));
         assert!((grip[0] - cell[0]).abs() < 0.5 && (grip[2] - cell[2]).abs() < 0.5, "{c:?}: grip {grip:?} over its cell {cell:?}");
     }
     for c in [Column::Name, Column::Progress, Column::Size] {
@@ -1512,7 +1555,7 @@ fn a_double_click_on_names_edge_puts_it_back() {
     let before = shown(&rt);
     resize_column(&mut rt, Column::Name, -150.0);
     assert!(shown(&rt).len() > before.len(), "a narrower Name brings columns back");
-    double_click_at(&mut rt, "grips/name/resize");
+    double_click_at(&mut rt, "table/header/name/inner/title/edge/resize");
     assert_eq!(shown(&rt), before, "back to taking the rest");
     assert!(rt.state.prefs.width(Column::Name).is_none());
 }
@@ -1526,7 +1569,7 @@ fn a_double_click_on_a_columns_edge_puts_it_back() {
     resize_column(&mut rt, Column::Size, 50.0);
     let wider = header(&rt).into_iter().find(|(c, _)| *c == Column::Size).unwrap().1[2];
     assert!((wider - own - 50.0).abs() < 1.0, "Size follows the pointer: {own} then {wider}");
-    double_click_at(&mut rt, "grips/size/resize");
+    double_click_at(&mut rt, "table/header/size/inner/title/edge/resize");
     let back = header(&rt).into_iter().find(|(c, _)| *c == Column::Size).unwrap().1[2];
     assert!((back - own).abs() < 0.5, "back to {own}: {back}");
 }
@@ -1587,7 +1630,7 @@ fn a_cancelled_resize_keeps_nothing() {
     rt.state.prefs = kept.prefs();
     resize(&mut rt, 1400.0, 540.0);
     let own = width_of(&rt, Column::Size);
-    let (x, y) = rt.find("grips/size/resize").unwrap();
+    let (x, y) = rt.find("table/header/size/inner/title/edge/resize").unwrap();
     rt.pointer_down(x, y);
     for step in 1..=10 {
         rt.pointer_move(x + step as f32 * 5.0, y);
@@ -1611,7 +1654,7 @@ fn columns_menu(rt: &Runtime<Phantom>) -> Vec<String> {
 }
 
 fn open_columns_menu(rt: &mut Runtime<Phantom>) {
-    let (x, y) = rt.find("grips/name/grip").expect("the header");
+    let (x, y) = rt.find("table/header/name/inner/title/place").expect("the header");
     rt.secondary_down(x, y);
     rt.secondary_up(x, y);
     settle(rt);

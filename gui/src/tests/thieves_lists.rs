@@ -15,7 +15,7 @@ use crate::service::MemoryService;
 use crate::style::phantom::PHANTOM;
 use crate::style::thieves::{THIEVES, palette::Palette};
 use crate::style::{AppStyle, Look, Style, ThemeHalf};
-use crate::ui::{Ground, Locals, Role, Shape, Table, TableColumn, Tint, Tone, Ui};
+use crate::ui::{Ground, Locals, Role, Shape, Table, TableColumn, Tint, Titles, Tone, Ui};
 
 fn ui(style: &'static dyn AppStyle) -> Ui {
     Look::build(&ThemeHalf::defaults(style)).ui
@@ -73,7 +73,7 @@ fn phantoms_column_titles_are_the_tables_own() {
         };
         alike(
             table,
-            |s| s.ui.table(s, &s.table, empty(), columns()),
+            |s| s.ui.table(s, &s.table, empty(), columns(), Titles::new("table", |s: &mut Drawn| &mut s.table, |_, _, _, _| {})),
             |s| {
                 let clear = rune::Color::TRANSPARENT;
                 let style = TableStyle { selected: clear, stripe: clear, ..TableStyle::from_kit(s.ui.tokens()) };
@@ -341,7 +341,8 @@ fn no_column_is_dragged_narrower_than_its_header() {
                 settle(&mut rt);
                 settle(&mut rt);
                 let header = format!("{list}/header/{column}");
-                let handle = if list == "table" { format!("grips/{column}/resize") } else { format!("{header}/resize") };
+                let handle =
+                    if list == "table" { format!("table/header/{column}/inner/title/edge/resize") } else { format!("{header}/resize") };
                 // Status is as wide as its longest word: no edge to drag.
                 if *column != "status" {
                     let (x, y) = rt.find(&handle).unwrap_or_else(|| panic!("no {handle}"));
@@ -415,7 +416,7 @@ fn each_column_title_lies_on_its_columns_edge() {
                         let header = format!("{list}/header/{column}");
                         let [x, _, w, _] = rect(&rt, &header);
                         if *list == "table" {
-                            let [grip, _, wide, _] = rect(&rt, &format!("grips/{column}"));
+                            let [grip, _, wide, _] = rect(&rt, &format!("table/header/{column}"));
                             assert!((grip - x).abs() < 0.1 && (wide - w).abs() < 0.1, "{what}: its grip is at {grip}, {wide} wide");
                         }
                         let title = elements.iter().filter(|e| !e.exiting && e.path.contains(&format!("{header}/inner")));
@@ -458,7 +459,7 @@ fn the_column_titles_lie_on_a_band() {
         });
         settle(&mut rt);
         settle(&mut rt);
-        for mark in ["table/header/size/inner/sort", "files/header/path/inner/sort"] {
+        for mark in ["table/header/size/inner/title/place/sort", "files/header/path/inner/title/place/sort"] {
             let [x, y, w, h] = rect(&rt, mark);
             let solid = share(&mut rt, [x, y, w, h], Palette::default().black);
             assert!(solid > 0.06, "{mark}, {dir:?}: {solid} of it");
@@ -794,7 +795,7 @@ fn on_title(column: &str) -> (Runtime<Phantom>, (f32, f32)) {
     for _ in 0..3 {
         settle(&mut rt);
     }
-    let at = rt.find(&format!("grips/{column}/grip")).expect("its grip");
+    let at = rt.find(&format!("table/header/{column}/inner/title/place")).expect("its grip");
     rt.pointer_move(at.0, at.1);
     land(&mut rt);
     (rt, at)
@@ -803,9 +804,9 @@ fn on_title(column: &str) -> (Runtime<Phantom>, (f32, f32)) {
 /// How many red pixels are drawn over `column`'s title. Only the grips' own drawing is captured: the whole window
 /// takes many seconds to draw on the CPU in this look.
 fn red_over(rt: &mut Runtime<Phantom>, column: &str) -> usize {
-    let [left, ..] = rect_of(rt, "/grips");
+    let [left, ..] = rect_of(rt, "/table/header");
     let [x, _, w, _] = grip(rt, column);
-    let shot = rt.capture_subtree_pixels("grips").expect("the grips draw on the CPU");
+    let shot = rt.capture_subtree_pixels("table/header").expect("the grips draw on the CPU");
     let (width, height) = shot.size();
     let px = |v: f32| ((v * 2.0) as u32).min(width);
     let is_red = |p: &[u8]| p[0] > 215 && p[1] < 40 && p[2] < 60 && p[3] > 200;
@@ -826,7 +827,7 @@ fn land(rt: &mut Runtime<Phantom>) {
 }
 
 fn grip(rt: &Runtime<Phantom>, column: &str) -> [f32; 4] {
-    rect_of(rt, &format!("grips/{column}/grip"))
+    rect_of(rt, &format!("table/header/{column}/inner/title/place"))
 }
 
 /// Drags to `x` in steps, holding the press.
@@ -927,7 +928,7 @@ fn a_sort_lights_no_row() {
     });
     let (files, torrents): (Vec<_>, Vec<_>) = (files.collect(), torrents.collect());
     for style in every_style() {
-        for (list, title) in [("table", "grips/size/grip"), ("files", "files/header/size")] {
+        for (list, title) in [("table", "table/header/size/inner/title/place"), ("files", "files/header/size")] {
             let service = MemoryService::new().with_torrents(torrents.clone()).with_files(3, files.clone()).paused();
             let mut rt = in_style_with(style, service);
             rt.update(|s, _| {
@@ -963,5 +964,56 @@ fn a_sort_lights_no_row() {
                 assert!((0..4).all(|id| y(top) <= y(id)), "{list} in {}: {top} comes to the top", style.id());
             }
         }
+    }
+}
+
+/// Files' titles are the list's in every look: at rest, pointed at, pressed, sorted by, a title of the same name and
+/// width comes to the same pixels in both tables.
+#[test]
+fn files_titles_are_drawn_as_the_lists() {
+    let files = vec![File {
+        original: None,
+        index: 0,
+        path: "a.flac".into(),
+        size_bytes: 1 << 20,
+        progress_bytes: Some(0),
+        priority: proto::Priority::Normal,
+        missing: false,
+        mismatched: false,
+        on_disk: true,
+        too_big: None,
+    }];
+    for style in every_style() {
+        let service = MemoryService::new().with_torrents(vec![torrent(0, "A")]).with_files(0, files.clone()).paused();
+        let mut rt = in_style_with(style, service);
+        rt.update(|s, _| s.table.select("0"));
+        for _ in 0..3 {
+            settle(&mut rt);
+        }
+        let [list, files] = ["table", "files"].map(|table| {
+            let place = format!("{table}/header/size/inner/title/place");
+            let [x, y, w, h] = rect(&rt, &place);
+            let at = (x + w / 2.0, y + h / 2.0);
+            let shot = |rt: &mut Runtime<Phantom>| {
+                land(rt);
+                (w, rt.capture_subtree_pixels(&place).expect("a title draws on the CPU").rgba().to_vec())
+            };
+            let rest = shot(&mut rt);
+            rt.pointer_move(at.0, at.1);
+            let pointed = shot(&mut rt);
+            rt.pointer_down(at.0, at.1);
+            let pressed = shot(&mut rt);
+            rt.pointer_up(at.0, at.1);
+            let pointed_sorted = shot(&mut rt);
+            rt.pointer_move(at.0, at.1 + 200.0);
+            [rest, pointed, pressed, pointed_sorted, shot(&mut rt)]
+        });
+        for (state, (list, files)) in
+            ["at rest", "pointed at", "pressed", "pointed at, sorted", "sorted"].iter().zip(list.iter().zip(&files))
+        {
+            assert_eq!(list.0, files.0, "{}: as wide", style.id());
+            assert!(list.1 == files.1, "{} {state}: Files' title isn't the list's", style.id());
+        }
+        assert!(list[0].1 != list[4].1, "{}: sorting shows", style.id());
     }
 }

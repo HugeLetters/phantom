@@ -43,7 +43,7 @@ fn a_key_the_open_menu_does_not_show_does_nothing() {
 
     rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
     settle(&mut rt);
-    let (x, y) = rt.find("grips/name/grip").expect("the header");
+    let (x, y) = rt.find("table/header/name/inner/title/place").expect("the header");
     rt.secondary_down(x, y);
     rt.secondary_up(x, y);
     settle(&mut rt);

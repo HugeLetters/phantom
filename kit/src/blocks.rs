@@ -39,8 +39,8 @@
 //! The Divider ([`Divider`]) is the gap a drag moves: the slot gets it with its cursor, drag and hover on it, and
 //! draws in it.
 //!
-//! The column grip ([`ColumnGrip`]) is what a drag moves a list's column by, over its title: the slot gets the
-//! title and what the pointer does with it, and draws over it.
+//! The column title ([`ColumnTitle`]) is a title in any table's header: the slot gets its place, its words, the sort and
+//! what the pointer does with it, and draws it.
 //!
 //! The page cut ([`PageCut`]) is how a window's page of settings ends under its tabs: the slot erases the rows past
 //! an edge of its own and draws along it.
@@ -71,7 +71,7 @@ use super::divider::Divider;
 use super::mark::DrawMark;
 use super::page_cut::PageCut;
 use super::picture::Picture;
-use super::table::ColumnGrip;
+use super::table::ColumnTitle;
 use super::text_field::{Editor, FieldData};
 use super::{
     ButtonData, ButtonWiring, FieldWiring, HighlightData, HighlightWiring, Icon, ProgressData, SegmentsSlot, Surface, TextSlot, ToggleData,
@@ -117,7 +117,7 @@ pub struct Blocks {
     pub text: TextSlot,
     pub backdrop: Backdrop,
     pub divider: Divider,
-    pub column_grip: ColumnGrip,
+    pub column_title: ColumnTitle,
     /// `None`: a window's page ends in a straight line under its tabs' band.
     pub page_cut: Option<PageCut>,
     pub picture: Picture,
