@@ -141,12 +141,10 @@ fn capitals(ui: &Ui, d: &TextData) -> Option<Capitals> {
 /// When it shutters, if it does.
 fn shutters(kind: Capitals) -> Option<When> {
     match kind {
-        Capitals::Pane => Some(When::Page { every: 6, at: 0 }),
-        Capitals::Section => Some(When::Page { every: 3, at: 0 }),
+        Capitals::Pane | Capitals::Section | Capitals::Biggest => Some(When::Page { at: 0 }),
         Capitals::Band | Capitals::State => None,
-        Capitals::Biggest => Some(When::Page { every: 2, at: 0 }),
-        // As often, a slot later: never while the name over it does.
-        Capitals::Aside => Some(When::Page { every: 2, at: 1 }),
+        // A slot later: never while the name over it does.
+        Capitals::Aside => Some(When::Page { at: 1 }),
     }
 }
 

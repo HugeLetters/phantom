@@ -24,7 +24,9 @@ const STRIPES: f64 = 1.035;
 const STANDS: f64 = 0.495;
 const BACK: f64 = 0.27;
 /// The window's clock is cut in slots, each long enough for one shutter.
-const SLOT: f64 = 2.4;
+const SLOT: f64 = 2.5;
+/// From one shutter to the next, the same for all that shutters, whatever it says and however long it is.
+const ROUND: f64 = 2.0 * SLOT;
 /// How long letters that come have been there before they shutter, in a page and in a modal.
 const FIRST: f64 = 0.5;
 const FIRST_IN_MODAL: f64 = 1.0;
@@ -39,10 +41,10 @@ const MORE: [f32; 2] = [0.67, 0.55];
 /// When something shutters.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum When {
-    /// In a page: in one slot of `every`, the one `at` slots past the first.
-    Page { every: u32, at: u32 },
-    /// In a modal: a second after it opened, then once in `every` slots.
-    Modal { every: u32 },
+    /// In a page: `at` slots past the start of every round.
+    Page { at: u32 },
+    /// In a modal: a second after it opened, then a round after the last.
+    Modal,
 }
 
 /// A train of stripes: how many, and the capitals' height by which they're as long as they are.
@@ -107,8 +109,6 @@ const EARLY: f64 = 1e-4;
 /// The last shutter whose time has come, or the first one there is.
 struct Turn {
     began: f64,
-    /// Seconds from one to the next.
-    round: f64,
     /// What began before this isn't played: the letters had only just come.
     no_sooner: f64,
 }
@@ -116,23 +116,22 @@ struct Turn {
 impl Turn {
     /// Of what was first drawn at `shown`, at `now`.
     fn of(when: When, shown: f64, now: f64) -> Turn {
-        let (from, every, no_sooner) = match when {
-            When::Page { every, at } => (f64::from(at) * SLOT, every, shown + FIRST),
-            When::Modal { every } => (shown + FIRST_IN_MODAL, every, shown),
+        let (from, no_sooner) = match when {
+            When::Page { at } => (f64::from(at) * SLOT, shown + FIRST),
+            When::Modal => (shown + FIRST_IN_MODAL, shown),
         };
-        let round = f64::from(every) * SLOT;
-        Turn { began: from + ((now + EARLY - from) / round).floor().max(0.0) * round, round, no_sooner }
+        Turn { began: from + ((now + EARLY - from) / ROUND).floor().max(0.0) * ROUND, no_sooner }
     }
 }
 
 /// How far the shutter of what was first drawn at `shown` is at `now`, and in how long that changes.
 fn phase(when: When, shown: f64, now: f64) -> (Phase, f64) {
-    let Turn { began, round, no_sooner } = Turn::of(when, shown, now);
+    let Turn { began, no_sooner } = Turn::of(when, shown, now);
     let sooner = began < no_sooner;
     let u = now + EARLY - began;
     if u < 0.0 || sooner {
-        let behind = ((no_sooner - began) / round).ceil().max(0.0);
-        return (Phase::Rests, (began + behind * round - now).max(0.0));
+        let behind = ((no_sooner - began) / ROUND).ceil().max(0.0);
+        return (Phase::Rests, (began + behind * ROUND - now).max(0.0));
     }
     let of = |from: f64, long: f64| ((u - from) / long).clamp(0.0, 1.0) as f32;
     if u < STRIPES {
@@ -142,7 +141,7 @@ fn phase(when: When, shown: f64, now: f64) -> (Phase, f64) {
     } else if u < STRIPES + STANDS + BACK {
         (Phase::Back(of(STRIPES + STANDS, BACK)), 0.0)
     } else {
-        (Phase::Rests, began + round - now)
+        (Phase::Rests, began + ROUND - now)
     }
 }
 
@@ -180,7 +179,7 @@ impl Held {
     fn phase(&self, when: When, shown: f64, now: f64) -> (Phase, f64) {
         let turn = Turn::of(when, shown, now);
         if self.keeps(when, shown, turn.began) {
-            return (Phase::Rests, if self.since.is_some() { f64::INFINITY } else { turn.began + turn.round - now });
+            return (Phase::Rests, if self.since.is_some() { f64::INFINITY } else { turn.began + ROUND - now });
         }
         let (phase, next) = phase(when, shown, now);
         let comes = is_the_first(when, shown, turn.began) && now + EARLY < turn.began;
@@ -189,7 +188,7 @@ impl Held {
 }
 
 fn is_the_first(when: When, shown: f64, began: f64) -> bool {
-    matches!(when, When::Modal { .. }) && began <= shown + FIRST_IN_MODAL
+    when == When::Modal && began <= shown + FIRST_IN_MODAL
 }
 /// The game's train speeds up about four times on its way.
 fn run(u: f32) -> f32 {
@@ -325,8 +324,8 @@ mod tests {
 
     #[test]
     fn it_goes_through_the_stripes_stands_and_goes_back_then_sleeps_until_the_next() {
-        let when = When::Page { every: 6, at: 0 };
-        let start = 6.0 * SLOT;
+        let when = When::Page { at: 0 };
+        let start = ROUND;
         let at = |now: f64| phase(when, 0.0, now);
         assert_eq!(at(3.0).0, Phase::Rests);
         assert!((at(3.0).1 - (start - 3.0)).abs() < 1e-6);
@@ -336,7 +335,7 @@ mod tests {
         assert!((at(start + 1.2).1 - 0.33).abs() < 1e-3, "it asks for no frame until the edge sets off");
         assert!(matches!(at(start + 1.65), (Phase::Back(_), 0.0)));
         assert_eq!(at(start + 1.81).0, Phase::Rests);
-        assert!((at(start + 1.81).1 - (6.0 * SLOT - 1.81)).abs() < 1e-6);
+        assert!((at(start + 1.81).1 - (ROUND - 1.81)).abs() < 1e-6);
         // Woken when it said, it has begun.
         assert!(matches!(at(3.0 + at(3.0).1).0, Phase::Stripes(_)));
     }
@@ -344,16 +343,15 @@ mod tests {
     /// Held in the middle of one, it goes to its end and no further; let go in the middle of the next, that one is left out.
     #[test]
     fn held_or_let_go_midway_nothing_jumps() {
-        let when = When::Page { every: 3, at: 0 };
-        let round = 3.0 * SLOT;
-        for hold_at in [0.0, 0.3, 1.2, 1.7, 2.0].map(|u| 2.0 * round + u + 1e-3) {
-            for let_go_at in [0.2, 0.5, 2.5, 7.0, 7.5, 8.0, 8.8, 9.0].map(|u| hold_at + u) {
+        let when = When::Page { at: 0 };
+        for hold_at in [0.0, 0.3, 1.2, 1.7, 2.0].map(|u| 2.0 * ROUND + u + 1e-3) {
+            for let_go_at in [0.2, 0.5, 2.5, 4.8, 5.3, 5.8, 6.6, 6.8].map(|u| hold_at + u) {
                 let mut held = Held::default();
                 let began = |now: f64| Turn::of(when, 0.0, now).began;
                 let mut was = Phase::Rests;
                 let mut played = Vec::new();
-                for i in 0..(5.0 * round * 60.0) as u32 {
-                    let now = round + f64::from(i) / 60.0;
+                for i in 0..(6.0 * ROUND * 60.0) as u32 {
+                    let now = ROUND + f64::from(i) / 60.0;
                     held.told((hold_at..let_go_at).contains(&now), when, 0.0, now);
                     let (is, next) = held.phase(when, 0.0, now);
                     let goes_on = match (was, is) {
@@ -379,28 +377,28 @@ mod tests {
     /// The first of a modal's is played though the others are held.
     #[test]
     fn a_modals_first_is_played_while_the_rest_are_held() {
-        let when = When::Modal { every: 2 };
+        let when = When::Modal;
         let mut held = Held::default();
         held.told(true, when, 5.0, 5.0);
         assert!((held.phase(when, 5.0, 5.2).1 - 0.8).abs() < 1e-6, "it waits for it");
         assert!(matches!(held.phase(when, 5.0, 6.2).0, Phase::Stripes(_)));
         assert_eq!(held.phase(when, 5.0, 8.0), (Phase::Rests, f64::INFINITY));
-        assert_eq!(held.phase(when, 5.0, 10.9), (Phase::Rests, f64::INFINITY));
+        assert_eq!(held.phase(when, 5.0, 11.1), (Phase::Rests, f64::INFINITY));
     }
     /// Letters that come in the middle of their own slot are filled, and wait for the next.
     #[test]
     fn what_has_just_come_is_filled() {
-        let when = When::Page { every: 3, at: 0 };
+        let when = When::Page { at: 0 };
         for shown in [0.0, 0.6, 7.0, 7.2, 7.9] {
             let (first, wait) = phase(when, shown, shown);
             assert_eq!(first, Phase::Rests, "{shown}");
             assert!(wait >= FIRST - 1e-3, "{shown}: {wait}");
             assert!(matches!(phase(when, shown, shown + wait).0, Phase::Stripes(_)), "{shown}");
         }
-        let modal = When::Modal { every: 2 };
+        let modal = When::Modal;
         assert_eq!(phase(modal, 5.0, 5.5).0, Phase::Rests);
         assert!((phase(modal, 5.0, 5.5).1 - 0.5).abs() < 1e-6);
-        for at in [6.0, 10.8, 15.6] {
+        for at in [6.0, 11.0, 16.0] {
             assert!(matches!(phase(modal, 5.0, at).0, Phase::Stripes(_)), "{at}");
         }
     }

@@ -138,7 +138,7 @@ fn broken(title: &str, font: TextStyle, w: f32) -> String {
 /// `data`'s title in large capitals, one line `w` wide at most, which shutters: a sheet's, cut at its end, or a dialog's that
 /// has no mark, cut in its name.
 fn large(ui: &Ui, data: &SurfaceData, w: f32) -> El {
-    let (i, every) = if data.level == Level::Sheet { (0, 3) } else { (1, 2) };
+    let i = usize::from(data.level != Level::Sheet);
     let font = fonts::title(LARGE[i], 0.022).lh(LARGE_LINE[i]);
     let wide = |t: &str| measure(&t.to_uppercase(), &[], font, None).0;
     let whole = data.title;
@@ -146,7 +146,7 @@ fn large(ui: &Ui, data: &SurfaceData, w: f32) -> El {
     let ink = ui.text(Role::Title, "").ink();
     let words = text(shown.clone()).font(font).color(ink).text_case(TextCase::Uppercase).truncate();
     let key = format!("{}-title", data.key);
-    let shutters = shutter::letters(ui, &format!("{key}\u{0}shutter"), When::Modal { every }, words, LARGE[i], wide(&shown));
+    let shutters = shutter::letters(ui, &format!("{key}\u{0}shutter"), When::Modal, words, LARGE[i], wide(&shown));
     let shutters = shutters.key(key);
     if wide(whole) <= w { shutters } else { shutters.help(whole.to_owned()) }
 }
@@ -196,7 +196,7 @@ fn draw(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiring
         let mark = canvas_with(move |[_, h], _| marked(kind, top(h), ink));
         let mark = mark.pin(whole, whole, whole, whole).inert().a11y_hidden();
         let mark = opening.as_ref().map_or(mark.clone(), |opening| opening.mark(mark));
-        shutter::hollow(ui, &format!("{key}\u{0}mark"), When::Modal { every: 2 }, mark, move |[_, h]| mark_shutters(kind, top(h)))
+        shutter::hollow(ui, &format!("{key}\u{0}mark"), When::Modal, mark, move |[_, h]| mark_shutters(kind, top(h)))
     });
     let shadow = Shadow { y: 6.0, blur: 18.0, color: pal.skin.shadow.alpha(pal.shares.shadow), ..Default::default() };
     let panel = wiring.panel(panel.children(mark.into_iter().flatten()));
