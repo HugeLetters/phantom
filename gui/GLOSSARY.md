@@ -252,7 +252,7 @@ and × on its own line, the names, why, and its buttons, the first the default. 
 on every page (it changes when a notice arrives or leaves): a path counts for its real width, and at 480 pt (or 70 % of the window, whichever is less) it is cut in the middle; never under 320 pt (less in a window under 460 pt), which fits the pager and Dismiss all. The bar has no Undo: "Undo ⌘Z" is in the list, and ⌘Z does it anywhere.
 The connection's words beside it are short and fixed too ("Connecting…", "Disconnected",
 "An older Phantom service won't stop", "Phantom was updated"), with no ›, red while the dot is, as an
-error notice's line is. While the connection is wrong the list's area says so in its place (never
+error notice's line is ("Phantom was updated" is a warning: amber dot, normal words). While the connection is wrong the list's area says so in its place (never
 "No torrents": the app doesn't know what the service holds), with why and a button (Show log; Try
 again, which connects anew once the older service that wouldn't go is ended (the list says how:
 quit phantom-service in Activity Monitor, or restart the Mac; the technical reason is the CLI's and
