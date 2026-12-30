@@ -189,6 +189,23 @@ fn the_keys_pick_go_in_and_go_up() {
     assert_eq!(here(&rt), "", "nothing above the torrent's own folder");
 }
 
+/// Persona 3 Reload's bar on the first folder picked is all there in the first frame: it doesn't fade in under words
+/// already in its ink.
+#[test]
+fn the_bar_on_the_first_folder_picked_is_at_once() {
+    for style in crate::style::reload::BOTH {
+        let mut rt = open(pack(0), WIDE);
+        in_style(&mut rt, style);
+        settle(&mut rt);
+        rt.key(KeyEvent { key: Key::Down, mods: Mods::default() });
+        rt.frame(FRAME);
+        let soon = rt.capture_subtree_pixels("folders-body").expect("the list draws on the CPU").rgba().to_vec();
+        wait(&mut rt, 1.0);
+        let rest = rt.capture_subtree_pixels("folders-body").expect("the list draws on the CPU");
+        assert_eq!(soon.iter().zip(rest.rgba()).filter(|(a, b)| a.abs_diff(*b) > 2).count(), 0, "{style}");
+    }
+}
+
 /// Return is Move, the default button, always: into the folder you're in, even with a row picked.
 #[test]
 fn return_moves_into_the_folder_it_is_in() {
@@ -494,5 +511,25 @@ fn a_long_folder_name_is_cut_in_the_middle_and_whole_on_hover() {
             let words = elements.iter().find(|e| !e.exiting && e.path.contains(&row) && e.text.is_some()).expect("its name");
             assert_eq!(hovered(&mut rt, words.rect), cut.then(|| path.to_owned()), "{}: {path:?}", style.id());
         }
+    }
+}
+
+/// Persona 3's name field in the list has more room at its sides than its rows: the folders' names line up with what's typed.
+#[test]
+fn a_new_folders_name_is_typed_over_the_other_names() {
+    for style in crate::style::reload::BOTH {
+        let mut rt = open(pack(0), WIDE);
+        in_style(&mut rt, style);
+        rt.update(|s, _| crate::model::placing::new_folder(s));
+        settle(&mut rt);
+        rt.paste("Artwork");
+        settle(&mut rt);
+        let elements = rt.elements();
+        let starts = |text: &str| {
+            let drawn = |e: &&rune::ElementInfo| !e.exiting && e.path.contains("folders-body") && e.text.as_deref() == Some(text);
+            elements.iter().filter(drawn).map(|e| e.rect[0]).fold(0.0, f32::max)
+        };
+        let [typed, there] = ["Artwork", "Season 1"].map(starts);
+        assert!(typed > 0.0 && (typed - there).abs() < 0.6, "{style}: {typed} over {there}");
     }
 }

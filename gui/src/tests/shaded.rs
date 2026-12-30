@@ -3,7 +3,7 @@
 //! 16.7. A long diagonal drawn as one line, or a large torn shape filled as one, shades the window over again:
 //! `style/thieves/cut.rs` draws them in pieces.
 
-use rune::render::{Instance, KIND_LAYER_END};
+use rune::render::{Instance, KIND_LAYER, KIND_LAYER_END};
 use rune::{Env, Runtime};
 
 use super::progress::in_style;
@@ -16,6 +16,7 @@ use crate::platform::Show;
 use crate::style::ThemeHalf;
 use crate::style::theme::{Appearance, Looks};
 use crate::style::thieves::THIEVES;
+use crate::style::{AppStyle, reload};
 use crate::{poll, scenes, views};
 
 const SIZE: (f32, f32) = (960.0, 1067.0);
@@ -35,11 +36,15 @@ pub(super) fn shaded<S: 'static>(rt: &Runtime<S>, size: (f32, f32)) -> (f32, usi
 }
 
 fn main_window(scene: &str) -> Runtime<Phantom> {
+    window_in(scene, &THIEVES, SIZE)
+}
+
+fn window_in(scene: &str, style: &'static dyn AppStyle, size: (f32, f32)) -> Runtime<Phantom> {
     let mut s = Phantom::new(crate::headless_service());
     (scenes::MAIN.iter().find(|(name, _)| *name == scene).expect("a scene").1)(&mut s);
-    let mut rt = Runtime::new(s, views::view, SIZE, Env { system_dark: true, scale: 2.0 });
+    let mut rt = Runtime::new(s, views::view, size, Env { system_dark: true, scale: 2.0 });
     rt.poll = Some(poll);
-    in_style(&mut rt, &THIEVES);
+    in_style(&mut rt, style);
     rt.window_focus(true);
     wait(&mut rt, 1.0);
     rt
@@ -178,5 +183,45 @@ fn parts<S: 'static>(name: &str, rt: &Runtime<S>, size: (f32, f32)) {
     println!("{name}: {:.1} windows", shaded(rt, size).0);
     for ((kind, color), (n, area)) in by.into_iter().take(14) {
         println!("  {area:.2}  {n} × {kind} {color:?}");
+    }
+}
+
+/// What's drawn as one, each a picture of its own, that's at least `part` of the window.
+fn layers(rt: &Runtime<Phantom>, part: f32, size: (f32, f32)) -> usize {
+    rt.instances.iter().filter(|i| i.params[1] == KIND_LAYER && area(i, size).is_some_and(|area| area >= part)).count()
+}
+
+/// Persona 3 Reload's splash hides the pane and the list's rows ahead of its front with one drawing each, of the front and of
+/// the title bar. With one for either there were nine pictures as large as the pane on every frame, not five.
+#[test]
+fn a_reload_pane_opens_in_as_few_layers_as_it_takes() {
+    const SIZE: (f32, f32) = (1200.0, 800.0);
+    for style in reload::BOTH {
+        let mut rt = window_in("thieves", style, SIZE);
+        rt.update(|s, _| s.table.clear_selection());
+        wait(&mut rt, 1.0);
+        let still = layers(&rt, 0.1, SIZE);
+        rt.update(|s, _| s.table.select("0"));
+        let mut most = 0;
+        for _ in 0..60 {
+            rt.frame(FRAME);
+            most = most.max(layers(&rt, 0.1, SIZE));
+        }
+        assert!(most > still, "it opens");
+        assert!(most <= still + 5, "{style}: {most} layers, {still} before");
+        assert_eq!(layers(&rt, 0.1, SIZE), still, "none is left");
+    }
+}
+
+/// A window too large for Rune to keep a picture of its scenery has most of it kept: the rest is shaded on every frame of
+/// what else moves.
+#[test]
+fn a_large_reload_window_has_its_scenery_in_two() {
+    for style in reload::BOTH {
+        for (size, strips) in [((960.0, 600.0), 1), ((1728.0, 1080.0), 2)] {
+            let rt = window_in("thieves", style, size);
+            let all: Vec<_> = rt.element_shaders().iter().map(|s| s.logical_size).filter(|[w, _]| *w == size.0).collect();
+            assert_eq!((all.len(), all.iter().map(|[_, h]| h).sum::<f32>()), (strips, size.1), "{style}: {all:?}");
+        }
     }
 }

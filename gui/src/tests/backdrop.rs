@@ -156,7 +156,9 @@ fn in_every_style_a_panel_covers_its_box_and_takes_no_pointer() {
             let pixels = rt.capture_subtree_pixels("root").expect("the window draws on the CPU");
             let opaque = |x: f32, y: f32| pixels.rgba()[(y as usize * pixels.size().0 as usize + x as usize) * 4 + 3] == 255;
             let (right, bottom) = (AT.0 + SIZE.0, AT.1 + SIZE.1);
-            let mut y = AT.1;
+            // Persona 3 Reload's lists lie open on the window, and their details let a little of it through (#12).
+            let open = crate::style::reload::BOTH.iter().any(|both| both.id() == style.id());
+            let mut y = if open { bottom } else { AT.1 };
             while y < bottom {
                 // The corners may be cut.
                 let inset = if y < AT.1 + round || y >= bottom - round { round } else { 0.0 };

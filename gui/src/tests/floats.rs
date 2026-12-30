@@ -1,5 +1,5 @@
 //! What floats over a window ([`Ui::floats`](crate::ui::Ui)), in Phantom, which leaves it to Rune's fade, and in
-//! Phantom Thieves, whose floats have an exit of their own: what closes each kind, where the focus goes, and
+//! Phantom Thieves and Persona 3's Full Moon, whose floats have an exit of their own: what closes each kind, where the focus goes, and
 //! what's left to see and to press as it leaves.
 
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, TextEdit, Transition, col, el, row};
@@ -8,6 +8,7 @@ use crate::model::{AddNote, Phantom};
 use crate::notice::Notice;
 use crate::service::MemoryService;
 use crate::style::phantom::PHANTOM;
+use crate::style::reload::FULL_MOON;
 use crate::style::thieves::THIEVES;
 use crate::style::thieves::palette::Palette;
 use crate::style::{AppStyle, Look, ThemeHalf};
@@ -15,13 +16,13 @@ use crate::ui::{Asks, DialogButtons, Locals, NoticeParts, Ui};
 
 const FRAME: f64 = 1.0 / 60.0;
 
-struct Window {
+pub(super) struct Window {
     ui: Ui,
     locals: Locals,
-    popover: bool,
-    refusal: bool,
+    pub(super) popover: bool,
+    pub(super) refusal: bool,
     /// Which of two controls says something under it.
-    tip: Option<&'static str>,
+    pub(super) tip: Option<&'static str>,
     dialog: bool,
     /// The two controls are there.
     controls: bool,
@@ -67,10 +68,10 @@ fn view(s: &Window, cx: &mut Cx<Window>) -> El {
     ui.root(page.child(add).child(el().h(40.0)).children(controls).child(el().h(160.0)).child(bell), layer)
 }
 
-struct Desk(Runtime<Window>);
+pub(super) struct Desk(pub(super) Runtime<Window>);
 
 impl Desk {
-    fn new(style: &'static dyn AppStyle) -> Desk {
+    pub(super) fn new(style: &'static dyn AppStyle) -> Desk {
         let ui = Look::build(&ThemeHalf::defaults(style)).ui;
         let state = Window {
             ui,
@@ -92,20 +93,20 @@ impl Desk {
         desk
     }
 
-    fn frames(&mut self, n: usize) {
+    pub(super) fn frames(&mut self, n: usize) {
         for _ in 0..n {
             self.0.frame(FRAME);
         }
     }
 
     /// Past everything that comes or goes.
-    fn rest(&mut self) {
+    pub(super) fn rest(&mut self) {
         self.frames(40);
         self.0.settle_all();
         self.frames(2);
     }
 
-    fn set(&mut self, set: impl FnOnce(&mut Window)) {
+    pub(super) fn set(&mut self, set: impl FnOnce(&mut Window)) {
         self.0.update(|s, _| set(s));
         self.frames(1);
     }
@@ -119,18 +120,18 @@ impl Desk {
         self.frames(1);
     }
 
-    fn escape(&mut self) {
+    pub(super) fn escape(&mut self) {
         self.0.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
         self.frames(1);
     }
 
     /// Each element keyed so, still there or leaving: its rect, and whether it's inert.
-    fn all(&self, key: &str) -> Vec<([f32; 4], bool)> {
+    pub(super) fn all(&self, key: &str) -> Vec<([f32; 4], bool)> {
         self.0.elements().into_iter().filter(|e| e.key.as_deref() == Some(key)).map(|e| (e.rect, e.inert || e.exiting)).collect()
     }
 
     /// What's painted near the left end of `rect`, clear of its words.
-    fn drawn(&mut self, [x, y, _, h]: [f32; 4]) -> [u8; 4] {
+    pub(super) fn drawn(&mut self, [x, y, _, h]: [f32; 4]) -> [u8; 4] {
         let picture = self.0.capture_subtree_pixels("kit-root").expect("the window draws on the CPU");
         let at = ((y + h / 2.0) as usize * picture.size().0 as usize + x as usize + 5) * 4;
         picture.rgba()[at..at + 4].try_into().expect("a point")
@@ -145,8 +146,8 @@ impl Desk {
     }
 }
 
-fn styles() -> [&'static dyn AppStyle; 2] {
-    [&PHANTOM, &THIEVES]
+fn styles() -> [&'static dyn AppStyle; 3] {
+    [&PHANTOM, &THIEVES, &FULL_MOON]
 }
 
 /// The popover takes the focus and gives it back, whether Escape or a press outside closes it, and the window

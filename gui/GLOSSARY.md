@@ -7,8 +7,9 @@ icon, and the Notices in its status bar. Global words are in the [root glossary]
 
 **Style**:
 A collection of elements that defines how the app looks, with the settings it declares: Phantom (the
-default), Persona 5: Phantom Thieves, Persona 5: Jose's shop, or Persona 3 Reload. The two Persona 5
-styles are Phantom Thieves and Jose's shop for short. A **Theme** is made from a style and its settings.
+default), Persona 5: Phantom Thieves, Persona 5: Jose's shop, Persona 3: Full Moon (blue) or
+Persona 3: Dark Hour (green). For short they are Phantom Thieves, Jose's shop, Full Moon and Dark
+Hour; the last two together are Persona 3 Reload's. A **Theme** is made from a style and its settings.
 _Avoid_: skin, design, palette; theme (that's a Theme, below); All-Out (for Phantom Thieves); Jose palette (for Jose's shop)
 
 **Slot**:
@@ -93,6 +94,12 @@ while Phantom isn't the app in front. The system's own is named as the system na
 Power Saver.
 _Avoid_: battery mode, eco mode
 
+**Shutter**:
+Persona 3 Reload's one effect on lettering: slanted stripes leave a title outlined, and one edge fills it again. A title
+_shutters_ ([SPEC](../design/persona3/SPEC.md#the-shutter)). Phantom Thieves' progress bar has a shutter of its own, which closes and
+opens as its status changes.
+_Avoid_: wipe (that's how a pane or a dialog closes), stripes, blinds
+
 **Base color**:
 One of the eight colors of Phantom's Colors setting (Background, Surface, Text, Accent, Border,
 Danger, Warning, Success). Every other color follows one of them.
@@ -128,7 +135,7 @@ _Avoid_: look, look preset, preset, profile
 
 **Theme half**:
 A theme's **Light half** or **Dark half**: a style with its settings, as one Appearance shows it:
-"Persona 3 Reload with animations off".
+"Full Moon with its water Fast".
 _Avoid_: theme look, skin, configured theme
 
 **Saved theme**:

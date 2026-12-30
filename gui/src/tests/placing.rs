@@ -573,3 +573,40 @@ fn a_name_taken_meanwhile_asks_again_about_that_file() {
     assert_eq!(last_answer(&probe).files.len(), 2);
     assert_eq!(paths(&rt)[..2], ["Cover/01 Intro (2).flac", "Cover/02 Song (3).flac"]);
 }
+
+/// In Persona 3's styles a refused name has a wave under what's typed: not under the folder before it, and as far as it goes.
+#[test]
+fn the_wave_is_under_the_refused_name_alone() {
+    for style in crate::style::reload::BOTH {
+        let mut rt = selected(album_and_movie(), 2, 1);
+        file_pick(&mut rt, 2, RENAME);
+        super::progress::in_style(&mut rt, style);
+        rt.set_viewport((960.0, 600.0), 1.0);
+        settle(&mut rt);
+        rt.paste("a rather long name with a : in it");
+        key(&mut rt, Key::Enter);
+        wait(&mut rt, 1.0);
+        let field = super::generated::rect_of(&rt, "file-rename-field").expect("it stays open");
+        let elements = rt.elements();
+        let of = |text: &str| {
+            let drawn = elements.iter().find(|e| !e.exiting && e.path.contains("file-rename-field") && e.text.as_deref() == Some(text));
+            drawn.unwrap_or_else(|| panic!("no {text}")).rect
+        };
+        let folder = of("Cover/");
+        let pixels = rt.capture_subtree_pixels("file-rename-field").expect("it draws on the CPU");
+        let wide = pixels.size().0 as usize;
+        let past = (wide as f32 - field[2]) / 2.0;
+        // How far those of its points go that are so, short of the mark at its end, which is as red; its own edge is around them.
+        let reach = |edge: usize, is: fn(&[u8]) -> bool| {
+            let points = pixels.rgba();
+            let tall = points.len() / 4 / wide;
+            let here = points.chunks(4).enumerate().filter(|(i, p)| (edge..tall - edge).contains(&(i / wide)) && is(p));
+            let xs: Vec<f32> = here.map(|(i, _)| (i % wide) as f32 - past + field[0]).filter(|x| *x < field[0] + field[2] - 40.0).collect();
+            [xs.iter().copied().fold(f32::MAX, f32::min), xs.iter().copied().fold(0.0, f32::max)]
+        };
+        let [from, to] = reach(0, |p| p[0] > 150 && p[0] - 60 > p[1] && p[0] - 40 > p[2]);
+        let [_, end] = reach(5, |p| p[..3].iter().all(|c| *c > 200));
+        assert!(from >= folder[0] + folder[2] - 2.0, "{style}: from {from}, the folder {folder:?}");
+        assert!((to - end).abs() < 8.0, "{style}: to {to}, the name to {end}");
+    }
+}

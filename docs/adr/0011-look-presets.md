@@ -53,7 +53,7 @@ people say "theme". The glossary ([GUI](../../gui/GLOSSARY.md)) has the new ones
 | Look Preset | **Theme** |
 | Active Look Preset, Active look | **Current theme** |
 | Saved Look Preset | **Saved theme** |
-| Theme (Phantom, Persona 3 Reload…) | **Style** |
+| Theme (Phantom, Phantom Thieves…) | **Style** |
 | Theme Look | a theme's **Light half** or **Dark half** |
 | Theme setting | **Style setting** |
 | Look chip, Look sheet | **Half chip**, **Theme sheet** |

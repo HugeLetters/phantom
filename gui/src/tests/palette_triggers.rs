@@ -298,8 +298,9 @@ fn three_movies(style: &'static dyn crate::style::AppStyle) -> Runtime<Phantom> 
     rt
 }
 
-fn looks() -> [&'static dyn crate::style::AppStyle; 2] {
-    [&crate::style::phantom::PHANTOM, &crate::style::thieves::THIEVES]
+fn looks() -> [&'static dyn crate::style::AppStyle; 4] {
+    use crate::style::{phantom::PHANTOM, reload, thieves::THIEVES};
+    [&PHANTOM, &THIEVES, &reload::FULL_MOON, &reload::DARK_HOUR]
 }
 
 /// ↓ and ↑ through every row and round both ends: the highlighted row never goes under the heading that stays at

@@ -222,6 +222,134 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         in_thieves(&s.looks);
         connection(s, Connection::Lost { why: Lost::DidNotStart, retry_at: Instant::now() });
     }),
+    // Persona 3 Reload (#12): a list longer than the window, the pane, a dialog, a menu,
+    // the notices and the palette.
+    ("reload", |s| {
+        s.service = Box::new(long_list());
+        in_reload(&s.looks);
+    }),
+    // Most statuses there are.
+    ("reload-rows", |s| {
+        s.service = Box::new(every_status());
+        in_reload(&s.looks);
+    }),
+    // Sorted by name, one leaves from the middle after 3 seconds.
+    ("reload-row-leaves", |s| {
+        s.service = Box::new(long_list().at(3.0, DiskChange::RemovedByAnother(8)));
+        model::sort_by(s, model::layout::Column::Name);
+        in_reload(&s.looks);
+    }),
+    ("reload-details", |s| {
+        s.service = Box::new(long_list());
+        s.table.select("4");
+        s.pane.files.select("1");
+        in_reload(&s.looks);
+    }),
+    ("reload-folders", |s| {
+        deep(s);
+        in_reload(&s.looks);
+    }),
+    ("reload-dialog", |s| {
+        s.service = Box::new(moves());
+        s.table.select("1");
+        in_reload(&s.looks);
+        model::moving::start(s, vec![1], archive("/Clash"));
+    }),
+    // The same dialog, a second later: it opens once the window is there.
+    ("reload-dialog-opens", |s| {
+        s.service = Box::new(moves().clashes_take(1.0));
+        s.table.select("1");
+        in_reload(&s.looks);
+        model::moving::start(s, vec![1], archive("/Clash"));
+    }),
+    ("reload-replace", |s| {
+        let all: Vec<usize> = (0..18).collect();
+        listed(s, planet(demo_service()).with_not_its_own(5, &all));
+        s.table.select("5");
+        in_reload(&s.looks);
+        model::replacing::resume(s, &[5]);
+    }),
+    // Its other dialogs, a long name in one, and a new folder's name in the folder browser.
+    ("reload-open-many", |s| in_reload_too(s, "open-many")),
+    ("reload-resume-asks", |s| in_reload_too(s, "resume-asks")),
+    ("reload-long-path", |s| in_reload_too(s, "clash-long-path")),
+    ("reload-long-name", |s| {
+        let name = "The.Long.Way.Home.2011.Complete.Series.Remastered.Extended.Directors.Cut.2160p.UHD.BluRay.Remux.HDR.DV.TrueHD.7.1.Atmos-ARCHIVE";
+        let torrent = t(1, name, Status::Seeding, 6000 * MIB, 6000 * MIB, 0, 0, 0);
+        s.service = Box::new(MemoryService::new().with_torrents(vec![torrent]).holding(format!("{ARCHIVE}/Clash")));
+        s.table.select("1");
+        in_reload(&s.looks);
+        model::moving::start(s, vec![1], archive("/Clash"));
+    }),
+    // Letters the title's face hasn't, the system's in their place.
+    ("reload-other-letters", |s| {
+        s.service = Box::new(MemoryService::new().with_torrents(vec![t(
+            1,
+            "進撃の巨人 Сталкер (1979)",
+            Status::Seeding,
+            6000 * MIB,
+            6000 * MIB,
+            0,
+            0,
+            0,
+        )]));
+        s.table.select("1");
+        in_reload(&s.looks);
+    }),
+    ("reload-new-folder", |s| in_reload_too(s, "place-new-folder")),
+    ("reload-add-note", |s| in_reload_too(s, "add-note")),
+    // What a window says in its biggest words, and a file's name typed over in the pane's list.
+    ("reload-empty", |s| in_reload(&s.looks)),
+    ("reload-connecting", |s| in_reload_too(s, "connecting")),
+    ("reload-lost", |s| in_reload_too(s, "lost")),
+    // What has a sign or a tone of its own: the app updated, and a torrent's error in the pane.
+    ("reload-outdated", |s| in_reload_too(s, "outdated")),
+    ("reload-pane-error", |s| in_reload_too(s, "pane-error")),
+    ("reload-fetching", |s| in_reload_too(s, "fetching")),
+    ("reload-file-rename", |s| in_reload_too(s, "file-in-folder-rename")),
+    ("reload-menu", |s| {
+        row_menu_scene(s, true);
+        in_reload(&s.looks);
+    }),
+    ("reload-notices", |s| {
+        s.service = Box::new(short_of_space());
+        s.bar.tell(model::settings::reset_notice(&["app_icon".into()], "gui.json").expect("a reset"));
+        s.bar.tell(Notice::new("Added the torrent").with_text("Big Buck Bunny (2008)"));
+        s.bar.press();
+        in_reload(&s.looks);
+    }),
+    // The bar's notice while its popover is closed: one, several, and several with an error among them.
+    ("reload-notice", |s| {
+        s.service = Box::new(long_list());
+        s.bar.tell(model::settings::reset_notice(&["app_icon".into()], "gui.json").expect("a reset"));
+        in_reload(&s.looks);
+    }),
+    ("reload-notice-several", |s| {
+        s.service = Box::new(long_list());
+        s.bar.tell(model::settings::reset_notice(&["app_icon".into()], "gui.json").expect("a reset"));
+        s.bar.tell(Notice::new("Added the torrent").with_text("Big Buck Bunny (2008)"));
+        in_reload(&s.looks);
+    }),
+    ("reload-notice-error", |s| {
+        s.service = Box::new(long_list());
+        s.bar.tell(Notice::new("Added the torrent").with_text("Big Buck Bunny (2008)"));
+        s.bar.tell(Notice::error("Couldn't rename the torrent"));
+        in_reload(&s.looks);
+    }),
+    ("reload-palette", |s| {
+        palette_query(s, "col");
+        in_reload(&s.looks);
+    }),
+    // Nothing matches what's typed.
+    ("reload-palette-none", |s| {
+        palette_query(s, "zzz");
+        in_reload(&s.looks);
+    }),
+    // All commands, to scroll.
+    ("reload-palette-all", |s| {
+        palette_query(s, "");
+        in_reload(&s.looks);
+    }),
     // Nothing selected; a selected torrent's details come 2 s after it's selected.
     ("slow-details", |s| s.service = Box::new(demo_service().details_after(2.0))),
     ("details", |s| {
@@ -1750,6 +1878,61 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
         model::settings::choose_icons(s);
         in_thieves(&s.looks);
     }),
+    // Persona 3 Reload (#12).
+    ("reload-settings", |s| {
+        in_reload(&s.looks);
+        settings_scene(s, Tab::General, demo_settings(false));
+    }),
+    ("reload-settings-network", |s| {
+        in_reload(&s.looks);
+        settings_scene(s, Tab::Network, demo_settings(false));
+    }),
+    ("reload-settings-refused", |s| {
+        in_reload(&s.looks);
+        settings_scene(s, Tab::Network, demo_settings(false));
+        s.sheet.as_mut().unwrap().port = rune::TextEdit::new("70000");
+        model::settings::submit_port(s);
+    }),
+    // Warning notes: a port that's taken, a folder that's gone.
+    ("reload-settings-taken", |s| {
+        in_reload(&s.looks);
+        settings_scene(s, Tab::Network, demo_settings(true));
+    }),
+    ("reload-settings-folder-gone", |s| {
+        in_reload(&s.looks);
+        let (_, set) = SETTINGS.iter().find(|(scene, _)| *scene == "settings-folder-gone").expect("a scene");
+        set(s);
+    }),
+    ("reload-settings-appearance", |s| {
+        in_reload(&s.looks);
+        let icons = s.looks.borrow().app_icons();
+        s.app_icon.follow(icons);
+        settings_scene(s, Tab::Appearance, demo_settings(false));
+    }),
+    // Every style there is, by name.
+    ("reload-settings-styles", |s| {
+        settings_scene(s, Tab::Appearance, demo_settings(false));
+        in_reload(&s.looks);
+        model::settings::themes::edit_active(s);
+        model::settings::toggle_menu(s, model::settings::STYLE, model::settings::Side::Only(theme::Appearance::Light));
+    }),
+    ("reload-settings-icons", |s| {
+        settings_scene(s, Tab::Appearance, demo_settings(false));
+        in_reload(&s.looks);
+        s.app_icon.choice = s.app_icon.manifest.as_ref().and_then(|m| m.pairs().get(1)).map(|p| p.icons());
+        model::settings::choose_icons(s);
+    }),
+    ("reload-settings-theme", |s| {
+        settings_scene(s, Tab::Appearance, demo_settings(false));
+        in_reload(&s.looks);
+        model::settings::themes::edit_active(s);
+    }),
+    ("reload-settings-customize-picker", |s| {
+        settings_scene(s, Tab::Appearance, demo_settings(false));
+        in_reload(&s.looks);
+        model::settings::customize::open(s);
+        split_open(s, theme::Appearance::Light);
+    }),
     // Twelve saved themes, their halves light, dark and in the person's own colors: one in use whole, one by its Dark half
     // alone (#1503).
     ("thieves-settings-chips", |s| {
@@ -2712,6 +2895,85 @@ fn in_thieves(looks: &crate::windows::Shared<theme::Looks>) {
             looks.borrow_mut().set(half, style::ThemeHalf { style, settings });
         }
     }
+}
+
+/// Persona 3 Reload's two styles (#12): Full Moon in Light and Dark Hour in Dark, both with the settings in
+/// `PHANTOM_SCENE_SETTINGS`, for a picture of them.
+fn in_reload(looks: &crate::windows::Shared<theme::Looks>) {
+    let both: [(_, &'static dyn style::AppStyle); 2] =
+        [(theme::Appearance::Light, &style::reload::FULL_MOON), (theme::Appearance::Dark, &style::reload::DARK_HOUR)];
+    // As `gui.json` keeps them: `{"tone": "light", "primary": {"srgb": [154, 77, 255]}}`.
+    let picked = std::env::var("PHANTOM_SCENE_SETTINGS").ok().and_then(|json| serde_json::from_str(&json).ok()).unwrap_or_default();
+    for (half, style) in both {
+        let (settings, _) = style::setting::Values::read(&style::setting::Values::defaults(style.settings()), &picked);
+        looks.borrow_mut().set(half, style::ThemeHalf { style, settings });
+    }
+}
+
+/// The main window's scene `name` in Persona 3 Reload's two styles.
+fn in_reload_too(s: &mut Phantom, name: &str) {
+    in_reload(&s.looks);
+    let (_, set) = MAIN.iter().find(|(scene, _)| *scene == name).expect("a scene");
+    set(s);
+}
+
+/// The demo with enough torrents more to fill the window.
+fn long_list() -> MemoryService {
+    let names = [
+        "fedora-workstation-43-x86_64.iso",
+        "Tears of Steel (2012)",
+        "linuxmint-22.3-cinnamon-64bit.iso",
+        "Cosmos Laundromat (2015)",
+        "openSUSE-Leap-16.0.iso",
+        "Elephants Dream (2006)",
+        "raspios-trixie-arm64.img",
+        "Night of the Living Dead (1968)",
+        "nixos-26.05-gnome-x86_64.iso",
+        "Spring (2019)",
+        "kali-linux-2026.4-installer.iso",
+        "Agent 327 (2017)",
+        "Charge (2022)",
+        "manjaro-kde-26.0.iso",
+    ];
+    let more = names.into_iter().zip(5..).map(|(name, id)| {
+        let size = (300 + 137 * id) * MIB;
+        match id % 5 {
+            0 => t(id, name, Status::Seeding, size, size, 0, 3 * MIB / 2, 7),
+            1 | 2 => t(id, name, Status::Downloading, size * (id % 7 + 1) / 9, size, (3 * id + 1) * MIB, 0, 12),
+            3 => t(id, name, Status::Paused, size / 11, size, 0, 0, 0),
+            _ => t(id, name, Status::Error { failure: proto::TorrentFailure::DiskFull }, size / 3, size, 0, 0, 0),
+        }
+    });
+    demo_service().with_torrents(more.collect())
+}
+
+/// A list with a torrent at most statuses.
+fn every_status() -> MemoryService {
+    let (mib, gib, kib) = (MIB, 1024 * MIB, MIB / 1024);
+    let of = |size: u64, percent: u64| size * percent / 100 + 1;
+    let down = |id, name, percent, size, speed, peers| t(id, name, Status::Downloading, of(size, percent), size, speed, 0, peers);
+    let up = |id, name, size, speed, peers| t(id, name, Status::Seeding, size, size, 0, speed, peers);
+    let still = |id, name, status, percent, size| t(id, name, status, of(size, percent), size, 0, 0, 0);
+    let error = Status::Error { failure: proto::TorrentFailure::DiskFull };
+    let torrents = vec![
+        down(1, "debian-13.7.0-amd64-netinst.iso", 67, 756 * mib, 68 * mib, 32),
+        up(2, "ubuntu-24.04.3-desktop-amd64.iso", 6 * gib, 3 * mib / 2, 7),
+        still(3, "archlinux-2026.11.01-x86_64.iso", Status::Paused, 25, 6 * gib / 5),
+        t(4, "Sintel (4K)", Status::FetchingInfo, 0, 0, 0, 0, 0),
+        down(5, "Big Buck Bunny (2008)", 50, 17 * gib / 10, 20 * mib, 12),
+        up(6, "fedora-workstation-43-x86_64.iso", 12 * gib / 5, 310 * kib, 3),
+        down(7, "Tears of Steel (2012)", 4, 19 * gib / 10, 11 * mib / 10, 5),
+        still(8, "linuxmint-22.3-cinnamon-64bit.iso", Status::Paused, 9, 14 * gib / 5),
+        still(9, "Cosmos Laundromat (2015)", error, 30, 33 * gib / 10),
+        up(10, "openSUSE-Leap-16.0.iso", 41 * gib / 10, 11 * mib / 5, 11),
+        still(11, "Elephants Dream (2006)", Status::Checking, 43, 17 * gib / 10),
+        up(12, "raspios-trixie-arm64.img", 13 * gib / 10, 88 * kib, 2),
+        t(13, "Night of the Living Dead (1968)", Status::Done { reached: None }, 920 * mib, 920 * mib, 0, 0, 0),
+        down(14, "nixos-26.05-gnome-x86_64.iso", 35, 31 * gib / 10, 10 * mib, 4),
+        down(15, "Spring (2019)", 99, 7 * gib / 5, 63 * mib / 2, 21),
+        up(16, "春のうた – Весна – Άνοιξη – אביב", 6 * gib, 3 * mib / 2, 7),
+    ];
+    MemoryService::new().with_torrents(torrents).with_missing(14, &[0])
 }
 
 /// Settings open on `tab`, as already answered. Its window too: Rune reads no `Live` value in a closed one, so a picture

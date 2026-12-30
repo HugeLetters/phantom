@@ -10,7 +10,9 @@ use super::grounds::{main_window, settings_window};
 use super::*;
 use crate::commands::{Command, InApp, OnTorrents};
 use crate::model::palette::{Host, row_key};
-use crate::style::{AppStyle, styles};
+use crate::style::reload::BOTH;
+use crate::style::styles;
+use crate::tests::progress::in_style;
 
 fn press<S: 'static>(rt: &mut Runtime<S>, key: Key) {
     rt.key(KeyEvent { key, mods: Mods::default() });
@@ -346,8 +348,7 @@ fn no_command_matches_is_read_whole() {
             press(&mut rt, Key::Escape);
         }
     }
-    let thieves: &dyn AppStyle = &crate::style::thieves::THIEVES;
-    for style in styles().iter().copied().chain([thieves]) {
+    for style in styles().iter().chain(crate::style::begun()).copied() {
         let debian = |s: &mut Phantom| s.service = Box::new(MemoryService::new().with_torrents(vec![torrent(0, "debian")]));
         holds(main_window(debian, style), &format!("{}'s main window", style.name()));
         holds(settings_window(crate::model::settings::open, style), &format!("{}'s Settings", style.name()));
@@ -1207,6 +1208,45 @@ fn the_palette_list_ends_at_a_whole_row_with_no_scroll_bar() {
     }
 }
 
+/// Persona 3 Reload's white bar is at once on a row clicked and on the next command, and gone from the last; so are the
+/// inks on it, the words, icons and marks. The first frame shows them as they rest.
+#[test]
+fn where_the_bar_appears_at_once_so_do_the_inks_on_it() {
+    for style in BOTH {
+        // How many bytes of the top of `key`'s picture a frame from now differ from it at rest.
+        let off = |rt: &mut Runtime<Phantom>, key: &str| {
+            rt.frame(FRAME);
+            let soon = rt.capture_subtree_pixels(key).expect("drawn on the CPU").rgba().to_vec();
+            wait(rt, 1.0);
+            let rest = rt.capture_subtree_pixels(key).expect("drawn on the CPU");
+            // The last step of the light's spring is a level or two.
+            soon.iter().zip(rest.rgba()).filter(|(a, b)| a.abs_diff(*b) > 2).count()
+        };
+        let torrents = (0..8).map(|i| torrent(i, &format!("Torrent {i}"))).collect();
+        let mut rt = app(MemoryService::new().with_torrents(torrents).paused());
+        in_style(&mut rt, style);
+        wait(&mut rt, 1.0);
+        let (x, y) = rt.find("2/name").expect("a row");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        // Off the row, whose light under the pointer comes and goes on its own.
+        rt.pointer_move(1.0, 1.0);
+        // The details open under the list and cut its picture shorter: its rows stay where they were.
+        assert_eq!(off(&mut rt, "table"), 0, "{style}: a row clicked in a list without the keys");
+        let (x, y) = rt.find("5/name").expect("a row");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.pointer_move(1.0, 1.0);
+        assert_eq!(off(&mut rt, "2/name"), 0, "{style}: the row the bar jumped from");
+        cmd_p(&mut rt);
+        wait(&mut rt, 1.0);
+        for key in [Key::Down, Key::Up] {
+            rt.key(KeyEvent { key, mods: Mods::default() });
+            assert_eq!(off(&mut rt, "palette-panel"), 0, "{style}: from one command to the next");
+        }
+    }
+}
+
 /// #1712: a word that begins a name outranks the same word whole further in; the other first
 /// results are as they were.
 #[test]
@@ -1225,6 +1265,25 @@ fn a_word_that_begins_a_name_ranks_over_a_whole_word_further_in() {
     assert_eq!(first("move"), "Move to…");
     assert_eq!(first("trash"), "Delete (files to the Trash)");
     assert_eq!(first("folder"), "Move to…");
+}
+
+/// Persona 3 Reload's rows keep their room at their top: there's as much under the last.
+#[test]
+fn the_last_command_keeps_clear_of_the_foot() {
+    for style in BOTH {
+        for size in [(960.0, 600.0), (640.0, 320.0)] {
+            let mut rt = app(with_an_album());
+            in_style(&mut rt, style);
+            select(&mut rt, 1);
+            rt.set_viewport(size, 2.0);
+            cmd_p(&mut rt);
+            let elements = rt.elements();
+            let end = |e: &rune::ElementInfo| e.rect[1] + e.rect[3];
+            let of = |key: &str| elements.iter().find(|e| !e.exiting && e.key.as_deref() == Some(key)).expect("drawn");
+            let (panel, list) = (end(of("palette-panel")), end(of("scroll")));
+            assert!(panel - list >= 3.0, "{style} {size:?}: the rows end at {list}, the panel at {panel}");
+        }
+    }
 }
 
 /// #1742: among equal matches the name of fewer words is first, whatever its letters, and names of as

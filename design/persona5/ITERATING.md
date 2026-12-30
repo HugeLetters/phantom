@@ -145,3 +145,14 @@ when missed.
 - **Say what you couldn't do,** and note the mapping when the reviewer corrects a pick
   (pills 4 → 5).
 - **Leave sketch performance alone;** note the production costs in the spec instead.
+
+## From the Persona 3 styles
+
+- **Show motion as a clip,** never as rows of frames: not for ours, not for the game's beside it.
+- **Show the default colors only.** Other picks and the light tone are checked by us, by test and by eye.
+- **Offer Phantom's quiet shape in the style's colors first** for small, rarely used parts: a menu, a dragged column, a grip. It
+  was picked nearly every time.
+- **Name an effect as soon as it's liked** (the shutter), and use the name in posts, notes and code.
+- **Port a mockup's numbers with its own test:** where the foam and the feathers came from a mockup's code, a test compares them
+  to the last ball, so "as approved" can be checked.
+- **Look at a drawing of the same element in Phantom Thieves, too,** before calling something a fault of every style.

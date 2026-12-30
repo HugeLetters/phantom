@@ -1,0 +1,128 @@
+//! What's behind a window: [`dark_hour`] or [`full_moon`], and what the two share.
+
+use std::rc::Rc;
+
+use rune::{Color, El, ElementShader, ShaderSpec, ShaderUniforms, Shape, Transition, canvas_with, el};
+
+use super::dark_hour::dark_hour;
+use super::full_moon::{Water, full_moon};
+use super::palette::{Look, Palette};
+use kit::Ui;
+
+/// What's before each scenery's own shaders.
+pub(super) const SHADING: &str = include_str!("shading.wgsl");
+/// Seconds once through either one's loop. `shading.wgsl` has the same.
+pub(super) const LOOP: f64 = 512.0;
+/// The largest window of this shape that fits in a window is one unit of the scene to a point (`shading.wgsl` has the same).
+pub(super) const FITS: [f32; 2] = [720.0, 600.0];
+/// How many points Rune keeps a picture of, at most, on a screen with two pixels to one: 32 MiB of 8 bytes a pixel (its
+/// `DEFAULT_CACHE_BUDGET`), in whole blocks of [`BLOCK`] points.
+const KEPT: f32 = (32 * 1024 * 1024 / 8 / 4) as f32;
+const BLOCK: f32 = 32.0;
+
+/// What the window keyed `key` has under everything in it, as large as it and taking no pointer. `list`: a list lies
+/// straight on it, so it's dimmed enough to read on. `water` is how Full Moon's moves.
+pub fn scenery(ui: &Ui, key: &str, pal: &Rc<Palette>, list: bool, water: Water) -> El {
+    match pal.look {
+        Look::DarkHour => dark_hour(ui, key, list, pal),
+        Look::FullMoon => full_moon(ui, key, list, pal, water),
+    }
+}
+
+/// How far through its loop a scenery is that starts at `start`, and stands there while motion is `reduced`; `turned` is how far
+/// it has gone since.
+pub(super) fn moment_at(start: f32, reduced: bool, turned: f32) -> f32 {
+    if reduced { start } else { (start + turned).fract() }
+}
+
+/// How large the window is, in points, as its view was last built.
+pub(super) fn size(ui: &Ui) -> [f32; 2] {
+    ui.window_size().map_or(FITS, Into::into)
+}
+
+/// The strips a window `size` points large is shaded in, from its top: where each begins and how high it is, if it isn't the
+/// rest. It's one if Rune can keep a picture of it. Of a larger window it would keep none, and shade all of it again on every
+/// frame that anything moves: so there's one as high as can be kept, and one more, shaded each time or kept too where a point
+/// is one pixel.
+fn strips([w, h]: [f32; 2]) -> Vec<(f32, Option<f32>)> {
+    let blocks = |points: f32| (points / BLOCK).ceil() * BLOCK;
+    if blocks(w) * blocks(h) <= KEPT {
+        return vec![(0.0, None)];
+    }
+    let first = (KEPT / blocks(w) / BLOCK).floor() * BLOCK;
+    vec![(0.0, Some(first)), (first, None)]
+}
+
+/// What the shader `spec` draws in a window of `size` points, as large as it. `values` is what the shader is given for a strip
+/// of it: where that begins, and how high the window is, or 0 and 0 for the whole window. Where no shader runs there's
+/// nothing, and the window's own ground shows.
+pub(super) fn drawn(size: [f32; 2], spec: &ShaderSpec, values: impl Fn([f32; 2]) -> ShaderUniforms) -> El {
+    let strips = strips(size);
+    let whole = strips.len() == 1;
+    el().w_full().h_full().children(strips.into_iter().map(|(top, high)| {
+        let part = if whole { [0.0; 2] } else { [top, size[1]] };
+        let shaded = el().w_full().h_full().shader(ElementShader::new(spec).uniforms(values(part)));
+        let side = Some(0.0);
+        let strip = match high {
+            Some(high) => el().pin(side, Some(top), side, None).h(high),
+            None => el().pin(side, Some(top), side, side),
+        };
+        strip.instant_changes().child(shaded).cache()
+    }))
+}
+
+/// A drawing in `inks`, as large as what it's put in, behind it, taking no pointer: the same element each time the view is built,
+/// so its shape is cut again only for another size or other colors. `draw` may depend on nothing else but `key`.
+pub(super) fn kept<const N: usize>(ui: &Ui, key: &str, inks: [Color; N], draw: impl Fn([Color; N], f32, f32) -> Shape + 'static) -> El {
+    let kept = ui.local::<Option<(Vec<Color>, El)>>(key);
+    let mut kept = kept.borrow_mut();
+    match &*kept {
+        Some((of, drawing)) if of[..] == inks => drawing.clone(),
+        _ => kept.insert((inks.to_vec(), behind(canvas_with(move |[w, h], _| draw(inks, w, h))))).1.clone(),
+    }
+}
+
+/// As good as clear: Rune takes what's at 0 as hidden, doesn't lay it out and gives it no focus.
+pub(super) const HIDDEN: f32 = 0.002;
+/// As good as opaque, but drawn as one, so a part of it can be erased.
+pub(super) const AS_ONE: f32 = 0.9999;
+
+/// `el` as large as its parent at every moment, there and gone at once.
+pub(super) fn filling(el: El) -> El {
+    el.pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).instant_changes().transition(Transition::none())
+}
+
+/// `drawing` under what else is in its parent and as large as it, taking no pointer and unheard.
+pub(super) fn behind(drawing: El) -> El {
+    let all = Some(0.0);
+    drawing.pin(all, all, all, all).instant_changes().paint_order(-1).inert().a11y_hidden()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whether Rune has room to keep a picture this large, `scale` pixels to a point: it rounds each side up to 64 pixels.
+    fn fits(w: f32, h: f32, scale: f32) -> bool {
+        let side = |points: f32| (points * scale / 64.0).ceil() * 64.0;
+        side(w) * side(h) * 8.0 <= 32.0 * 1024.0 * 1024.0
+    }
+
+    /// Without it every frame of a large window shades all of its scenery again: 8 ms of the graphics chip's time, at 1728 by
+    /// 1080 points, for a list that scrolls.
+    #[test]
+    fn rune_keeps_as_much_of_the_scenery_as_it_has_room_for() {
+        for (w, h) in
+            [(480.0, 300.0), (960.0, 600.0), (960.0, 1067.0), (1440.0, 860.0), (1728.0, 1080.0), (2560.0, 1440.0), (900.0, 2000.0)]
+        {
+            let strips = strips([w, h]);
+            assert_eq!(strips.len(), if fits(w, h, 2.0) { 1 } else { 2 }, "{w} by {h}");
+            let first = strips[0].1.unwrap_or(h);
+            assert!(fits(w, first, 2.0) && first <= h, "{w} by {h}: {first}");
+            if let [_, (top, rest)] = strips[..] {
+                assert_eq!((top, rest), (first, None), "one begins where the other ends");
+                assert!(!fits(w, first + BLOCK, 2.0), "{w} by {h}: {first} is all there's room for");
+            }
+        }
+    }
+}

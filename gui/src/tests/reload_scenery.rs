@@ -1,0 +1,111 @@
+//! Persona 3 Reload's sceneries (#12): they move without the view, a few pictures a second, only in the window that's in
+//! front, and only a list dims them. When a window stands still and why is `power_saving.rs` and `stars.rs`'s, for every style.
+
+use rune::Runtime;
+
+use super::asleep::Asleep;
+use super::{app_in, desk, settle, torrent};
+use crate::model::Phantom;
+use crate::model::settings::Tab;
+use crate::service::MemoryService;
+use crate::style::ThemeHalf;
+use crate::style::reload::{DARK_HOUR, FAST, FULL_MOON, Reload, SLOW, SMOOTH, WATER};
+use crate::style::setting::Value;
+use crate::style::theme::Appearance;
+
+fn in_look(rt: &mut Runtime<Phantom>, look: &'static Reload, water: Option<&'static str>) {
+    let mut half = ThemeHalf::defaults(look);
+    if let Some(water) = water {
+        assert!(half.settings.set(WATER, Value::Choice(water)));
+    }
+    rt.update(|s, _| s.looks.borrow_mut().set(Appearance::Dark, half));
+}
+
+/// What the scenery is drawn from: how far through its loop it is, and whether a list lies on it.
+fn drawn<S: 'static>(rt: &Runtime<S>) -> [f32; 2] {
+    // The window's; letters that shutter have one of their own.
+    let all: Vec<_> = rt.element_shaders().iter().filter(|s| s.logical_size[1] == rt.viewport().1).collect();
+    assert_eq!(all.len(), 1, "one picture as large as the window");
+    [all[0].params[0][0], all[0].params[0][1]]
+}
+
+fn front<S: 'static>(window: &mut Asleep<S>, front: bool) {
+    window.rt.window_focus(front);
+    window.handle();
+    window.pass(0.5);
+}
+
+#[test]
+fn dark_hour_moves_in_the_window_in_front_alone_and_builds_no_view() {
+    moves_in_the_window_in_front_alone(&DARK_HOUR, None, 15.0);
+}
+
+/// A window wakes no more often than its water steps, and Slow is what it does unless told otherwise.
+#[test]
+fn full_moon_moves_in_the_window_in_front_alone_and_builds_no_view() {
+    for (water, pictures) in [(None, 20.0 / 3.0), (Some(SLOW), 20.0 / 3.0), (Some(FAST), 20.0 / 3.0), (Some(SMOOTH), 20.0)] {
+        moves_in_the_window_in_front_alone(&FULL_MOON, water, pictures);
+    }
+}
+
+/// Only Fast water is quick; Smooth's is Slow's in more steps.
+#[test]
+fn only_fast_water_is_quick() {
+    let mut rt = app_in(MemoryService::new().with_torrents(vec![torrent(0, "a")]).paused(), true);
+    for (water, quick) in [(None, 0.0), (Some(FAST), 1.0), (Some(SMOOTH), 0.0), (Some(SLOW), 0.0)] {
+        in_look(&mut rt, &FULL_MOON, water);
+        settle(&mut rt);
+        assert_eq!(rt.element_shaders()[0].params[0][3], quick, "{water:?}");
+    }
+}
+
+/// `pictures` a second, of `look` with its `water` if that's set.
+fn moves_in_the_window_in_front_alone(look: &'static Reload, water: Option<&'static str>, pictures: f64) {
+    let mut d = desk(MemoryService::new().with_torrents(vec![torrent(0, "a")]).paused());
+    in_look(&mut d.main, look, water);
+    d.settle();
+    crate::model::settings::open(&mut d.settings.state);
+    crate::model::settings::show_tab(&mut d.settings.state, Tab::Network);
+    d.settle();
+    settle(&mut d.main);
+    let settings = drawn(&d.settings);
+    assert_eq!(settings[1], 0.0, "Settings has its text on cards");
+
+    let mut main = Asleep::new(d.main, 3.0, |s| &s.screen.locals);
+    main.rt.state.screen.locals.hold_turning(false);
+    front(&mut main, true);
+    let (built, [before, list]) = (main.rt.state.screen.locals.views(), drawn(&main.rt));
+    assert_eq!(list, 1.0, "the list lies on it");
+    let frames = main.pass(4.0);
+    assert!((-2.0..=1.0).contains(&(frames as f64 - 4.0 * pictures)), "{water:?}: {frames} frames in 4 s");
+    let moved = (drawn(&main.rt)[0] - before).rem_euclid(1.0) * 512.0;
+    assert!((moved - 4.0).abs() < 0.16, "{water:?}: {moved} s of the loop in 4 s");
+    assert_eq!(main.rt.state.screen.locals.views(), built, "no view is built for it");
+
+    front(&mut main, false);
+    let at = drawn(&main.rt);
+    assert_eq!(main.pass(60.0), 0, "behind another window: no frame in a minute");
+    assert_eq!(drawn(&main.rt), at);
+}
+
+/// Under Reduce Motion it's the picture that was approved, and the window sleeps.
+#[test]
+fn under_reduce_motion_it_is_the_still_picture() {
+    for (look, water, still) in
+        [(&DARK_HOUR, None, 20.0), (&FULL_MOON, Some(SLOW), 60.0), (&FULL_MOON, Some(FAST), 60.0), (&FULL_MOON, Some(SMOOTH), 60.0)]
+    {
+        stands_still(look, water, still);
+    }
+}
+
+fn stands_still(look: &'static Reload, water: Option<&'static str>, still: f32) {
+    let mut rt = app_in(MemoryService::new().with_torrents(vec![torrent(0, "a")]).paused(), true);
+    in_look(&mut rt, look, water);
+    settle(&mut rt);
+    let mut main = Asleep::new(rt, 3.0, |s| &s.screen.locals);
+    main.rt.state.screen.locals.hold_turning(false);
+    main.rt.set_system_reduced_motion(true);
+    front(&mut main, true);
+    assert_eq!(drawn(&main.rt), [still / 512.0, 1.0]);
+    assert_eq!(main.pass(60.0), 0, "no frame in a minute");
+}

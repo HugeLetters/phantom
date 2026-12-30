@@ -27,7 +27,7 @@ STYLE_ITEMS = {"SCRIM", "CHIP", "ROW_PIC", "window_layout"}
 NOT_A_STYLE = {"icon", "thieves"}
 # The styles that are crates of their own, each in a folder of its name.
 CRATES = ["thieves"]
-STYLE_NAME = re.compile(r"(?:^|_)(phantom|thieves|stand_?in)(?=_|$)")
+STYLE_NAME = re.compile(r"(?:^|_)(phantom|thieves|reload|stand_?in)(?=_|$)")
 
 LEX = re.compile(
     r"""(?P<line>//[^\n]*)|(?P<block>/\*)|(?P<raw>\b[bc]?r(?P<h>#*)"[\s\S]*?"(?P=h))"""

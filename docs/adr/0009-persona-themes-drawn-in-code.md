@@ -26,3 +26,5 @@ noise) instead of shipping an image, so each session gets a new sky.
   moves. The still parts are the halftone, the screentone, the rims and the star field.
 - **Morphing nebulae:** they would need a GPU shader through Rune's effect slots, evaluated per
   pixel each frame, rather than more textures.
+- **Persona 3's sceneries are such shaders** (#12): water and a night sky worked out for each pixel from one number, a few
+  pictures a second (`gui/src/style/reload/scenery.rs`). The styles' fonts are free ones built into the app, not macOS's.
