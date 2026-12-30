@@ -1,6 +1,6 @@
 //! The kit and Phantom Thieves in one window, to see them and to start an app from:
-//! `cargo run -p thieves --example showcase`. Add `-- --snap page.png` for a headless picture,
-//! and `--scene menu` or `--scene dialog` before it for the page with one open.
+//! `cargo run -p thieves --example showcase`. For a headless picture add `-- --snap page.png`; with a menu or a
+//! dialog open, `-- --scene dialog --at 1.5 --snap page.png` (a float needs a few frames to open).
 //!
 //! An app keeps a [`Ui`] (the look) and a [`Locals`] (what the blocks remember between frames), hands the style's
 //! fonts to Rune, and builds its view from `Ui`'s blocks. Floats (menus, dialogs) go in a layer beside the page.
@@ -45,8 +45,8 @@ impl Showcase {
     }
 }
 
-/// Before each frame: the style's fonts once, and the blocks' motion. `AppSpec::fonts` would replace Inter, which the
-/// kit's own text is set in.
+/// Before each frame: the style's fonts, once, and the blocks' motion. Not `AppSpec::fonts`, which would put them in
+/// place of Inter, Rune's own face, still wanted wherever a style names none.
 fn poll(s: &mut Showcase, now: f64, tx: &mut Tx) -> bool {
     if !std::mem::replace(&mut s.fonts_added, true) {
         for font in THIEVES.fonts() {
@@ -152,12 +152,13 @@ mod tests {
             rt.settle_all();
         }
         let elements = rt.elements();
-        for key in ["steal", "menu-menu", "tabs", "name", "sneaking", "card", "ask-steal"] {
+        for key in ["steal", "menu-menu", "tabs", "name", "sneaking", "progress-row", "card", "ask-steal"] {
             let shown = elements.iter().any(|e| e.key.as_deref() == Some(key) && e.rect[2] > 0.0 && e.rect[3] > 0.0);
             assert!(shown, "no {key}");
         }
         let pixels = rt.capture_subtree_pixels("kit-root").expect("the window draws on the CPU");
-        let mut colors = pixels.rgba().as_chunks::<4>().0.iter();
+        let rgba = pixels.rgba();
+        let mut colors = rgba.as_chunks::<4>().0.iter();
         let first = colors.next().expect("a pixel");
         assert!(colors.any(|color| color != first), "one flat color");
     }
