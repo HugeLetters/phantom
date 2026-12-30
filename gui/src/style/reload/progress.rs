@@ -106,11 +106,7 @@ pub fn bar(ui: &Ui, d: &ProgressData, pal: &Rc<Palette>) -> El {
     };
     let colors = pal.clone();
     let drawn = canvas_with(move |[w, _], _| gauge(&colors, kind, on, w)).pin(Some(START), Some(0.0), Some(leans(TALL) / 2.0), Some(0.0));
-    let bar = el().key("progress-bar").grow(1.0).min_w(0.0).h(TALL).child(drawn).role("progressbar");
-    let bar = match value {
-        Some(v) => bar.range_value((f64::from(v) * 1e4).round() / 1e4, 0.0, 1.0).a11y_value(percent(v)),
-        None => bar.a11y_hidden(),
-    };
+    let bar = el().key("progress-bar").grow(1.0).min_w(0.0).h(TALL).child(drawn);
     let ink = on.ink(pal);
     let unit = if on == On::Scenery { pal.skin.muted } else { ink };
     let shown = value.map_or_else(|| "–".into(), percent);

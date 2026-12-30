@@ -84,7 +84,10 @@ pub fn button(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, pal: &Rc<Palette>,
     let after = b.after.map(|after| follows(ui, after, [size, h], ink));
     let gap = if label.is_some() { HINT_GAP } else { 0.0 };
     let after_room = after.as_ref().map_or(0.0, |after| gap + natural_width(after));
-    let w = (rune::text::measure(b.label, &[], font, None).0 + 2.0 * side + bang + after_room).ceil();
+    let wide = |label: &str, bang: f32| rune::text::measure(label, &[], font, None).0 + bang;
+    // One that asks first has the room of either label from the start: it's brick, with its "!", only while it asks.
+    let other = b.asks.map_or(0.0, |asks| wide(asks.other, if asks.now { 0.0 } else { size * BANG[0] }));
+    let w = (wide(b.label, bang).max(other) + 2.0 * side + after_room).ceil();
     let letters = row().gap(HINT_GAP).center_y().min_w(0.0).children(label).children(after);
     let letters = row().pin(Some(side + bang), Some(0.0), Some(side), Some(0.0)).center().child(letters);
     let part = row().w(w).h(h).min_w(0.0).shrink();

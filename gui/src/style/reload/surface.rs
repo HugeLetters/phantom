@@ -146,7 +146,7 @@ fn large(ui: &Ui, data: &SurfaceData, w: f32) -> El {
     let words = text(shown.clone()).font(font).color(ink).text_case(TextCase::Uppercase).truncate();
     let key = format!("{}-title", data.key);
     let shutters = shutter::letters(ui, &format!("{key}\u{0}shutter"), When::Modal { every }, words, LARGE[i], wide(&shown));
-    let shutters = shutters.label(whole.to_owned()).key(key);
+    let shutters = shutters.key(key);
     if wide(whole) <= w { shutters } else { shutters.help(whole.to_owned()) }
 }
 
@@ -158,7 +158,7 @@ fn title(ui: &Ui, data: &SurfaceData, w: f32) -> El {
     let font = ui.text(Role::Title, "").line(LINE).font();
     let (whole, shown) = (data.title, fitted(data, |t| fits(t, font, w)));
     let text = ui.text(Role::Title, &broken(&shown, font, w)).cut(Cut::Wrap).room(w).line(LINE).build();
-    let text = text.label(whole.to_owned()).key(format!("{}-title", data.key));
+    let text = text.key(format!("{}-title", data.key));
     if shown == whole { text } else { text.help(whole.to_owned()) }
 }
 
