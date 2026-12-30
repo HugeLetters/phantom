@@ -338,8 +338,8 @@ impl AppIcon {
 
     /// Draws each icon that has settings for the look each half of `looks` shows: one whose SVG is
     /// what it was keeps its image, so an icon is rendered again only when what it's drawn from
-    /// changes, and then the image it had shows until the new one is done ([`Drawn`]); one at its
-    /// Original is the shipped picture, drawn by nobody.
+    /// changes, and then the image it had shows until the new one is done ([`Drawn`]); one with
+    /// nothing to change is the shipped picture, drawn by nobody.
     pub fn redraw(&mut self, looks: &Looks) {
         let mut drawn = Vec::new();
         for (id, half, svg) in Self::drawings(&self.tints, looks) {
@@ -365,15 +365,15 @@ impl AppIcon {
         };
     }
 
-    /// The SVG of each icon that `tints` draw, in each half, for the look `looks` shows there; an
-    /// icon at its Original draws none.
+    /// The SVG of each icon that `tints` draw, in each half, for the look `looks` shows there; none for
+    /// one that's its shipped picture.
     fn drawings(tints: &IconSettings, looks: &Looks) -> Vec<(&'static str, Appearance, String)> {
         let mut drawn = Vec::new();
-        for icon in crate::style::styles().iter().flat_map(|style| style.icons()) {
+        for icon in crate::style::icon::icons() {
             for half in Appearance::BOTH {
-                let values = tints.get(icon.id).map(|h| h.get(half).clone()).unwrap_or_default();
-                if let Some(svg) = (icon.draw)(&values, looks.shown(half), half) {
-                    drawn.push((icon.id, half, svg));
+                let values = tints.get(icon.id()).map(|h| h.get(half).clone()).unwrap_or_default();
+                if let Some(svg) = icon.draw(&values, looks.shown(half), half) {
+                    drawn.push((icon.id(), half, svg));
                 }
             }
         }

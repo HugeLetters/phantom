@@ -6,7 +6,7 @@ use super::grounds::{main_window, settings_window};
 use super::settle;
 use crate::scenes::{MAIN, SETTINGS, Scene};
 use crate::style::ThemeHalf;
-use crate::style::icon::ghost_colors;
+use crate::style::icon::ghost::GHOST;
 use crate::style::setting::{Rgb, Value};
 use crate::style::theme::{Appearance, Looks};
 use crate::style::thieves::{THIEVES, palette};
@@ -66,7 +66,7 @@ fn the_ghosts_icon_follows_it_on_follow_theme() {
     let yellow = Rgb::Srgb([0xff, 0xd4, 0x00]);
     let looks = Shared::new(std::cell::RefCell::new(Looks::default()));
     paint(&looks, Some(yellow));
-    let of = |half| ghost_colors(looks.borrow().shown(half), half).expect("its colors");
+    let of = |half| GHOST.colors(looks.borrow().shown(half), half).expect("its colors");
     assert_eq!(of(Appearance::Light).tile, yellow);
     assert_eq!(of(Appearance::Dark).ghost, yellow);
 }

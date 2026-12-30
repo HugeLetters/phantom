@@ -192,18 +192,18 @@ under its Light icon and the ☾ chip under its Dark one are in use too; any two
 _Avoid_: icon set, icon variant
 
 **Icon settings**:
-Settings of an icon its style draws (Phantom's: **Tile**, the color of the tile behind the ghost), a
-Light and a Dark value each, kept outside any theme, as the App icon is. **Edit…** on
+The settings an App icon has of its own (the ghost's **Tile**, the color of the tile behind it; in each of Persona 5's seven, a **Primary color**, which every red
+of a drawing is a shade of), a Light and a Dark value each, kept outside any theme, as the App icon is. **Edit…** on
 the App icon's row (the current theme's Edit… changes the theme's settings, as this the icon's; **Choose…** picks the icon) opens them while the icon shown has any. A color one is **Original** (the icon's
-own colors, the default: the shipped picture), **Follow theme** (the colors the style of the theme's half that shows gives the icon's tile, ghost and eyes in that half's icon; off where that style gives none. Phantom Thieves' differ by half, a red tile in Light and a red ghost on black in Dark. Phantom's are neutral: the tile is its Background, the ghost its Text and the eyes the tile's color (cut out of the ghost), never its Accent, so an untouched Phantom theme is a light tile with a dark ghost in Light and the
+own colors: the shipped picture; the ghost's default), **Follow theme** (the colors the style of the theme's half that shows gives that icon; Persona 5's default. Where that style gives none it's off, with why, and comes to Original. Phantom Thieves gives Persona 5's icons its primary color, and Phantom gives them nothing. Both give the ghost a tile, a ghost and eyes. Phantom Thieves' differ by half, a red tile in Light and a red ghost on black in Dark. Phantom's are neutral: the tile is its Background, the ghost its Text and the eyes the tile's color (cut out of the ghost), never its Accent, so an untouched Phantom theme is a light tile with a dark ghost in Light and the
 reverse in Dark) or set by hand in the color picker, the style colors' own (P3 on a wide-color screen, with its `sRGB | P3` switch for the hex: **Hex space**). A tile past sRGB is drawn as Display P3: the Dock gets a Display P3-tagged image, Finder one at each size from 16 to 512 pt at 1× and 2× (given one size, macOS stores a P3 image as sRGB below 1024 px), and the previews are drawn wide. The Dock and Finder show them
 as kept: Customize's picks reach them on Done. Finder's is written to the app bundle off the main thread, one write at a time, the newest winning, and remembered by a hash of the drawing: a changed color writes it again, an unchanged one doesn't. As with a picked icon, Finder keeps the Light or Dark half from launch or the last icon change (a Light/Dark flip rewrites nothing), shows the stock icon after an install until Phantom's next launch, and going back to the stock icon removes only Phantom's own.
 Customize is laid out as the theme sheet is: a ☀ Light and a ☾ Dark column, a row for each setting, **joined**
 (one swatch for both halves) or **split** (one each), with the editor's Join or Split button, only while the same icon is in
-both halves; with another icon in each, every row is split and has none. A row starts joined where its two colors are the
+both halves; with another in each, every row is split and has none, and each column sets its own half's icon, its cell empty where that icon has no such setting. A row starts joined where its two colors are the
 same as they show, split where they differ (the editor's rule: not stored, and a color set in one column keeps its row
 split, as does Split). Join copies Light's color into Dark where they differ. Join and Split are discarded unless Done keeps them, like any other change.
-Customize's footer has **Restore Defaults**, as the theme sheet's: every setting of the icon back to Original, in both halves (one button) or, with another icon in each half, a pull-down of Light, Dark and Both; greyed where there's nothing to restore; one step of Undo, kept by Done, dropped by Cancel; also in the command palette over the sheet. The icon chosen and the images added aren't settings of it, and stay.
+Customize's footer has **Restore Defaults**, as the theme sheet's: every setting back to its default, in both halves (one button) or, with another icon in each half, a pull-down of Light, Dark and Both; greyed where there's nothing to restore; one step of Undo, kept by Done, dropped by Cancel; also in the command palette over the sheet. The icon chosen and the images added aren't settings of it, and stay.
 _Avoid_: icon theme, tint preset
 
 ## Notices

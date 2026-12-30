@@ -12,7 +12,7 @@
 
 use rune::Color;
 
-use kit::style::oklab::{contrast, fits_srgb, oklch};
+use kit::style::oklab::{contrast, fits_srgb, oklch, shade};
 use kit::style::setting::{Resolved, Rgb, Value, Values};
 
 /// The setting of the primary (#1690).
@@ -53,18 +53,9 @@ impl Main {
         Main { default, now: default }
     }
 
-    /// What's to this colour as `today` is to its default: as far of the way to white, or to black, as much
-    /// stronger or weaker in proportion, and as far round in hue, in OKLab.
+    /// What's to this colour as `today` is to its default ([`shade`]).
     fn shade(self, today: u32) -> Color {
-        let today = Color::srgb(today);
-        if self.now == self.default {
-            return today;
-        }
-        let [(l, c, h), (l0, c0, h0), (lt, ct, ht)] = [self.now, self.default, today].map(oklch);
-        let (c, h) = (c * ct / c0.max(1e-4), (h + ht - h0).to_radians());
-        let l = if lt > l0 { l + (1.0 - l) * (lt - l0) / (1.0 - l0) } else { l * lt / l0 };
-        let lab = [l, c * h.cos(), c * h.sin(), 1.0];
-        if fits_srgb(self.now) { Color::from_oklab_mapped(lab) } else { Color::from_oklab_unclamped(lab).map_gamut_p3() }
+        shade(Color::srgb(today), self.default, self.now)
     }
 }
 

@@ -9,9 +9,10 @@ use rune::{Key, KeyEvent, Mods};
 use super::super::{Desk, Which, focus_path, wait};
 use super::{appearance_tab, file_id, manifest, scroll_to};
 use crate::model::settings::customize::{can_follow, shown};
-use crate::model::settings::{AppIcon, IconChange};
+use crate::model::settings::{AppIcon, IconChange, Side};
 use crate::platform::app_icon::Icons;
-use crate::style::icon::{GhostColors, IconSettings, Tint, ghost_colors};
+use crate::style::icon::ghost::{self, GHOST};
+use crate::style::icon::{IconSettings, Tint};
 use crate::style::setting::Rgb;
 use crate::style::theme::{Appearance, Looks, Theme};
 use crate::style::thieves::palette::Palette;
@@ -46,9 +47,9 @@ fn sheet(width: f32) -> (Desk, Rc<RefCell<Vec<IconSettings>>>) {
 /// The Tile row starts joined (both halves Original), so a press on a half's own swatch splits it
 /// first; `customize-tile-both-…` and `customize-tile-split` are pressed as they are.
 pub(super) fn press(d: &mut Desk, key: &str) {
-    let open = d.settings.state.sheet.as_ref().and_then(|s| s.customize()).and_then(|c| c.picker.as_ref()).map(|p| p.half);
-    if let Some(side) = open
-        && !key.starts_with(&format!("customize-tile-{}", side.key()))
+    let open = d.settings.state.sheet.as_ref().and_then(|s| s.customize()).and_then(|c| c.picker.as_ref()).map(|p| (p.key, p.half));
+    if let Some((setting, side)) = open
+        && !key.starts_with(&format!("customize-{setting}-{}", side.key()))
     {
         crate::model::settings::customize::close_picker(&mut d.settings.state);
         d.settle();
@@ -100,12 +101,12 @@ fn a_row_offers_join_or_split_only_with_the_same_icon_in_both_halves() {
     assert!(d.settings.find("customize-tile-light-swatch").is_some() && d.settings.find("customize-tile-dark-swatch").is_some());
     press(&mut d, "customize-cancel");
 
-    // Another icon in each half: every row split, no button, however equal its colors.
+    // Another icon in each half: every row split, no button, and nothing in Light, whose icon has no Tile.
     d.settings.state.app_icon.choice = Some(Icons::Pair { dark: "phantom".into(), light: "full-moon".into() });
     d.settle();
     press(&mut d, "app-icon-edit");
     assert!(d.settings.state.sheet.as_ref().is_some_and(|s| s.customize().is_some()), "it opens on Phantom's");
-    assert!(d.settings.find("customize-tile-light-swatch").is_some() && d.settings.find("customize-tile-dark-swatch").is_some());
+    assert!(d.settings.find("customize-tile-light-swatch").is_none() && d.settings.find("customize-tile-dark-swatch").is_some());
     assert!(d.settings.find("customize-tile-both-swatch").is_none());
     assert!(d.settings.find("customize-tile-split").is_none() && d.settings.find("customize-tile-join").is_none(), "no Join or Split");
 }
@@ -497,7 +498,7 @@ fn each_half_follows_the_style_it_shows() {
     }
     s.app_icon.redraw(&looks.borrow());
     let [light, dark] = Appearance::BOTH.map(|half| {
-        let colors = ghost_colors(looks.borrow().shown(half), half).expect("its style gives some");
+        let colors = GHOST.colors(looks.borrow().shown(half), half).expect("its style gives some");
         assert_eq!(shown(s, "phantom", half, TILE), Some(colors.tile), "the swatch in {half:?}");
         let svg = s.app_icon.drawing("phantom", half).expect("drawn");
         assert!(svg.contains(&format!(r#"fill="{0}" stroke="{0}""#, colors.ghost.hex())), "the ghost in {half:?}");
@@ -515,13 +516,13 @@ fn phantom_thieves_colors_each_halfs_icon() {
     let look = crate::style::Look::build(&crate::style::ThemeHalf::defaults(&crate::style::thieves::THIEVES));
     let [red, black, paper] = [Palette::default().primary, Palette::default().black, Palette::default().paper].map(Rgb::of);
     for (half, tile, ghost, eyes) in [(Appearance::Light, red, paper, black), (Appearance::Dark, black, red, paper)] {
-        assert_eq!(ghost_colors(&look, half), Some(GhostColors { tile, ghost, eyes }), "{half:?}");
+        assert_eq!(GHOST.colors(&look, half), Some(ghost::Colors { tile, ghost, eyes }), "{half:?}");
     }
 }
 
 /// Follow theme shows Phantom Thieves' own icon, the pair Phantom Thief: in each half the icon of the style that half
-/// shows, in the row, the sheet's tile and what the Dock gets. It has no settings, so no Edit… while both halves show
-/// it; an icon picked by hand stays.
+/// shows, in the row, the sheet's tile and what the Dock gets. It has a color of its own (#1701), so Edit… is
+/// there, as for the ghost; an icon picked by hand stays.
 #[test]
 fn follow_theme_shows_phantom_thieves_own_icon_in_the_halves_it_shows() {
     use crate::platform::dock_icon::Shown;
@@ -530,14 +531,14 @@ fn follow_theme_shows_phantom_thieves_own_icon_in_the_halves_it_shows() {
     let thieves = || crate::style::ThemeHalf::defaults(&crate::style::thieves::THIEVES);
     let phantom = |dark| crate::style::ThemeHalf::phantom(dark);
     let (deep, red) = ("phantom-thief-alt", "phantom-thief");
-    // Light's style and Dark's, what Dark and Light then show, and whether an icon shown has settings to Edit….
+    // Light's style and Dark's, and what Dark and Light then show.
     let cases = [
-        (thieves(), thieves(), [deep, red], false),
-        (thieves(), phantom(true), ["phantom", red], true),
-        (phantom(false), thieves(), [deep, "phantom"], true),
-        (phantom(false), phantom(true), ["phantom", "phantom"], true),
+        (thieves(), thieves(), [deep, red]),
+        (thieves(), phantom(true), ["phantom", red]),
+        (phantom(false), thieves(), [deep, "phantom"]),
+        (phantom(false), phantom(true), ["phantom", "phantom"]),
     ];
-    for (light, dark, shows, edit) in cases {
+    for (light, dark, shows) in cases {
         for (half, look) in [(Appearance::Light, light), (Appearance::Dark, dark)] {
             d.main.state.looks.borrow_mut().set(half, look);
         }
@@ -552,7 +553,7 @@ fn follow_theme_shows_phantom_thieves_own_icon_in_the_halves_it_shows() {
             _ => "phantom".to_owned(),
         });
         assert_eq!(dock, [shows[1], shows[0]], "the Dock's Light, then Dark");
-        assert_eq!(d.settings.find("app-icon-edit").is_some(), edit, "Edit… with {shows:?}");
+        assert!(d.settings.find("app-icon-edit").is_some(), "Edit… with {shows:?}");
     }
 
     for half in Appearance::BOTH {
@@ -770,7 +771,7 @@ fn thieves_sheet(width: f32, height: f32) -> Desk {
     for half in Appearance::BOTH {
         d.main.state.looks.borrow_mut().set(half, crate::style::ThemeHalf::defaults(thieves));
     }
-    // Its own icon has no settings: the ghost's, picked by hand.
+    // The ghost, picked by hand.
     d.settings.state.app_icon.choice = Some(Icons::One { icon: "phantom".into() });
     d.settings.set_viewport((width, height), 2.0);
     d.settle();
@@ -972,17 +973,17 @@ fn restoring_is_kept_by_done_and_dropped_by_cancel() {
 }
 
 /// With another icon in each half the button is a pull-down of Light, Dark and Both, each greyed
-/// where its half is at the defaults.
+/// where its half is at the defaults; each half's icon goes back to its own.
 #[test]
 fn restore_defaults_pulls_down_light_dark_and_both_for_two_icons() {
     for (pick, light, dark) in [(0, true, false), (1, false, true), (2, true, true)] {
         let (mut d, _) = tab(960.0);
-        d.settings.state.app_icon.choice = Some(Icons::Pair { dark: "phantom".into(), light: "full-moon".into() });
+        d.settings.state.app_icon.choice = Some(Icons::Pair { dark: "phantom".into(), light: "phantom-thief".into() });
         d.settle();
         press(&mut d, "app-icon-edit");
-        for half in ["light", "dark"] {
-            press(&mut d, &format!("customize-tile-{half}-swatch"));
-            press(&mut d, &format!("customize-tile-{half}-follow"));
+        for (cell, to) in [("primary-light", "original"), ("tile-dark", "follow")] {
+            press(&mut d, &format!("customize-{cell}-swatch"));
+            press(&mut d, &format!("customize-{cell}-{to}"));
         }
         press(&mut d, "customize-restore");
         let (x, y) = {
@@ -993,8 +994,8 @@ fn restore_defaults_pulls_down_light_dark_and_both_for_two_icons() {
         d.settings.pointer_down(x, y);
         d.settings.pointer_up(x, y);
         d.settle();
-        let reset = |a| tint(&d, a) == Tint::Original;
-        assert_eq!((reset(Appearance::Light), reset(Appearance::Dark)), (light, dark), "entry {pick}");
+        let primary = d.settings.state.app_icon.tint("phantom-thief", Appearance::Light, "primary");
+        assert_eq!((primary == Tint::Follow, tint(&d, Appearance::Dark) == Tint::Original), (light, dark), "entry {pick}");
     }
 }
 
@@ -1019,7 +1020,6 @@ fn the_pull_downs_entries_are_greyed_where_there_is_nothing_to_restore() {
 fn the_palette_offers_restore_defaults_over_customize_where_there_is_something_to_restore() {
     use crate::commands::{Command, OnSheet};
     use crate::model::palette::{self, Kind};
-    use crate::model::settings::Side;
     let restore = |d: &Desk| -> Vec<Command> {
         palette::entries(&d.settings.state)
             .into_iter()
@@ -1058,4 +1058,123 @@ fn the_pickers_field_shows_a_whole_code() {
         let button = super::super::generated::rect_of(&rt, "customize-tile-light-original").expect("Original");
         assert_eq!(button[1] >= code.rect[1] + code.rect[3], below, "{at}: Original at {button:?}, the code at {:?}", code.rect);
     }
+}
+
+/// Settings showing these icons, Edit… open: in Phantom Thieves with this primary, or in Phantom's own look.
+fn icons_sheet(light: &str, dark: &str, thieves: Option<Option<Rgb>>) -> (Desk, Rc<RefCell<Vec<IconSettings>>>) {
+    crate::style::BEGUN_LISTED.set(true);
+    let (mut d, kept) = tab(960.0);
+    if let Some(primary) = thieves {
+        paint(&mut d, primary);
+    }
+    d.settings.state.app_icon.choice = Some(Icons::Pair { dark: dark.into(), light: light.into() });
+    d.settings.state.app_icon.redraw(&d.main.state.looks.borrow());
+    d.settle();
+    press(&mut d, "app-icon-edit");
+    (d, kept)
+}
+
+/// Phantom Thieves in both halves, with this primary.
+fn paint(d: &mut Desk, primary: Option<Rgb>) {
+    let mut half = crate::style::ThemeHalf::defaults(&crate::style::thieves::THIEVES);
+    let key = crate::style::thieves::palette::KEY;
+    assert!(half.settings.set(key, crate::style::setting::Value::Color(primary)));
+    *d.main.state.looks.borrow_mut() = Looks::new(Theme { light: half.clone(), dark: half }, |_: &Theme| {});
+    d.settings.state.app_icon.redraw(&d.main.state.looks.borrow());
+    d.settle();
+}
+
+/// A hex typed in the open picker.
+fn type_hex(d: &mut Desk, hex: &str) {
+    d.settings.key(super::select_all());
+    d.settings.paste(hex);
+    key(d, Key::Enter);
+}
+
+const BLUE: Rgb = Rgb::Srgb([0x1e, 0x5b, 0xd8]);
+
+/// The Persona 5 icons follow Phantom Thieves' Primary color by default, in the sheet and the Dock; each half's column
+/// sets its own icon's.
+#[test]
+fn persona_5s_icons_follow_phantom_thieves_primary_color() {
+    use crate::platform::dock_icon::Shown;
+    let (mut d, _) = icons_sheet("phantom-thief", "phantom-thief-alt", Some(None));
+    let swatches = |d: &Desk| {
+        [("phantom-thief", Appearance::Light), ("phantom-thief-alt", Appearance::Dark)]
+            .map(|(id, half)| shown(&d.settings.state, id, half, "primary"))
+    };
+    assert_eq!(swatches(&d), [Some(Rgb::of(Palette::default().primary)); 2]);
+    let icon = &d.settings.state.app_icon;
+    assert!(matches!(icon.shown(), Some([Shown::Image(a), Shown::Image(b)]) if a.id == "phantom-thief" && b.id == "phantom-thief-alt"));
+
+    paint(&mut d, Some(BLUE));
+    assert_eq!(swatches(&d), [Some(BLUE); 2]);
+    assert_eq!(element(&d, "customize-primary-light-swatch").help.as_deref(), Some("#1e5bd8 · follows theme"));
+    let icon = &d.settings.state.app_icon;
+    let svg = |id: &str, half| icon.drawing(id, half).unwrap_or_else(|| panic!("{id} is drawn"));
+    let [light, dark] = [svg("phantom-thief", Appearance::Light), svg("phantom-thief-alt", Appearance::Dark)];
+    assert!(light.contains("fill=\"#1e5bd8\"") && light != dark);
+    assert_eq!(icon.shown(), Some([Shown::Drawn(light), Shown::Drawn(dark)]), "the Dock");
+    assert!(icon.tints.is_empty(), "nothing is kept for a default");
+
+    press(&mut d, "customize-primary-light-swatch");
+    press(&mut d, "customize-primary-light-original");
+    let icon = &d.settings.state.app_icon;
+    assert_eq!(icon.drawing("phantom-thief", Appearance::Light), None, "its own red");
+    assert!(icon.drawing("phantom-thief-alt", Appearance::Dark).is_some(), "the other icon follows still");
+}
+
+/// In Phantom's look, which gives them nothing, they're the shipped pictures and Follow theme is off, with why; a color by
+/// hand still works.
+#[test]
+fn persona_5s_icons_keep_their_red_in_phantoms_look() {
+    let (mut d, _) = icons_sheet("phantom-thief", "phantom-thief-alt", None);
+    let swatch = element(&d, "customize-primary-light-swatch");
+    assert_eq!(swatch.fill, Rgb::Srgb([0xe6, 0, 0x12]).color());
+    let why = "Your Light theme\u{2019}s style has no colors for this icon";
+    assert_eq!(swatch.help.as_deref(), Some(format!("Original · {why}").as_str()));
+    assert_eq!(d.settings.state.app_icon.drawing("phantom-thief", Appearance::Light), None);
+    press(&mut d, "customize-primary-light-swatch");
+    assert!(!enabled(&d, "customize-primary-light-follow"));
+    assert_eq!(element(&d, "customize-primary-light-follow-why").help.as_deref(), Some(why));
+    type_hex(&mut d, "#1e5bd8");
+    let icon = &d.settings.state.app_icon;
+    assert_eq!(icon.tint("phantom-thief", Appearance::Light, "primary"), Tint::Color(BLUE));
+    assert!(icon.drawing("phantom-thief", Appearance::Light).is_some());
+    assert_eq!(icon.tints.keys().collect::<Vec<_>>(), ["phantom-thief"], "no other icon's");
+}
+
+/// With another icon in each half, each column sets its own half's icon: a row for each setting either has, split with no
+/// Join, and empty in the half whose icon hasn't got it. Undo takes back either icon's change, and Cancel both.
+#[test]
+fn each_column_edits_its_own_halfs_icon() {
+    let cells = |d: &Desk| {
+        ["tile-light", "tile-dark", "primary-light", "primary-dark"].map(|c| d.settings.find(&format!("customize-{c}-swatch")).is_some())
+    };
+    let (d, _) = icons_sheet("phantom-thief", "phantom-thief-alt", None);
+    assert_eq!(cells(&d), [false, false, true, true], "one setting, its colors equal, and still split");
+    assert!(d.settings.find("customize-primary-join").is_none());
+
+    let (mut d, kept) = icons_sheet("phantom", "phantom-thief-alt", None);
+    assert_eq!(cells(&d), [true, false, false, true]);
+    let held = |d: &Desk| {
+        let icon = &d.settings.state.app_icon;
+        [icon.tint("phantom", Appearance::Light, "tile"), icon.tint("phantom-thief-alt", Appearance::Dark, "primary")]
+    };
+    let untouched = held(&d);
+    assert_eq!(untouched, [Tint::Original, Tint::Follow]);
+    for cell in ["customize-tile-light-swatch", "customize-primary-dark-swatch"] {
+        press(&mut d, cell);
+        type_hex(&mut d, "#1e5bd8");
+    }
+    assert_eq!(held(&d), [Tint::Color(BLUE); 2]);
+    key(&mut d, Key::Escape);
+    d.settings.key(super::cmd('z'));
+    d.settle();
+    assert_eq!(held(&d), [Tint::Color(BLUE), Tint::Follow], "the last change is back");
+    press(&mut d, "customize-primary-dark-swatch");
+    type_hex(&mut d, "#1e5bd8");
+    press(&mut d, "customize-cancel");
+    assert_eq!(held(&d), untouched);
+    assert!(kept.borrow().is_empty(), "nothing kept");
 }
