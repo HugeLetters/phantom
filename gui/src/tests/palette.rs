@@ -746,11 +746,7 @@ fn a_heading_is_hidden_once_nothing_under_it_matches() {
     }
     assert_eq!(headings(&rt), ["Album", "front.jpg", "Phantom", "Settings"], "the text cleared, all are back");
     type_text(&mut rt, "trash");
-    assert_eq!(
-        headings(&rt),
-        ["Album", "front.jpg"],
-        "both have a Trash command that matches as well: the torrent's group first, as listed"
-    );
+    assert_eq!(headings(&rt), ["front.jpg", "Album"], "the Trash commands of the file, which match best, then the torrent's");
     for _ in 0.."trash".len() {
         press(&mut rt, Key::Backspace);
     }
