@@ -899,8 +899,8 @@ fn hotkeys_and_a_submenus_arrow_end_at_the_right_edge() {
         let [[without, none], [with, arrow]] = [without, with];
         assert_eq!((without.len(), none.len(), arrow.len()), (3, 0, 1), "{}", style.id());
         assert_eq!(with, without, "{}", style.id());
-        // The looks' arrows are drawn a little apart in their boxes.
-        assert!(with.iter().all(|end| (end - arrow[0]).abs() <= 2.5), "{}: keys {with:?}, arrow {}", style.id(), arrow[0]);
+        // The looks' arrows are drawn a little apart in their boxes, and a key's last letter has its font's room.
+        assert!(with.iter().all(|end| (end - arrow[0]).abs() <= 3.0), "{}: keys {with:?}, arrow {}", style.id(), arrow[0]);
     }
 }
 
