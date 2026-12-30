@@ -74,14 +74,16 @@ const SUB_MIN_WIDTH: f32 = 160.0;
 ///
 /// [`Spacing::menu_pad`]: crate::style::Spacing::menu_pad
 const PAD: f32 = 2.0;
-/// How tall a row is, its room at its left and right ends, and the gap between its parts.
+/// How tall a row is, its room at each of its ends, and the gap between its parts.
 const ROW: f32 = 28.0;
-const ENDS: [f32; 2] = [12.0, 6.0];
+const END: f32 = 12.0;
 const GAP: f32 = 8.0;
 /// An item's icon, in the gutter.
 const ICON: f32 = 14.0;
-/// A submenu's arrow.
+/// A submenu's arrow, and how far its box reaches into the row's right end: its glyph has blank room there, and
+/// its tip ends where a key does.
 const ARROW: f32 = 16.0;
+const ARROW_IN: f32 = 6.0;
 /// A separator, in the look's room ([`Spacing::menu_rule`](crate::style::Spacing::menu_rule)).
 const RULE: f32 = 1.0;
 /// What a menu is wider than its widest item, as widths round.
@@ -165,7 +167,7 @@ impl Columns {
     /// What of a menu's width isn't an item's label or what's after it ([`Ui::after_label`]).
     fn width(self) -> f32 {
         let gutter = if self.gutter { ICON + GAP } else { 0.0 };
-        ENDS[0] + ENDS[1] + self.bar + gutter + 2.0 * PAD + SPARE
+        2.0 * END + self.bar + gutter + 2.0 * PAD + SPARE
     }
 }
 
@@ -414,7 +416,12 @@ impl Ui {
                 .as_ref()
                 .map(|h| rune::text(h.clone()).key("shortcut").font(ui.hint_style()).color(c.text_faint).dir(Direction::Ltr).a11y_hidden());
             let arrow = opens.then(|| {
-                rune::icon(ui.icon(Icon::Submenu), ARROW).key("chevron").a11y_hidden().mirror_in_rtl().color(marks.unwrap_or(c.text_faint))
+                rune::icon(ui.icon(Icon::Submenu), ARROW)
+                    .key("chevron")
+                    .mr(-ARROW_IN)
+                    .a11y_hidden()
+                    .mirror_in_rtl()
+                    .color(marks.unwrap_or(c.text_faint))
             });
             [Some(words), key_hint, arrow].into_iter().flatten()
         };
@@ -433,7 +440,7 @@ impl Ui {
             }
             // The menu opens on its checked item.
             let row = of(item).build_menu_item(key.to_owned(), checked == Some(true));
-            row.h(ROW).pl(ENDS[0]).pr(ENDS[1] + columns.bar)
+            row.h(ROW).pl(END).pr(END + columns.bar)
         };
         let lit = |key: &str| self.highlight(key, Shape::Item).index(i).over_edge(self.spacing.menu_bleed).lit_by_focus();
         match entry {
@@ -606,7 +613,7 @@ impl Ui {
     /// What an item has after its label: its key, or its submenu's arrow, and the gap before it.
     fn after_label(&self, entry: &Entry) -> f32 {
         match entry {
-            Entry::Sub { .. } => GAP + ARROW,
+            Entry::Sub { .. } => GAP + ARROW - ARROW_IN,
             Entry::Choice { hint: Some(hint), .. } | Entry::Disabled { hint: Some(hint), .. } => {
                 GAP + rune::text::measure(hint, &[], self.hint_style(), None).0
             }

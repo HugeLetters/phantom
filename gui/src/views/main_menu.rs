@@ -219,12 +219,6 @@ fn own_entry(own: &Own, checked: Option<bool>) -> Entry {
     choice(&own.id, &own.title, hint, own.enabled, icon, checked, own.why.as_ref().map(note))
 }
 
-/// The room after a key hint, so that it ends where a submenu row's arrow does: the arrow's
-/// glyph is drawn inside a 16 pt box, a few points in from the row's edge, and a hint at the edge.
-/// Thin spaces, which the menu's width counts too.
-pub const HINT_END: char = '\u{2009}';
-const HINT_ROOM: usize = 3;
-
 /// `why`: a greyed one's tip.
 fn choice(
     id: &str,
@@ -235,7 +229,6 @@ fn choice(
     checked: Option<bool>,
     why: Option<Said>,
 ) -> Entry {
-    let hint = hint.map(|h| h + &HINT_END.to_string().repeat(HINT_ROOM));
     let (id, label) = (id.to_owned().into(), label.to_owned());
     match enabled {
         true => Entry::Choice { id, label, hint, icon, checked },

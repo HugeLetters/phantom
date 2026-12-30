@@ -100,7 +100,7 @@ fn rows(rt: &Runtime<Phantom>, menu: &str) -> Vec<Row> {
         .map(|e| {
             let label = e.label.clone().unwrap_or_default();
             let texts = generated::texts_under(rt, e.key.as_deref().unwrap_or_default());
-            let hint = texts.into_iter().find(|t| *t != label).map(|h| h.trim_end_matches(crate::views::main_menu::HINT_END).to_owned());
+            let hint = texts.into_iter().find(|t| *t != label);
             Row { label, enabled: e.focusable, hint }
         })
         .collect()

@@ -161,8 +161,8 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
 - **The App icon row's buttons stand there too**: Edit… and Choose… take the theme rows' two
   columns, as far apart, and an icon without settings has Choose… alone in its column. Enforced:
   `the_app_icons_buttons_stand_under_the_current_themes`.
-- **Hotkeys and a submenu's arrow both end at a menu's right edge**: no row keeps room for another's
-  arrow (the user). Enforced: `hotkeys_and_a_submenus_arrow_end_at_the_right_edge` in
+- **Hotkeys and a submenu's arrow tip end at one line by a menu's right edge**, as far in as the
+  labels start from the left: no row keeps room for another's arrow (the user). Enforced: `hotkeys_and_a_submenus_arrow_end_at_the_right_edge` in
   `gui/src/tests/menus.rs`.
 - **A menu has a gutter only for what it shows.** The column left of a menu's labels, for an icon
   or a ✓, is drawn only where one of that menu's items shows an icon or can be checked; each

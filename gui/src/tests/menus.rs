@@ -881,21 +881,34 @@ fn keys_beside(subs: bool) -> Vec<Entry> {
     entries
 }
 
-/// Hotkeys end at a menu's right edge whether or not it has a submenu, and a submenu's arrow is there too.
+/// Hotkeys end at one line whether or not the menu has a submenu, and the tip of a submenu's arrow is level with them.
 #[test]
 fn hotkeys_and_a_submenus_arrow_end_at_the_right_edge() {
     let entries: [Entries; 2] = [|_| keys_beside(false), |_| keys_beside(true)];
     for style in styles() {
-        let ends = entries.map(|entries| {
+        let [without, with] = entries.map(|entries| {
             let mut d = Desk::new(style, true, entries, true);
             d.opens(At::Point(200.0, 20.0));
             let [mx, _, mw, _] = keyed(&d, "m-menu")[0];
-            // How far short of the menu's edge each of them ends.
-            ["shortcut", "chevron"].map(|key| keyed(&d, key).iter().map(|[x, _, w, _]| mx + mw - (x + w)).collect::<Vec<_>>())
+            // How far short of the menu's edge the ink of each of them ends.
+            ["shortcut", "chevron"].map(|key| {
+                let boxes = keyed(&d, key);
+                boxes.into_iter().map(|b| mx + mw - ink_end(&mut d.0, b)).collect::<Vec<_>>()
+            })
         });
-        let [[without, none], [with, arrow]] = &ends;
+        let [[without, none], [with, arrow]] = [without, with];
         assert_eq!((without.len(), none.len(), arrow.len()), (3, 0, 1), "{}", style.id());
         assert_eq!(with, without, "{}", style.id());
-        assert_eq!(arrow[0], without[0], "{}", style.id());
+        // The looks' arrows are drawn a little apart in their boxes.
+        assert!(with.iter().all(|end| (end - arrow[0]).abs() <= 2.5), "{}: keys {with:?}, arrow {}", style.id(), arrow[0]);
     }
+}
+
+/// Where what's drawn in a box on a menu's plain panel ends on the right.
+fn ink_end(rt: &mut Runtime<Window>, [x, y, w, h]: [f32; 4]) -> f32 {
+    let column = |x: f32| (0..h as usize).map(|i| (x, y + i as f32)).collect::<Vec<_>>();
+    let panel = painted(rt, &[(x + w + 1.0, y)])[0];
+    let inked = |c: [u8; 4]| c.into_iter().zip(panel).any(|(c, p)| c.abs_diff(p) > 60);
+    let right = (0..w as usize).rev().map(|i| x + i as f32).find(|&x| painted(rt, &column(x)).into_iter().any(inked));
+    right.expect("something drawn") + 1.0
 }
