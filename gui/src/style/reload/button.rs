@@ -214,8 +214,10 @@ fn pressable(
     let Some(press) = wiring.press().filter(|_| !f.disabled).map(|press| counted(ui, b.key, press)) else {
         return wiring.attach_with(part, attach);
     };
-    let past = (f.hovered || f.pressed).then(|| reach(wiring, body.out, round).on_press(press.clone()));
-    wiring.attach_with(part.children(past).on_press(press), Attach { press: false, ..attach })
+    // It's there at rest too, no larger than the button: both clicks of a double-click have to land on the same element.
+    let out = if f.hovered || f.pressed { body.out } else { 0.0 };
+    let past = reach(wiring, out, round).on_press(press.clone());
+    wiring.attach_with(part.child(past).on_press(press), Attach { press: false, ..attach })
 }
 
 /// What `content` builds over its `body`, both moving as every button does: the one motion there is for all of them. With
