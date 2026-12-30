@@ -931,7 +931,6 @@ fn the_magnifier_tooltip_lists_the_keys_inside_the_window() {
             [
                 "Run and close Return".to_owned(),
                 format!("Run and keep the palette open {} Return", if cfg!(target_os = "macos") { "⇧" } else { "Shift" }),
-                format!("Show in Settings {} Return", if cfg!(target_os = "macos") { "⌘" } else { "Ctrl" }),
                 "Back Esc".to_owned()
             ],
             "{size:?}"

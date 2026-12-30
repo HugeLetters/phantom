@@ -51,7 +51,6 @@ fn key_lines() -> Vec<KeyLine> {
     vec![
         KeyLine::new("Run and close", vec!["Return".into()]),
         KeyLine::new("Run and keep the palette open", with(rune::Mods { shift: true, ..Default::default() })),
-        KeyLine::new("Show in Settings", with(rune::Mods { cmd: true, ..Default::default() })),
         KeyLine::new("Back", vec!["Esc".into()]),
     ]
 }
