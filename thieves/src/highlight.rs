@@ -383,7 +383,7 @@ fn slab(w: f32, h: f32, lean: f32, k: f32) -> Vec<[f32; 2]> {
 /// stays put as the row steps, and lies under every band.
 fn line(pal: Palette, side: f32) -> El {
     const IN: f32 = 10.0;
-    super::backdrop::behind(el().h(1.0).fill(pal.row_line).pin(Some(side + IN), Some(0.0), Some(side + IN), None))
+    super::backdrop::behind(el().key("line").h(1.0).fill(pal.row_line).pin(Some(side + IN), Some(0.0), Some(side + IN), None))
 }
 
 /// The Highlight's slot ([`kit::blocks::Highlight`]).

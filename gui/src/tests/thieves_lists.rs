@@ -902,3 +902,66 @@ fn with_reduce_motion_the_slab_is_at_its_columns_place_at_once() {
     let moved = red_over(&mut rt, "progress");
     assert!(slab > 0 && moved > slab * 9 / 10, "{slab}, then {moved}");
 }
+
+/// A sort lights no row but the chosen one, on any frame, in either list and every style: a row that came to the top
+/// was drawn as if the thin line over it filled it, and faded (#1780).
+#[test]
+fn a_sort_lights_no_row() {
+    // Torrent 3 is as large as its files together: neither the smallest nor the largest.
+    let sizes = [30_u64, 1, 40, 2];
+    let files = sizes.iter().enumerate().map(|(index, size)| proto::File {
+        original: None,
+        index,
+        path: format!("{index}.flac").into(),
+        size_bytes: size << 20,
+        progress_bytes: Some(0),
+        priority: proto::Priority::Normal,
+        missing: false,
+        mismatched: false,
+        on_disk: true,
+        too_big: None,
+    });
+    let torrents = sizes.iter().zip(0..).map(|(size, id)| {
+        let content = Content { size_bytes: size << 22, full_size_bytes: size << 22, progress_bytes: Some(0) };
+        TorrentInfo { content: Some(content), ..torrent(id, &id.to_string()) }
+    });
+    let (files, torrents): (Vec<_>, Vec<_>) = (files.collect(), torrents.collect());
+    for style in every_style() {
+        for (list, title) in [("table", "grips/size/grip"), ("files", "files/header/size")] {
+            let service = MemoryService::new().with_torrents(torrents.clone()).with_files(3, files.clone()).paused();
+            let mut rt = in_style_with(style, service);
+            rt.update(|s, _| {
+                s.table.select("3");
+                s.pane.files.select("3");
+            });
+            for _ in 0..3 {
+                settle(&mut rt);
+            }
+            let [x, y, w, h] = rect(&rt, title);
+            // One way, then the other: another row comes to the top each time.
+            for top in [1, 2] {
+                rt.pointer_move(x + w / 2.0, y + h / 2.0);
+                rt.pointer_down(x + w / 2.0, y + h / 2.0);
+                rt.frame(FRAME);
+                rt.pointer_up(x + w / 2.0, y + h / 2.0);
+                for frame in 0..30 {
+                    rt.frame(FRAME);
+                    let elements = rt.elements();
+                    for id in 0..3 {
+                        let row = format!("{list}/viewport/rows/{id}");
+                        let [_, _, w, h] = rect(&rt, &row);
+                        let lit = elements.iter().find(|e| {
+                            let over = e.path.contains(&row) && e.rect[2] > w / 2.0 && e.rect[3] > h / 2.0;
+                            over && e.effective_fill.is_some_and(|fill| fill.a > 0.0)
+                        });
+                        let lit = lit.map(|e| (&e.path, e.effective_fill));
+                        assert_eq!(lit, None, "{list} in {}, {top} to the top, frame {frame}", style.id());
+                    }
+                }
+                settle(&mut rt);
+                let y = |id| rect(&rt, &format!("{list}/viewport/rows/{id}"))[1];
+                assert!((0..4).all(|id| y(top) <= y(id)), "{list} in {}: {top} comes to the top", style.id());
+            }
+        }
+    }
+}
