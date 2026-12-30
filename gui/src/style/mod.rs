@@ -11,6 +11,8 @@
 //! [ADR 0011]: ../../../docs/adr/0011-look-presets.md
 
 pub mod icon;
+#[cfg(any(debug_assertions, test))]
+pub mod jose;
 pub mod phantom;
 pub mod reload;
 pub mod saved;
@@ -77,6 +79,9 @@ impl AppStyle for reload::Reload {
         });
     }
 }
+
+#[cfg(any(debug_assertions, test))]
+impl AppStyle for jose::Jose {}
 
 #[cfg(all(debug_assertions, not(test)))]
 impl AppStyle for standin::StandIn {
@@ -199,15 +204,16 @@ pub fn styles() -> &'static [&'static dyn AppStyle] {
     // goes.
     #[cfg(all(not(test), not(debug_assertions)))]
     static STYLES: [&dyn AppStyle; 4] = [&phantom::PHANTOM, &thieves::THIEVES, &reload::FULL_MOON, &reload::DARK_HOUR];
-    // A second style to see the editor's two lists with (#87), in debug builds only.
+    // In debug builds only: a second style to see the editor's two lists with (#87), and Jose's shop (#1324), begun, until
+    // the user takes it.
     #[cfg(all(not(test), debug_assertions))]
-    static STYLES: [&dyn AppStyle; 5] = [&phantom::PHANTOM, &standin::STAND_IN, &thieves::THIEVES, &reload::FULL_MOON, &reload::DARK_HOUR];
+    static STYLES: [&dyn AppStyle; 6] = [&phantom::PHANTOM, &standin::STAND_IN, &thieves::THIEVES, &reload::FULL_MOON, &reload::DARK_HOUR, &jose::JOSE];
     // A second style, so tests meet a look that isn't Phantom's.
     #[cfg(test)]
     static STYLES: [&dyn AppStyle; 2] = [&phantom::PHANTOM, &tests::SAMPLE];
     #[cfg(test)]
     if BEGUN_LISTED.get() {
-        static ALL: [&dyn AppStyle; 5] = [&phantom::PHANTOM, &tests::SAMPLE, &thieves::THIEVES, &reload::FULL_MOON, &reload::DARK_HOUR];
+        static ALL: [&dyn AppStyle; 6] = [&phantom::PHANTOM, &tests::SAMPLE, &thieves::THIEVES, &reload::FULL_MOON, &reload::DARK_HOUR, &jose::JOSE];
         return &ALL;
     }
     &STYLES
@@ -219,12 +225,12 @@ thread_local! {
     pub static BEGUN_LISTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// The styles begun but not whole (#1012, #12): every build lists them in [`styles`], tests don't,
+/// The styles begun but not whole (#1012, #12, #1324): the builds that have them list them in [`styles`], tests don't,
 /// since their generated Settings steps read a button's label as one text, and a style's name
 /// must fit Settings' Style dropdown. What every style must pass, they pass too.
 #[cfg(test)]
 pub fn begun() -> &'static [&'static dyn AppStyle] {
-    static BEGUN: [&dyn AppStyle; 3] = [&thieves::THIEVES, &reload::FULL_MOON, &reload::DARK_HOUR];
+    static BEGUN: [&dyn AppStyle; 4] = [&thieves::THIEVES, &reload::FULL_MOON, &reload::DARK_HOUR, &jose::JOSE];
     &BEGUN
 }
 
