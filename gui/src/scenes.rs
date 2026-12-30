@@ -2714,8 +2714,10 @@ fn in_thieves(looks: &crate::windows::Shared<theme::Looks>) {
     }
 }
 
-/// Settings open on `tab`, as already answered.
+/// Settings open on `tab`, as already answered. Its window too: Rune reads no `Live` value in a closed one, so a picture
+/// showed what those hide (#1632).
 fn settings_scene(s: &mut SettingsWindow, tab: Tab, settings: Settings) {
+    s.window.raise();
     s.sheet = Some(SettingsSheet::showing(tab, settings));
 }
 

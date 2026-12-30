@@ -102,3 +102,42 @@ fn settings_opens_and_closes_as_main_wires_it() {
         assert_eq!(got, want, "{name}: the windows showing, and whether each is focused");
     }
 }
+
+/// A picture of a Settings scene is of an open window: the line over a sheet's buttons follows a `Live` value, which Rune
+/// leaves unread in a closed one, and was drawn with nothing to scroll (#1632).
+#[test]
+fn a_scene_of_settings_is_drawn_in_an_open_window() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = |name: &str| dir.path().join(name);
+    let mut gui = Command::new(env!("CARGO_BIN_EXE_phantom-gui"));
+    #[cfg(not(target_os = "macos"))]
+    gui.env("XDG_CACHE_HOME", path("cache"));
+    let out = gui
+        .args(["--window", "settings", "--scene", "settings-customize-different-icons"])
+        .args(["--size", "700x500", "--scale", "1", "--at", "0.5"])
+        .arg("--snap")
+        .arg(path("snap.png"))
+        .arg("--tree")
+        .arg(path("tree.json"))
+        .env("PHANTOM_DATA_DIR", path("data"))
+        .env("PHANTOM_DOWNLOAD_DIR", path("downloads"))
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "the headless run failed: {}\n{}", out.status, String::from_utf8_lossy(&out.stderr));
+    let tree = std::fs::read(path("tree.json")).unwrap();
+    let tree: serde_json::Value = serde_json::from_slice(&tree).unwrap();
+    let rule = element(&tree, "body-rule").expect("the line under the sheet's body");
+    assert_eq!(rule["opacity"], 0.0, "all of the sheet shows: {rule}");
+}
+
+/// The first element keyed `key` in `tree` that says how opaque it is.
+fn element<'a>(tree: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
+    if tree["key"] == key && tree["opacity"].is_number() {
+        return Some(tree);
+    }
+    match tree {
+        serde_json::Value::Array(items) => items.iter().find_map(|v| element(v, key)),
+        serde_json::Value::Object(fields) => fields.values().find_map(|v| element(v, key)),
+        _ => None,
+    }
+}
