@@ -855,11 +855,6 @@ struct Pack {
     /// note names is got from nothing. Any other keeps the note, and the file is Missing files: a file
     /// that went is a surprise (#757, #688's decision, ADR 0014).
     asked: bool,
-    /// Its Delete, held as the service stopped and undone, came back and was checked as the stop went
-    /// on, which can end it before the check does: how far the check got is librqbit's, and what was
-    /// had isn't the model's to say till a check reads it. One that comes back Missing files isn't
-    /// checked at the start (#757).
-    cut_short: bool,
     /// Its files set Off whose torrent's file is a stub in Phantom's folder (rule 6): the file at its own
     /// path isn't the torrent's (gone, never there, or read and found another's). A check reads the stub,
     /// and nothing is ever written at its own path.
@@ -1138,7 +1133,6 @@ impl Pack {
         // from nothing (#374).
         self.granted = [false; FILES];
         self.recorded = None;
-        self.cut_short = false;
         self.unsaved = false;
         // Phantom's own, unless the person's Check or Resume says otherwise (`asked_from`).
         self.was = Was::Unchecked;
@@ -1539,7 +1533,6 @@ impl Model {
                     went_replaced: [false; FILES],
                     dont_match: BTreeSet::new(),
                     asked: false,
-                    cut_short: false,
                     stubbed: [false; FILES],
                     stub: [Held::No; FILES],
                     polled: None,
@@ -3114,19 +3107,6 @@ impl Model {
         }
     }
 
-    /// [`Model::view`], with the progress the engine shows, `seen`, of a torrent whose check the stop
-    /// may have cut short (`Pack::cut_short`).
-    fn view_beside(&self, seen: &View) -> View {
-        let mut want = self.view();
-        for listed in &mut want.torrents {
-            let cut = matches!(self.torrents.get(&listed.id), Some(Torrent::Pack(p)) if p.cut_short);
-            if let Some(shown) = seen.torrents.iter().find(|t| t.id == listed.id).filter(|_| cut) {
-                listed.progress_bytes = shown.progress_bytes;
-            }
-        }
-        want
-    }
-
     /// What the engine must show once it has settled.
     fn view(&self) -> View {
         let needs = self
@@ -4349,13 +4329,18 @@ impl ReferenceStateMachine for EngineModel {
                 }
                 // The stop waits for a Delete under way, the gate opened.
                 Step::Restart => {
-                    let undone: Vec<TorrentId> = model.pending.iter().map(|p| p.id).collect();
                     if !model.pending.is_empty() {
-                        let before = model.notes();
+                        // A rollback's check is only due as the service stops: it reads and notes nothing, so each file
+                        // keeps its note and what was had of it (rule 10). Nothing is saved of its pieces either: whatever
+                        // adds the torrent next checks it in full.
+                        model.checks_held = true;
                         model.release();
-                        // The rollback's check runs while the service stops: it notes nothing, and each
-                        // file keeps the note it had, so one no note named stays the person's (rule 10).
-                        model.unnote_checked(&before);
+                        model.checks_held = false;
+                        for t in model.torrents.values_mut() {
+                            if let Torrent::Pack(p) = t {
+                                p.unsaved |= std::mem::take(&mut p.checking);
+                            }
+                        }
                     }
                     // A quit saves what the last poll had, of one whose destination is away too; a crash doesn't.
                     for t in model.torrents.values_mut() {
@@ -4367,15 +4352,6 @@ impl ReferenceStateMachine for EngineModel {
                         }
                     }
                     model.restart();
-                    // Missing files, it isn't checked at the start: what the check the stop may have cut
-                    // short found is all that's known (#757).
-                    for id in undone {
-                        if let Some(Torrent::Pack(p)) = model.torrents.get_mut(&id)
-                            && !p.missing.is_empty()
-                        {
-                            p.cut_short = true;
-                        }
-                    }
                     Answer::None
                 }
                 Step::Refuse(refusing) => {
@@ -4805,39 +4781,6 @@ impl Model {
         self.grant_running(None);
         self.note_read();
         self.keep_notes();
-    }
-
-    /// Every torrent's notes, by id.
-    fn notes(&self) -> BTreeMap<TorrentId, [Note; FILES]> {
-        self.torrents
-            .iter()
-            .filter_map(|(&id, t)| match t {
-                Torrent::Pack(p) => Some((id, p.noted)),
-                Torrent::Magnet => None,
-            })
-            .collect()
-    }
-
-    /// The checks that ended while the service stopped noted nothing (rule 10): each file a check
-    /// judged keeps the note it had `before`, but one an add dropped (another file at its path).
-    /// What else happened to the notes meanwhile stands.
-    fn unnote_checked(&mut self, before: &BTreeMap<TorrentId, [Note; FILES]>) {
-        let Model { torrents, disk, inodes, .. } = self;
-        for (id, t) in torrents.iter_mut() {
-            let (Torrent::Pack(p), Some(had)) = (t, before.get(id)) else { continue };
-            let (disk, inodes) = (disk[p.pack], inodes[p.pack]);
-            for f in 0..FILES {
-                let there = disk[f] != OnDisk::Absent;
-                p.noted[f] = match (p.noted[f], had[f]) {
-                    // Found its own: an add again kept a note only of the file it names.
-                    (Note::Read, Note::Of(i, _)) if there && i != inodes[f] => Note::None,
-                    (Note::Read, had) => had,
-                    // Found not its own, or gone.
-                    (Note::None, had) if !there || had.names(inodes[f]) => had,
-                    (now, _) => now,
-                };
-            }
-        }
     }
 
     /// The files a check read, noted as the ones at their paths now.
@@ -5775,7 +5718,7 @@ impl Sut {
         loop {
             self.land_all();
             let seen = self.view();
-            let want = model.view_beside(&seen);
+            let want = model.view();
             if seen == want && !resuming() {
                 self.published_is_current();
                 return;
@@ -11506,5 +11449,34 @@ fn an_undo_cut_short_at_a_file_the_trash_refuses_puts_nothing_back() {
         Refuse(Some((0, Some(2)))),
         Undo,
         UndoCutShort,
+    ]);
+}
+
+/// #1672 (`cc ea9515bf…`): a Delete undone as the service quits, of a torrent with a file moved by hand. The check its
+/// rollback asks for never runs, so nothing is saved of the pieces, and the next add checks them all (rule 10): with the
+/// file found again by a Place a crash cut short, the torrent has every file. The model had that check end, without it.
+#[test]
+fn a_file_moved_by_hand_is_had_once_its_place_is_finished_after_an_undone_delete_and_a_quit() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: true },
+        MoveAside { pack: 0, file: 1 },
+        Burst(vec![HoldTrash, Delete(0)]),
+        Undo,
+        Restart,
+        PlaceCrashed { id: 0, files: vec![1], once_moved: true },
+    ]);
+    // As it was found.
+    replay(&[
+        Add { pack: Some(0), paused: true },
+        Burst(vec![
+            MoveAside { pack: 0, file: 1 },
+            PutAside { pack: 0, file: 2, what: OnDisk::Other },
+            Place { id: 0, files: vec![2], choice: None },
+        ]),
+        Burst(vec![HoldTrash, Delete(0)]),
+        LastFirst(Box::new(Undo)),
+        LastFirst(Box::new(Ticked { at: 1, step: Box::new(Restart) })),
+        PlaceCrashed { id: 0, files: vec![1], once_moved: true },
     ]);
 }
