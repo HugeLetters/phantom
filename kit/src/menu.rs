@@ -19,7 +19,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use rune::{Direction, El, HasPopup, Key, KeyEvent, Mods, Pick, PointerButton, PointerEvent, TextStyle, Tx, TxHandler, col, el, row};
+use rune::{Direction, El, HasPopup, Key, KeyEvent, Mods, Pick, PointerButton, PointerEvent, Tx, TxHandler, col, el, row};
 use rune_kit::headless::{self, MenuAimTracker};
 use rune_kit::{Placement, popover};
 
@@ -27,6 +27,7 @@ use super::backdrop::Backing;
 use super::float::{At as FloatAt, Beside, Close, Floating};
 use super::ground::marked;
 use super::highlight::Shape;
+use super::text::{Role, Text};
 use super::{Float, Ground, Icon, Said, Ui, shorten_middle};
 
 /// One entry of a menu.
@@ -412,9 +413,7 @@ impl Ui {
             };
             // It takes what's spare, so what's after it ends at the row's right end.
             let words = row().key("content").grow(1.0).shrink().min_w(0.0).gap(GAP).center_y().a11y_hidden().children(slot).child(words);
-            let key_hint = hint
-                .as_ref()
-                .map(|h| rune::text(h.clone()).key("shortcut").font(ui.hint_style()).color(c.text_faint).dir(Direction::Ltr).a11y_hidden());
+            let key_hint = hint.as_ref().map(|h| ui.menu_shortcut(h).build().key("shortcut").dir(Direction::Ltr).a11y_hidden());
             let arrow = opens.then(|| {
                 rune::icon(ui.icon(Icon::Submenu), ARROW)
                     .key("chevron")
@@ -468,7 +467,7 @@ impl Ui {
                     }
                     _ => self.steered(menu, parent, i, None, steers, wired(&key, |item| item.disabled(true), words.or(cut))),
                 };
-                lit(&key).off(true).build(|ui| ui.k.disabled_dim(row.children(parts(ui)), true))
+                lit(&key).off(true).build(|ui| ui.k.disabled_dim(row.children(parts(&ui.off(true))), true))
             }
             Entry::Sub { id, entries, open, .. } => {
                 let key = row_key(parent, i);
@@ -614,16 +613,14 @@ impl Ui {
     fn after_label(&self, entry: &Entry) -> f32 {
         match entry {
             Entry::Sub { .. } => GAP + ARROW - ARROW_IN,
-            Entry::Choice { hint: Some(hint), .. } | Entry::Disabled { hint: Some(hint), .. } => {
-                GAP + rune::text::measure(hint, &[], self.hint_style(), None).0
-            }
+            Entry::Choice { hint: Some(hint), .. } | Entry::Disabled { hint: Some(hint), .. } => GAP + self.menu_shortcut(hint).width(),
             Entry::Choice { hint: None, .. } | Entry::Disabled { hint: None, .. } | Entry::Separator => 0.0,
         }
     }
 
-    /// How an item's key is set.
-    fn hint_style(&self) -> TextStyle {
-        TextStyle { line_height: 11.0, ..self.k.ty.small_medium }
+    /// An item's shortcut.
+    fn menu_shortcut<'a>(&'a self, shortcut: &'a str) -> Text<'a> {
+        self.text(Role::Key, shortcut).line(11.0)
     }
 
     /// How wide an item's `label` is, whole.

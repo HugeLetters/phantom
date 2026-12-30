@@ -5,7 +5,7 @@
 //! look leaves the drawing to Rune.
 //!
 //! Rune says a tooltip's words as one text, its keys among them. One that lists keys is given here
-//! ([`Ui::help_lines`], [`Ui::help_keyed`]), which keeps what it lists by those words: each key is then a text of its own
+//! ([`Ui::help_lines`], [`Ui::help_keyed`]), which keeps what it lists by those words: a line's keys are then a text of their own
 //! ([`Role::Key`]).
 //! So is one whose signs are icons ([`Ui::tip_signs`]): the signs of any other stay letters, a person's names among them.
 
@@ -15,6 +15,7 @@ use std::collections::{HashMap, HashSet};
 use rune::{El, col, row};
 
 use super::float::{At, Close, Floating};
+use super::shortcut::shortcut;
 use super::{Cut, Float, Locals, Role, Ui};
 
 /// How far inside the window Rune keeps a tooltip that the look draws: a tilted slip's ends stay in it too.
@@ -85,7 +86,7 @@ impl Locals {
 
 impl Ui {
     /// `el` with a tooltip that lists what keys do, a line each. Rune draws the keys in boxes; a look that draws its own
-    /// tooltips, its text block draws each as a [`Role::Key`]. Screen readers hear every line, its keys after its words.
+    /// tooltips, its text block draws a line's as a [`Role::Key`]. Screen readers hear every line, its keys after its words.
     pub fn help_lines(&self, mut el: El, lines: Vec<KeyLine>) -> El {
         let mut read = Vec::new();
         for (i, line) in lines.iter().enumerate() {
@@ -118,8 +119,7 @@ impl Ui {
         }
         let Some(lines) = lines else { return text(words) };
         let line = |line: &KeyLine| {
-            let keys = line.keys.iter().enumerate().map(|(i, key)| self.text(Role::Key, key).index(i).build());
-            let keys = row().key("keys").center_y().children(keys.collect::<Vec<_>>());
+            let keys = self.text(Role::Key, &shortcut(&line.keys)).build().key("keys");
             row().gap(KEYS_AFTER).center_y().child(text(&line.does).min_w(0.0).shrink()).child(keys)
         };
         col().items_start().children(lines.iter().map(line).collect::<Vec<_>>())

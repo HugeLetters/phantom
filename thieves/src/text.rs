@@ -78,7 +78,7 @@ fn set(names: Names, ui: &Ui, d: &TextData) -> Set {
         Role::Detail => (13.0, 18.0, Kind::Plain),
         Role::Value => (14.0, 18.0, Kind::Figures),
         Role::Status => (14.0, 18.0, Kind::Capitals),
-        Role::Key => unreachable!("a key is its chip"),
+        Role::Key => unreachable!("a shortcut is its chips"),
     };
     // What's typed over is plain, letter for letter.
     let kind = if d.plain { Kind::Plain } else { kind };
@@ -142,7 +142,7 @@ fn behind(pal: Palette, ui: &Ui, d: &TextData) -> Paint {
 
 fn plain(pal: Palette, names: Names, ui: &Ui, d: &TextData) -> Plain {
     if d.role == Role::Key {
-        return button::key_plain(pal, d.index);
+        return button::key_plain(pal, ui);
     }
     Plain { font: face(&set(names, ui, d)), ink: ink(pal, ui, d) }
 }
@@ -201,7 +201,7 @@ fn plated(ui: &Ui, d: &TextData) -> Option<Tint> {
 
 fn measure(names: Names, ui: &Ui, d: &TextData, shown: &str, wrap: Option<f32>) -> (f32, f32) {
     if d.role == Role::Key {
-        return button::key_size(d.index, shown);
+        return button::keys_size(shown);
     }
     if plated(ui, d).is_some() {
         return speed::size(shown);
@@ -266,7 +266,7 @@ const STRIP: [f32; 2] = [21.0, 2.5];
 
 fn draw(pal: Palette, names: Names, ui: &Ui, d: &TextData, shown: &str) -> El {
     if d.role == Role::Key {
-        return button::key_chip(pal, d.index, shown);
+        return button::keys(pal, ui, shown);
     }
     if let Some(tint) = plated(ui, d) {
         return speed::plate(pal, d, tint);

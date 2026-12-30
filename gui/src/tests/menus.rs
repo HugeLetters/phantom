@@ -503,7 +503,7 @@ fn a_screen_reader_hears_the_items() {
         assert_eq!(heard, want, "{style}");
         let json = d.0.a11y_json();
         assert_eq!(json.matches("\"dis\":true").count(), 3, "{style}: the greyed are said to be");
-        assert!(json.contains("⌘O"), "{style}: a key is said");
+        assert!(json.contains("Meta+O"), "{style}: a key is said");
     });
 }
 
@@ -909,6 +909,70 @@ fn ink_end(rt: &mut Runtime<Window>, [x, y, w, h]: [f32; 4]) -> f32 {
     let column = |x: f32| (0..h as usize).map(|i| (x, y + i as f32)).collect::<Vec<_>>();
     let panel = painted(rt, &[(x + w + 1.0, y)])[0];
     let inked = |c: [u8; 4]| c.into_iter().zip(panel).any(|(c, p)| c.abs_diff(p) > 60);
-    let right = (0..w as usize).rev().map(|i| x + i as f32).find(|&x| painted(rt, &column(x)).into_iter().any(inked));
+    let right = (0..w.ceil() as usize).rev().map(|i| x + i as f32).find(|&x| painted(rt, &column(x)).into_iter().any(inked));
     right.expect("something drawn") + 1.0
+}
+
+/// Items with keys as each platform writes them, one of them off.
+fn keyed_items(_: &dyn Fn(&str) -> bool) -> Vec<Entry> {
+    let (id, icon, checked) = (|i: &'static str| i.into(), None, None);
+    let item = |label: &str, hint: &str| Entry::Choice { id: id("a"), label: label.into(), hint: Some(hint.into()), icon, checked };
+    let off = Entry::Disabled { id: id("off"), label: "Delete".into(), hint: Some("⌘⌫".into()), icon, checked, why: None };
+    vec![item("Add from a .torrent file…", "⇧⌘A"), off, item("Copy magnet link", "Ctrl+Shift+C"), item("Settings", "⌘,")]
+}
+
+/// Phantom Thieves draws each key of a menu's shortcuts on a chip of its own: the primary's, black on the lit row, grey
+/// on one that's off. Phantom writes the shortcut as one text. In both the menu is wide enough for its labels and keys,
+/// which end at one edge.
+#[test]
+fn a_menus_shortcuts_are_the_looks() {
+    let written = ["⇧⌘A", "⌘⌫", "Ctrl+Shift+C", "⌘,"];
+    for style in styles() {
+        let mut d = Desk::new(style, true, keyed_items, false);
+        d.opens(At::Below);
+        d.key(Key::Home);
+        d.rest();
+        let elements = d.0.elements();
+        let shortcuts: Vec<_> = elements.iter().filter(|e| !e.exiting && e.key.as_deref() == Some("shortcut")).collect();
+        assert_eq!(shortcuts.len(), written.len(), "{}", style.id());
+        let labels = keyed(&d, "label");
+        let [mx, _, mw, _] = keyed(&d, "m-menu")[0];
+        for (e, label) in shortcuts.iter().zip(&labels) {
+            let [x, _, w, _] = e.rect;
+            assert!(label[0] + label[2] + 7.5 <= x && x + w < mx + mw, "{}: {label:?}, {:?}", style.id(), e.rect);
+            assert!((x + w - shortcuts[0].rect[0] - shortcuts[0].rect[2]).abs() < 0.6, "{}: they end at one edge", style.id());
+        }
+        let ui = &d.0.state.ui.on(crate::ui::Ground::Raised);
+        for (label, entry) in labels.iter().zip(keyed_items(&|_| false)) {
+            let (Entry::Choice { label: whole, .. } | Entry::Disabled { label: whole, .. }) = entry else { unreachable!() };
+            assert!(label[2] + 0.5 >= ui.label_width(&whole), "{}: {whole} is cut", style.id());
+        }
+        if style.id() == PHANTOM.id() {
+            let font = ui.tokens().ty.small_medium.lh(11.0);
+            for (e, written) in shortcuts.iter().zip(written) {
+                assert_eq!(e.text.as_deref(), Some(written));
+                let (w, h) = rune::text::measure(written, &[], font, None);
+                assert!((e.rect[2] - w).abs() < 0.6 && (e.rect[3] - h).abs() < 0.6, "{written}: {:?}, not {w} by {h}", e.rect);
+            }
+            continue;
+        }
+        let chips = |e: &rune::ElementInfo| -> Vec<(String, (f32, f32))> {
+            let inside = elements.iter().filter(|t| t.path.starts_with(&format!("{}/", e.path)));
+            // Left of the letter, where the chip alone is.
+            inside.filter_map(|t| t.text.clone().map(|key| (key, (t.rect[0] - 1.0, t.rect[1] + t.rect[3] / 2.0)))).collect()
+        };
+        for (i, (e, written)) in shortcuts.iter().zip(written).enumerate() {
+            let (keys, points): (Vec<_>, Vec<_>) = chips(e).into_iter().unzip();
+            assert_eq!(keys, crate::ui::keys_of(written));
+            for seen in painted(&mut d.0, &points) {
+                let [r, g, b, _] = seen;
+                let right = match i {
+                    0 => r.max(g).max(b) < 30,
+                    1 => r > 40 && r.max(g).max(b) - r.min(g).min(b) < 12,
+                    _ => is_red(seen),
+                };
+                assert!(right, "{written}: {seen:?}");
+            }
+        }
+    }
 }
