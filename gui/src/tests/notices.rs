@@ -1178,8 +1178,8 @@ fn a_path_is_a_line_of_its_own_and_a_reasons_words_hold_none() {
     }
 }
 
-/// The notice of an undo that left files in the Trash says so in its line (#1705), over the list
-/// that names them.
+/// The notice of an undo that left files in the Trash is a warning and says so in its line (#1705),
+/// over the list that names them.
 #[test]
 fn an_undo_that_left_files_in_the_trash_says_so_in_its_line() {
     let torrents = vec![proto::Named { id: 2, name: "Sintel".into() }];
@@ -1187,7 +1187,9 @@ fn an_undo_that_left_files_in_the_trash_says_so_in_its_line() {
     let line = |action| {
         let undo = proto::Undoable { seq: 1, action, torrents: torrents.clone() };
         let undone = proto::Undone { undo, refused: Vec::new(), stayed: vec![taken.clone()] };
-        crate::model::undo_notices(&Ok(undone), &Default::default()).remove(0).short.as_str().to_owned()
+        let notice = crate::model::undo_notices(&Ok(undone), &Default::default()).remove(0);
+        assert_eq!(notice.severity, crate::notice::Severity::Warning);
+        notice.short.as_str().to_owned()
     };
     assert_eq!(line(proto::UndoAction::Delete), "Back in the list, but not all its files");
     assert_eq!(line(proto::UndoAction::TrashFiles { count: 1 }), "A file couldn't come back from the Trash");
