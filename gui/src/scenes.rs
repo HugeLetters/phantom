@@ -336,6 +336,29 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.bar.tell(Notice::error("Couldn't rename the torrent"));
         in_reload(&s.looks);
     }),
+    // The open notice: as low as it gets, with a long line, with a reason and buttons, one of many, and a low one before a
+    // high one, for ›. A script opens the last two.
+    ("reload-notice-low", |s| {
+        s.service = Box::new(long_list());
+        s.bar.tell(Notice::error("Couldn't rename the torrent"));
+        s.bar.press();
+        in_reload(&s.looks);
+    }),
+    ("reload-notice-long", |s| {
+        s.service = Box::new(long_list());
+        named_move_failed(s, LONG_NAME, "/Volumes/Backup/Films");
+        s.bar.press();
+        in_reload(&s.looks);
+    }),
+    ("reload-notice-reason", |s| {
+        in_reload_too(s, "notice-delete-no-trash");
+        s.bar.press();
+    }),
+    ("reload-notice-many", |s| in_reload_too(s, "many-errors")),
+    ("reload-notice-next", |s| {
+        in_reload_too(s, "notice-delete-no-trash");
+        s.bar.tell(Notice::new("Added the torrent").with_text("Big Buck Bunny (2008)"));
+    }),
     ("reload-palette", |s| {
         palette_query(s, "col");
         in_reload(&s.looks);

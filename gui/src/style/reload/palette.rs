@@ -391,9 +391,12 @@ pub(super) mod tests {
         add(4.5, of!(skin: ink), &boxes);
         add(1.95, of!(skin: sorted), &[list]);
         add(3.0, vec![("the pane's grip", over(divider::ink(p).alpha(divider::REST), list.1))], &[list]);
-        // A modal's texts lie partly on its slabs, and a menu's on the one under the pointer. Only buttons lie on the brick one,
-        // and an error is said in a tooltip, a notice or a sheet's row, clear of any slab.
+        // A modal's texts lie partly on its slabs, a notice's too, and a menu's on the one under the pointer. Only buttons lie on
+        // the brick one, and words that say an error are in a tooltip or a sheet's row, clear of any slab.
         add(4.5, of!(skin: ink name muted warning success), &floats);
+        // A notice's line, and its sign where it went wrong.
+        add(4.5, of!(skin: strip_ink), &floats[..1]);
+        add(3.0, of!(gauge: failing_mark), &floats[..1]);
         add(4.5, of!(skin: danger), &floats[1..]);
         add(4.5, of!(skin: on_bar word_on_bar), &[("bar", s.bar)]);
         add(4.5, of!(skin: ink muted danger warning success), &cards);

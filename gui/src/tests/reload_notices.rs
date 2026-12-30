@@ -298,3 +298,38 @@ fn the_count_over_the_open_notice_is_clear_of_both_arrows() {
         assert!(end > place[0] && older[0] - end >= 4.0, "{style}: the count ends at {end}, the arrow starts at {}", older[0]);
     }
 }
+
+/// Where a point of the open notice is in `ink`, from its top left corner and from its bottom right one, along its edge.
+fn slabs(rt: &mut Runtime<Phantom>, ink: [u8; 3]) -> ([f32; 4], [bool; 4]) {
+    let rect @ [x, y, w, h] = super::generated::rect_of(rt, "notices-panel").expect("it's open");
+    let pixels = rt.capture_subtree_pixels("kit-root").expect("the window draws on the CPU");
+    let (wide, rgba) = (pixels.size().0 as usize, pixels.rgba());
+    let scale = wide as f32 / 960.0;
+    let at = |px: f32, py: f32| {
+        let i = ((py * scale) as usize * wide + (px * scale) as usize) * 4;
+        rgba[i..i + 3] == ink
+    };
+    // Just inside the edge at the two corners with a slab, and at the two without.
+    (rect, [at(x + 4.0, y + 4.0), at(x + w - 4.0, y + h - 4.0), at(x + w - 4.0, y + 4.0), at(x + 4.0, y + h - 4.0)])
+}
+
+/// The dialogs' slabs lie at its corners in the first frame of a lower notice and of a higher one alike.
+#[test]
+fn the_slabs_stay_at_the_corners_as_the_next_notice_is_higher() {
+    for (style, ink) in [(&FULL_MOON, [0x00, 0x16, 0xe9]), (&DARK_HOUR, [0x07, 0x5d, 0x29])] {
+        let mut rt = window(style);
+        rt.update(|s, _| {
+            s.bar.tell(Notice::error("Couldn't rename the torrent").with_text("The disk is full"));
+            s.bar.tell(Notice::new("Nothing to undo"));
+            s.bar.press();
+        });
+        wait(&mut rt, 1.0);
+        let (low, corners) = slabs(&mut rt, ink);
+        assert_eq!(corners, [true, true, false, false], "{style}");
+        rt.key(KeyEvent { key: Key::Right, mods: Mods::default() });
+        rt.frame(FRAME);
+        let (high, corners) = slabs(&mut rt, ink);
+        assert!(high[3] > low[3] + 10.0 && (high[1] + high[3] - low[1] - low[3]).abs() < 0.6, "{style}: {low:?} then {high:?}");
+        assert_eq!(corners, [true, true, false, false], "{style}: at once");
+    }
+}

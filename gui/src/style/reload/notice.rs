@@ -1,17 +1,18 @@
-//! How the open notice comes and goes: a leaning bright edge uncovers it from its left, and it closes as a dialog does, two
-//! circles eating it away. Both are cut to its [`outline`], its point included. Closed or opened again midway, it goes on
-//! from where it is, and it never holds up a press: what leaves is a picture.
+//! The open notice: a dialog's panel, smaller, with a point to the status bar. A leaning bright edge uncovers it from its
+//! left, and it closes as a dialog does, two circles eating it away. Both are cut to its [`outline`], its point included.
+//! Closed or opened again midway, it goes on from where it is, and it never holds up a press: what leaves is a picture.
 //!
 //! The other floats have today's exit, Rune's fade ([`fading`]): a style's floats have one exit between them
 //! ([`kit::Backdrop::exit`]), and with one Rune's own is off.
 
 use std::rc::Rc;
 
-use rune::{BlendMode, Color, El, Path, Shape, canvas_with};
+use rune::{BlendMode, Color, El, LineCap, Path, Shape, canvas_with};
 
 use super::circles::{eaten, rims};
 use super::motion::FIRST;
 use super::palette::Palette;
+use super::slabs::Slabs;
 use kit::{BackdropData, Float, Ui};
 
 /// How long a float leaves for, in seconds: until Rune's fade can't be seen any more. The notice is gone sooner.
@@ -101,24 +102,44 @@ fn faded(kind: Float, secs: f32) -> f32 {
     (1.0 + x) * (-x).exp()
 }
 
-/// Where the notice's drawing ends: its box, `w` by `h` with corners this `round`, and the point under it, `deep`, that
-/// starts `at` in from its left end. What uncovers it and closes it is cut to this alone.
-fn outline([w, h]: [f32; 2], round: f32, [at, deep]: [f32; 2]) -> Path {
-    let r = round;
-    Path::new()
-        .move_to([r, 0.0])
-        .line_to([w - r, 0.0])
-        .quad_to([w, 0.0], [w, r])
-        .line_to([w, h - r])
-        .quad_to([w, h], [w - r, h])
-        .line_to([at + 2.0 * deep, h])
-        .line_to([at + deep, h + deep])
-        .line_to([at, h])
-        .line_to([r, h])
-        .quad_to([0.0, h], [0.0, h - r])
-        .line_to([0.0, r])
-        .quad_to([0.0, 0.0], [r, 0.0])
-        .close()
+/// How long the point under the notice is, how far to the left of where it starts it ends, and how wide it is there. It's
+/// longer than [`kit::style::Spacing::tail`], into the gap over the bar: a longer tail there would leave a notice less room.
+const POINT: f32 = 10.0;
+const LEANS: f32 = 5.0;
+const MOUTH: f32 = 13.0;
+
+/// Where the middle of the notice's edge goes: round its box, `w` by `h`, and the point under it, that starts `at` in
+/// from its left end. What uncovers it and closes it is cut to this and the edge alone ([`filled`]).
+fn outline([w, h]: [f32; 2], at: f32) -> Path {
+    let (l, r, f) = (EDGE / 2.0, w - EDGE / 2.0, h - EDGE / 2.0);
+    Path::new().polygon([[l, l], [r, l], [r, f], [at + MOUTH, f], [at - LEANS, h + POINT - EDGE], [at, f], [l, f]])
+}
+
+/// How wide the edge is, a dialog's.
+const EDGE: f32 = 1.0;
+
+/// All of it up to the outside of its edge, in `fill` and `edge`, with `on` drawn between the two.
+fn filled(outline: &Path, fill: Color, edge: Color, on: impl FnOnce(Shape) -> Shape) -> Shape {
+    on(Shape::new().fill_path(outline, fill)).stroke_path(outline, EDGE, LineCap::Butt, edge)
+}
+
+/// The dialogs' slabs in a notice `h` high: as steep, and smaller. Only a very low one has them smaller still. The top one
+/// ends where all of the sign lies on it, or all of the count, and of a sign under the count nothing does.
+fn slabs(h: f32) -> Slabs {
+    const SLOPE: f32 = 0.24;
+    Slabs { along: (0.62 * h / SLOPE).min(170.0), foot: (0.34 * h / SLOPE).min(118.0), slope: SLOPE }
+}
+
+/// `el` with the notice's ground behind it.
+pub fn ground(ui: &Ui, el: El, at: f32, pal: &Rc<Palette>) -> El {
+    let inks = pal.clone();
+    let drawn = canvas_with(move |[w, h], _| {
+        let size = [w, h - POINT];
+        let m = &inks.modal;
+        filled(&outline(size, at), inks.skin.panel, m.edge, |shape| slabs(size[1]).on(shape, size, m.slab, m.slab))
+    });
+    let drawn = drawn.pin(Some(0.0), Some(0.0), Some(0.0), Some(-POINT)).paint_order(-1).inert().a11y_hidden();
+    ui.tokens().elevate(el, &ui.tokens().elevation.overlay).child(drawn)
 }
 
 /// How far past the box its shadow is drawn, which goes with it.
@@ -173,16 +194,14 @@ pub fn notice(ui: &Ui, d: &BackdropData, el: El, at: f32, pal: &Rc<Palette>) -> 
         laid.borrow_mut().size = [w, h];
         tx.live_only();
     });
-    let form = move |size: [f32; 2], round: f32, deep: f32| outline(size, round, [at, deep]);
-    let (round, deep) = (ui.tokens().radius.lg, ui.spacing().tail);
     // What's drawn over it, cut to its outline.
     let over = |draw: Box<dyn Fn([f32; 2]) -> Shape>| {
         let layer = |shape: Box<dyn Fn([f32; 2]) -> Shape>| {
-            canvas_with(move |[w, h], _| shape([w, h - deep])).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            canvas_with(move |[w, h], _| shape([w, h - POINT])).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         };
-        let mask = layer(Box::new(move |size| Shape::new().fill_path(&form(size, round, deep), Color::WHITE)));
+        let mask = layer(Box::new(move |size| filled(&outline(size, at), Color::WHITE, Color::WHITE, |shape| shape)));
         // The mask takes away only what's in its own box, so what's past that is clipped.
-        let cut = rune::el().pin(Some(0.0), Some(0.0), Some(0.0), Some(-deep)).clip_rounded(0.0).layer_isolated(true);
+        let cut = rune::el().pin(Some(0.0), Some(0.0), Some(0.0), Some(-POINT)).clip_rounded(0.0).layer_isolated(true);
         cut.child(layer(draw)).child(mask.blend_mode(BlendMode::DstIn)).inert().a11y_hidden()
     };
     let whole = match opens {
@@ -266,9 +285,17 @@ mod tests {
 
     #[test]
     fn the_outline_has_the_point_in_it() {
-        let [x, y, right, foot] = outline([300.0, 100.0], 2.0, [14.0, 8.0]).bounds().expect("it's drawn");
-        assert_eq!([x, y], [0.0, 0.0]);
-        assert!(right == 300.0 && foot == 108.0, "{right} {foot}");
+        assert_eq!(outline([300.0, 100.0], 18.0).bounds(), Some([0.5, 0.5, 299.0, 108.5]));
+    }
+
+    /// The sign or the count lies wholly on the top slab, and a sign under the count wholly off it.
+    #[test]
+    fn the_top_slab_ends_between_the_signs() {
+        let on = |[x, y]: [f32; 2], h: f32| y / slabs(h).slope + x < slabs(h).along;
+        // The sign's foot, the count's, and the top of the sign under it, from the notice's corner.
+        assert!(on([19.0, 28.0], 80.0) && on([72.0, 22.0], 120.0) && !on([15.0, 38.0], 120.0));
+        // In the lowest there is, neither reaches the other edge.
+        assert!(slabs(37.0).along * slabs(37.0).slope < 37.0);
     }
 
     #[test]

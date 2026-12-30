@@ -1,6 +1,6 @@
 //! The grounds: the scenery behind each window, the list straight on it, the details pane nearly opaque
-//! over it ([`plunge`]), and Settings' cards a little less so. What floats is the parent's, from [`super::float`]'s tokens; how
-//! it comes and goes is [`super::notice`]'s.
+//! over it ([`plunge`]), and Settings' cards a little less so. What floats is the parent's, from [`super::float`]'s tokens, but
+//! for the open notice; that, and how the rest comes and goes, is [`super::notice`]'s.
 
 use std::rc::Rc;
 
@@ -36,7 +36,7 @@ pub fn backdrop(ui: &Ui, d: &BackdropData, el: El, pal: &Rc<Palette>, water: Wat
             let (round, edge) = (float::ROUND, pal.modal.edge);
             el.radius(round).fill(skin.card.alpha(pal.shares.card)).clip_rounded(round).border(1.0, edge)
         }
-        Backing::Float(Float::Popover { tail: Some(at) }) => notice::notice(ui, d, parents(ui, d, el), at, pal),
+        Backing::Float(Float::Popover { tail: Some(at) }) => notice::notice(ui, d, notice::ground(ui, el, at, pal), at, pal),
         Backing::Float(kind) => {
             let el = parents(ui, d, el);
             let el = if matches!(kind, Float::Menu { .. }) { el.border(1.0, pal.modal.edge) } else { el };

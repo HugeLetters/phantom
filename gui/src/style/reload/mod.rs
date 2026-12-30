@@ -42,6 +42,7 @@ mod segments;
 mod shades;
 mod shutter;
 mod signs;
+mod slabs;
 mod surface;
 mod text;
 mod toggle;
