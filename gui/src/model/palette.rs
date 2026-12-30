@@ -968,12 +968,14 @@ pub fn trigger_match<T: AsRef<str>>(query: &str, triggers: &[T]) -> Option<Trigg
 ///
 /// An entry with triggers (`trigger`: how the words are in them, [`trigger_match`]) has those to match too, in tiers
 /// 2, 3 and 4 by the whole of a word, its start, and anywhere inside one; a word of the query has to.
+/// Where only the triggers matched, entries of the same triggers rank alike, and so keep their order.
 ///
 /// The rank, higher first: how many query words were of tier 1, then 2, 3, 4; then how many begin
 /// the name (its first word starts with them); then how many were whole words; then the name's
-/// letters score ([`score`]). Entries that rank alike keep the order they're listed in with nothing
-/// typed. A typo adds nothing: it never outranks a real match. `Some((0, false))` for no words. The
-/// bool says whether a word took a [`typo`].
+/// letters score ([`score`]), then the fewer words in the name (split at spaces, so ☀ is one).
+/// Entries that rank alike keep the order they're listed in with nothing typed. A typo adds
+/// nothing: it never outranks a real match. `Some((0, false))` for no words. The bool says whether
+/// a word took a [`typo`].
 pub fn matched(query: &str, name: &str, keywords: &[&str], section: &str, trigger: Option<&TriggerMatch>) -> Option<(i64, bool)> {
     #[cfg(test)]
     MATCHED.set(MATCHED.get() + 1);
@@ -984,7 +986,7 @@ pub fn matched(query: &str, name: &str, keywords: &[&str], section: &str, trigge
     let others: Vec<String> = keywords.iter().flat_map(|k| words(k)).chain(section_words).collect();
     let (mut tiers, mut begins, mut whole, mut letters, mut typos) = ([0i64; 4], 0i64, 0i64, 0i64, false);
     let mut by_name = 0;
-    let count = query.split_whitespace().count();
+    let (count, mut by_trigger) = (query.split_whitespace().count(), 0);
     for (at, word) in query.split_whitespace().enumerate() {
         let word = word.to_lowercase();
         let in_name = name_score(&word, name);
@@ -1002,7 +1004,7 @@ pub fn matched(query: &str, name: &str, keywords: &[&str], section: &str, trigge
         let in_trigger = trigger.and_then(|TriggerMatch(words)| words[at]).filter(|t| tier.is_none_or(|tier| *t < tier));
         match in_trigger.or(tier) {
             Some(t) if in_trigger.is_some() => {
-                tiers[t] += 1;
+                (tiers[t], by_trigger) = (tiers[t] + 1, by_trigger + 1);
                 whole += (t == 1) as i64;
             }
             Some(t) => {
@@ -1023,9 +1025,14 @@ pub fn matched(query: &str, name: &str, keywords: &[&str], section: &str, trigge
     if by_name > 0 && by_name == count {
         letters = name_score(query, name).map_or(letters, |sc| 200 + sc as i64);
     }
-    // Two digits for each count and three for the letters, so that no term reaches the one before it.
+    // Under the same letters, the name of fewer words first: a short name is about what was typed, a
+    // longer one only has it. Not where only triggers matched: a torrent's name says nothing about
+    // which of its commands was meant, so they keep the menu's order.
+    let fewer = if count > 0 && by_trigger == count { 0 } else { 99 - name.split_whitespace().count().min(99) as i64 };
+    // Two digits for each count and three each for the letters and the words, so that no term
+    // reaches the one before it.
     let counts = tiers.into_iter().chain([begins, whole]).fold(0, |all, n| all * 100 + n.min(99));
-    let rank = counts * 1_000 + letters.min(999);
+    let rank = counts * 1_000_000 + letters.min(999) * 1_000 + fewer;
     Some((rank, typos))
 }
 
@@ -1833,12 +1840,13 @@ mod tests {
         );
     }
 
-    /// Within a name match: letters on word starts, then runs, whatever the name's length; a name over a
+    /// Within a name match: letters on word starts, then runs, then the name of fewer words; a name over a
     /// keyword.
     #[test]
-    fn a_name_match_ranks_by_word_starts_then_runs() {
+    fn a_name_match_ranks_by_word_starts_then_runs_then_words() {
         let rank = |q: &str, name: &str| matching(q, name, &[], "").unwrap();
-        assert_eq!(rank("cml", "Copy magnet link"), rank("cml", "Copy a magnet at the end of link"), "the length says nothing");
+        assert!(rank("cml", "Copy magnet link") > rank("cml", "Copy a magnet at the end of link"), "fewer words");
+        assert_eq!(rank("pr", "Priority: Normal"), rank("pr", "Priority: Off"), "letters don't count");
         assert!(rank("mt", "Move to…") > rank("mt", "Copy magnet link"), "word starts");
         assert!(rank("rem", "Remove") > rank("rem", "Rexemx"), "a run over scattered letters");
         assert!(rank("ab", "Ab") > rank("ab", "Abc"));

@@ -1177,13 +1177,14 @@ fn a_word_that_begins_a_name_ranks_over_a_whole_word_further_in() {
     assert_eq!(first("h"), "Copy info hash");
     assert_eq!(first("move"), "Move to…");
     assert_eq!(first("trash"), "Delete (files to the Trash)");
-    assert_eq!(first("folder"), if cfg!(target_os = "macos") { "Reveal in Finder" } else { "Show in Files" });
+    assert_eq!(first("folder"), "Move to…");
 }
 
-/// #1742: entries that match equally well keep the order they're listed in with nothing typed: the
-/// priorities as the file menu has them, the pages as Settings has them.
+/// #1742: among equal matches the name of fewer words is first, whatever its letters, and names of as
+/// many keep the order they're listed in with nothing typed: the priorities as the file menu has them,
+/// the pages as Settings has them.
 #[test]
-fn equal_matches_keep_the_order_listed_with_nothing_typed() {
+fn names_of_as_many_words_keep_the_order_listed_with_nothing_typed() {
     let mut rt = app(with_an_album());
     select(&mut rt, 1);
     tap(&mut rt, "files/viewport/rows/2");

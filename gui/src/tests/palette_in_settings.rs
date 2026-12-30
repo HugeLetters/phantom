@@ -228,12 +228,12 @@ fn restore_defaults_is_offered_for_the_halves_that_differ_from_their_defaults() 
     // A style in each half: Light's Corners is off its default, Dark's Pulse too.
     d.main.state.looks.borrow_mut().set(Appearance::Dark, ThemeHalf::defaults(&crate::style::tests::SAMPLE));
     set_look(&mut d, Appearance::Dark, "pulse", Value::Toggle(false));
-    assert_eq!(restore(&mut d), ["Restore Defaults ☀", "Restore Defaults ☾", "Restore Defaults"], "Light, Dark and both");
+    assert_eq!(restore(&mut d), ["Restore Defaults", "Restore Defaults ☀", "Restore Defaults ☾"], "Light, Dark and both");
     search(&mut d, "restore defaults ☾");
     press(&mut d, Key::Enter);
     assert_eq!(look(&d, Appearance::Dark, "pulse"), Some(Value::Toggle(true)), "Dark restored");
     assert_eq!(look(&d, Appearance::Light, "corners"), Some(Value::Choice("round")), "Light kept");
-    assert_eq!(restore(&mut d), ["Restore Defaults ☀", "Restore Defaults"], "Dark has nothing left to restore");
+    assert_eq!(restore(&mut d), ["Restore Defaults", "Restore Defaults ☀"], "Dark has nothing left to restore");
 }
 
 /// The Theme sheet's buttons are what the palette finds by their names.
