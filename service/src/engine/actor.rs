@@ -2908,6 +2908,9 @@ impl Actor {
             return Err(Failure::torrent(id, Refusal::NoFile { index: *bad }));
         }
         if !priority.gets() {
+            // From here nothing is written into them: they're noted as librqbit leaves them.
+            let normal = record.normal().into_iter().filter(|i| !indices.contains(i)).collect();
+            self.factory.storage().gets(&record.info_hash, normal);
             self.note_set_off(id, indices);
         }
         let torrent = self.torrents.get_mut(&id).expect("just found");
@@ -3189,16 +3192,11 @@ impl Torrent {
     /// by librqbit's own count since it was added ([`Held::written`]), never by its record: a file
     /// edited meanwhile, one it had whole as it was, isn't taken for the torrent's, and a start checks
     /// it (rule 10, #859). Once their notes are kept anew, [`Held::kept`] says so.
-    ///
-    /// A file set Off (not stubbed) counts once librqbit has more of it: a piece under way as it was set
-    /// Off lands in it, and rule 6 doesn't take that for a change by hand.
     pub(super) fn written(&self) -> super::held::Written {
         let Some(handle) = self.lib.torrent() else { return Default::default() };
-        let count = self.record.info.as_ref().map_or(0, |info| info.files.len());
         // A stub is written as a file it gets is, a part of it at a time.
         let writes: BTreeSet<usize> = self.record.normal().into_iter().chain(self.record.stubs.iter().copied()).collect();
-        let off: BTreeSet<usize> = (0..count).filter(|i| !writes.contains(i)).collect();
-        handle.written(&writes, &off)
+        handle.written(&writes)
     }
 
     /// Puts what librqbit has of each file in its record, in bytes, if it says. Saved as it's learnt, not

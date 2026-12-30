@@ -991,3 +991,58 @@ async fn a_half_had_file_untouched_while_off_isnt_read_as_its_set_normal_again()
     assert_eq!(find(engine, id).await.status, Status::Downloading);
     engine.stop().await;
 }
+
+/// #1604: a piece still under way as its file is set Off lands after that. It's kept aside, not written into the file (rule
+/// 6), so what a person changes of the file from then on is told, and stays as they left it. With nobody touching it the
+/// file isn't read, and has the piece once it's Normal again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_piece_that_lands_once_its_file_is_set_off_isnt_written_into_it() {
+    side_by_side(2, [true, false], |edited| async move {
+        let dir = temp();
+        let (_seeder, source, a, b) = super::checks::pack(dir.path()).await;
+        let downloads = dir.path().join("downloads");
+        std::fs::create_dir_all(downloads.join("pack")).unwrap();
+        let path = downloads.join("pack/a.bin");
+        std::fs::write(&path, [&a[..PIECE], &[0; 2 * PIECE]].concat()).unwrap();
+        // Still downloading once a.bin is Off: with nothing left to get, librqbit would let go of the seeder.
+        std::fs::write(downloads.join("pack/b.bin"), [&b[..PIECE], &[0; 2 * PIECE]].concat()).unwrap();
+        let gate = Arc::new(super::super::files::Gate::default());
+        let _opens = Opens(gate.clone());
+        let engine = engine_gated_at(dir.path(), super::super::files::At::Write, &gate).await;
+        gate.hold(true);
+        let id = add(&engine, &downloads, source, false).await.unwrap().id;
+        assert!(eventually(20, || gate.waiting()).await, "no piece comes");
+        settled(&engine).await;
+        let file = index_of(&engine, id, "a.bin").await;
+        let set = |priority| engine.command(id, TorrentCommand::SetPriority { files: vec![file], priority });
+        set(Priority::Off).await.unwrap();
+        if edited {
+            write_into(&downloads, "a.bin", &[0xee; 3 * PIECE], 0);
+        }
+        let left = std::fs::read(&path).unwrap();
+        gate.hold(false);
+        if edited {
+            until_actor(&engine, "the person's file is let go of", move |t| t.torrents[&id].record.stubs.contains(&file)).await;
+        } else {
+            until_actor(&engine, "the piece lands", move |t| {
+                t.torrents[&id].lib.torrent().is_some_and(|h| h.stats().file_progress.get(file).is_some_and(|had| *had > PIECE as u64))
+            })
+            .await;
+        }
+        settled(&engine).await;
+        assert!(std::fs::read(&path).unwrap() == left, "edited {edited}: written into while it's Off");
+        let read = engine.inspect(|t| t.hooks.off_read_came).await;
+        set(Priority::Normal).await.unwrap();
+        if edited {
+            until_status(&engine, id, |status| *status == Status::FilesDontMatch).await;
+            assert!(std::fs::read(&path).unwrap() == left, "written into");
+        } else {
+            assert_eq!(read, 0, "read, though nobody touched it");
+            wait_for(&engine, id, Status::Seeding).await;
+            settled(&engine).await;
+            assert!(std::fs::read(&path).unwrap() == a, "a hole in it");
+        }
+        engine.stop().await;
+    })
+    .await;
+}

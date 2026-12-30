@@ -54,10 +54,9 @@ impl Held {
     }
 
     /// The files librqbit may have written into since their notes were last kept ([`Held::kept`], rule 10): while it
-    /// runs the torrent, each of `normal` (those it gets) it hasn't whole, or has more of than then, and each of `off`
-    /// (set Off) it has more of, a piece under way as it was set Off, finished since (rule 6). What else it writes of a piece one set Off shares goes aside, or into a file it
-    /// makes, noted Made then.
-    pub fn written(&self, normal: &BTreeSet<usize>, off: &BTreeSet<usize>) -> Written {
+    /// runs the torrent, each of `normal` (those it gets) it hasn't whole, or has more of than then. What it
+    /// writes of one set Off goes aside (rule 6), or into a file it makes, noted Made then.
+    pub fn written(&self, normal: &BTreeSet<usize>) -> Written {
         self.baseline();
         let seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
         let mut written = Written::default();
@@ -67,8 +66,7 @@ impl Held {
         let of = |had: &[u64], i: usize| had.get(i).copied();
         // A file of no known length is judged by the count alone.
         let wrote = |i: usize| of(&now, i).is_some_and(|had| lifecycle::gate::wrote(had, of(&lens, i).unwrap_or(0), of(was, i)));
-        let grew = |i: usize| of(&now, i).zip(of(was, i)).is_some_and(|(had, was)| had > was);
-        written.files.extend(normal.iter().copied().filter(|&i| wrote(i)).chain(off.iter().copied().filter(|&i| grew(i))));
+        written.files.extend(normal.iter().copied().filter(|&i| wrote(i)));
         written.had = now;
         written
     }
