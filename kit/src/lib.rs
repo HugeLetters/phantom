@@ -36,6 +36,7 @@ mod scroll_bar;
 mod scroll_fade;
 pub mod segments;
 mod sheet;
+mod shortcut;
 pub mod signs;
 pub mod status;
 pub mod style;
@@ -86,6 +87,7 @@ pub use segments::{OneWiring, Segment, Segments, SegmentsData, SegmentsSlot, Seg
 pub use sheet::{Fit, HEADER, Halves, HalvesOn, IMAGES, ListRowParts, natural_width, titlebar};
 #[cfg(feature = "harness")]
 pub use sheet::{NAME_LH, ROW_PAD, ROW_PIC};
+pub use shortcut::keys_of;
 #[cfg(feature = "harness")]
 pub use signs::has_sign;
 pub use signs::signed_size;

@@ -217,7 +217,7 @@ impl Ui {
                     item = item.child(ui.palette_value(&value).build().key("value").a11y_hidden());
                 }
                 if let Some(hint) = r.hint {
-                    item = item.shortcut_hint(hint.clone()).child(text(hint).key("hint").font(small_font).color(small_ink).a11y_hidden());
+                    item = item.shortcut_hint(hint.clone()).child(ui.text(Role::Key, &hint).build().key("hint").a11y_hidden());
                 }
                 item
             };
@@ -299,7 +299,7 @@ impl Ui {
         self.text(Role::Value, value).quiet().line(16.0)
     }
 
-    /// Its place and its key.
+    /// Its place.
     fn palette_small<'a>(&'a self, text: &'a str) -> Text<'a> {
         self.text(Role::Detail, text).small()
     }
@@ -338,7 +338,7 @@ impl Ui {
         let widest = rows
             .iter()
             .map(|r| {
-                let hint = r.hint.as_deref().map_or(0.0, |h| gap + rune::text::measure(h, &[], small, None).0);
+                let hint = r.hint.as_deref().map_or(0.0, |h| gap + self.text(Role::Key, h).width());
                 let place = r.place.as_deref().map_or(0.0, |p| gap + super::signed_size(p, small, None).0);
                 let value = r.value.as_deref().map_or(0.0, |v| gap + self.palette_value(v).width());
                 around + super::signed_size(&r.label, self.palette_label("").font(), None).0 + place + value + hint

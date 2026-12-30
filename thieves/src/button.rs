@@ -737,22 +737,23 @@ struct Keys {
 /// How big a hint's letters are, against the ransom letters of a button's label.
 const HINT: f32 = 0.75;
 
-/// A shortcut hint as ransom keys. "Ctrl+Shift+Z" is three keys; a hint without "+", as macOS shows them
-/// ("⇧⌘Z"), is a key per sign. `k` scales it.
+/// A shortcut hint as ransom keys, each on its own chip. `k` scales it.
 fn shortcut(hint: &str, keys: Keys, k: f32) -> El {
-    let parts: Vec<String> = if hint.chars().count() > 1 && hint.contains('+') {
-        hint.split('+').map(str::to_owned).collect()
-    } else {
-        hint.chars().map(String::from).collect()
-    };
-    chips(&parts, keys, k)
+    let mut r = row().items_center().gap(CHIP_GAP * k * HINT);
+    for (i, key) in kit::keys_of(hint).into_iter().enumerate() {
+        r = r.child(chip(i, key, keys, k));
+    }
+    r
 }
 
-/// A key a tooltip lists ([`kit::Role::Key`]) is a hint's chip as on a button's paper, this much larger.
-const TIP_KEY: f32 = 1.25;
+/// A shortcut in a menu, the palette or a tooltip ([`kit::Role::Key`]) is a button's hint this much larger: 75% of the
+/// text beside it, as the hint is of the button's letters.
+const KEY: f32 = 1.25;
 /// How far a chip's edges are from its letter, and from the chip before it.
 const CHIP_PAD: f32 = 2.5;
 const CHIP_GAP: f32 = 2.0;
+/// The narrowest a chip is: a comma's is still seen as a key.
+const CHIP_LEAST: f32 = 11.0;
 
 /// The face of the key at place `i` in its row: one of three, in turn. `s` scales it.
 fn chip_face(i: usize, s: f32) -> TextStyle {
@@ -761,40 +762,41 @@ fn chip_face(i: usize, s: f32) -> TextStyle {
     TextStyle::new(size * s, weight).family(Family::Named(name))
 }
 
-/// Each key on its own chip.
-fn chips(parts: &[String], keys: Keys, k: f32) -> El {
-    let mut r = row().items_center().gap(CHIP_GAP * k * HINT);
-    for (i, key) in parts.iter().enumerate() {
-        r = r.child(chip(i, key, keys, k));
-    }
-    r
-}
-
 /// The chip of the key at place `i`, turned a little either way. `k` scales it.
 fn chip(i: usize, key: &str, keys: Keys, k: f32) -> El {
     let s = k * HINT;
     let t = text(key.to_owned()).font(chip_face(i, s)).color(keys.ink);
     let turn = if i.is_multiple_of(2) { -0.065 } else { 0.078 };
-    el().fill(keys.chip).px(CHIP_PAD * s).child(t).rotate(turn)
+    el().fill(keys.chip).px(CHIP_PAD * s).min_w(CHIP_LEAST * s).center().child(t).rotate(turn)
 }
 
-/// The face and ink of a tooltip's key.
-pub(super) fn key_plain(pal: Palette, i: usize) -> Plain {
-    Plain { font: chip_face(i, TIP_KEY * HINT), ink: pal.bright_on_primary }
+/// A shortcut's colors on `ui`'s ground: the primary's chips, on its own band black ones, and on grey ones in what's
+/// off, whose row dims the letters with its own words.
+fn key_colors(pal: Palette, ui: &Ui) -> Keys {
+    let (chip, ink) = match ui.ground() {
+        Ground::Chosen => (pal.mark_on_primary, pal.against(pal.mark_on_primary)),
+        _ => (pal.primary, pal.bright_on_primary),
+    };
+    Keys { chip: if ui.is_off() { pal.grey(chip) } else { chip }, ink }
 }
 
-/// A tooltip's key at place `i`, a chip apart from the one before it.
-pub(super) fn key_chip(pal: Palette, i: usize, key: &str) -> El {
-    let chip = chip(i, key, Keys { chip: pal.primary, ink: pal.bright_on_primary }, TIP_KEY);
-    if i == 0 { chip } else { chip.ml(CHIP_GAP * TIP_KEY * HINT) }
+/// The face of a shortcut's first key, and its ink.
+pub(super) fn key_plain(pal: Palette, ui: &Ui) -> Plain {
+    Plain { font: chip_face(0, KEY * HINT), ink: key_colors(pal, ui).ink }
 }
 
-/// How large [`key_chip`] is, with the room before it.
-pub(super) fn key_size(i: usize, key: &str) -> (f32, f32) {
-    let s = TIP_KEY * HINT;
-    let (w, h) = rune::text::measure(key, &[], chip_face(i, s), None);
-    let before = if i == 0 { 0.0 } else { CHIP_GAP * s };
-    (before + w + 2.0 * CHIP_PAD * s, h)
+/// A shortcut, its keys on their chips.
+pub(super) fn keys(pal: Palette, ui: &Ui, keys: &str) -> El {
+    shortcut(keys, key_colors(pal, ui), KEY)
+}
+
+/// How large [`keys`] is.
+pub(super) fn keys_size(keys: &str) -> (f32, f32) {
+    let s = KEY * HINT;
+    let chips = kit::keys_of(keys).into_iter().enumerate().map(|(i, key)| rune::text::measure(key, &[], chip_face(i, s), None));
+    let (w, h, n) = chips
+        .fold((0.0, 0.0, 0.0), |(w, h, n), (cw, ch)| (w + f32::max(cw + 2.0 * CHIP_PAD * s, CHIP_LEAST * s), f32::max(h, ch), n + 1.0));
+    (w + CHIP_GAP * s * f32::max(n - 1.0, 0.0), h)
 }
 
 #[cfg(test)]

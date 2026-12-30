@@ -68,7 +68,7 @@ Phantom's drawing is the file of the part's name in `style/phantom/` (a text fie
 |---|---|---|
 | Command palette | `kit/src/palette.rs` `palette` | own panel; rows highlighted in `palette_selected` |
 | Palette's field | `views/palette.rs` via `text_field` | |
-| Palette headings, rows, values, places and keys | `kit/src/palette.rs` | the Text part: `Heading`, `Text`, a quiet `Value`, a small `Detail` |
+| Palette headings, rows, values, places and keys | `kit/src/palette.rs` | the Text part: `Heading`, `Text`, a quiet `Value`, a small `Detail`, `Key` |
 | Dialogs: clash, replace, open many | `kit/src/dialog.rs` `dialog`, `Choices`, `checkbox` | panel, scrim, × |
 | × of a dialog | `kit/src/dialog.rs`: rune-kit `IconButton` with `k.glyph.close` | not the style's `Icon::Close` |
 | Dialog text | `kit/src/text.rs` (Detail); `kit/src/dialog.rs` `dialog_names` | |
@@ -139,7 +139,7 @@ reads the variant.
 | 14 | **Icons** | the `Icon` list · size · tone | — | every glyph; rune-kit's glyphs move here | `icons` |
 | 15 | **Speed** | tint: in, out, none while nothing goes that way · key: whose it is | — | the torrent list's Down and Up columns | `text` (`Role::Value`, tinted) |
 | 16 | **Picture** | shows: one icon (and the Appearance it's of, where of one alone), a pair as one picture, none yet (the place for one more), a flat color · side: the list's place for it, or none (small, beside a value) | active (its row is hovered, has the keyboard or is chosen; one pressed itself: hovered) · one pressed itself: pressed, focused, what it opens showing · a color: by hand, Dark's | the App icon list, the App icon's row in Settings, Edit App icon, color swatches | `picture` ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-picture)) |
-| 17 | **Keys** | the keys pressed together | — | tooltips that list keys (the palette's magnifier, Add file…), in a look that draws its own tooltips; in Phantom's, Rune draws them | `text` (`Role::Key`, a text each) |
+| 17 | **Keys** | a shortcut · on: the ground, off | — | menus, the command palette's rows; tooltips that list keys (the palette's magnifier, Add file…), in a look that draws its own tooltips; in Phantom's, Rune draws them | `text` (`Role::Key`, the shortcut whole) |
 | 18 | **Scroll bar** | — | shown while there's more than fits | menus taller than their window, submenus and dropdown lists too (`Ui::scroll_bar`, `kit/src/scroll_bar.rs`); a look's thumb is painted under what scrolls, a lit row too | the thumb: `backdrop` (`Backing::ScrollThumb`), its width `Backdrop::scroll_thumb`; a look with none has rune-kit's bar. Where it lies, its length, the drag and the paging are the kit's and Rune's |
 | — | **Motion primitives** | appear and leave (per Surface level), highlight move, press, value change, status change, list add and remove, reveal on hover | — | every part reads them; see [§5](#motion-primitives) | — (`k.motion`) |
 
@@ -184,12 +184,12 @@ ui.text(Role::Title, name).cut(Cut::Middle).room(room).build()
 | `Column` | a list's column's title; quiet but for the one the list is sorted by | the torrent list, the Files list (`Ui::table`) |
 | `Name` | a torrent's, an App icon's, the folder shown, the app's state | the torrent list, the App icon list, torrents to open, the folder browser's path bar, the status bar's "Connected" |
 | `Text` | the plain text of a list or a form; large: a setting's name | the Files list, the folder browser's rows, files to open, settings' rows, tooltips, a color picker's warnings |
-| `Detail` | what goes with something else; small: with an item of a dense list (the palette's places and keys) | paths (`paths::path`), notes under settings, explanations in dialogs, captions, the Info tab, errors |
+| `Detail` | what goes with something else; small: with an item of a dense list (the palette's places) | paths (`paths::path`), notes under settings, explanations in dialogs, captions, the Info tab, errors |
 | `Value` | a figure | sizes, peers, ETA, priority, zoom, item counts, the totals, a notice's place |
 | `Status` | what a torrent or a file is doing | the Status column; a file's "Too big", "Missing", "Doesn't match" |
-| `Key` | a key of a shortcut, told its place among those pressed together (`.index()`) | a tooltip that lists keys |
+| `Key` | a shortcut, whole, as the platform writes it; a style that draws its keys apart splits it with `keys_of` | menus, the palette's rows, a tooltip that lists keys |
 
-A kit part's own texts (buttons, tabs, segments, checkbox lines, menus and their keys, text fields and
+A kit part's own texts (buttons, tabs, segments, checkbox lines, menus' labels, text fields and
 placeholders, the progress number) are that part's.
 
 A `Value`'s figures are `Free` (as any letters), `Equal` (`.figures()`: a number that changes) or

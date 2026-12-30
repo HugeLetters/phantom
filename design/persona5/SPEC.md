@@ -218,6 +218,8 @@ What floats over the page (`thieves/src/float.rs`; numbers from the approved ske
     (`p5-popups-r1`), all of it: its point 16 points out of the panel's left edge, its end about 12 out of the right. So does
     a row whose submenu is open. The band's sliver stands still here.
   - Ticks and submenu arrows are red, off-white on the band. A greyed item is grey all over, with no strike.
+  - **Shortcuts** are a [button's](#buttons) red chips, a key each, a quarter larger: 75% of the text beside them. On the band
+    they're black, on a greyed item grey (the user, 2026-12-20).
   - **Scroll bar** (the user's pick of two, 2026-12-28), while the menu is taller than its window: an off-white slip of paper
     6 points wide with its ends on the slant, no track, inside the panel 3 points from its edge and under the lit row, whose band covers it. At least
     24 long. The rows leave it 6 points. It takes the pointer 14 points in from the edge.
@@ -232,7 +234,7 @@ What floats over the page (`thieves/src/float.rs`; numbers from the approved ske
   the only thing red on it. Its words wrap at 340 points, a `.help`'s
   where the window ends; one wider than 400 lies flatter, so its end rises no more than 12.
   - **Signs** in Phantom's own words (`▸`, `☀`, `☾`) are its icons, as in the rest of its sentences (#1597).
-  - **Keys** a tooltip lists are the red chips of a [button's](#buttons) shortcut hint, a quarter larger (the user, 2026-12-27), 6 points after
+  - **Keys** a tooltip lists are a menu's red chips (the user, 2026-12-27), 6 points after
     their line's words: the command palette's magnifier (a line per key) and Add file…, whose "(⇧⌘A)" they replace.
     A screen reader hears the words, the same as in Phantom.
 - **Coming:** the popover pops out of its tail from 0.6 of its size in 0.28 s, past it and back; the slip drops 6
@@ -251,7 +253,7 @@ The [paper](#paper) at raggedness 1.6, under a tilted search bar (the user's pic
 - **Sheet:** its top edge is behind the bar, and its hard shadow, 9 right and 8 down, lets a fifth of the page through.
 - **Headings** on off-white strips 23 points tall, cut on a slant, as the lists' column titles.
 - **Rows** as the torrent list's selected one: the red band with its wedge, past the row's ends into the sheet's room.
-  Names 14 points, places and keys 12, all off-white: grey means Off.
+  Names 14 points, places 12, all off-white: grey means Off. Shortcuts are a [menu's](#floating) chips.
 - **Coming:** the bar slides 46 points in from the left in 0.13 s, past its place and back; the sheet drops from behind
   it in 0.17 s, 0.02 s later. Nothing of the sheet shows over the bar.
 - **Going:** the sheet goes back up in 0.09 s, the bar 30 points to the left in 0.11 s. With Reduce Motion both come

@@ -261,3 +261,39 @@ fn at_rest_nothing_is_drawn_again() {
     let mut window = Asleep::new(rt, 3.0, |s| &s.screen.locals);
     assert_eq!(window.pass(5.0), 0);
 }
+
+/// Each key of a command's shortcut is on a chip of its own: the primary's, black on the lit row.
+#[test]
+fn a_shortcuts_keys_are_chips() {
+    let mut rt = window((960.0, 600.0));
+    rt.set_viewport((960.0, 600.0), 1.0);
+    open(&mut rt);
+    wait(&mut rt, 0.5);
+    let mut seen = [0; 2];
+    for _ in 0..12 {
+        let elements = rt.elements();
+        let on = |path: &str| elements.iter().any(|e| e.trace_name == Some("on Chosen") && path.starts_with(&e.path));
+        let [_, top, _, tall] = rect(&rt, "scroll");
+        // Clear of the heading stuck at the list's top.
+        let hints = elements.iter().filter(|e| e.key.as_deref() == Some("hint") && !e.exiting);
+        let hints: Vec<_> = hints.filter(|e| e.rect[1] > top + 32.0 && e.rect[1] + e.rect[3] < top + tall).collect();
+        let picture = rt.capture_subtree_pixels("kit-root").expect("the window draws on the CPU");
+        for hint in hints {
+            let lit = on(&hint.path);
+            let inside = elements.iter().filter(|t| t.path.starts_with(&format!("{}/", hint.path)));
+            let keys: Vec<_> = inside.filter(|t| t.text.is_some()).collect();
+            assert_eq!(keys.len(), kit::keys_of(hint.label.as_deref().expect("its shortcut")).len(), "{:?}", hint.label);
+            for key in keys {
+                let (x, y) = (key.rect[0] - 1.0, key.rect[1] + key.rect[3] / 2.0);
+                let i = (y as usize * picture.size().0 as usize + x as usize) * 4;
+                let [r, g, b] = [0, 1, 2].map(|n| picture.rgba()[i + n]);
+                let right = if lit { r.max(g).max(b) < 30 } else { r > 180 && g < 50 && b < 60 };
+                assert!(right, "{:?}, lit {lit}: {:?}", hint.label, [r, g, b]);
+                seen[usize::from(lit)] += 1;
+            }
+        }
+        press_key(&mut rt, Key::Down);
+        wait(&mut rt, 0.5);
+    }
+    assert!(seen[0] > 0 && seen[1] > 0, "some lit, some not: {seen:?}");
+}
