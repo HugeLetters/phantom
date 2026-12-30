@@ -909,7 +909,7 @@ fn ink_end(rt: &mut Runtime<Window>, [x, y, w, h]: [f32; 4]) -> f32 {
     let column = |x: f32| (0..h as usize).map(|i| (x, y + i as f32)).collect::<Vec<_>>();
     let panel = painted(rt, &[(x + w + 1.0, y)])[0];
     let inked = |c: [u8; 4]| c.into_iter().zip(panel).any(|(c, p)| c.abs_diff(p) > 60);
-    let right = (0..w as usize).rev().map(|i| x + i as f32).find(|&x| painted(rt, &column(x)).into_iter().any(inked));
+    let right = (0..w.ceil() as usize).rev().map(|i| x + i as f32).find(|&x| painted(rt, &column(x)).into_iter().any(inked));
     right.expect("something drawn") + 1.0
 }
 
