@@ -51,7 +51,7 @@ pub struct AppIcon {
     adding: Vec<String>,
     /// The kept images that couldn't be read: their halves follow the style, as no step of the user's.
     gone: Vec<String>,
-    /// Each icon family's settings ([`crate::style::icon`]), as `gui.json` keeps them.
+    /// Each icon's own settings ([`crate::style::icon`]), as `gui.json` keeps them.
     pub tints: IconSettings,
     /// How many sheets are open over the tints: while any is, a change is shown but not kept.
     tints_held: usize,
@@ -59,8 +59,6 @@ pub struct AppIcon {
     tints_kept: IconSettings,
     /// The icons drawn from their settings, for the look each half shows ([`Self::redraw`]).
     drawn: Vec<Drawn>,
-    /// A color is being dragged: only the icons the halves show are rendered, the others once it's let go.
-    pub dragging: bool,
     /// The SVGs of the icons drawn from the tints last kept, by id and half: what the Dock shows
     /// ([`Self::shown`]), while a sheet shows picks not kept yet.
     drawn_kept: Vec<(&'static str, Appearance, String)>,
@@ -103,20 +101,22 @@ impl Drawn {
         Self { id, half, svg, image: None, square: None, rendering: None, rendering_wide: false, queued: true }
     }
 
-    /// Starts rendering `svg` if it hasn't been and its last render is done. Whether it did.
-    fn drive(&mut self, cache: Option<&Rc<rune::ImageCache>>) -> bool {
-        let (true, None, Some(cache)) = (self.queued, &self.rendering, cache) else { return false };
-        // A drawing that keeps P3 is drawn with its colors as P3's bytes, and its pixels
-        // taken as P3's once rendered ([`promote`]).
-        let wide = wide(&self.svg);
-        self.rendering_wide = wide.is_some();
-        // Marked: the same numbers in sRGB draw the same SVG, and the cache shares an image by
-        // its bytes, which must not be tagged P3 for both.
-        let drawn = wide.map_or_else(|| self.svg.clone(), |svg| svg + "<!-- Display P3 -->");
-        self.rendering = Some(cache.svg(drawn.into_bytes(), DRAWN_PT, 2.0));
-        self.square = Some(Square::new(self.svg.clone(), cache));
-        self.queued = false;
-        true
+    /// Starts rendering `svg` if it hasn't been and nothing else is rendering.
+    fn drive(&mut self, cache: Option<&Rc<rune::ImageCache>>, #[cfg(test)] started: &std::cell::Cell<usize>) {
+        if let (true, None, Some(cache)) = (self.queued, &self.rendering, cache) {
+            // A drawing that keeps P3 is drawn with its colors as P3's bytes, and its pixels
+            // taken as P3's once rendered ([`promote`]).
+            let wide = wide(&self.svg);
+            self.rendering_wide = wide.is_some();
+            // Marked: the same numbers in sRGB draw the same SVG, and the cache shares an image by
+            // its bytes, which must not be tagged P3 for both.
+            let drawn = wide.map_or_else(|| self.svg.clone(), |svg| svg + "<!-- Display P3 -->");
+            self.rendering = Some(cache.svg(drawn.into_bytes(), DRAWN_PT, 2.0));
+            self.square = Some(Square::new(self.svg.clone(), cache));
+            self.queued = false;
+            #[cfg(test)]
+            started.set(started.get() + 1);
+        }
     }
 
     /// Shows the render that's finished, if one has (one that failed leaves the old image).
@@ -180,10 +180,6 @@ impl kit::Drawing for Square {
         if wide(&self.svg).is_some() { rune::ColorGamut::DisplayP3 } else { rune::ColorGamut::Srgb }
     }
 }
-/// How many icons are rendered at once: the one each half shows. A family's icons share their settings, so a color dragged
-/// draws them all; those not shown wait for the drag to end ([`AppIcon::dragging`]).
-const RENDERS: usize = 2;
-
 /// How big a drawn icon is rendered: 128 pt at 2× (256 px), twice what the biggest tile of one
 /// shows (the Customize sheet's, 64 pt), whatever it costs: the full 1024 px took 90 ms, this 5 ms.
 /// The Dock and the bundle don't show it (they take the SVG, `AppIcon::shown`).
@@ -248,7 +244,6 @@ impl AppIcon {
             tints_held: 0,
             tints_kept: IconSettings::new(),
             drawn: Vec::new(),
-            dragging: false,
             drawn_kept: Vec::new(),
             #[cfg(test)]
             started: std::cell::Cell::new(0),
@@ -293,18 +288,18 @@ impl AppIcon {
         self
     }
 
-    /// What the setting `key` of the icon family `family` holds in `half`.
-    pub fn tint(&self, family: &str, half: Appearance, key: &str) -> Tint {
-        crate::style::icon::tint(&self.tints, family, half, key)
+    /// What the setting `key` of the icon `id` holds in `half`.
+    pub fn tint(&self, id: &str, half: Appearance, key: &str) -> Tint {
+        crate::style::icon::tint(&self.tints, id, half, key)
     }
 
-    /// The setting `key` of the icon family `family` holds `tint` in `half` from now on, kept; drawn once
+    /// The setting `key` of the icon `id` holds `tint` in `half` from now on, kept; drawn once
     /// [`Self::redraw`] is told the looks.
-    pub fn set_tint(&mut self, family: &str, half: Appearance, key: &str, tint: Tint) {
-        if self.tint(family, half, key) == tint {
+    pub fn set_tint(&mut self, id: &str, half: Appearance, key: &str, tint: Tint) {
+        if self.tint(id, half, key) == tint {
             return;
         }
-        self.tints.entry(family.to_owned()).or_default().get_mut(half).insert(key.to_owned(), tint);
+        self.tints.entry(id.to_owned()).or_default().get_mut(half).insert(key.to_owned(), tint);
         self.tints = crate::style::icon::stored(&self.tints);
         self.keep_tints();
     }
@@ -343,22 +338,26 @@ impl AppIcon {
 
     /// Draws each icon that has settings for the look each half of `looks` shows: one whose SVG is
     /// what it was keeps its image, so an icon is rendered again only when what it's drawn from
-    /// changes, and then the image it had shows until the new one is done ([`Drawn`]); one its family
-    /// has nothing to change in is the shipped picture, drawn by nobody.
+    /// changes, and then the image it had shows until the new one is done ([`Drawn`]); one with
+    /// nothing to change is the shipped picture, drawn by nobody.
     pub fn redraw(&mut self, looks: &Looks) {
         let mut drawn = Vec::new();
         for (id, half, svg) in Self::drawings(&self.tints, looks) {
             let before = self.drawn.iter().position(|d| d.id == id && d.half == half);
-            let next = match before.map(|i| self.drawn.swap_remove(i)) {
+            let mut next = match before.map(|i| self.drawn.swap_remove(i)) {
                 Some(d) if d.svg == svg => d,
                 // The old image stays, and a render still running: this SVG waits for it.
                 Some(d) => Drawn { svg, queued: true, ..d },
                 None => Drawn::new(id, half, svg),
             };
+            next.drive(
+                self.cache.as_ref(),
+                #[cfg(test)]
+                &self.started,
+            );
             drawn.push(next);
         }
         self.drawn = drawn;
-        self.start_renders();
         self.drawn_kept = if self.tints_kept == self.tints {
             self.drawn.iter().map(|d| (d.id, d.half, d.svg.clone())).collect()
         } else {
@@ -366,37 +365,15 @@ impl AppIcon {
         };
     }
 
-    /// Starts the renders waiting, [`RENDERS`] at a time, the icons the halves show first, and alone while
-    /// a color is dragged.
-    fn start_renders(&mut self) {
-        let sides = self.sides();
-        let shown = |d: &Drawn| sides.as_ref().is_some_and(|[dark, light]| d.id == if d.half == Appearance::Dark { dark } else { light });
-        let mut room = RENDERS.saturating_sub(self.drawn.iter().filter(|d| d.rendering.is_some()).count());
-        for first in [true, false] {
-            for d in self.drawn.iter_mut().filter(|d| shown(d) == first && (first || !self.dragging)) {
-                if room == 0 {
-                    return;
-                }
-                if d.drive(self.cache.as_ref()) {
-                    room -= 1;
-                    #[cfg(test)]
-                    self.started.set(self.started.get() + 1);
-                }
-            }
-        }
-    }
-
-    /// The SVG of each icon that `tints` draw, in each half, for the look `looks` shows there; none for one that's its
-    /// shipped picture.
+    /// The SVG of each icon that `tints` draw, in each half, for the look `looks` shows there; none for
+    /// one that's its shipped picture.
     fn drawings(tints: &IconSettings, looks: &Looks) -> Vec<(&'static str, Appearance, String)> {
         let mut drawn = Vec::new();
-        for family in crate::style::icon::families() {
+        for icon in crate::style::icon::icons() {
             for half in Appearance::BOTH {
-                let values = tints.get(family.id()).map(|h| h.get(half).clone()).unwrap_or_default();
-                for &icon in family.icons() {
-                    if let Some(svg) = family.draw(icon, &values, looks.shown(half), half) {
-                        drawn.push((icon, half, svg));
-                    }
+                let values = tints.get(icon.id()).map(|h| h.get(half).clone()).unwrap_or_default();
+                if let Some(svg) = icon.draw(&values, looks.shown(half), half) {
+                    drawn.push((icon.id(), half, svg));
                 }
             }
         }
@@ -404,7 +381,7 @@ impl AppIcon {
     }
 
     /// Takes the renders that have finished, once per frame: each shows from now on, and the SVG
-    /// waiting behind it, the latest one, starts ([`Self::start_renders`]). Whether an image shown changed.
+    /// waiting behind it, the latest one, starts. Whether an image shown changed.
     pub fn poll_drawn(&mut self) -> bool {
         #[cfg(test)]
         if self.hold_renders {
@@ -413,12 +390,17 @@ impl AppIcon {
         let mut changed = false;
         for d in &mut self.drawn {
             changed |= d.promote();
+            d.drive(
+                self.cache.as_ref(),
+                #[cfg(test)]
+                &self.started,
+            );
         }
-        self.start_renders();
         changed
     }
 
     /// Whether any icon is still being rendered or waits to be.
+    #[cfg(test)]
     pub fn rendering(&self) -> bool {
         self.drawn.iter().any(|d| d.rendering.is_some() || d.queued)
     }
@@ -572,7 +554,13 @@ impl AppIcon {
         }
         self.squares = DRAWINGS.map(|(id, svg)| (id, Square::new(svg, &cache))).into();
         self.cache = Some(cache);
-        self.start_renders();
+        for d in &mut self.drawn {
+            d.drive(
+                self.cache.as_ref(),
+                #[cfg(test)]
+                &self.started,
+            );
+        }
     }
 
     /// What an icon is called: its name, or an image file's before it's read, its file's.
@@ -686,12 +674,6 @@ fn named(icon: &AppIcon, choice: Option<&Icons>, chars: usize) -> String {
             display::settings::icon_pair(&short(light), &short(dark))
         }
     }
-}
-
-/// Takes the App icons that have been drawn, once per frame ([`AppIcon::poll_drawn`]). Whether an image shown changed.
-pub fn poll_drawn_icons(s: &mut SettingsWindow) -> bool {
-    s.app_icon.dragging = editor::dragging(s) || customize::dragging(s);
-    s.app_icon.poll_drawn()
 }
 
 /// The App icon's Choose…: its sheet over Settings, unless it's open already.

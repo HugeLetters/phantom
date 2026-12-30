@@ -2,29 +2,25 @@
 //! with a Tile color (#417). Original is the shipped icon, untouched. Following the theme, its tile,
 //! ghost and eyes are the colors the half's style gives ([`Colors`], #1484). A tile color set by
 //! hand tints it as mapping B of the #417 mockups has it: the tile a gradient of that color, 10%
-//! lighter at the top and darker at the bottom (25% in a Light look, 45% in a Dark one); the eyes the tile color
-//! darkened (55%, 60%); the ghost what the style says for such a tile, else a fresh install's: its Surface in Light and its
-//! Text in Dark. Every tile is a gradient of its color, whoever gave it.
+//! lighter at the top and darker at the bottom (25% in Light, 45% in Dark); the eyes the tile color
+//! darkened (55%, 60%); the ghost a fresh install's Surface in Light and its Text in Dark, whatever the theme's colors. Every tile is a gradient of its color, whoever gave it.
 
-use super::Tint;
-use super::family::{Choice, Chosen, IconFamily, IconSetting, svg_color};
+use super::{Choice, Chosen, ColorSetting, Icon, Tint, svg_color};
 use crate::style::setting::Rgb;
 use crate::style::theme::Appearance;
 
-/// What a style may give it.
+/// What a style may give an icon with a ghost on a tile.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Colors {
     pub tile: Rgb,
     pub ghost: Rgb,
     pub eyes: Rgb,
-    /// The ghost on a tile a person colored by hand; `None` leaves that icon as the family draws it for no style.
-    pub ghost_by_hand: Option<Rgb>,
 }
 
-pub const TILE: IconSetting<Colors> =
-    IconSetting { key: "tile", label: "Tile", default: Tint::Original, original: ORIGINAL, follows: |colors| colors.tile };
+pub const TILE: ColorSetting<Colors> =
+    ColorSetting { key: "tile", label: "Tile", starts_as: Tint::Original, original: ORIGINAL, from_style: |colors| colors.tile };
 
-pub static GHOST: IconFamily<Colors> = IconFamily { id: "phantom", icons: &["phantom"], settings: &[TILE], draw };
+pub static GHOST: Icon<Colors> = Icon { id: "phantom", settings: &[TILE], draw };
 
 /// What the picture's colors are, as it's written: the tile's gradient, the ghost and the eyes.
 const TILE_TOP: &str = r##"<stop offset="0" stop-color="#2a2a2c"/>"##;
@@ -35,37 +31,32 @@ const EYE: &str = r##"fill="#0a0a0a"/>"##;
 /// The tile's own color: the top of its gradient.
 const ORIGINAL: Rgb = Rgb::Srgb([0x2a, 0x2a, 0x2c]);
 
-/// The ghost on a tile set by hand where the style says nothing: a fresh install's Surface in Light, its Text in Dark.
+/// The ghost on a tile set by hand: a fresh install's Surface in Light, its Text in Dark.
 const ON_LIGHT: Rgb = Rgb::Srgb([0xff, 0xff, 0xff]);
 const ON_DARK: Rgb = Rgb::Srgb([0xef, 0xf0, 0xf2]);
 
-/// The colors of a `tile` set by hand, and whether it darkens as a dark look's tile does.
-fn by_hand(tile: Rgb, chosen: &Chosen<Colors>) -> (Colors, bool) {
-    let said = chosen.style.and_then(|colors| colors.ghost_by_hand);
-    let (ghost, dark) = match (said, chosen.half) {
-        (Some(ghost), _) => (ghost, chosen.dark),
-        (None, Appearance::Light) => (ON_LIGHT, false),
-        (None, Appearance::Dark) => (ON_DARK, true),
+/// The colors of a `tile` set by hand in `half`.
+fn by_hand(tile: Rgb, half: Appearance) -> Colors {
+    let (ghost, darkened) = match half {
+        Appearance::Light => (ON_LIGHT, 0.55),
+        Appearance::Dark => (ON_DARK, 0.60),
     };
-    let eyes = mix(tile, Rgb::Srgb([0; 3]), if dark { 0.60 } else { 0.55 });
-    (Colors { tile, ghost, eyes, ghost_by_hand: said }, dark)
+    Colors { tile, ghost, eyes: mix(tile, Rgb::Srgb([0; 3]), darkened) }
 }
 
-fn draw(picture: &str, chosen: &Chosen<Colors>) -> Option<String> {
-    let (Colors { tile, ghost, eyes, .. }, dark) = match chosen.of(&TILE) {
-        Choice::Original => return None,
+fn draw(picture: &str, chosen: &Chosen<Colors>) -> String {
+    let (Colors { tile, ghost, eyes }, dark) = match chosen.of(&TILE) {
+        Choice::Original => return picture.to_owned(),
         Choice::Follow(colors) => (*colors, chosen.dark),
-        Choice::ByHand(tile) => by_hand(tile, chosen),
+        Choice::ByHand(tile) => (by_hand(tile, chosen.half), chosen.half == Appearance::Dark),
     };
     let top = mix(tile, Rgb::Srgb([0xff; 3]), 0.10);
     let bottom = mix(tile, Rgb::Srgb([0; 3]), if dark { 0.45 } else { 0.25 });
-    Some(
-        picture
-            .replacen(TILE_TOP, &format!(r#"<stop offset="0" stop-color="{}"/>"#, svg_color(top)), 1)
-            .replacen(TILE_BOTTOM, &format!(r#"<stop offset="1" stop-color="{}"/></linearGradient>"#, svg_color(bottom)), 1)
-            .replacen(GHOST_FILL, &format!(r#"fill="{0}" stroke="{0}""#, svg_color(ghost)), 1)
-            .replace(EYE, &format!(r#"fill="{}"/>"#, svg_color(eyes))),
-    )
+    picture
+        .replacen(TILE_TOP, &format!(r#"<stop offset="0" stop-color="{}"/>"#, svg_color(top)), 1)
+        .replacen(TILE_BOTTOM, &format!(r#"<stop offset="1" stop-color="{}"/></linearGradient>"#, svg_color(bottom)), 1)
+        .replacen(GHOST_FILL, &format!(r#"fill="{0}" stroke="{0}""#, svg_color(ghost)), 1)
+        .replace(EYE, &format!(r#"fill="{}"/>"#, svg_color(eyes)))
 }
 
 /// `a` moved `t` of the way to `b`, byte by byte, as the mockups mixed them: in sRGB's bytes for
@@ -84,7 +75,7 @@ fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::style::icon::{AnyFamily, IconValues, square};
+    use crate::style::icon::{AnyIcon, IconValues, square};
     use crate::style::{Look, ThemeHalf};
 
     fn values(tint: Tint) -> IconValues {
@@ -92,16 +83,16 @@ mod tests {
     }
 
     fn drawn(values: &IconValues, look: &Look, half: Appearance) -> Option<String> {
-        GHOST.draw("phantom", values, look, half)
+        GHOST.draw(values, look, half)
     }
 
     fn swatch(values: &IconValues, look: &Look, half: Appearance) -> Rgb {
         GHOST.color(TILE.key, values, look, half).expect("its setting")
     }
 
-    /// What a tile set by hand has on it where the style says nothing is a fresh install's.
+    /// What a tile set by hand has on it is a fresh install's.
     #[test]
-    fn a_style_that_says_nothing_has_a_fresh_installs_ghost_by_hand() {
+    fn a_tile_set_by_hand_has_a_fresh_installs_ghost() {
         let [light, dark] = [false, true].map(|dark| Look::phantom(dark).resolved);
         assert_eq!([light.color("surface"), dark.color("text")], [Some(ON_LIGHT), Some(ON_DARK)]);
     }
@@ -199,27 +190,26 @@ mod tests {
         assert!(rgba[at + 2] > rgba[at], "blue over red at the tile's edge: {:?}", &rgba[at..at + 4]);
     }
 
-    /// The ghost is drawn as it was before a style registered its colors (#1701), in every style and half and however its
-    /// tile is set: each drawing's hash, taken from the code before.
+    /// The ghost is drawn as it was before #1701 in every untouched style, however its tile is set: each drawing's hash, taken
+    /// from the code before. By hand it's by the half alone, whatever look shows there.
     #[test]
-    fn every_ghost_is_drawn_as_before_registration() {
-        const LIGHT: [u64; 2] = [0x1f21_2f68_b207_fd0c, 0xdd29_3c9d_7dee_1a29];
-        const DARK: [u64; 2] = [0xed0c_9c6f_bdf4_8646, 0x36b1_22a0_fc5b_acca];
-        let phantom = |dark, followed| (Look::phantom(dark), [Some(followed); 2], [if dark { DARK } else { LIGHT }; 2]);
+    fn every_ghost_is_drawn_as_before() {
+        const BY_HAND_LIGHT: [u64; 2] = [0x1f21_2f68_b207_fd0c, 0xdd29_3c9d_7dee_1a29];
+        const BY_HAND_DARK: [u64; 2] = [0xed0c_9c6f_bdf4_8646, 0x36b1_22a0_fc5b_acca];
         let [sample, thieves] = [&crate::style::tests::SAMPLE as &'static dyn crate::style::AppStyle, &crate::style::thieves::THIEVES]
             .map(|style| Look::build(&ThemeHalf::defaults(style)));
-        for (look, followed, by_hand) in [
-            phantom(false, 0x2571_2af3_1fae_ad62),
-            phantom(true, 0x60b5_ecf0_3744_4cfb),
-            (sample, [None; 2], [LIGHT, DARK]),
-            (thieves, [Some(0x5794_0ea3_e6dc_7b58), Some(0xee62_d3eb_02fb_d596)], [LIGHT, DARK]),
+        for (look, followed) in [
+            (Look::phantom(false), [Some(0x2571_2af3_1fae_ad62); 2]),
+            (Look::phantom(true), [Some(0x60b5_ecf0_3744_4cfb); 2]),
+            (sample, [None; 2]),
+            (thieves, [Some(0x5794_0ea3_e6dc_7b58), Some(0xee62_d3eb_02fb_d596)]),
         ] {
-            for (i, half) in Appearance::BOTH.into_iter().enumerate() {
+            for (i, (half, by_hand)) in Appearance::BOTH.into_iter().zip([BY_HAND_LIGHT, BY_HAND_DARK]).enumerate() {
                 let hash = |tint| drawn(&values(tint), &look, half).map(|svg| proto::fnv1a(svg.as_bytes()));
                 assert_eq!(hash(Tint::Original), None);
                 assert_eq!(hash(Tint::Follow), followed[i], "following, in {half:?}");
                 let colors = [Rgb::Srgb([0x3f, 0x7e, 0xd0]), Rgb::DisplayP3([0xff, 0x66, 0x0d])];
-                assert_eq!(colors.map(|rgb| hash(Tint::Color(rgb))), by_hand[i].map(Some), "by hand, in {half:?}");
+                assert_eq!(colors.map(|rgb| hash(Tint::Color(rgb))), by_hand.map(Some), "by hand, in {half:?}");
             }
         }
     }

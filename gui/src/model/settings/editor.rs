@@ -413,11 +413,6 @@ pub fn pick(s: &mut SettingsWindow, pick: Pick) {
     }
 }
 
-/// Whether a drag goes in the editor's open picker.
-pub(super) fn dragging(s: &SettingsWindow) -> bool {
-    s.sheet.as_ref().and_then(|sheet| sheet.editor()?.picker.as_ref()).is_some_and(|picker| picker.drag.is_some())
-}
-
 /// The drag the open picker is in the middle of.
 fn picker_drag(s: &mut SettingsWindow) -> Option<&mut Option<Themes>> {
     Some(&mut s.sheet.as_mut()?.editor_mut()?.picker.as_mut()?.drag)

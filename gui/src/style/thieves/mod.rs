@@ -12,7 +12,7 @@ use look::palette::Palette;
 use super::AppStyle;
 use super::icon::IconColors;
 use super::icon::ghost::{self as ghost_icon, GHOST};
-use super::icon::persona5::{self, PERSONA5};
+use super::icon::persona5;
 use super::theme::Appearance;
 
 // The look's own items, by the paths this app's tests have for them.
@@ -59,7 +59,9 @@ impl AppStyle for Thieves {
     }
 
     fn icon_colors(&self, icons: &mut IconColors) {
-        icons.register(&PERSONA5, |look| persona5::Colors { primary: Rgb::of(Palette::from_resolved(look.settings).primary) });
+        for icon in &persona5::ICONS {
+            icons.register(icon, |look| persona5::Colors { primary: Rgb::of(Palette::from_resolved(look.settings).primary) });
+        }
         // In Light an off-white ghost with black eyes on a red tile, in Dark a red ghost with off-white eyes on a black one.
         icons.register(&GHOST, |look| {
             let pal = Palette::from_resolved(look.settings);
@@ -68,7 +70,7 @@ impl AppStyle for Thieves {
                 Appearance::Dark => [pal.black, pal.primary_on_black, pal.ink_on(pal.primary_on_black)],
             }
             .map(Rgb::of);
-            ghost_icon::Colors { tile, ghost, eyes, ghost_by_hand: None }
+            ghost_icon::Colors { tile, ghost, eyes }
         });
     }
 }

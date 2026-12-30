@@ -24,17 +24,15 @@ A style with one signature color names a few main colors and works out every oth
 
 ## What colors an App icon (#1701)
 
-Some App icons have settings of their own. Icons drawn alike are one **icon family**: the ghost is one, Persona 5's seven are another.
+Every App icon is independent.
 
-- **A family owns** how its icons are drawn, their settings with each one's default, and the set of colors a style may give it. It names no style, and it can always be drawn with no style's colors.
-- **A style may give** a family colors: it registers one function per family, which gets the style's resolved settings and the half, and fills that family's set of colors in. A style that registers nothing for a family gives it nothing: *Follow theme* is off there, with the reason, and comes to the icon's own colors.
-- **Neither may** reach into the other: a style adds no setting to an icon and draws none of it, and a family asks for no particular style. What both share (the style's interface, the Edit… sheet, the store, the Dock) names no family.
-
-A family's settings are one set for all its icons, a Light and a Dark value each, kept outside any theme. So a pair of one family's icons is edited as one icon. Persona 5's *Primary color* follows the theme by default and every red of a drawing is a shade of it, by the rule of [a style's signature color](#a-styles-signature-color-1690).
+- **An icon owns** its drawing, its settings, and which colors it takes. It names no style, and can always be drawn with no style's colors.
+- **A style may** register colors for an icon, a function of the style's settings and the half. It can't add settings or draw. An icon it leaves out follows nothing: *Follow theme* is off there, with why, and comes to the icon's own colors.
+- **Icons may share** code (a drawing, a setting's declaration, the struct of colors both take), never settings or a registration. So a pair of two icons is edited as two, each in its half's column.
 
 ## Stored data
 
-In `gui.json`, with no migration: an older file may be reset, and an older build drops what it doesn't know. `app_icon` may hold `{"icon": id}` or `{"dark": id, "light": id}`, where either half may be `"theme"` (follow the theme alone) or a `file:/path` id; a new key, `app_icon_images`, lists the added images' `file:` ids in the order they were added. `app_icon_settings` holds the icon families' settings, by family id and half, only those not at their default: `{"phantom": {"light": {"tile": "follow"}, "dark": {"tile": {"srgb": [63, 126, 208]}}}}`, a color being `"original"`, `"follow"` or `{"srgb": [r, g, b]}` or `{"display_p3": [r, g, b]}`, bytes 0 to 255 in the named space (#470: serde's tagged union of `Rgb`; a color sRGB holds is always `srgb`, made so where a pick becomes a color, so a color has one spelling) (a color setting of a Look is stored the same way, `"accent": {"srgb": [47, 127, 227]}`; hex is only what the hex field shows, in the space of its `sRGB | P3` switch); a bare `[r, g, b]` from before is no color and resets, as anything invalid does; anything invalid resets the key, named in the settings-reset notice. The Look Preset's shape is unchanged.
+In `gui.json`, with no migration: an older file may be reset, and an older build drops what it doesn't know. `app_icon` may hold `{"icon": id}` or `{"dark": id, "light": id}`, where either half may be `"theme"` (follow the theme alone) or a `file:/path` id; a new key, `app_icon_images`, lists the added images' `file:` ids in the order they were added. `app_icon_settings` holds the icons' settings, by icon id and half, only those not at their default: `{"phantom": {"light": {"tile": "follow"}, "dark": {"tile": {"srgb": [63, 126, 208]}}}}`, a color being `"original"`, `"follow"` or `{"srgb": [r, g, b]}` or `{"display_p3": [r, g, b]}`, bytes 0 to 255 in the named space (#470: serde's tagged union of `Rgb`; a color sRGB holds is always `srgb`, made so where a pick becomes a color, so a color has one spelling) (a color setting of a Look is stored the same way, `"accent": {"srgb": [47, 127, 227]}`; hex is only what the hex field shows, in the space of its `sRGB | P3` switch); a bare `[r, g, b]` from before is no color and resets, as anything invalid does; anything invalid resets the key, named in the settings-reset notice. The Look Preset's shape is unchanged.
 
 ## Considered options
 

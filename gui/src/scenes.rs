@@ -1726,18 +1726,23 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
         tint(s, &[(theme::Appearance::Light, Tint::Follow), (theme::Appearance::Dark, Tint::Color(P3_TILE))]);
         model::settings::customize::open(s);
     }),
-    // A Persona 5 pair's Edit… sheet (#1701), Follow theme on in Phantom Thieves with a blue primary, and off in Phantom's look.
-    ("thieves-settings-customize-primary", |s| {
+    // Two icons in the halves, each column its own half's (#1701): a pair of Persona 5's, in Phantom Thieves with a blue primary
+    // and in Phantom's look with a blue by hand in Dark; and the ghost beside one of them.
+    ("thieves-settings-customize-pair", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
         in_thieves(&s.looks);
         set_colors(s, &[(theme::Appearance::Light, "primary", "#1e5bd8"), (theme::Appearance::Dark, "primary", "#1e5bd8")]);
-        thief_pair(s);
-        model::settings::customize::open_picker(s, model::settings::Side::Both, style::icon::persona5::PRIMARY.key);
+        edit_icons(s, "phantom-thief", "phantom-thief-alt");
     }),
-    ("settings-customize-primary", |s| {
+    ("settings-customize-pair", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
-        thief_pair(s);
-        model::settings::customize::open_picker(s, model::settings::Side::Both, style::icon::persona5::PRIMARY.key);
+        let blue = Tint::Color(style::setting::Rgb::Srgb([0x1e, 0x5b, 0xd8]));
+        s.app_icon.set_tint("phantom-thief-alt", theme::Appearance::Dark, style::icon::persona5::PRIMARY.key, blue);
+        edit_icons(s, "phantom-thief", "phantom-thief-alt");
+    }),
+    ("settings-customize-mixed", |s| {
+        settings_scene(s, Tab::Appearance, demo_settings(false));
+        edit_icons(s, "phantom", "calling-card");
     }),
     ("thieves-settings-icons", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
@@ -2761,12 +2766,13 @@ fn set_colors(s: &mut SettingsWindow, colors: &[(theme::Appearance, &str, &str)]
     }
 }
 
-/// A pair of Persona 5's icons, its Edit… open.
-fn thief_pair(s: &mut SettingsWindow) {
-    s.app_icon.choice = Some(platform::app_icon::Icons::Pair { dark: "phantom-thief-alt".into(), light: "phantom-thief".into() });
+/// These icons in the halves, their Edit… open.
+fn edit_icons(s: &mut SettingsWindow, light: &str, dark: &str) {
+    s.app_icon.choice = Some(platform::app_icon::Icons::Pair { dark: dark.into(), light: light.into() });
     s.app_icon.redraw(&s.looks.borrow());
     model::settings::customize::open(s);
 }
+
 /// Phantom's Tile as `tints` set it in each half, drawn (#417).
 fn tint(s: &mut SettingsWindow, tints: &[(theme::Appearance, Tint)]) {
     for (half, tint) in tints {

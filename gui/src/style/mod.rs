@@ -40,8 +40,7 @@ pub trait AppStyle: Style {
     fn app_icon(&self, _settings: &Values, _half: Appearance) -> &'static str {
         "phantom"
     }
-    /// Registers the colors it gives the App icons that take some ([`icon::family`], #1701): a function for each family it
-    /// colors. A family it leaves out has nothing to follow in it.
+    /// Registers the colors it gives App icons (#1701), a function for each icon. One it leaves out has nothing to follow in it.
     fn icon_colors(&self, _icons: &mut IconColors) {}
     /// The screens it lays out itself with `settings`: only as a last resort.
     fn screens(&self, _settings: &Values) -> Screens {
@@ -54,9 +53,8 @@ impl AppStyle for phantom::Phantom {
     /// tile's color, as if cut out of it.
     fn icon_colors(&self, icons: &mut IconColors) {
         icons.register(&GHOST, |look| {
-            let [tile, text, surface] = ["background", "text", "surface"].map(|key| look.settings.color(key).expect("one of its colors"));
-            let ghost_by_hand = Some(if look.dark { text } else { surface });
-            ghost::Colors { tile, ghost: text, eyes: tile, ghost_by_hand }
+            let [tile, ghost] = ["background", "text"].map(|key| look.settings.color(key).expect("one of its colors"));
+            ghost::Colors { tile, ghost, eyes: tile }
         });
     }
 }
@@ -159,11 +157,6 @@ pub struct Look {
 }
 
 impl Look {
-    /// Whether it's a dark one, whichever half shows it.
-    pub fn dark(&self) -> bool {
-        self.ui.tokens().dark
-    }
-
     /// `look` as its style builds it.
     pub fn build(look: &ThemeHalf) -> Look {
         let mut built = look.build();

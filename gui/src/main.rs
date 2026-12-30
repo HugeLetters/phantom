@@ -189,7 +189,7 @@ fn settings_poll(s: &mut SettingsWindow, now: f64, tx: &mut Tx) -> bool {
     // An image file added as an icon that's been read.
     let loaded = model::settings::poll_icons(s);
     // A tile color rendered: it replaces the one shown.
-    let drawn = model::settings::poll_drawn_icons(s);
+    let drawn = s.app_icon.poll_drawn();
     platform::dock_icon::follow(&s.app_icon);
     s.size.settle(tx.clock());
     let moving = s.locals.poll(now, tx);
@@ -261,12 +261,7 @@ fn setup(s: &mut SettingsWindow, waker: Waker) {
         for image in s.app_icon.images.iter().map(|(_, image)| image).chain(s.app_icon.drawn_images()) {
             let _ = image.wait();
         }
-        // The rest of those drawn start as these are done.
-        while s.app_icon.poll_drawn() || s.app_icon.rendering() {
-            for image in s.app_icon.drawn_images() {
-                let _ = image.wait();
-            }
-        }
+        s.app_icon.poll_drawn();
     }
 }
 

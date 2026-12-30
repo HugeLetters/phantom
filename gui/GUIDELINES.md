@@ -376,12 +376,12 @@ Off macOS the app says what that platform says (`shortcuts.rs`, `client::display
 - **The App icon's row is named as the current theme's**: **Edit…** changes the settings (the theme's, the
   icon's), **Choose…** picks the icon (the user, 2026-12-12). Enforced: the row's keys `app-icon-edit` and
   `app-icon-choose` in `tests/settings/customize.rs` and `tests/settings.rs`.
-- **Customize's rows join and split as the editor's do**: with icons of one family in both halves a row
+- **Customize's rows join and split as the editor's do**: with the same icon in both halves a row
   starts joined where its colors agree, split where they differ, with the editor's Join or Split
-  (Join copies Light's color into Dark); with another family's in each half every row is split and has
-  none; only Done keeps a Join. Enforced:
+  (Join copies Light's color into Dark); with another icon in each half every row is split and has
+  none, and each column sets its own half's icon, its cell empty where that icon has no such setting; only Done keeps a Join. Enforced:
   `a_row_offers_join_or_split_only_with_the_same_icon_in_both_halves`,
-  `a_joined_row_sets_both_tints`, `split_then_done_keeps_separate_values`,
+  `a_joined_row_sets_both_tints`, `split_then_done_keeps_separate_values`, `each_column_edits_its_own_halfs_icon`,
   `join_copies_lights_color_into_dark` and `escape_discards_a_join` in `tests/settings/customize.rs`.
 - **The Dock shows the App icon's tints as kept**: they reach it on Customize's Done and at
   launch; the sheet's live picks, Cancel and Escape never do. On macOS the drawing is the Dock's

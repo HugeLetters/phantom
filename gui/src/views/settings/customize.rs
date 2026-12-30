@@ -1,19 +1,19 @@
 //! The App icon's Customize sheet (#417), laid out as a theme's: a ☀ Light and a ☾ Dark
-//! column, each drawn in its half's look. Its rows: the icon as each half draws it, then a swatch
-//! per half for each of its color settings (the ghost's Tile), which opens the color picker beside it. The
-//! picker's buttons are Original (the icon's own colors) and Follow theme, off with why on
-//! hover where that half's style gives the family no colors. With icons of one family in both halves a row is
+//! column, each drawn in its half's look. Its rows: each half's icon, then a swatch
+//! per half for each color setting its icon has (none for one the other icon alone has), which opens the color picker beside it. The
+//! picker's buttons are Original (the icon's own colors) and Follow the look, off with why on
+//! hover where that half's style gives the icon no colors. With the same icon in both halves a row is
 //! joined (one swatch for both) while its two colors agree, as a theme's editor's, with the
-//! same Join or Split; with another family's in each half, every row is split and has none.
+//! same Join or Split; with another icon in each half, every row is split and has none.
 
 use rune::{El, col, row};
 
 use super::{Restore, restore_defaults_button};
 use crate::model::settings::customize::{
-    self, Customize, can_follow, close_picker, escape_picker, follow, icon_in, open_picker, original, pick, shown, shown_on, submit_hex,
+    self, Customize, can_follow, close_picker, escape_picker, follow, icon_with, open_picker, original, pick, shown, shown_on, submit_hex,
 };
 use crate::model::settings::{SettingsWindow, Side};
-use crate::style::icon::{AnyFamily, Row, Tint, find};
+use crate::style::icon::{Row, Tint};
 use crate::style::oklab::Gamut;
 use crate::style::theme::Appearance;
 use crate::ui::{Art, FIELD_HEIGHT, Fit, Ground, Halves, PopupParts, Swatch, Ui};
@@ -26,7 +26,7 @@ const PREVIEW: f32 = 64.0;
 
 /// The sheet, while it's open, on `overlays`.
 pub(super) fn sheet(s: &SettingsWindow, open: &Customize, ui: &Ui, window: Option<(f32, f32)>, overlays: &mut Vec<El>) {
-    let Some(family) = find(open.family) else { return };
+    let Some([dark_icon, light_icon]) = s.app_icon.sides() else { return };
     let looks = s.looks();
     let [light, dark] = Appearance::BOTH.map(|a| looks.shown(a).clone());
     drop(looks);
@@ -37,21 +37,21 @@ pub(super) fn sheet(s: &SettingsWindow, open: &Customize, ui: &Ui, window: Optio
     let mut layer = Vec::new();
     let content = |ui: &Ui| {
         let header = ui.halves_header(uis[0].half_heading(false), uis[1].half_heading(true), uis);
-        let pictures = Appearance::BOTH.map(|half| picture(s, family, half, uis[index(half)]));
-        let [l, d] = pictures;
+        let pictures = [(&light_icon, Appearance::Light), (&dark_icon, Appearance::Dark)];
+        let [l, d] = pictures.map(|(icon, half)| Some(picture(s, icon, half, uis[index(half)])));
         let mut lines = vec![
             (header, false),
             (ui.halves_row("customize-icon", "Icon", Halves::Split(l, d), uis, None, Vec::new(), Fit::Aligned), false),
         ];
         let joinable = customize::joinable(s);
-        for setting in family.rows() {
+        for setting in customize::rows(s) {
             let key = setting.key;
             let joined = customize::joined(s, open, key);
-            let cells = match joined {
-                true => Halves::Joined(swatch(s, open, setting, Side::Both, uis[0], &mut layer)),
-                false => {
-                    let [l, d] =
-                        Appearance::BOTH.map(|half| Some(swatch(s, open, setting, Side::Only(half), uis[index(half)], &mut layer)));
+            let mut cell = |side, ui| swatch(s, open, setting, side, ui, &mut layer);
+            let cells = match joined.then(|| cell(Side::Both, uis[0])).flatten() {
+                Some(both) => Halves::Joined(both),
+                None => {
+                    let [l, d] = Appearance::BOTH.map(|half| cell(Side::Only(half), uis[index(half)]));
                     Halves::Split(l, d)
                 }
             };
@@ -97,19 +97,18 @@ fn index(half: Appearance) -> usize {
 }
 
 /// The icon as `half` draws it.
-fn picture(s: &SettingsWindow, family: &dyn AnyFamily, half: Appearance, ui: &Ui) -> Option<El> {
-    let id = icon_in(s, family, half)?;
+fn picture(s: &SettingsWindow, id: &str, half: Appearance, ui: &Ui) -> El {
     let art = Art { image: s.app_icon.image_in(id, half), id, drawing: s.app_icon.drawing_in(id, half) };
     let key = format!("customize-icon-{}-picture", half.key());
-    Some(row().py(ui.spacing().s3).child(ui.half_picture(&key, art, half == Appearance::Dark, PREVIEW)))
+    row().py(ui.spacing().s3).child(ui.half_picture(&key, art, half == Appearance::Dark, PREVIEW))
 }
 
 /// What the swatch of `setting` in `half` says on hover: its color and where it comes from.
-fn help(s: &SettingsWindow, family: &str, half: Appearance, key: &str) -> String {
-    let hex = shown(s, family, half, key).map(|c| c.text()).unwrap_or_default();
-    match s.app_icon.tint(family, half, key) {
+fn help(s: &SettingsWindow, icon: &str, half: Appearance, key: &str) -> String {
+    let hex = shown(s, icon, half, key).map(|c| c.text()).unwrap_or_default();
+    match s.app_icon.tint(icon, half, key) {
         Tint::Original => "Original".to_owned(),
-        Tint::Follow if can_follow(s, family, half) => format!("{hex} · follows theme"),
+        Tint::Follow if can_follow(s, icon, half) => format!("{hex} · follows theme"),
         Tint::Follow => format!("Original · {}", not_followed(half)),
         Tint::Color(_) => format!("{hex} · set by hand"),
     }
@@ -121,15 +120,16 @@ fn not_followed(half: Appearance) -> String {
 }
 
 /// The swatch of `setting` on `side` (both halves', while its row is joined, drawn in Light's look
-/// `ui`), and its picker into `layer` while it's open.
-fn swatch(s: &SettingsWindow, open: &Customize, setting: Row, side: Side, ui: &Ui, layer: &mut Vec<El>) -> El {
-    let (family, key) = (open.family, setting.key);
+/// `ui`), and its picker into `layer` while it's open; none where the half's icon has no such setting.
+fn swatch(s: &SettingsWindow, open: &Customize, setting: Row, side: Side, ui: &Ui, layer: &mut Vec<El>) -> Option<El> {
+    let key = setting.key;
+    let icon = icon_with(s, side, key)?;
     let halves = side.appearances();
     let first = halves[0];
     let control = format!("customize-{key}-{}", side.key());
     let swatch_key = format!("{control}-swatch");
-    let color = shown_on(s, family, side, key).unwrap_or(crate::style::setting::Rgb::Srgb([0; 3]));
-    let tints: Vec<Tint> = halves.iter().map(|&half| s.app_icon.tint(family, half, key)).collect();
+    let color = shown_on(s, icon, side, key)?;
+    let tints: Vec<Tint> = halves.iter().map(|&half| s.app_icon.tint(icon, half, key)).collect();
     let label = match side {
         Side::Both => setting.label.to_owned(),
         Side::Only(half) => format!("{} {}", half.label(), setting.label),
@@ -142,10 +142,10 @@ fn swatch(s: &SettingsWindow, open: &Customize, setting: Row, side: Side, ui: &U
         focused: false,
         open: open.picker.as_ref().is_some_and(|p| p.half == side && p.key == key),
     };
-    let swatch = ui.color_swatch(swatch_key.clone(), color, &label, help(s, family, first, key), move |s: &mut SettingsWindow| {
+    let swatch = ui.color_swatch(swatch_key.clone(), color, &label, help(s, icon, first, key), move |s: &mut SettingsWindow| {
         open_picker(s, side, key)
     });
-    let Some(picker) = open.picker.as_ref().filter(|p| p.half == side && p.key == key) else { return swatch };
+    let Some(picker) = open.picker.as_ref().filter(|p| p.half == side && p.key == key) else { return Some(swatch) };
     let parts = |ui: &Ui| {
         let field = ui
             .text_field(control.clone(), &picker.field, &format!("{label} hex"))
@@ -154,7 +154,7 @@ fn swatch(s: &SettingsWindow, open: &Customize, setting: Row, side: Side, ui: &U
             .height(FIELD_HEIGHT)
             .build();
         // One that can't follow holds the button off for the row.
-        let unfollowing = halves.iter().copied().find(|&half| !can_follow(s, family, half));
+        let unfollowing = halves.iter().copied().find(|&half| !can_follow(s, icon, half));
         let followable = unfollowing.is_none();
         let original_button = ui
             .button(format!("{control}-original"), "Original")
@@ -193,5 +193,5 @@ fn swatch(s: &SettingsWindow, open: &Customize, setting: Row, side: Side, ui: &U
         },
         layer,
     );
-    swatch
+    Some(swatch)
 }

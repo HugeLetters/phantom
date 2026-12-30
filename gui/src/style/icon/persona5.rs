@@ -3,33 +3,31 @@
 //! reds is as deep in another color. Black, white and the greys stay. At the drawings' own red each icon is the
 //! shipped picture.
 
-use super::Tint;
-use super::family::{Choice, Chosen, IconFamily, IconSetting, svg_color};
+use super::{Chosen, ColorSetting, Icon, Tint, svg_color};
 use crate::style::oklab::shade;
 use crate::style::setting::Rgb;
 
-/// What a style may give them.
+/// What a style may give an icon drawn in Persona 5's reds.
 pub struct Colors {
     pub primary: Rgb,
 }
 
-pub const PRIMARY: IconSetting<Colors> =
-    IconSetting { key: "primary", label: "Primary color", default: Tint::Follow, original: RED, follows: |colors| colors.primary };
+pub const PRIMARY: ColorSetting<Colors> =
+    ColorSetting { key: "primary", label: "Primary color", starts_as: Tint::Follow, original: RED, from_style: |colors| colors.primary };
 
-pub static PERSONA5: IconFamily<Colors> = IconFamily {
-    id: "persona5",
-    icons: &[
-        "phantom-thief",
-        "phantom-thief-alt",
-        "phantom-thief-alt-2",
-        "calling-card",
-        "calling-card-alt",
-        "calling-card-alt-2",
-        "black-mask",
-    ],
-    settings: &[PRIMARY],
-    draw,
-};
+const fn icon(id: &'static str) -> Icon<Colors> {
+    Icon { id, settings: &[PRIMARY], draw }
+}
+
+pub static ICONS: [Icon<Colors>; 7] = [
+    icon("phantom-thief"),
+    icon("phantom-thief-alt"),
+    icon("phantom-thief-alt-2"),
+    icon("calling-card"),
+    icon("calling-card-alt"),
+    icon("calling-card-alt-2"),
+    icon("black-mask"),
+];
 
 /// The drawings' own red.
 const RED: Rgb = Rgb::Srgb([0xe6, 0x00, 0x12]);
@@ -37,17 +35,12 @@ const RED: Rgb = Rgb::Srgb([0xe6, 0x00, 0x12]);
 const REDS: [Rgb; 5] =
     [RED, Rgb::Srgb([0xa8, 0x00, 0x0c]), Rgb::Srgb([0x7a, 0x00, 0x0b]), Rgb::Srgb([0x5c, 0x00, 0x07]), Rgb::Srgb([0x2a, 0x00, 0x04])];
 
-fn draw(picture: &str, chosen: &Chosen<Colors>) -> Option<String> {
-    let primary = match chosen.of(&PRIMARY) {
-        Choice::Original => return None,
-        Choice::Follow(colors) => colors.primary,
-        Choice::ByHand(rgb) => rgb,
-    };
-    (primary != RED).then(|| recolored(picture, primary))
+fn draw(picture: &str, chosen: &Chosen<Colors>) -> String {
+    recolored(picture, chosen.color(&PRIMARY))
 }
 
 /// `picture` with each of its [`REDS`] as far from `primary` as it is from [`RED`]. In one pass, so a shade that comes to
-/// another of the reds isn't taken for it.
+/// another of the reds isn't taken for it. At [`RED`] it's the same text.
 fn recolored(picture: &str, primary: Rgb) -> String {
     const FILL: &str = "fill=\"";
     let shades = REDS.map(|red| (red.hex(), svg_color(Rgb::of(shade(red.color(), RED.color(), primary.color())))));
@@ -67,7 +60,7 @@ fn recolored(picture: &str, primary: Rgb) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::style::icon::{AnyFamily, IconValues, square};
+    use crate::style::icon::{AnyIcon, IconValues, square};
     use crate::style::theme::Appearance;
     use crate::style::{Look, ThemeHalf, thieves::THIEVES, thieves::palette};
 
@@ -83,7 +76,6 @@ mod tests {
     /// grey is as it was.
     #[test]
     fn every_red_of_every_icon_is_a_shade_of_the_primary() {
-        let look = Look::phantom(false);
         let fills = |svg: &str| -> Vec<String> {
             svg.split("fill=\"").skip(1).filter_map(|p| p.split('"').next()).filter(|c| c.starts_with('#')).map(str::to_owned).collect()
         };
@@ -91,10 +83,9 @@ mod tests {
             4 => [1, 2, 3].map(|i| u8::from_str_radix(&hex[i..=i].repeat(2), 16).unwrap()),
             _ => [1, 3, 5].map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()),
         };
-        for icon in PERSONA5.icons {
-            let picture = square::picture(icon).expect("it ships");
-            let blue = PERSONA5.draw(icon, &by_hand(Rgb::Srgb([0x1e, 0x5b, 0xd8])), &look, Appearance::Light);
-            let blue = blue.unwrap_or_else(|| panic!("{icon} is drawn"));
+        for icon in &ICONS {
+            let (icon, picture) = (icon.id, square::picture(icon.id).expect("it ships"));
+            let blue = recolored(picture, Rgb::Srgb([0x1e, 0x5b, 0xd8]));
             let (was, is) = (fills(picture), fills(&blue));
             assert_eq!(was.len(), is.len(), "{icon}");
             let mut reds = 0;
@@ -116,15 +107,15 @@ mod tests {
     #[test]
     fn at_their_own_red_the_icons_are_the_shipped_pictures() {
         let [phantom, thieves] = [Look::phantom(false), Look::build(&ThemeHalf::defaults(&THIEVES))];
-        for icon in PERSONA5.icons {
+        for icon in &ICONS {
             for half in Appearance::BOTH {
-                let drawn = |values: &IconValues, look| PERSONA5.draw(icon, values, look, half);
-                assert_eq!(drawn(&IconValues::new(), &thieves), None, "{icon} follows Phantom Thieves' own red");
-                assert_eq!(drawn(&IconValues::new(), &phantom), None, "{icon} has nothing to follow in Phantom's look");
-                assert_eq!(drawn(&by_hand(RED), &phantom), None, "{icon} by hand");
+                let (id, drawn) = (icon.id, |values: &IconValues, look| icon.draw(values, look, half));
+                assert_eq!(drawn(&IconValues::new(), &thieves), None, "{id} follows Phantom Thieves' own red");
+                assert_eq!(drawn(&IconValues::new(), &phantom), None, "{id} has nothing to follow in Phantom's look");
+                assert_eq!(drawn(&by_hand(RED), &phantom), None, "{id} by hand");
             }
-            let picture = square::picture(icon).expect("it ships");
-            assert!(pixels(&recolored(picture, RED)) == pixels(picture), "{icon}");
+            let picture = square::picture(icon.id).expect("it ships");
+            assert!(pixels(&recolored(picture, RED)) == pixels(picture), "{}", icon.id);
         }
     }
 
@@ -136,13 +127,13 @@ mod tests {
         assert!(theme.settings.set(palette::KEY, crate::style::setting::Value::Color(Some(blue))));
         let look = Look::build(&theme);
         for half in Appearance::BOTH {
-            for icon in PERSONA5.icons {
-                let followed = PERSONA5.draw(icon, &IconValues::new(), &look, half);
-                assert!(followed.is_some() && followed == PERSONA5.draw(icon, &by_hand(blue), &look, half), "{icon} in {half:?}");
+            for icon in &ICONS {
+                let followed = icon.draw(&IconValues::new(), &look, half);
+                assert!(followed.is_some() && followed == icon.draw(&by_hand(blue), &look, half), "{} in {half:?}", icon.id);
                 let original = [(PRIMARY.key.to_owned(), Tint::Original)].into();
-                assert_eq!(PERSONA5.draw(icon, &original, &look, half), None, "{icon} in its own red");
+                assert_eq!(icon.color(PRIMARY.key, &IconValues::new(), &look, half), Some(blue), "the swatch");
+                assert_eq!(icon.draw(&original, &look, half), None, "{} in its own red", icon.id);
             }
-            assert_eq!(PERSONA5.color(PRIMARY.key, &IconValues::new(), &look, half), Some(blue), "the swatch");
         }
     }
 

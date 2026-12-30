@@ -1,5 +1,5 @@
-//! The App icon's Customize sheet (#417): the settings of the family of the icon shown
-//! ([`crate::style::icon::family`]), a Light and a Dark value each, set as they're picked, drawn at once, and kept in `gui.json` once by Done in the App icon's row and
+//! The App icon's Customize sheet (#417): the settings of the icon each half shows, a Light and a Dark value
+//! each, set as they're picked, drawn at once, and kept in `gui.json` once by Done in the App icon's row and
 //! tiles. A color setting's swatch opens the color picker beside it, whose buttons set the icon's
 //! own colors (Original) or the colors of the look that half shows (Follow the look, where its
 //! style gives the icon any). Only Done keeps what was set; Cancel, Escape once the picker is closed,
@@ -12,7 +12,7 @@ use rune::TextEdit;
 
 use super::{Over, SettingsSheet, SettingsWindow, Side, follow_focus, space_on};
 use crate::changes::Was;
-use crate::style::icon::{AnyFamily, IconSettings, Tint, family_of, find};
+use crate::style::icon::{AnyIcon, IconSettings, Row, Tint, find};
 use crate::style::oklab::{Gamut, Okhsl};
 use crate::style::setting::{Rgb, Space};
 use crate::style::theme::Appearance;
@@ -20,8 +20,6 @@ use crate::ui::Pick;
 
 /// The sheet, while it's open.
 pub struct Customize {
-    /// The id of the icon family whose settings it shows.
-    pub family: &'static str,
     /// The settings as it opened, which Cancel puts back.
     pub opened: IconSettings,
     pub picker: Option<TintPicker>,
@@ -52,62 +50,76 @@ pub struct TintPicker {
     drag: Option<IconSettings>,
 }
 
-/// The family of the icon each Appearance shows, Light's first: what Edit… edits.
-pub fn customizable(icon: &super::AppIcon) -> Option<&'static dyn AnyFamily> {
-    let [dark, light] = icon.sides()?;
-    [light, dark].iter().find_map(|id| family_of(id))
+/// Whether an icon shown has settings of its own, for Edit… to edit.
+pub fn customizable(icon: &super::AppIcon) -> bool {
+    icon.sides().is_some_and(|sides| sides.iter().any(|id| find(id).is_some()))
 }
 
-/// The icon of `family` that `half` draws in the sheet: the one it shows, or, where that's of no such family, the other
-/// half's.
-pub fn icon_in(s: &SettingsWindow, family: &dyn AnyFamily, half: Appearance) -> Option<&'static str> {
+/// The icon `half` shows, if it has settings of its own: what that half's column edits.
+fn icon_in(s: &SettingsWindow, half: Appearance) -> Option<&'static dyn AnyIcon> {
     let [dark, light] = s.app_icon.sides()?;
-    let sides = if half == Appearance::Dark { [dark, light] } else { [light, dark] };
-    sides.iter().find_map(|id| family.icons().iter().copied().find(|icon| icon == id))
+    find(if half == Appearance::Dark { &dark } else { &light })
 }
 
-/// The color the setting `key` of `family` comes to in `half`, as its swatch shows it.
-pub fn shown(s: &SettingsWindow, family: &str, half: Appearance, key: &str) -> Option<Rgb> {
+/// The sheet's rows: every setting either half's icon has, Light's first.
+pub fn rows(s: &SettingsWindow) -> Vec<Row> {
+    let mut rows: Vec<Row> = Vec::new();
+    for row in Appearance::BOTH.iter().filter_map(|&half| icon_in(s, half)).flat_map(|icon| icon.rows()) {
+        if rows.iter().all(|r| r.key != row.key) {
+            rows.push(row);
+        }
+    }
+    rows
+}
+
+/// The icon whose setting `key` the swatch on `side` sets, the same in both halves while its row is joined. `None` if the
+/// half's icon has no such setting.
+pub fn icon_with(s: &SettingsWindow, side: Side, key: &str) -> Option<&'static str> {
+    icon_in(s, side.appearances()[0]).filter(|icon| icon.rows().iter().any(|row| row.key == key)).map(|icon| icon.id())
+}
+
+/// The color the setting `key` of `icon` comes to in `half`, as its swatch shows it.
+pub fn shown(s: &SettingsWindow, icon: &str, half: Appearance, key: &str) -> Option<Rgb> {
     let looks = s.looks.borrow();
-    let values = s.app_icon.tints.get(family).map(|h| h.get(half).clone()).unwrap_or_default();
-    find(family)?.color(key, &values, looks.shown(half), half)
+    let values = s.app_icon.tints.get(icon).map(|h| h.get(half).clone()).unwrap_or_default();
+    find(icon)?.color(key, &values, looks.shown(half), half)
 }
 
 /// [`shown`] on `side`: a joined row's is Light's, the same as Dark's.
-pub fn shown_on(s: &SettingsWindow, family: &str, side: Side, key: &str) -> Option<Rgb> {
-    shown(s, family, side.appearances()[0], key)
+pub fn shown_on(s: &SettingsWindow, icon: &str, side: Side, key: &str) -> Option<Rgb> {
+    shown(s, icon, side.appearances()[0], key)
 }
 
-/// Whether `family` can follow the look `half` shows: its style gives it colors.
-pub fn can_follow(s: &SettingsWindow, family: &str, half: Appearance) -> bool {
-    find(family).is_some_and(|family| family.can_follow(s.looks.borrow().shown(half)))
+/// Whether `icon` can follow the look `half` shows: its style gives the icon colors.
+pub fn can_follow(s: &SettingsWindow, icon: &str, half: Appearance) -> bool {
+    find(icon).is_some_and(|icon| icon.can_follow(s.looks.borrow().shown(half)))
 }
 
-/// Whether icons of one family are in both halves: only then a row can be joined, as the editor's rows
-/// only while one style is in both. With another family's in each, every row is split, with no Join.
+/// Whether the same icon is in both halves: only then a row can be joined, as the editor's rows
+/// only while one style is in both. With another icon in each, every row is split, with no Join.
 pub fn joinable(s: &SettingsWindow) -> bool {
-    let of = |icon: &str| family_of(icon).map(|family| family.id());
-    s.app_icon.sides().is_some_and(|[dark, light]| of(&dark) == of(&light))
+    s.app_icon.sides().is_some_and(|[dark, light]| dark == light)
 }
 
-/// Whether the row of `key` is joined: one swatch for both halves. One family is in both, the
+/// Whether the row of `key` is joined: one swatch for both halves. The same icon is in both, the
 /// two colors are the same as they show (one following its look is compared as the color it
 /// is), and it isn't split by hand ([`Customize::split`]).
 pub fn joined(s: &SettingsWindow, open: &Customize, key: &str) -> bool {
-    joinable(s)
-        && shown(s, open.family, Appearance::Light, key) == shown(s, open.family, Appearance::Dark, key)
-        && !open.split.contains(key)
+    let [light, dark] = Appearance::BOTH.map(|half| shown(s, icon_with(s, Side::Only(half), key)?, half, key));
+    joinable(s) && light == dark && !open.split.contains(key)
 }
 
-/// Edit… pressed: the sheet opens on the icon shown, if it has settings.
+/// Edit… pressed: the sheet opens on the icons shown, if one has settings.
 pub fn open(s: &mut SettingsWindow) {
     follow_focus(s);
-    let Some(family) = customizable(&s.app_icon) else { return };
+    if !customizable(&s.app_icon) {
+        return;
+    }
     super::open_over(s, |s| {
         let opened = s.app_icon.tints.clone();
         // What it sets is shown, and kept once Done.
         s.app_icon.hold_tints();
-        Over::Customize(Customize { family: family.id(), opened, picker: None, split: BTreeSet::new(), menu: false })
+        Over::Customize(Customize { opened, picker: None, split: BTreeSet::new(), menu: false })
     });
 }
 
@@ -156,15 +168,16 @@ fn open_sheet(s: &mut SettingsWindow) -> Option<&mut Customize> {
 
 fn picker(s: &SettingsWindow) -> Option<(&'static str, Side, &'static str)> {
     let open = s.sheet.as_ref()?.customize()?;
-    open.picker.as_ref().map(|p| (open.family, p.half, p.key))
+    let &TintPicker { half, key, .. } = open.picker.as_ref()?;
+    Some((icon_with(s, half, key)?, half, key))
 }
 
 /// A swatch pressed: its picker opens beside it, its hex field focused (another one closes).
 pub fn open_picker(s: &mut SettingsWindow, half: Side, key: &'static str) {
     close_picker(s);
     close_menu(s);
-    let Some(family) = s.sheet.as_ref().and_then(|sheet| sheet.customize()).map(|c| c.family) else { return };
-    let Some(rgb) = shown_on(s, family, half, key) else { return };
+    let Some(icon) = icon_with(s, half, key) else { return };
+    let Some(rgb) = shown_on(s, icon, half, key) else { return };
     if let Some(wide) = s.window.wide() {
         s.screen = if wide { Gamut::P3 } else { Gamut::Srgb };
     }
@@ -190,8 +203,8 @@ pub fn close_picker(s: &mut SettingsWindow) {
 /// Escape in the picker: a hex being typed goes, the color shown again; else it closes. Whether
 /// there was a picker to take it.
 pub fn escape_picker(s: &mut SettingsWindow) -> bool {
-    let Some((family, half, key)) = picker(s) else { return false };
-    let shown = shown_on(s, family, half, key);
+    let Some((icon, half, key)) = picker(s) else { return false };
+    let shown = shown_on(s, icon, half, key);
     let open = open_sheet(s).expect("a picker is open");
     let picker = open.picker.as_mut().expect("a picker is open");
     let shown = shown.map(|rgb| rgb.hex_kept(&picker.field.text, picker.space)).unwrap_or_default();
@@ -207,8 +220,8 @@ pub fn escape_picker(s: &mut SettingsWindow) -> bool {
 /// `tint` set on the open picker's setting, drawn at once, one step of Undo unless it's part of a
 /// drag; its field and markers show the color it comes to.
 fn set(s: &mut SettingsWindow, tint: Tint, at: Option<Okhsl>) {
-    let Some((family, side, key)) = picker(s) else { return };
-    let was = put(s, family, side, key, tint);
+    let Some((icon, side, key)) = picker(s) else { return };
+    let was = put(s, icon, side, key, tint);
     if s.app_icon.tints != was && open_sheet(s).and_then(|o| o.picker.as_ref()).is_some_and(|p| p.drag.is_none()) {
         super::app_changed(s, Was::Tints(was));
     }
@@ -217,10 +230,10 @@ fn set(s: &mut SettingsWindow, tint: Tint, at: Option<Okhsl>) {
 
 /// `tint` set on the setting `key` of `icon` in each half of `side`, drawn at once; the tints as
 /// they were. Set in one half's column, its row stays split, as the editor's.
-fn put(s: &mut SettingsWindow, family: &'static str, side: Side, key: &'static str, tint: Tint) -> IconSettings {
+fn put(s: &mut SettingsWindow, icon: &'static str, side: Side, key: &'static str, tint: Tint) -> IconSettings {
     let was = s.app_icon.tints.clone();
     for &half in side.appearances() {
-        s.app_icon.set_tint(family, half, key, tint);
+        s.app_icon.set_tint(icon, half, key, tint);
     }
     s.app_icon.redraw(&s.looks.borrow());
     let changed = s.app_icon.tints != was;
@@ -249,15 +262,15 @@ pub fn join(s: &mut SettingsWindow, key: &'static str) {
     if !joinable(s) {
         return;
     }
-    let Some(family) = s.sheet.as_ref().and_then(|sheet| sheet.customize()).map(|c| c.family) else { return };
-    let (Some(light), Some(dark)) = (shown(s, family, Appearance::Light, key), shown(s, family, Appearance::Dark, key)) else { return };
+    let Some(icon) = icon_with(s, Side::Both, key) else { return };
+    let (Some(light), Some(dark)) = (shown(s, icon, Appearance::Light, key), shown(s, icon, Appearance::Dark, key)) else { return };
     if light != dark {
-        let copy = match s.app_icon.tint(family, Appearance::Light, key) {
+        let copy = match s.app_icon.tint(icon, Appearance::Light, key) {
             Tint::Original => Tint::Original,
             Tint::Follow | Tint::Color(_) => Tint::Color(light),
         };
         let was = s.app_icon.tints.clone();
-        s.app_icon.set_tint(family, Appearance::Dark, key, copy);
+        s.app_icon.set_tint(icon, Appearance::Dark, key, copy);
         s.app_icon.redraw(&s.looks.borrow());
         if s.app_icon.tints != was {
             super::app_changed(s, Was::Tints(was));
@@ -274,8 +287,8 @@ pub fn refresh(s: &mut SettingsWindow) {
 }
 
 fn show_color(s: &mut SettingsWindow, at: Option<Okhsl>) {
-    let Some((family, half, key)) = picker(s) else { return };
-    let rgb = shown_on(s, family, half, key);
+    let Some((icon, half, key)) = picker(s) else { return };
+    let rgb = shown_on(s, icon, half, key);
     if let (Some(picker), Some(rgb)) = (open_sheet(s).and_then(|o| o.picker.as_mut()), rgb) {
         // A pick sets the switch (P3 for a color only P3 has, else sRGB); a typed hex or an undo
         // leaves it where it is.
@@ -342,12 +355,12 @@ fn picked(s: &SettingsWindow, at: Okhsl) -> Rgb {
 /// The `sRGB | P3` switch flipped by hand: the hex typed is read in `space` now, so the color
 /// changes and the text doesn't (text that's no hex is left as it is).
 pub fn set_space(s: &mut SettingsWindow, space: Space) {
-    let Some((family, half, key)) = picker(s) else { return };
+    let Some((icon, half, key)) = picker(s) else { return };
     let Some(picker) = open_sheet(s).and_then(|o| o.picker.as_mut()).filter(|p| p.gamut == Gamut::P3 && p.space != space) else { return };
     picker.space = space;
     // Original or Follow stays so: the switch only says how the color's hex is written.
-    if !by_hand(s, family, half, key) {
-        if let (Some(rgb), Some(picker)) = (shown_on(s, family, half, key), open_sheet(s).and_then(|o| o.picker.as_mut())) {
+    if !by_hand(s, icon, half, key) {
+        if let (Some(rgb), Some(picker)) = (shown_on(s, icon, half, key), open_sheet(s).and_then(|o| o.picker.as_mut())) {
             // The focus stays where it is: on the switch when an arrow flipped it.
             let focused = picker.field.focused;
             picker.field = TextEdit::new(rgb.hex_in(space));
@@ -364,8 +377,8 @@ pub fn set_space(s: &mut SettingsWindow, space: Space) {
 /// The window is on a screen of `gamut` now: the open picker is measured against it, its markers
 /// where the color it shows sits there and its switch where that leaves it. Nothing stored changes.
 pub(super) fn to_screen(s: &mut SettingsWindow, gamut: Gamut) {
-    let Some((family, half, key)) = picker(s) else { return };
-    let Some(rgb) = shown_on(s, family, half, key) else { return };
+    let Some((icon, half, key)) = picker(s) else { return };
+    let Some(rgb) = shown_on(s, icon, half, key) else { return };
     if let Some(picker) = open_sheet(s).and_then(|o| o.picker.as_mut()) {
         picker.gamut = gamut;
         picker.at = Okhsl::of_rgb(gamut, rgb);
@@ -374,11 +387,6 @@ pub(super) fn to_screen(s: &mut SettingsWindow, gamut: Gamut) {
         picker.field = TextEdit::new(rgb.hex_in(picker.space));
         picker.field.focused = focused;
     }
-}
-
-/// Whether a drag goes in the open picker.
-pub(super) fn dragging(s: &SettingsWindow) -> bool {
-    s.sheet.as_ref().and_then(|sheet| sheet.customize()?.picker.as_ref()).is_some_and(|picker| picker.drag.is_some())
 }
 
 /// Whether a picker is open.
@@ -396,23 +404,23 @@ pub fn field(s: &mut SettingsWindow) -> &mut TextEdit {
 }
 
 /// Whether the setting `key` of `half` is set by hand, not Original or Follow.
-fn by_hand(s: &SettingsWindow, family: &str, half: Side, key: &str) -> bool {
-    matches!(s.app_icon.tint(family, half.appearances()[0], key), Tint::Color(_))
+fn by_hand(s: &SettingsWindow, icon: &str, half: Side, key: &str) -> bool {
+    matches!(s.app_icon.tint(icon, half.appearances()[0], key), Tint::Color(_))
 }
 
 /// Return in the hex field, or the picker closing: a hex typed is set by hand; anything else
 /// goes back to the color shown.
 pub fn submit_hex(s: &mut SettingsWindow) {
-    let Some((family, half, key)) = picker(s) else { return };
-    let shown = shown_on(s, family, half, key);
+    let Some((icon, half, key)) = picker(s) else { return };
+    let shown = shown_on(s, icon, half, key);
     let Some(text) = open_sheet(s).and_then(|o| o.picker.as_ref()).map(|p| p.field.text.clone()) else { return };
     let space = open_sheet(s).and_then(|o| o.picker.as_ref()).map_or(Space::Srgb, |p| p.space);
     // Original or Follow, its hex still as the switch wrote it: nothing was typed.
-    let untyped = !by_hand(s, family, half, key) && shown.is_some_and(|rgb| rgb.hex_in(space) == text.trim().to_ascii_lowercase());
+    let untyped = !by_hand(s, icon, half, key) && shown.is_some_and(|rgb| rgb.hex_in(space) == text.trim().to_ascii_lowercase());
     match Rgb::parse(&text, space) {
         Some(rgb) if Some(rgb) != shown && !untyped => set(s, Tint::Color(rgb), None),
         _ => {
-            let kept = s.app_icon.tint(family, half.appearances()[0], key);
+            let kept = s.app_icon.tint(icon, half.appearances()[0], key);
             set(s, kept, None);
         }
     }
@@ -433,27 +441,26 @@ pub fn close_menu(s: &mut SettingsWindow) {
     }
 }
 
-/// Whether Restore Defaults on `side` has anything to change: a setting of the family in a half
+/// Whether Restore Defaults on `side` has anything to change: a setting of the icon in a half
 /// there that isn't at its default.
 pub fn restorable(s: &SettingsWindow, side: Side) -> bool {
-    let Some(family) = s.sheet.as_ref().and_then(|sheet| sheet.customize()).and_then(|c| find(c.family)) else { return false };
-    side.appearances().iter().any(|&half| family.rows().iter().any(|row| s.app_icon.tint(family.id(), half, row.key) != row.default))
+    let changed = |icon: &dyn AnyIcon, half| icon.rows().iter().any(|row| s.app_icon.tint(icon.id(), half, row.key) != row.starts_as);
+    side.appearances().iter().any(|&half| icon_in(s, half).is_some_and(|icon| changed(icon, half)))
 }
 
-/// Every setting of the family in each half of `side` back to its default (the icon
+/// Every setting of the icon in each half of `side` back to its default (the icon
 /// itself stays), a change ⌘Z takes back as one step. Which rows are split stays as it was.
 pub fn restore_defaults(s: &mut SettingsWindow, side: Side) {
     follow_focus(s);
-    let Some(family) = s.sheet.as_ref().and_then(|sheet| sheet.customize()).and_then(|c| find(c.family)) else { return };
-    if let Some(open) = open_sheet(s) {
-        // The picker shows what it held, and the pull-down is done with.
-        open.picker = None;
-        open.menu = false;
-    }
+    let Some(open) = open_sheet(s) else { return };
+    // The picker shows what it held, and the pull-down is done with.
+    open.picker = None;
+    open.menu = false;
     let was = s.app_icon.tints.clone();
     for &half in side.appearances() {
-        for row in family.rows() {
-            s.app_icon.set_tint(family.id(), half, row.key, row.default);
+        let Some(icon) = icon_in(s, half) else { continue };
+        for row in icon.rows() {
+            s.app_icon.set_tint(icon.id(), half, row.key, row.starts_as);
         }
     }
     s.app_icon.redraw(&s.looks.borrow());
