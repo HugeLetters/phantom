@@ -277,9 +277,8 @@ fn a_fields_keys_never_reach_the_torrents() {
     assert_eq!(rt.state.torrents.len(), 2, "one, once");
 }
 
-/// With the file list focused, ⌘⌫ is the files' (Trash) and Space nothing of the torrent's: Delete and
-/// Pause show no key, stay pickable, and follow the focus back to the list. ⌫, no file command's, is
-/// still Remove's.
+/// With the file list focused no key is the torrent's (#1794): ⌘⌫ is the files' (Trash), Space and ⌫ nobody's.
+/// Pause, Delete and Remove show none, stay pickable, and have theirs again as the focus goes back to the list.
 #[test]
 fn the_file_lists_focus_takes_its_keys_off_the_torrents_items() {
     let file = |index: usize| proto::File {
@@ -303,7 +302,7 @@ fn the_file_lists_focus_takes_its_keys_off_the_torrents_items() {
     assert_eq!(shown(&rt), [true; 3], "the list's keys");
     tap(&mut rt, "files/viewport/rows/0");
     assert!(focused_in_files(&rt), "the file list has the focus");
-    assert_eq!(shown(&rt), [false, false, true]);
+    assert_eq!(shown(&rt), [false; 3]);
     assert!(["pause", "delete", "remove"].iter().all(|id| enabled(&rt.state, MAIN, id)), "still pickable");
     select(&mut rt, 1);
     assert_eq!(shown(&rt), [true; 3], "the list again");

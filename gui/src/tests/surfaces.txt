@@ -789,7 +789,7 @@
     Move To…  #move
     Rename…  #rename
     —
-    Remove (Keep Files)  (⌫)  #remove
+    Remove (Keep Files)  #remove
     Delete (Files to the Trash)  #delete
   View:
     Columns ▸
