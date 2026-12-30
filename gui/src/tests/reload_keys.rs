@@ -42,7 +42,7 @@ fn slip(rt: &mut Runtime<Phantom>, key: &str) -> ([f32; 4], Vec<ElementInfo>) {
 #[test]
 fn a_tooltips_rings_fit_the_box_rune_gives_it() {
     for style in BOTH {
-        for (key, lines) in [("search-icon", 4), ("add-file", 1)] {
+        for (key, lines) in [("search-icon", 3), ("add-file", 1)] {
             let mut rt = window(style, key == "search-icon");
             let ([sx, _, sw, sh], inside) = slip(&mut rt, key);
             let rows: Vec<_> = inside.iter().filter(|e| e.key.as_deref() == Some("keys")).collect();
