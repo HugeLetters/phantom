@@ -171,9 +171,10 @@ fn paths(clash: &Clash, ui: &Ui, asks: Asks) -> El {
         let path = super::paths::path(ui, &format!("clash-path-{i}"), f, Some(room), false).shrink().min_w(0.0);
         let name = f.file_name().map_or_else(|| f.display().to_string(), |n| n.to_string_lossy().into_owned());
         let key = format!("clash-reveal-{i}");
-        let (tip, explaining) = (key.clone(), ui.clone());
-        // With the focus, Return presses it, as on any button of the dialog; the tooltip is
-        // anchored to the keyed element around it.
+        let tip = key.clone();
+        // With the focus, Return presses it, as on any button of the dialog. The tooltip is anchored
+        // to the keyed element around it, which hears the pointer rest: on the button itself, the
+        // button would hear the pointer come as late.
         let button = ui
             .button(key, "")
             .icon(Icon::Reveal)
@@ -182,11 +183,9 @@ fn paths(clash: &Clash, ui: &Ui, asks: Asks) -> El {
             .small()
             .tab_stop()
             .on_press(move |s: &mut Phantom| reveal(s, i))
-            .on_part(move |part| {
-                let part = part.on_key(move |s: &mut Phantom, ev: &KeyEvent, _: &mut Tx| return_does(ev, || reveal(s, i)));
-                explaining.explained(part, display::app::reveal(), move |s: &mut Phantom, resting| explain(s, &tip, resting))
-            })
+            .on_part(move |part| part.on_key(move |s: &mut Phantom, ev: &KeyEvent, _: &mut Tx| return_does(ev, || reveal(s, i))))
             .build();
+        let button = ui.explained(button, display::app::reveal(), move |s: &mut Phantom, resting| explain(s, &tip, resting));
         reveal_line(ui, path, button)
     });
     // The list clips; it reaches past its place by what a look draws past a Reveal button, and pads

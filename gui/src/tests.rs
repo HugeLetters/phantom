@@ -437,6 +437,22 @@ fn wait<S: 'static>(rt: &mut Runtime<S>, secs: f64) {
     }
 }
 
+/// What `key`'s button draws is another thing soon after the pointer comes, before any tooltip's wait is over, and what it was
+/// once it's been pressed, dragged off in that time and let go.
+fn hears_the_pointer_at_once(rt: &mut Runtime<Phantom>, key: &str) {
+    let drawn = |rt: &mut Runtime<Phantom>| rt.capture_subtree_pixels(key).expect("it draws on the CPU").rgba().to_vec();
+    let (rest, (x, y)) = (drawn(rt), rt.find(key).expect("the button"));
+    rt.pointer_move(x, y);
+    wait(rt, 0.3);
+    assert!(drawn(rt) != rest, "{key}: hovered");
+    rt.pointer_down(x, y);
+    rt.frame(FRAME);
+    rt.pointer_move(2.0, 2.0);
+    rt.pointer_up(2.0, 2.0);
+    wait(rt, 2.0);
+    assert!(drawn(rt) == rest, "{key}: at rest again");
+}
+
 pub(crate) fn torrent(id: TorrentId, name: &str) -> TorrentInfo {
     TorrentInfo {
         id,
