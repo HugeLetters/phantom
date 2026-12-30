@@ -1451,15 +1451,14 @@ impl Command {
 
     /// The keys that do it in `ctx`, the shown one first: its declared ones, unless they'd do something
     /// else there. Resume and Pause share theirs, which does the one [`toggle`] says; and what has the
-    /// keyboard may take a torrent's: the file list its own commands' keys, it and a field those of the
-    /// torrent list alone ([`Keys::in_list`]).
+    /// keyboard may take a torrent's: the file list every one, a field those of the torrent list alone
+    /// ([`Keys::in_list`]).
     pub fn keys_in(self, ctx: &Context) -> &'static [Chord] {
         let keys = self.spec().keys;
         let Command::Torrents(c) = self else { return keys };
         let the_others = matches!(c, OnTorrents::Resume | OnTorrents::Pause) && c != ctx.toggle;
-        let a_files = || OnFiles::ALL.into_iter().any(|f| ctx.offers(f) && f.spec().keys.iter().any(|k| keys.contains(k)));
         let taken = match ctx.focus {
-            Focus::Files => self.keys().list_only || a_files(),
+            Focus::Files => true,
             Focus::Field => self.keys().list_only,
             Focus::List | Focus::Modal | Focus::Panel | Focus::Away => false,
         };

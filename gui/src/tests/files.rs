@@ -607,6 +607,17 @@ fn the_file_menu_offers_open_and_reveal_only_for_a_file_on_disk_now() {
     assert_eq!(shown.all().last(), Some(&(file, Show::Open)), "back, it opens");
 }
 
+/// ⌫ is no file command's, and with the file list focused it isn't the torrent's Remove either (#1794).
+#[test]
+fn remove_key_in_the_file_list_does_nothing() {
+    let service = album([false; 3], [false; 3], None);
+    let probe = service.probe();
+    let mut rt = selected(service, 0, 1);
+    rt.key(shortcuts::keys(OnTorrents::Remove)[0].event());
+    settle(&mut rt);
+    assert_eq!((probe.commands(), rt.state.torrents.len()), (vec![], 1));
+}
+
 /// The torrent list keeps ⌘⌫ for torrents: the same key deletes the torrent when it has focus.
 #[test]
 fn the_same_key_deletes_the_torrent_when_the_torrent_list_has_focus() {
