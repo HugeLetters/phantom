@@ -63,6 +63,7 @@ struct Store {
     /// How large the window is in the view's points ([`Ui::in_room`]); 0 until told.
     room: Cell<(f32, f32)>,
     painted: Painted,
+    own: RefCell<Vec<Weak<(LiveRev, Cell<f64>)>>>,
     /// What's on its way as it's painted ([`Ui::moves`]).
     movers: RefCell<Vec<Weak<dyn Mover>>>,
     /// What turns for as long as it's shown ([`Ui::turning`]).
@@ -336,6 +337,11 @@ impl Locals {
         self.0.now.set(now);
         let on_the_way = self.0.go_on(now);
         // A window no one sees paints nothing; Rune polls it once when it shows again.
+        {
+            let mut first = f64::INFINITY;
+            self.0.own.borrow_mut().retain(|c| c.upgrade().is_some_and(|c| { if c.1.get() <= now { c.1.set(f64::INFINITY); c.0.bump(); first = now; } first = first.min(c.1.get()); true }));
+            if first.is_finite() { tx.wake_after(Duration::from_secs_f64((first - now).max(0.0))); }
+        }
         let painted = tx.window_visible().then(|| self.0.painted.poll(now)).flatten();
         // The system's power changed what stands still: the view is built again, once.
         let still = self.0.still();
@@ -518,6 +524,7 @@ impl Locals {
     pub(super) fn moves_now<T: Moves>(&self, key: &str, change: impl FnOnce(&mut T)) {
         self.moves(key, change);
         self.0.painted.rev.bump();
+        self.0.own.borrow().iter().filter_map(Weak::upgrade).for_each(|c| { c.0.bump(); });
     }
 
     fn get<T: Default + 'static>(&self, key: &str) -> Rc<RefCell<T>> {
@@ -702,6 +709,20 @@ impl Ui {
                 store.painted.due.set(due);
                 store.wake();
             }
+            draw(size, now, shape)
+        })
+    }
+
+    /// Experiment.
+    pub fn canvas_own(&self, next: impl Fn(f64) -> f64 + 'static, draw: impl Fn([f32; 2], f64, Shape) -> Shape + 'static) -> El {
+        let store = self.locals.0.clone();
+        let own = Rc::new((LiveRev::default(), Cell::new(f64::INFINITY)));
+        store.own.borrow_mut().push(Rc::downgrade(&own));
+        let rev = own.0.clone();
+        canvas_with_live(&rev, move |size, _, shape| {
+            let now = store.motion_now();
+            own.1.set(store.now.get() + next(now));
+            if own.1.get().is_finite() { store.wake(); }
             draw(size, now, shape)
         })
     }

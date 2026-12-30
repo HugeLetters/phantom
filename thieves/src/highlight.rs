@@ -465,8 +465,13 @@ pub fn highlight(pal: Palette, ui: &Ui, h: &HighlightData, content: El, wiring: 
     let moves = on_its_way || (hovers && !h.lit_by_focus);
     let drawing = if moves || (sliver_moves && springs.borrow().at.band > 0.001) {
         let (now, then) = (springs.clone(), springs.clone());
+        let hack = std::env::var("HACK").unwrap_or_default();
+        if hack.contains('c') {
+            let next = move |_| if then.borrow().on_its_way() || sliver_moves && then.borrow().at.band > 0.001 { 0.0 } else { f64::INFINITY };
+            ui.canvas_own(next, move |[w, h], t, _| draw(pal, cut, now.borrow().at, if sliver_moves { t as f32 } else { 0.0 }, w, h))
+        } else {
         let next = move |_| if sliver_moves && then.borrow().at.band > 0.001 { 0.0 } else { f64::INFINITY };
-        ui.canvas_on_clock(next, move |[w, h], t, _| draw(pal, cut, now.borrow().at, if sliver_moves { t as f32 } else { 0.0 }, w, h))
+        ui.canvas_on_clock(next, move |[w, h], t, _| draw(pal, cut, now.borrow().at, if sliver_moves { t as f32 } else { 0.0 }, w, h)) }
     } else {
         let at = springs.borrow().at;
         canvas_with(move |[w, h], _| draw(pal, cut, at, 0.0, w, h))
@@ -488,7 +493,7 @@ pub fn highlight(pal: Palette, ui: &Ui, h: &HighlightData, content: El, wiring: 
         Shape::Row if steps => {
             let end = |room: &Live<f32>| {
                 let end = el().instant_changes();
-                if moves { end.live_width(room) } else { end.w(room.get()) }
+                if moves && !(std::env::var("HACK").unwrap_or_default().contains('w') && !on_its_way) { end.live_width(room) } else { end.w(room.get()) }
             };
             // A row with no such room (a dialog's list) gives way at its right end, so what's there stays put.
             let lead = if floats { LEAD } else { 0.0 };
