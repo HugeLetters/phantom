@@ -1,5 +1,5 @@
 #!/bin/bash
-# Usage: scripts/land.sh PR [--dry-run]
+# Usage: scripts/land.sh PR [--visual] [--dry-run]
 #
 # Squash-merges a PR only once it builds on top of the master it lands on, not just the master it
 # was branched from. Two PRs that are each green can still break master together: one removes a
@@ -9,6 +9,8 @@
 # 1. Every check must be green on the PR's head, macOS included: GitHub requires only some, and
 #    #1206 merged with its macOS tests red, #1249 with them cancelled (only "pass" and "skipping"
 #    buckets count). CI skips the macOS tests of a PR that needs no Mac (scripts/without-mac.sh).
+#    With --visual, only for a PR of the interface or docs alone (scripts/ci-scope.sh), it waits for
+#    none: just one that failed stops it (the user, 2026-12-30). Master's CI runs them after.
 # 2. It's merged onto the latest origin/master in a scratch worktree. A conflict stops here:
 #    rebase the PR.
 # 3. `cargo clippy -D warnings` on the whole workspace (it checks all `cargo check` does), then
@@ -21,12 +23,19 @@
 # everything after the merge. --dry-run stops before merging.
 set -euo pipefail
 
-pr=${1:?usage: scripts/land.sh PR [--dry-run]}
+pr=${1:?usage: scripts/land.sh PR [--visual] [--dry-run]}
 # One landing at a time: two would keep moving master under each other.
 if [[ -z ${PHANTOM_LAND_LOCKED:-} ]]; then
 	exec env PHANTOM_LAND_LOCKED=1 lockf -k /tmp/phantom-land.lock "$0" "$@"
 fi
-dry=${2:-}
+dry= visual=
+for arg in "${@:2}"; do
+	case $arg in
+	--dry-run) dry=1 ;;
+	--visual) visual=1 ;;
+	*) echo "land.sh: unknown $arg"; exit 1 ;;
+	esac
+done
 repo=HugeLetters/phantom
 main=$(git rev-parse --show-toplevel)
 scratch="$main/../land-$pr"
@@ -45,8 +54,16 @@ state=$(gh pr view "$pr" --repo "$repo" --json state --jq .state)
 # read the buckets: only "pass" and "skipping" are green.
 checks=$(gh pr checks "$pr" --repo "$repo" --json name,bucket,state --jq '.[] | "\(.bucket)\t\(.name)\t\(.state)"') ||
 	[ -n "${checks:-}" ] || { echo "PR $pr: can't read its checks"; exit 1; }
-red=$(echo "$checks" | awk -F'\t' '$1 != "pass" && $1 != "skipping"')
-if [ -z "$checks" ] || [ -n "$red" ]; then
+if [ -n "$visual" ]; then
+	# The words the screens show, and the styles' own check, go with them.
+	paths=$(gh pr diff "$pr" --repo "$repo" --name-only | sed -E 's#^(client/src/display/.*|scripts/check-style-seam\.sh)$#gui/&#')
+	[ "$("$main/scripts/ci-scope.sh" <<<"$paths")" != all ] || { echo "PR $pr touches more than the interface and docs: land it without --visual"; exit 1; }
+	red=$(echo "$checks" | awk -F'\t' '$1 == "fail"')
+else
+	red=$(echo "$checks" | awk -F'\t' '$1 != "pass" && $1 != "skipping"')
+	[ -n "$checks" ] || red=none
+fi
+if [ -n "$red" ]; then
 	echo "PR $pr: checks aren't all green on ${head:0:8}"
 	echo "$checks" | awk -F'\t' '{ printf "  %-9s %s (%s)\n", $1, $2, $3 }'
 	echo "A cancelled job never ran: re-run it with \`gh run rerun <run id> --failed\`."
@@ -75,7 +92,7 @@ for attempt in 1 2 3 4 5; do
 		echo "master moved while checking; again"
 		continue
 	fi
-	if [ "$dry" = --dry-run ]; then
+	if [ -n "$dry" ]; then
 		echo "dry run: PR $pr would merge onto ${base:0:8}"
 		exit 0
 	fi
