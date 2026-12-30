@@ -23,7 +23,7 @@
 //!
 //! With the file list focused, Open, Reveal and ⌘⌫ are the file commands with those keys, about the
 //! selected files instead of the torrent (⌘⌫ is Move to Trash, which sets them Off and moves them).
-//! The torrent list keeps them for torrents.
+//! ⌫ does nothing there: no key pressed in it reaches the torrent. The torrent list keeps them for torrents.
 //!
 //! Keys a focused control takes (Return and ⌫ in the link field) are its own: Rune hands the app
 //! only those the focused control leaves. A command shows its key only where the key does it
@@ -355,13 +355,16 @@ pub fn on_list_key(s: &mut Phantom, ev: &KeyEvent, tx: &mut Tx) -> bool {
 
 /// The shortcuts while the file list has focus: Open, Reveal and ⌘⌫ act on the selected files, where
 /// the file menu offers them, and are the list's even where it doesn't (nothing is selected, or the
-/// file is off disk), so a key meant for a file never reaches the torrent. Whether it was one.
+/// file is off disk). ⌫, which no file command has, does nothing (#1794): a key pressed there never reaches the
+/// torrent. Whether it was one of either.
 pub fn on_file_key(s: &mut Phantom, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if overlay::blocks_keys(s, Shortcuts::List) {
         return false;
     }
     let pressed = OnFiles::ALL.into_iter().find(|c| c.spec().keys.iter().any(|k| k.matches(ev)));
-    let Some(command) = pressed.filter(|c| s.mounted.offers(*c)) else { return false };
+    let Some(command) = pressed.filter(|c| s.mounted.offers(*c)) else {
+        return matches!(command_of(ev), Some(Command::Torrents(_)));
+    };
     look_at_file(s);
     if on_files(s).contains(&command) {
         command.run(s, tx);
