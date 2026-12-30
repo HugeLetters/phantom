@@ -21,8 +21,8 @@ When this text and the app disagree, one of them is wrong: ask which.
 - **Quiet where it's used seldom.** Menus, a dragged column, the grip: Phantom's simple shapes, in the style's own light.
 - **Motion is for what a person does.** Only the scenery and the [shutter](#the-shutter) move on their own. A press, a key and
   Escape work from the first frame of any of it.
-- **Reduce Motion:** everything is there, or gone, at once, and the scenery is one still picture. Behind another app, and while
-  the look saves power, what never stops stands still.
+- **Reduce Motion:** everything is there, or gone, at once, but for a closing dialog's short fade, and the scenery is one still
+  picture. Behind another app, and while the look [saves power](#motion-and-power-saving), what never stops stands still.
 
 ## Settings
 
@@ -31,8 +31,32 @@ When this text and the app disagree, one of them is wrong: ask which.
 | Tone | Light, **Dark** | whether the panels are light or dark. No color picked turns it over |
 | Primary color | a color | the hue of everything but errors and warnings |
 | Secondary color | a color | the edge behind what's chosen, and what comes out from under a control. Follows the primary one until it's set |
-| Water (Full Moon) | Smooth, Fast, **Slow** | how the water moves |
+| Water (Full Moon) | Smooth, Fast, **Slow** | how the water moves, while it does |
+| Motion | **Follow Reduce Motion**, On, Off | whether anything moves |
+| Power saving | **On battery**, Always, Never | when what never stops stands still |
 
+### Motion and Power saving
+
+Phantom Thieves' own two settings (the kit's `Motion::SETTING` and `PowerSaving::SETTING`): the same names, values, defaults and
+meaning ([Motion](../persona5/SPEC.md#motion), [Power saving](../persona5/SPEC.md#power-saving)). What either says stands still,
+stands still.
+
+**Motion:** On moves although the system reduces motion, Off lands everything at once although it doesn't, and *Reduce Motion* in
+this text goes by it. There's no value in between.
+
+| | On, or Follow | Off, or Follow while the system reduces motion | while Power saving saves |
+|---|---|---|---|
+| the scenery | moves | the still picture that was approved, the same whatever Water says | stands where it is |
+| the shutter | plays | titles stay filled, "?" and "!" outlined | the one that has begun ends, then none begins; a dialog's first still plays |
+| a dialog's foam or feathers, its closing circles | play | it's there at once, and fades in 0.15 s as it closes | play |
+| the pane's splash, its title bar, how it's eaten away | play | there and gone at once | play |
+| the wipe of the open notice and the palette, its edge and its circles | play | there and gone at once | play |
+| rows that come and go | go sideways | there and gone at once | go sideways |
+| hover, press, outline, switch, tick, the white part of a choice | glide | there at once | glide |
+
+**Power saving:** it begins and ends without a jump. The scenery goes on from the picture it stood at, and a shutter whose time
+came meanwhile is left out rather than begun in its middle. A dialog's first shutter belongs to its opening, which a person set
+off, so it plays; those after it don't. Behind another app the scenery stands and titles are filled at once, whatever is set.
 ### How a picked color becomes the others
 
 Every color is a row of one table (`shades.rs`), with what it's for and its value in each look and tone. With nothing picked the
@@ -235,5 +259,4 @@ Its page is cut by a plain edge under the tabs, as in Phantom.
 ## Not built yet
 
 - the white bar's slide from row to row: it jumps (phantom#1781);
-- the triangle and the box of column titles in the Files list: only the torrent list hands its titles to a style (phantom#1787);
-- settings for Motion and Power saving, as Phantom Thieves has.
+- the triangle and the box of column titles in the Files list: only the torrent list hands its titles to a style (phantom#1787).

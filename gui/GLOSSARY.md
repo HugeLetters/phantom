@@ -88,8 +88,8 @@ are in the sheet's sections **Details** (Corners, Motion) and Colors.
 _Avoid_: theme setting, option, variant
 
 **Power saving**:
-A setting of Phantom Thieves: when its motion that never stops (the stars, a bar's stripes, a button's drift)
-stands still. On battery, Always or Never. Whatever it says, that motion also stands
+A setting of Phantom Thieves, Full Moon and Dark Hour: when motion that never stops (the scenery behind a window, a bar's
+stripes, a button's drift, a title's shutter) stands still. On battery, Always or Never. Whatever it says, that motion also stands
 while Phantom isn't the app in front. The system's own is named as the system names it: Low Power Mode,
 Power Saver.
 _Avoid_: battery mode, eco mode

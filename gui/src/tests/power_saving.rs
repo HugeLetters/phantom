@@ -11,8 +11,8 @@ use crate::platform::power::{Power, State};
 use crate::service::MemoryService;
 use crate::style::setting::{Value, Values};
 use crate::style::theme::Appearance;
-use crate::style::thieves::{POWER_SAVING, THIEVES};
-use crate::style::{Style, ThemeHalf};
+use crate::style::thieves::THIEVES;
+use crate::style::{PowerSaving, Style, ThemeHalf};
 
 const CHARGER: State = State { on_battery: false, saving: false };
 const BATTERY: State = State { on_battery: true, saving: false };
@@ -63,7 +63,7 @@ pub(super) fn choose(rt: &mut rune::Runtime<Phantom>, setting: &'static str) {
     rt.update(|s, _| {
         for half in [Appearance::Light, Appearance::Dark] {
             let mut settings = Values::defaults(THIEVES.settings());
-            assert!(settings.set(POWER_SAVING, Value::Choice(setting)));
+            assert!(settings.set(PowerSaving::KEY, Value::Choice(setting)));
             s.looks.borrow_mut().set(half, ThemeHalf { style: &THIEVES, settings });
         }
     });

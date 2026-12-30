@@ -283,8 +283,8 @@ pub fn of(ui: &Ui, modal: &Modal) -> Option<Opening> {
     if !std::mem::replace(&mut kept.known, true) {
         // One that's there before the window was laid out in this style was opened in another.
         let was_there = !ui.local::<Here>(HERE).borrow().0.get();
-        kept.over.set(was_there || modal.gone > 0.0 || modal.window.is_none() || ui.still());
-    } else if ui.still() {
+        kept.over.set(was_there || modal.gone > 0.0 || modal.window.is_none() || ui.reduced_motion());
+    } else if ui.reduced_motion() {
         kept.over.set(true);
     }
     let (window, false) = (modal.window?, kept.over.get()) else { return None };

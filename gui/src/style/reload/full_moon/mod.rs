@@ -72,11 +72,13 @@ fn source() -> String {
 /// The scenery of the window keyed `key`, with its dark tones if a list lies on it.
 pub fn full_moon(ui: &Ui, key: &str, list: bool, pal: &Rc<Palette>, water: Water) -> El {
     let (reduced, pal, size) = (ui.reduced_motion(), pal.clone(), size(ui));
+    // The still picture is the same whatever the water does when it moves.
+    let quick = water == Water::Fast && !reduced;
     behind(ui.turning(&format!("{key}\u{0}full moon"), el(), [LOOP, water.picture()], move |at, _| {
         let at = moment_at(START, reduced, at);
         let yes = |is| f32::from(u8::from(is));
         drawn(size, &SHADER, |part| {
-            let all = ShaderUniforms::new().f32(at).f32(yes(list)).f32(pal.shares.limit).f32(yes(water == Water::Fast)).f32(yes(pal.light));
+            let all = ShaderUniforms::new().f32(at).f32(yes(list)).f32(pal.shares.limit).f32(yes(quick)).f32(yes(pal.light));
             let all = afloat::at(at, size).fold(all.vec2(part), ShaderUniforms::f32);
             debug_assert_eq!(all.len(), BEFORE);
             pal.given(all)

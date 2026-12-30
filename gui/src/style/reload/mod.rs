@@ -60,7 +60,7 @@ use rune::Color;
 
 use full_moon::Water;
 use kit::style::setting::{Choice, Kind, Setting, Show, Value, Values};
-use kit::style::{Built, Colors, PaneMotion, Parent, RowMotion, Sides, Spacing, Style};
+use kit::style::{Built, Colors, Motion, PaneMotion, Parent, PowerSaving, RowMotion, Sides, Spacing, Style};
 use kit::{Backdrop, Blocks, Ground, Grounds, HighlightFlags, Pace, Ui};
 #[cfg(test)]
 pub use palette::{DARK, LIGHT, PRIMARY, SECONDARY, TONE};
@@ -122,8 +122,10 @@ const WATER_SETTING: Setting = Setting::new(
 )
 .with_keywords(&["background", "motion", "animation", "speed", "pace", "blue"]);
 
-static FULL_MOONS: [Setting; 4] = [palette::TONE_SETTING, palette::PRIMARY_SETTING, palette::SECONDARY_SETTING, WATER_SETTING];
-static DARK_HOURS: [Setting; 3] = [palette::TONE_SETTING, palette::PRIMARY_SETTING, palette::SECONDARY_SETTING];
+static FULL_MOONS: [Setting; 6] =
+    [palette::TONE_SETTING, palette::PRIMARY_SETTING, palette::SECONDARY_SETTING, WATER_SETTING, Motion::SETTING, PowerSaving::SETTING];
+static DARK_HOURS: [Setting; 5] =
+    [palette::TONE_SETTING, palette::PRIMARY_SETTING, palette::SECONDARY_SETTING, Motion::SETTING, PowerSaving::SETTING];
 
 /// What [`WATER`] says; Slow, the default, is what an unset or unknown value means.
 fn water(value: Option<Value>) -> Water {
@@ -259,10 +261,11 @@ impl Style for Reload {
             // the list ([`plunge`]).
             pane_motion: PaneMotion { enter: Pace::Timed(0.0), leave: Pace::Timed(0.0), ..parent.pane_motion },
             row_motion: Some(ROWS),
+            motion: Motion::chosen(settings.get(Motion::KEY)),
+            power_saving: PowerSaving::chosen(settings.get(PowerSaving::KEY)),
             resolved: pal.resolved.clone(),
             tokens,
             colors,
-            ..parent
         }
     }
 }
@@ -281,6 +284,7 @@ mod tests {
         for (style, id, settings) in
             [(&FULL_MOON, "full-moon", vec![TONE, PRIMARY, SECONDARY, WATER]), (&DARK_HOUR, "dark-hour", vec![TONE, PRIMARY, SECONDARY])]
         {
+            let settings = [settings, vec![Motion::KEY, PowerSaving::KEY]].concat();
             assert_eq!(style.id(), id);
             assert_eq!(style.settings().iter().map(|s| s.key).collect::<Vec<_>>(), settings, "{style}");
             let half = ThemeHalf::defaults(style);

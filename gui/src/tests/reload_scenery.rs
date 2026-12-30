@@ -22,7 +22,7 @@ fn in_look(rt: &mut Runtime<Phantom>, look: &'static Reload, water: Option<&'sta
 }
 
 /// What the scenery is drawn from: how far through its loop it is, and whether a list lies on it.
-fn drawn<S: 'static>(rt: &Runtime<S>) -> [f32; 2] {
+pub(super) fn drawn<S: 'static>(rt: &Runtime<S>) -> [f32; 2] {
     // The window's; letters that shutter have one of their own.
     let all: Vec<_> = rt.element_shaders().iter().filter(|s| s.logical_size[1] == rt.viewport().1).collect();
     assert_eq!(all.len(), 1, "one picture as large as the window");
