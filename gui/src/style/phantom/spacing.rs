@@ -25,7 +25,7 @@ mod tests {
         assert_eq!([t.s1, t.s2, t.s3, t.s4, t.s5, t.s6, t.s7], [2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 16.0]);
         assert_eq!((t.margin, t.toolbar, t.cell_pad, t.list_bleed, t.dialog_bleed, t.row_step), (12.0, 40.0, 10.0, 0.0, 0.0, 0.0));
         assert_eq!((t.row, t.table_header), (layout::ROW, layout::TABLE_HEADER));
-        assert_eq!((t.row, t.table_header), (28.0, 30.0));
+        assert_eq!((t.row, t.control, t.table_header), (28.0, 28.0, 30.0));
         assert_eq!((t.status_line, t.divider), (20.0, layout::DIVIDER));
         assert_eq!(t.s4 + t.s3, layout::HEADER_PAD, "the pane header's padding, over and under");
         assert_eq!((t.tabs_gap, t.tab_mark_gap), (18.0, 5.0));

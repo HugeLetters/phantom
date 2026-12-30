@@ -39,6 +39,8 @@ struct Window {
     /// It has a press of its own that picks it; a list's row has none (the table selects it).
     picks_itself: bool,
     picks: Rc<Cell<u32>>,
+    /// What the `Ui` of what's in it, the window's, and that of a float over what's in it said they're within.
+    told: Rc<Cell<[HighlightFlags; 3]>>,
 }
 
 fn view(s: &Window, _: &mut rune::Cx<Window>) -> El {
@@ -59,7 +61,10 @@ fn view(s: &Window, _: &mut rune::Cx<Window>) -> El {
     let lit = index.into_iter().fold(lit, |lit, i| lit.index(i)).selected(s.selected).cursor(s.cursor);
     let lit =
         if s.picks_itself { lit.on_select(TxHandler::new(move |_: &mut Window, _: &mut Tx| picks.set(picks.get() + 1))) } else { lit };
-    let lit = lit.build(|_| content);
+    let lit = lit.build(|inside| {
+        s.told.set([inside.within(), ui.within(), inside.on(Ground::Slip).within()]);
+        content
+    });
     let lit = match shape {
         Shape::Tab => el().key("bar").size(SIZE.0, SIZE.1).child(lit.key("tab")),
         // A row fills its list.
@@ -83,6 +88,7 @@ fn window(style: &'static dyn AppStyle, case: Case) -> Runtime<Window> {
         cursor: false,
         picks_itself: true,
         picks: Rc::new(Cell::new(0)),
+        told: Rc::default(),
     };
     let mut rt = Runtime::new(state, view, (300.0, 120.0), Env { system_dark: true, scale: 2.0 });
     rt.poll = Some(poll);
@@ -192,6 +198,30 @@ fn in_every_style_a_highlight_picked_hovered_or_the_cursor_draws_otherwise_than_
     }
 }
 
+/// What's in a Highlight of any shape knows what it's doing, by the flags its slot is told, and nothing outside one does,
+/// a surface that opens from it neither.
+#[test]
+fn whats_in_a_highlight_of_any_shape_knows_what_its_doing() {
+    for case in CASES {
+        let mut rt = window(&crate::style::thieves::THIEVES, case);
+        let [x, y, w, h] = content_rect(&rt, case.0);
+        let mut seen = vec![rt.state.told.get()];
+        rt.pointer_move(x + w / 2.0, y + h / 2.0);
+        for state in [(false, false), (true, false), (true, true)] {
+            rt.update(|s, _| (s.selected, s.cursor) = state);
+            rt.frame(FRAME);
+            let [inside, outside, float] = rt.state.told.get();
+            assert_eq!(inside, last(), "{case:?}, {state:?}");
+            assert!(inside.hovered && (inside.selected, inside.focused) == state, "{case:?}: {inside:?}");
+            assert_eq!([outside, float], [HighlightFlags::default(); 2], "{case:?}, {state:?}");
+            seen.push([inside, outside, float]);
+        }
+        assert_eq!(seen[0], [HighlightFlags::default(); 3], "{case:?}, at rest");
+        // The one picked where the keys move the choice itself: not among rows that several are selected of, nor in a grid.
+        let several = case.0 == Shape::Row && case.1 == Ground::Panel;
+        assert_eq!(seen[2][0].sole, case.2.is_some() && !several, "{case:?}");
+    }
+}
 /// A tab bar drawn by a style: its tabs, the one shown, and what the screen heard picked.
 struct Tabs {
     ui: Ui,

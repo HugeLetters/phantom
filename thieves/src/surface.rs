@@ -610,6 +610,7 @@ mod tests {
         SurfaceData {
             key: "t",
             level,
+            kind: None,
             window: Some(window),
             top: if sheet { 52.0 } else { 0.0 },
             width: sheet.then_some(760.0),

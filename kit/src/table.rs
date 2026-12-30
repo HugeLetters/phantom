@@ -10,7 +10,7 @@ pub use rune_kit::{Cell, Table, TableColumn};
 use rune_kit::{SortDir, TableState, TableStyle};
 
 use super::backdrop::Backing;
-use super::{Button, Cut, Icon, Mark, MarkData, Role, Said, Text, Tone, Ui};
+use super::{Button, Cut, HighlightBuilder, Icon, Mark, MarkData, Role, Said, Text, Tone, Ui};
 
 /// The ids of the empty columns at a table's left and right ends ([`Ui::table`]): a screen's cell there is empty.
 pub const TABLE_ROOM: [&str; 2] = ["room-left", "room-right"];
@@ -48,8 +48,34 @@ impl Text<'_> {
 }
 
 impl Ui {
+    /// `table` with a Highlight round the cells of each of its rows. `row` says what the Highlight of the `i`th is, `cell`
+    /// draws what's in one of its columns, and `placed` gets the whole row, for what the screen puts on it. A table builds a
+    /// row's cells before the row, so `row` is asked for either: a cell's `Ui` knows what its row is doing
+    /// ([`Ui::within`]), as all that's in a Highlight does. The empty columns at the ends ([`TABLE_ROOM`]) are the kit's.
+    pub fn rows<S: 'static>(
+        &self,
+        table: Table<S>,
+        row: impl for<'u> Fn(&'u Ui, &S, usize) -> HighlightBuilder<'u> + 'static,
+        cell: impl Fn(&Ui, &S, usize, &str) -> Cell + 'static,
+        placed: impl Fn(&S, usize, El) -> El + 'static,
+    ) -> Table<S> {
+        let of_cells = Rc::new((self.clone(), row));
+        let of_rows = of_cells.clone();
+        let table = table.cell(move |s: &S, i, column| {
+            let (ui, row) = &*of_cells;
+            if TABLE_ROOM.contains(&column) {
+                return ui.cell(el(), Align::Start);
+            }
+            let row = row(ui, s, i);
+            cell(&row.content_ui(row.flags()), s, i, column)
+        });
+        table.row(move |s: &S, i, cells| {
+            let (ui, row) = &*of_rows;
+            placed(s, i, row(ui, s, i).build(|_| cells))
+        })
+    }
     /// The table, filling the height its parent gives it. Its rows are Highlights the look's
-    /// style draws ([`Ui::highlight`], from the table's [`Table::row`]): the table draws no fill,
+    /// style draws ([`Ui::highlight`], from [`Ui::rows`]): the table draws no fill,
     /// tint or outline of its own on them. The selected row shows where the focus is, so the table
     /// has no ring of its own: its panel's edge would clip it to a line along the top.
     ///

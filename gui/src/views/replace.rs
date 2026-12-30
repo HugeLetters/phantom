@@ -13,7 +13,7 @@ use super::clash::{REVEAL, above, return_does, reveal_line};
 use super::file_lines::{FileLine, file_lines};
 use crate::model::Phantom;
 use crate::model::replacing::{Answer, Ask, answer, apply_to_rest, cancel, explain, reveal, show_all, shown};
-use crate::ui::{Asks, Cut, DialogButtons, Icon, Role, Ui};
+use crate::ui::{Asks, Cut, DialogButtons, Icon, ModalKind, Role, Ui};
 
 /// The dialog, in `layer`, while it's drawn.
 pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec<El>) {
@@ -26,7 +26,7 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
         None => display::torrents::replace_question().to_owned(),
     };
     let title = display::moving::clash_title(&question, ask.at(), ask.of());
-    let asks = Asks { key: "replace", title: &title, name: file.as_deref(), window };
+    let asks = Asks { key: "replace", title: &title, name: file.as_deref(), kind: Some(ModalKind::Destructive), window };
     // A button with the focus takes Return itself and presses; with none, Return is Cancel.
     let presses = |button: El, act: fn(&mut Phantom, &mut Tx)| {
         button.on_key(move |s: &mut Phantom, ev: &KeyEvent, tx: &mut Tx| return_does(ev, || act(s, tx)))

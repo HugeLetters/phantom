@@ -31,7 +31,9 @@ use crate::commands::OnTorrents;
 use crate::model::layout::{Header, HeaderRoom, INFO_LINE, INFO_PAD, LINE, NAME_LINE, NO_FILES, PaneContent, PaneTab, TABS};
 use crate::model::{Phantom, copy_magnet, cycle_priority, placing, renaming, reveal_target, size_label, sort_files};
 use crate::shortcuts;
-use crate::ui::{Cut, Ground, Icon, Mark, MarkData, PanelPlace, Role, TABLE_ROOM, Table, TableColumn, Text, TextSize, Tone, Ui};
+use crate::ui::{
+    Cell, Cut, Ground, HighlightBuilder, Icon, Mark, MarkData, PanelPlace, Role, Table, TableColumn, Text, TextSize, Tone, Ui,
+};
 
 /// How the pane is drawn: its header's shape and its width, for fitting the header's sides.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -42,8 +44,8 @@ pub struct Shape {
 
 /// What the pane holds under its header and tabs, for its height: `files` its files as last
 /// fetched (one until they arrive), none before its info; and the Info tab's lines.
-pub fn content(t: &TorrentInfo, files: Option<usize>) -> PaneContent {
-    PaneContent { files, info: info_lines(t).len() }
+pub fn content(t: &TorrentInfo, files: Option<usize>, row: f32) -> PaneContent {
+    PaneContent { files, row, info: info_lines(t).len() }
 }
 
 /// The Info tab's lines: what each is, its text, and its key. What it uploaded and its ratio
@@ -417,8 +419,6 @@ fn pane_status(s: &Phantom) -> &Status {
 fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
     // The Files list offers the file commands, for its selection.
     s.mounted.offer(crate::commands::OnFiles::ALL);
-    let cui = ui.clone();
-    let rui = ui.clone();
     let table = Table::new(
         |s: &Phantom| &s.pane.files,
         |s: &mut Phantom| &mut s.pane.files,
@@ -440,78 +440,8 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
         column(TableColumn::new("size", "Size").align(Align::End), 84.0),
         column(TableColumn::new("priority", "Priority"), 72.0),
     ];
-    let table = table
-        .cell(move |s: &Phantom, i, column| {
-            let f = &files(s)[i];
-            let index = f.index;
-            // What the row sits on.
-            let plain = &cui;
-            let on = plain.on(if s.pane.files.is_selected(&index.to_string()) { Ground::Chosen } else { plain.ground() });
-            let cui = on.off(f.priority == Priority::Off);
-            match column {
-                room if TABLE_ROOM.contains(&room) => plain.cell(el(), Align::Start),
-                "path" if s.placing.rename.as_ref().is_some_and(|r| r.index == index && Some(r.id) == pane_id(s)) => {
-                    cui.cell(file_rename_field(s, &cui), Align::Start)
-                }
-                "path" => {
-                    // As `paths::path` shows a path, in the list's own font: cut to the column (as laid out
-                    // last), the whole path on disk on hover, and a placed
-                    // file's original path under it (#358, Q8).
-                    let path = paths::path_of(&cui, "file-path", &f.path).in_cell().whole(on_disk_at(s, f));
-                    let path = match s.pane.files.laid_out_width("path") {
-                        Some(column) => path.room(cui.cell_room(column)),
-                        None => path,
-                    };
-                    let path = match &f.original {
-                        Some(original) => path.note(display::moving::original_path(&original.to_string_lossy())),
-                        None => path,
-                    };
-                    cui.cell(path.build(), Align::Start)
-                }
-                // Just "Too big", which the column holds; the whole reason on hover.
-                "progress" if f.too_big.is_some() => {
-                    let why = display::app::too_big(f.too_big.unwrap_or_default());
-                    cui.cell(cui.text(Role::Status, "Too big").tone(Tone::Error).in_cell().help(why), Align::Start)
-                }
-                "progress" if f.missing => cui.cell(cui.text(Role::Status, "Missing").tone(Tone::Error).in_cell(), Align::Start),
-                "progress" if f.mismatched => {
-                    cui.cell(cui.text(Role::Status, display::app::doesnt_match()).tone(Tone::Error).in_cell(), Align::Start)
-                }
-                "progress" => {
-                    // Its torrent in the key: the same row of another torrent's files is no change of status.
-                    let key = format!("file\u{0}{}\u{0}{index}", pane_id(s).unwrap_or_default());
-                    cui.cell(super::progress::file_bar(&cui, &key, pane_status(s), f.progress()), Align::Start)
-                }
-                "size" => {
-                    let size = cui.text(Role::Value, &display::bytes(f.size_bytes)).column().in_cell();
-                    cui.cell(saying_finer(size, display::bytes_finer(f.size_bytes)), Align::End)
-                }
-                _ => {
-                    let tone = if f.priority == Priority::Off { Tone::Muted } else { Tone::Normal };
-                    let label = cui.text(Role::Value, client::display::priority(f.priority)).tone(tone).in_cell();
-                    cui.press_cell(label, settable.then_some(move |s: &mut Phantom| cycle_priority(&mut *s.service, &s.pane, index)))
-                }
-            }
-        })
-        // The row as the look's style draws a Highlight round its cells (ADR 0016). A right-click
-        // anywhere in it, its padding too, opens the file menu.
-        .row(move |s: &Phantom, i, cells| {
-            let index = files(s)[i].index;
-            let key = index.to_string();
-            let menu = PointerHandler::new(move |s: &mut Phantom, press: rune::PointerEvent, tx: &mut Tx| {
-                super::file_menu::open(s, index, press.window(), tx)
-            });
-            rui.highlight(format!("file\u{0}{key}"), crate::ui::Shape::Row)
-                .index(i)
-                .bleed(rui.table_room())
-                .end_room(rui.spacing().row_step)
-                .room(rui.spacing().list_bleed)
-                .several(true)
-                .selected(s.pane.files.is_selected(&key))
-                .cursor(s.screen.files_focus.marks(s.pane.files.cursor(), &key, i, files(s).iter().map(|f| f.index.to_string())))
-                .on_menu(menu)
-                .build(|_| cells.position_in_set(i + 1, files(s).len()))
-        })
+    let table = ui
+        .rows(table, file_row, move |ui, s, i, column| file_cell(ui, s, i, column, settable), |_, _, row| row)
         .on_sort(|s: &mut Phantom, column, dir, _| {
             if let Some(details) = &mut s.pane.details {
                 sort_files(details, column, dir);
@@ -544,6 +474,76 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
     }
 }
 
+/// The `i`th file's row as the look's style draws a Highlight round its cells (ADR 0016). A right-click anywhere in it, its
+/// padding too, opens the file menu.
+fn file_row<'u>(ui: &'u Ui, s: &Phantom, i: usize) -> HighlightBuilder<'u> {
+    let index = files(s)[i].index;
+    let key = index.to_string();
+    let menu = PointerHandler::new(move |s: &mut Phantom, press: rune::PointerEvent, tx: &mut Tx| {
+        super::file_menu::open(s, index, press.window(), tx)
+    });
+    ui.highlight(format!("file\u{0}{key}"), crate::ui::Shape::Row)
+        .index(i)
+        .out_of(files(s).len())
+        .bleed(ui.table_room())
+        .end_room(ui.spacing().row_step)
+        .room(ui.spacing().list_bleed)
+        .several(true)
+        .selected(s.pane.files.is_selected(&key))
+        .cursor(s.screen.files_focus.marks(s.pane.files.cursor(), &key, i, files(s).iter().map(|f| f.index.to_string())))
+        .on_menu(menu)
+}
+
+/// The `i`th file's cell in `column`, its priority to press where it's `settable`.
+fn file_cell(ui: &Ui, s: &Phantom, i: usize, column: &str, settable: bool) -> Cell {
+    let f = &files(s)[i];
+    let index = f.index;
+    let cui = ui.off(f.priority == Priority::Off);
+    match column {
+        "path" if s.placing.rename.as_ref().is_some_and(|r| r.index == index && Some(r.id) == pane_id(s)) => {
+            cui.cell(file_rename_field(s, &cui), Align::Start)
+        }
+        "path" => {
+            // As `paths::path` shows a path, in the list's own font: cut to the column (as laid out
+            // last), the whole path on disk on hover, and a placed
+            // file's original path under it (#358, Q8).
+            let path = paths::path_of(&cui, "file-path", &f.path).in_cell().whole(on_disk_at(s, f));
+            let path = match s.pane.files.laid_out_width("path") {
+                Some(column) => path.room(cui.cell_room(column)),
+                None => path,
+            };
+            let path = match &f.original {
+                Some(original) => path.note(display::moving::original_path(&original.to_string_lossy())),
+                None => path,
+            };
+            cui.cell(path.build(), Align::Start)
+        }
+        // Just "Too big", which the column holds; the whole reason on hover.
+        "progress" if f.too_big.is_some() => {
+            let why = display::app::too_big(f.too_big.unwrap_or_default());
+            cui.cell(cui.text(Role::Status, "Too big").tone(Tone::Error).in_cell().help(why), Align::Start)
+        }
+        "progress" if f.missing => cui.cell(cui.text(Role::Status, "Missing").tone(Tone::Error).in_cell(), Align::Start),
+        "progress" if f.mismatched => {
+            cui.cell(cui.text(Role::Status, display::app::doesnt_match()).tone(Tone::Error).in_cell(), Align::Start)
+        }
+        "progress" => {
+            // Its torrent in the key: the same row of another torrent's files is no change of status.
+            let key = format!("file\u{0}{}\u{0}{index}", pane_id(s).unwrap_or_default());
+            cui.cell(super::progress::file_bar(&cui, &key, pane_status(s), f.progress()), Align::Start)
+        }
+        "size" => {
+            let size = cui.text(Role::Value, &display::bytes(f.size_bytes)).column().in_cell();
+            cui.cell(saying_finer(size, display::bytes_finer(f.size_bytes)), Align::End)
+        }
+        _ => {
+            let tone = if f.priority == Priority::Off { Tone::Muted } else { Tone::Normal };
+            let label = cui.text(Role::Value, client::display::priority(f.priority)).tone(tone).in_cell();
+            cui.press_cell(label, settable.then_some(move |s: &mut Phantom| cycle_priority(&mut *s.service, &s.pane, index)))
+        }
+    }
+}
+
 /// The torrent whose files the pane shows.
 fn pane_id(s: &Phantom) -> Option<proto::TorrentId> {
     s.pane.drawn().map(|d| d.id)
@@ -561,7 +561,7 @@ fn file_rename_field(s: &Phantom, ui: &Ui) -> El {
         .prefix(&r.folder)
         .refused(r.note().is_some())
         .text_style(ui.text(Role::Text, "").plain().font())
-        .height(ui.spacing().row - 4.0)
+        .height(ui.spacing().control - 4.0)
         .on_edit(|s: &mut Phantom| &mut s.placing.rename.as_mut().expect("the field is open").field)
         .on_submit(|s: &mut Phantom, _| placing::submit_rename(s))
         .on_key(|s: &mut Phantom, ev: &rune::KeyEvent, _: &mut Tx| match ev.key {

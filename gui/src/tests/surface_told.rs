@@ -27,6 +27,7 @@ fn drawn(level: Level, width: Option<f32>, closes: bool, pad: f32) -> ([[f32; 2]
         let data = SurfaceData {
             key: "t",
             level: s.level,
+            kind: None,
             window: Some((900.0, 500.0)),
             top: 0.0,
             width: s.width,

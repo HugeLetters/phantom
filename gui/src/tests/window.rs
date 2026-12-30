@@ -163,7 +163,7 @@ fn pane_is_as_tall_as_its_content(w: f32, h: f32, n: usize) -> Result<(), TestCa
     let whole = under(Header::Whole);
     prop_assert!(pane <= whole + 0.5, "no blank under the files: {} of {}", pane, whole);
     prop_assert!(list >= layout::LIST_MIN - 0.5, "the list keeps its header and three rows: {}", list);
-    if whole <= layout::pane_most(room, layout::DIVIDER) {
+    if whole <= layout::pane_most(room, ROW, layout::DIVIDER) {
         prop_assert!((pane - whole).abs() < 0.5, "all of it, a list of two leaving the room: {} of {}", pane, whole);
     }
     let header = rect(&rt, "details-header")[3];
@@ -452,7 +452,7 @@ fn the_pane_takes_the_room_a_short_list_leaves() {
     settle(&mut rt);
     let room = rect(&rt, "body")[3];
     let pane = rect(&rt, "details")[3];
-    assert!((pane - layout::pane_most(room, layout::DIVIDER)).abs() < 0.5, "all but the list's least: {pane} of {room}");
+    assert!((pane - layout::pane_most(room, ROW, layout::DIVIDER)).abs() < 0.5, "all but the list's least: {pane} of {room}");
 
     let mut rt = app(long_list(30, 40));
     resize(&mut rt, 960.0, 700.0);
@@ -490,7 +490,7 @@ fn a_resize_builds_the_view_once_a_frame() {
 #[test]
 fn the_pane_takes_the_room_there_is_in_every_style() {
     for style in [&PHANTOM as &'static dyn AppStyle, &THIEVES] {
-        let divider = ThemeHalf::defaults(style).build().spacing.divider;
+        let spacing = ThemeHalf::defaults(style).build().spacing;
         let mut rt = app(album(40));
         super::progress::in_style(&mut rt, style);
         tap(&mut rt, "rows/1");
@@ -500,7 +500,7 @@ fn the_pane_takes_the_room_there_is_in_every_style() {
                 let (room, pane) = (rect(&rt, "body")[3], rect(&rt, "details")[3]);
                 let at = format!("{}, {size:?} at {}: {pane} of {room}", style.id(), rt.zoom());
                 // Both are read back snapped.
-                assert!((pane - layout::pane_most(room, divider)).abs() <= 2.0 * SNAP, "{at}");
+                assert!((pane - layout::pane_most(room, spacing.row, spacing.divider)).abs() <= 2.0 * SNAP, "{at}");
                 rt.key(KeyEvent { key: Key::Command('='), mods: Mods { cmd: true, ..Mods::default() } });
             }
         }
@@ -1655,7 +1655,7 @@ fn the_columns_menu_stays_open_across_picks() {
 /// The list keeps its header and five rows (#87): the pane, over a list of rows, never takes them.
 #[test]
 fn the_list_keeps_five_rows_and_the_pane_collapses_below_that() {
-    let content = layout::PaneContent { files: Some(5), info: INFO_LINES };
+    let content = layout::PaneContent { files: Some(5), row: ROW, info: INFO_LINES };
     let room = |rows: f32| layout::LIST_MIN + layout::DIVIDER + rows;
     // Where the room leaves the pane its least, it's drawn; the list is never under its least.
     let roomy = layout::pane(room(layout::PANE_LEAST), content, None, 20, false);

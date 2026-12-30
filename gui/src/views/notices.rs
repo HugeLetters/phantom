@@ -8,11 +8,11 @@ use rune::{El, col};
 use super::paths;
 use super::sentences::{sentence, sentence_width};
 use crate::notice::{Line, Listing, Notice};
-use crate::ui::{Role, Tone, Ui};
+use crate::ui::{Role, Ui};
 
-/// A notice's `line` in the list: medium weight, in the text's own color (the mark carries the severity), wrapping in `room`.
+/// A notice's `line` in the list: medium weight, in the strong text's color (the mark carries the severity), wrapping in `room`.
 pub fn title(ui: &Ui, line: &client::display::Sentence, room: f32) -> El {
-    sentence(ui, line, ui.tokens().ty.text_small_medium, ui.tone_color(Tone::Normal), room)
+    sentence(ui, line, ui.tokens().ty.text_small_medium, ui.tokens().c.text_strong, room)
 }
 
 /// What a notice's list says under its line: each group (a name with its reason and paths) set

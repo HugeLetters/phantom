@@ -32,7 +32,7 @@ fn view(s: &Window, cx: &mut Cx<Window>) -> El {
     s.locals.set_reduced(cx.is_reduced_motion());
     let mut layer = Vec::new();
     if s.dialog {
-        let asks = Asks { key: "ask", title: "Ask", name: None, window: Some((600.0, 400.0)) };
+        let asks = Asks { key: "ask", title: "Ask", name: None, kind: None, window: Some((600.0, 400.0)) };
         let content = |ui: &Ui| {
             let verb = ui.button("verb", "OK").on_press(|_: &mut Window| {}).build();
             (el().key("in-dialog").size(200.0, 20.0).help("In the dialog"), DialogButtons::new(verb))

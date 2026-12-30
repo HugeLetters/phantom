@@ -45,6 +45,7 @@ mod table;
 mod text;
 mod text_field;
 mod toggle;
+mod units;
 pub mod wiring;
 
 use std::rc::Rc;
@@ -68,8 +69,7 @@ pub use float::Float;
 #[cfg(feature = "harness")]
 pub use ground::inked;
 pub use ground::{Ground, Grounds, Tokens, marked};
-pub use highlight::HighlightAttach;
-pub use highlight::{HighlightBuilder, HighlightData, HighlightFlags, HighlightWiring, Shape};
+pub use highlight::{HighlightAttach, HighlightBuilder, HighlightData, HighlightFlags, HighlightWiring, Shape};
 pub use hover_tip::KeyLine;
 pub use icon::Icon;
 pub use local::{Glide, Locals, Moves, Moving, Pace, Spring};
@@ -92,8 +92,7 @@ pub use shortcut::keys_of;
 pub use signs::has_sign;
 pub use signs::signed_size;
 pub use status::Tone;
-pub use surface::Level;
-pub use surface::{Room, ScrimData, Surface, SurfaceData, SurfaceParts, SurfaceWiring};
+pub use surface::{Level, ModalKind, Room, ScrimData, Surface, SurfaceData, SurfaceParts, SurfaceWiring};
 pub use table::{Cell, ColumnGrip, GripData, TABLE_ROOM, Table, TableColumn};
 pub use text::{Cut, Role, Text, TextSlot, shorten_middle, shorten_path, tip};
 pub use text::{Figures, Plain, TextData, TextSize, Tint};
@@ -101,6 +100,7 @@ pub use text::{Figures, Plain, TextData, TextSize, Tint};
 pub use text_field::{BUILT as FIELDS_BUILT, FieldFlags, TYPING};
 pub use text_field::{Editor, FieldData, PLACEHOLDER_INSET};
 pub use toggle::{ToggleData, ToggleKind};
+pub use units::with_units;
 pub use wiring::{ButtonWiring, FieldWiring, ToggleWiring};
 
 #[derive(Clone)]
@@ -113,6 +113,8 @@ pub struct Ui {
     ground: Ground,
     /// What it draws in is off ([`Ui::off`]).
     off: bool,
+    /// What the Highlight it draws in is doing ([`Ui::within`]).
+    within: HighlightFlags,
     /// The look's tokens on the window, and on the other grounds.
     grounds: Rc<(Tokens, Grounds)>,
     /// The room between and around things, and the fixed heights, as the look sets them.
@@ -163,6 +165,7 @@ impl Ui {
             colors,
             ground: Ground::Main,
             off: false,
+            within: HighlightFlags::default(),
             grounds: Rc::new((main, grounds)),
             spacing,
             blocks,

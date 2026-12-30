@@ -37,7 +37,7 @@ fn view(s: &Window, cx: &mut Cx<Window>) -> El {
     let ui = s.ui.in_window(&s.locals);
     let mut layer = Vec::new();
     if s.dialog {
-        let asks = Asks { key: "ask", title: "Ask", name: None, window: Some((600.0, 400.0)) };
+        let asks = Asks { key: "ask", title: "Ask", name: None, kind: None, window: Some((600.0, 400.0)) };
         let content = |ui: &Ui| {
             let verb = ui.button("verb", "OK").first_focus(true).on_press(|_: &mut Window| {}).build();
             (el().key("in-dialog").size(200.0, 20.0), DialogButtons::new(verb))

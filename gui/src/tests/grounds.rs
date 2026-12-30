@@ -34,9 +34,16 @@ fn ink(ground: Ground) -> Color {
 }
 
 /// Phantom, its ink telling the ground.
-struct Inked;
+struct Inked {
+    /// A chosen row the keys act on has an ink of its own, [`KEYS`]'s.
+    keyed: bool,
+}
 
-static INKED: Inked = Inked;
+static INKED: Inked = Inked { keyed: false };
+static KEYED: Inked = Inked { keyed: true };
+
+/// The ground whose ink a chosen row the keys act on has in [`KEYED`]: none of what's on it is on that one.
+const KEYS: Ground = Ground::Slip;
 
 impl AppStyle for Inked {}
 
@@ -63,7 +70,13 @@ impl Style for Inked {
             secondary: on(Ground::Secondary),
             raised: on(Ground::Raised),
             slip: on(Ground::Slip),
-            chosen: Rc::new(|_| Some(ink(Ground::Chosen))),
+            chosen: Rc::new({
+                let keyed = self.keyed;
+                move |ui| {
+                    let row = ui.within();
+                    Some(ink(if keyed && (row.focused || row.sole) { KEYS } else { Ground::Chosen }))
+                }
+            }),
         };
         Built { tokens: kit(Ground::Main), grounds, ..parent }
     }
@@ -189,4 +202,30 @@ fn every_part_of_settings_is_built_for_what_it_sits_on() {
     // Settings says nothing under a control.
     let shown = GROUNDS.into_iter().filter(|g| *g != Ground::Slip).collect::<Vec<_>>();
     hold(SETTINGS, settings_window, &shown);
+}
+
+/// What's in a selected row is told whether the keys act on it: the row they move from in a list that selects several, its
+/// cells too, and the one picked in a list that picks one.
+#[test]
+fn whats_in_a_selected_row_is_told_whether_the_keys_act_on_it() {
+    let drawn = |rt: &Runtime<Phantom>, text: &str| {
+        let elements = rt.elements();
+        let found = |e: &&rune::ElementInfo| !e.exiting && e.text.as_deref() == Some(text);
+        elements.iter().find(found).and_then(|e| e.text_color).and_then(told).expect("a text in an ink of the style's")
+    };
+    let mut rt = app(MemoryService::new().with_torrents((1..=3).map(|i| torrent(i, &format!("Torrent {i}"))).collect()).paused());
+    super::progress::in_style(&mut rt, &KEYED);
+    tap(&mut rt, "rows/1");
+    let inks = |rt: &mut Runtime<Phantom>| {
+        settle(rt);
+        [1, 2, 3].map(|i| drawn(rt, &format!("Torrent {i}")))
+    };
+    let shift_down = KeyEvent { key: Key::Down, mods: Mods { shift: true, ..Mods::default() } };
+    rt.key(shift_down);
+    assert_eq!(inks(&mut rt), [Ground::Chosen, KEYS, Ground::Panel], "both selected, the keys on the second");
+
+    rt.key(KeyEvent { key: Key::Command('p'), mods: Mods { cmd: true, ..Mods::default() } });
+    settle(&mut rt);
+    let first = crate::model::palette::offered(&rt.state)[0].label.clone();
+    assert_eq!(drawn(&rt, &first), KEYS, "the palette's {first}");
 }

@@ -10,6 +10,7 @@ use rune::{Color, El};
 use rune_kit::Kit;
 
 use super::Ui;
+use super::highlight::HighlightFlags;
 use crate::style::Colors;
 
 /// What a part sits on.
@@ -56,10 +57,13 @@ pub struct Grounds {
     pub secondary: Option<Tokens>,
     pub raised: Option<Tokens>,
     pub slip: Option<Tokens>,
-    /// The ink of every text and icon on a chosen row, by the ground its list is on, for a look whose
-    /// highlight its own inks don't read on. `None` keeps each its own.
-    pub chosen: Rc<dyn Fn(Ground) -> Option<Color>>,
+    /// The ink of every text and icon on a chosen row, for a look whose highlight its own inks don't read on. The `Ui` says
+    /// what ground its list is on ([`Ui::ground`]) and what the row is doing ([`Ui::within`]). `None` keeps each its own.
+    pub chosen: ChosenInk,
 }
+
+/// The ink of what's on a chosen row, if it's not each its own ([`Grounds::chosen`]).
+pub type ChosenInk = Rc<dyn Fn(&Ui) -> Option<Color>>;
 
 impl Default for Grounds {
     fn default() -> Self {
@@ -74,14 +78,16 @@ impl Ui {
     }
 
     /// This `Ui` for what sits on `ground`: the look's tokens there, and nothing else changed. The kit's
-    /// surfaces and highlights hand their content one. A screen calls it only to say what a part it
-    /// builds elsewhere really sits on (a table's cells, on a chosen row), never to pick a look.
+    /// surfaces and highlights hand their content one, a table's rows their cells ([`Ui::rows`]). A screen calls it only to
+    /// say what a part it builds elsewhere really sits on, never to pick a look.
     pub fn on(&self, ground: Ground) -> Cow<'_, Ui> {
         if ground == self.ground {
             return Cow::Borrowed(self);
         }
         let (main, looks) = &*self.grounds;
-        let mut ui = Ui { ground, ..self.clone() };
+        // On a chosen row it's still in its Highlight; any other ground is a part of its own, in none.
+        let within = if ground == Ground::Chosen { self.within } else { HighlightFlags::default() };
+        let mut ui = Ui { ground, within, ..self.clone() };
         let tokens = match ground {
             Ground::Main => main,
             Ground::Panel => looks.panel.as_ref().unwrap_or(main),
@@ -89,7 +95,7 @@ impl Ui {
             Ground::Raised => looks.raised.as_ref().unwrap_or(main),
             Ground::Slip => looks.slip.as_ref().unwrap_or(main),
             Ground::Chosen => {
-                if let Some(ink) = (looks.chosen)(self.ground) {
+                if let Some(ink) = (looks.chosen)(self) {
                     inked(&mut ui.k, ink);
                     ui.colors.menu_marks = None;
                 }
@@ -104,6 +110,11 @@ impl Ui {
     /// a row can be both chosen and off. Phantom's own parts don't read it: only the row's word is grey there.
     pub fn off(&self, off: bool) -> Cow<'_, Ui> {
         if off == self.off { Cow::Borrowed(self) } else { Cow::Owned(Ui { off, ..self.clone() }) }
+    }
+
+    /// What the Highlight this `Ui` draws in is doing: a row, an item, a tab, a segment. All `false` outside one.
+    pub fn within(&self) -> HighlightFlags {
+        self.within
     }
 
     /// Whether what this `Ui` draws is off.

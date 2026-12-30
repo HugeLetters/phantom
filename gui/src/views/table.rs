@@ -17,7 +17,7 @@ use super::row_motion::{self, Left};
 use super::{columns_menu, row_menu, saying_finer, sentences, space, speed, speed_finer, status_reason};
 use crate::model::layout::{self, Column, Fitted};
 use crate::model::{Phantom, follow_selection, sort};
-use crate::ui::{Cell, Cut, GripData, Ground, HighlightBuilder, Role, Shape, TABLE_ROOM, Table, TableColumn, Text, Tint, Tone, Ui};
+use crate::ui::{Cell, Cut, GripData, HighlightBuilder, Role, Shape, Table, TableColumn, Text, Tint, Tone, Ui};
 
 /// The room the space warning's icon takes in a Status cell.
 const SPACE_ICON: f32 = 18.0;
@@ -104,30 +104,27 @@ fn lit<'u>(s: &Phantom, ui: &'u Ui, id: proto::TorrentId, i: usize) -> Highlight
 /// The rows of the torrents that left, over the list on their way out ([`super::row_motion`]).
 fn leaving(s: &Phantom, ui: &Ui, fitted: &Fitted, left: Vec<(Rc<Left>, Live<[f32; 2]>)>) -> El {
     let (count, left) = (left.len(), Rc::new(left));
-    let (ids, cells, cui, rui) = (left.clone(), left.clone(), Rc::new(ui.clone()), ui.clone());
-    let table = Table::new_static(move |_: &Phantom| count, move |_, i| Cow::Owned(ids[i].0.torrent.id.to_string()))
-        .cell(move |s: &Phantom, i, column| cell(s, &cui, &cells[i].0.torrent, column))
-        .row(move |s: &Phantom, i, cells| {
-            let (row, offset) = &left[i];
-            lit(s, &rui, row.torrent.id, row.row).build(|_| cells).live_offset(offset)
-        });
+    let [ids, rows, cells] = [(); 3].map(|()| left.clone());
+    let table = Table::new_static(move |_: &Phantom| count, move |_, i| Cow::Owned(ids[i].0.torrent.id.to_string()));
+    let table = ui.rows(
+        table,
+        move |ui, s, i| lit(s, ui, rows[i].0.torrent.id, rows[i].0.row),
+        move |ui, s, i, column| cell(s, ui, &cells[i].0.torrent, column),
+        move |_, i, row| row.live_offset(&left[i].1),
+    );
     ui.table_leaving(s, table, columns(s, ui, fitted))
 }
 
 /// Torrent `t`'s cell in `column`.
-fn cell(s: &Phantom, plain: &Rc<Ui>, t: &TorrentInfo, column: &str) -> Cell {
+fn cell(s: &Phantom, cui: &Ui, t: &TorrentInfo, column: &str) -> Cell {
     let id = t.id;
-    // What the row sits on.
-    let ground = if s.table.is_selected(&id.to_string()) { Ground::Chosen } else { plain.ground() };
-    let cui = plain.on(ground);
     let content = match (column, t.content) {
-        (room, _) if TABLE_ROOM.contains(&room) => return plain.cell(el(), Align::Start),
         (TOGGLE_ID, _) => {
             // Drawn alone as the pointer comes to its row or leaves it ([`hover`]).
-            let (ui, t, alone) = (plain.clone(), t.clone(), plain.local::<RetainedRegion>(&toggle_key(id)));
+            let (ui, t, alone) = (cui.clone(), t.clone(), cui.local::<RetainedRegion>(&toggle_key(id)));
             let toggle = row().w_full().h_full().center();
-            let toggle = toggle.retained(&alone.borrow(), move |s, _| layout_toggle(s, &ui.on(ground), &t));
-            return plain.cell(toggle, Align::Center);
+            let toggle = toggle.retained(&alone.borrow(), move |s, _| layout_toggle(s, &ui, &t));
+            return cui.cell(toggle, Align::Center);
         }
         ("name", _) => {
             let room = s.table.laid_out_width("name").map(|column| cui.cell_room(column));
@@ -138,14 +135,14 @@ fn cell(s: &Phantom, plain: &Rc<Ui>, t: &TorrentInfo, column: &str) -> Cell {
         // disk's picture on hover.
         ("status", _) => match (space::short_on_space(s, id), status_reason(t)) {
             (Some(why), _) => cui.warned_text(status_word(s, t), why, format!("short-on-space/{id}")),
-            (None, Some(reason)) => explained(&cui, status_word(s, t), &t.status, reason),
+            (None, Some(reason)) => explained(cui, status_word(s, t), &t.status, reason),
             // Moving, what's copied of what it copies, on hover (#24).
             (None, None) => match display::move_progress(&t.status) {
-                Some(copied) => explained(&cui, status_word(s, t), &t.status, copied),
-                None => status_text(&cui, status_word(s, t), &t.status).in_cell(),
+                Some(copied) => explained(cui, status_word(s, t), &t.status, copied),
+                None => status_text(cui, status_word(s, t), &t.status).in_cell(),
             },
         },
-        ("progress", _) => super::progress::torrent_bar(&cui, t),
+        ("progress", _) => super::progress::torrent_bar(cui, t),
         // Nothing to show until the torrent's info arrives.
         (_, None) => cui.text(Role::Value, "–").column().quiet().in_cell(),
         ("size", Some(c)) => {
@@ -184,8 +181,6 @@ pub fn torrent_table(
     // The list offers the torrent commands, for its selection, but Rename…: the details pane's
     // header offers it, as its field is the header's name (ADR 0013).
     s.mounted.offer(crate::commands::OnTorrents::ALL.into_iter().filter(|c| *c != crate::commands::OnTorrents::Rename));
-    let cui = Rc::new(ui.clone());
-    let rui = cui.clone();
     let table = Table::new(
         |s: &Phantom| &s.table,
         |s: &mut Phantom| &mut s.table,
@@ -193,30 +188,34 @@ pub fn torrent_table(
         |s: &Phantom, i| Cow::Owned(s.torrents[i].id.to_string()),
     )
     .name("Torrents");
-    let table = table
-        .cell(move |s: &Phantom, i, column| cell(s, &cui, &s.torrents[i], column))
-        // The row as the look's style draws a Highlight round its cells (ADR 0016). Its wiring puts on the
-        // whole row, its padding and the gaps between cells too: a right-click opens its menu
-        // (VoiceOver's Show Context Menu as well), and the pointer on it strengthens its toggle.
-        .row(move |s: &Phantom, i, cells| {
-            let id = s.torrents[i].id;
-            let key = id.to_string();
-            let menu = PointerHandler::new(move |s: &mut Phantom, press: rune::PointerEvent, tx: &mut Tx| {
-                row_menu::open(s, id, press.window(), tx)
-            });
-            let hui = rui.clone();
-            let hovered = BoolHandler::new(move |s: &mut Phantom, inside, tx: &mut Tx| hover(s, &hui, id, inside, tx));
-            let row = lit(s, &rui, id, i)
-                .cursor(s.screen.list_focus.marks(s.table.cursor(), &key, i, s.torrents.iter().map(|t| t.id.to_string())))
-                .on_menu(menu)
-                .on_hover(hovered)
-                .build(|_| cells.position_in_set(i + 1, s.torrents.len()));
-            match (&way, &pushed) {
+    let hui = Rc::new(ui.clone());
+    let table = ui
+        .rows(
+            table,
+            // The row as the look's style draws a Highlight round its cells (ADR 0016). Its wiring puts on the
+            // whole row, its padding and the gaps between cells too: a right-click opens its menu
+            // (VoiceOver's Show Context Menu as well), and the pointer on it strengthens its toggle.
+            move |ui, s: &Phantom, i| {
+                let id = s.torrents[i].id;
+                let key = id.to_string();
+                let menu = PointerHandler::new(move |s: &mut Phantom, press: rune::PointerEvent, tx: &mut Tx| {
+                    row_menu::open(s, id, press.window(), tx)
+                });
+                let hui = hui.clone();
+                let hovered = BoolHandler::new(move |s: &mut Phantom, inside, tx: &mut Tx| hover(s, &hui, id, inside, tx));
+                lit(s, ui, id, i)
+                    .out_of(s.torrents.len())
+                    .cursor(s.screen.list_focus.marks(s.table.cursor(), &key, i, s.torrents.iter().map(|t| t.id.to_string())))
+                    .on_menu(menu)
+                    .on_hover(hovered)
+            },
+            |ui, s, i, column| cell(s, ui, &s.torrents[i], column),
+            move |_, i, row| match (&way, &pushed) {
                 (Some(way), _) => way.row(i, row),
                 (None, Some(pushed)) => row.live_offset(pushed),
                 (None, None) => row,
-            }
-        })
+            },
+        )
         .on_sort(|s: &mut Phantom, column, dir, _| sort(&mut s.torrents, column, dir))
         // Double-click (which selects its row first), or Return: Open, for the one torrent
         // selected, never the cursor's with several selected.
