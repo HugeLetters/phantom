@@ -1,6 +1,7 @@
 //! The buttons, each a pill ([`super::capsule`]): the one that leads white (dark by day), one that puts something in the Trash
 //! brick with a big "!" breaking out of its top, the rest dark (white by day). One whose content is an icon is round, and a dropdown is
-//! a dark pill with a chevron. A tiny one is a small pill ([`tiny`]), or with no label only the icon after it. A press in a line
+//! a dark pill with a chevron, white with the chevron turned up while its list is open. A tiny one is a small pill ([`tiny`]), or
+//! with no label only the icon after it. A press in a line
 //! of text (a folder of a path) is its letters alone ([`inline`]).
 
 use std::rc::Rc;
@@ -215,9 +216,14 @@ fn pressable(
         return wiring.attach_with(part, attach);
     };
     // It's there at rest too, no larger than the button: both clicks of a double-click have to land on the same element.
-    let out = if f.hovered || f.pressed { body.out } else { 0.0 };
+    let out = if (f.hovered || f.pressed) && !shown_white(b) { body.out } else { 0.0 };
     let past = reach(wiring, out, round).on_press(press.clone());
     wiring.attach_with(part.child(past).on_press(press), Attach { press: false, ..attach })
+}
+
+/// It's white because what it stands for is in use, or its list is open: the pointer brings nothing out from under it.
+fn shown_white(b: &ButtonData) -> bool {
+    b.selected || b.opens == Some(true)
 }
 
 /// What `content` builds over its `body`, both moving as every button does: the one motion there is for all of them. With
@@ -226,8 +232,8 @@ fn moving(ui: &Ui, b: &ButtonData, body: Body, inks: Option<[Color; 2]>, round: 
     let f = b.flags;
     let pops = b.opens.is_some();
     let doing = Doing {
-        hovered: f.hovered && !f.disabled,
-        pressed: f.pressed && !f.disabled && !pops,
+        hovered: f.hovered && !f.disabled && !shown_white(b),
+        pressed: f.pressed && !f.disabled && !pops && !b.selected,
         presses: if pops { 0 } else { ui.local::<Presses>(b.key).borrow().0 },
         focused: f.focused && !f.disabled,
         onto: body.out,
@@ -300,7 +306,9 @@ fn popup(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, pal: &Rc<Palette>) -> E
     let inks = Inks::of(ui, pal);
     let c = &pal.controls;
     let off = b.flags.disabled;
-    let (body, ink) = (Body::pill(&inks), c.label);
+    let open = b.opens == Some(true);
+    let pill = Body::pill(&inks);
+    let (body, ink) = if open { (Body { fill: c.chosen, edge: None, ..pill }, c.on_chosen) } else { (pill, c.label) };
     let (body, ink) = if off { (body.off(c), c.off_ink) } else { (body, ink) };
     let [h, size, _] = REGULAR;
     let font = fonts::control(size).lh(h);
@@ -309,7 +317,8 @@ fn popup(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, pal: &Rc<Palette>) -> E
     let value = text(b.label.to_owned()).key("value").font(font).color(ink).truncate().a11y_hidden();
     let words = row().pin(Some(before), Some(0.0), Some(after - 8.0), Some(0.0)).center_y().child(value).instant_changes().inert();
     let chevron = icon(ui.icon(Icon::Unfolded), CHEVRON).color(ink);
-    let chevron = chevron.pin(None, Some((h - CHEVRON) / 2.0), Some(16.0 - CHEVRON / 2.0), None).inert().a11y_hidden();
+    let chevron = if open { chevron.rotate(std::f32::consts::PI) } else { chevron };
+    let chevron = chevron.pin(None, Some((h - CHEVRON) / 2.0), Some(16.0 - CHEVRON / 2.0), None).instant_changes().inert().a11y_hidden();
     let attach = Attach { key: false, ..Attach::ALL };
     let part = row().w(w).h(h).min_w(0.0).shrink().child(words).child(chevron);
     pressable(ui, b, wiring, body, h / 2.0, attach, move |_| part).key(wiring.key().to_owned())
