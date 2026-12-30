@@ -1645,6 +1645,50 @@ async fn stays_theirs(changes: &[TheirsShort]) {
     .await;
 }
 
+/// #1767: a torrent added back by a Rename as a grant left its file short, on a drive of coarse times, so soon that the
+/// file's note keeps no time: what's kept aside needn't be in the file, so it's Phantom's own still, and downloaded. One a
+/// person cut within that time, as its pieces are checked again, is theirs, and isn't written into.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_a_grant_left_short_just_now_is_its_own_as_its_torrent_is_added_back() {
+    side_by_side(3, [None, Some(1), Some(1 << 16)], |cut| async move {
+        let says = format!("cut to {cut:?}");
+        let mut torrent = Stepped::at(Midway::PartLong, StopsAt::Off).await;
+        torrent.stopped(StopsAt::Off).await;
+        torrent.rest_downloads().await;
+        assert_eq!(torrent.kept().await, 600_000, "{says}: all of it is kept aside");
+        // Its next grant, stopped as it lengthens the file on, leaves a note whose time isn't settled.
+        torrent.engine.inspect(|a| a.coarse = Some(Duration::from_secs(3600))).await;
+        let (f1, id, index) = (torrent.f1.clone(), torrent.id, torrent.index);
+        torrent.ends_once(move || len(&f1) >= Some(6 << 16));
+        let normal = TorrentCommand::SetPriority { files: vec![index], priority: Priority::Normal };
+        let normal = tokio::spawn(torrent.engine.sent(id, normal).await);
+        torrent.between().await;
+        let short = len(&torrent.f1).unwrap();
+        assert!(short < 600_000, "{says}: {short} bytes long");
+        let note = torrent.engine.inspect(move |a| a.torrents[&id].record.notes[&index]).await;
+        assert_eq!(note.kept, Some(lifecycle::disk::Kept { len: short, modified: None }), "{says}");
+        let rechecks = Opens(torrent.engine.inspect(|a| a.hooks.rechecks.clone()).await);
+        rechecks.0.hold(cut.is_some());
+        let renamed = tokio::spawn(torrent.engine.sent(id, super::renaming::rename("renamed")).await);
+        torrent.lets_go().await;
+        torrent.f1 = torrent.dir.path().join("downloads/renamed/f1");
+        if let Some(to) = cut {
+            assert!(eventually(15, || rechecks.0.waiting()).await, "{says}: not checked again");
+            std::fs::File::options().write(true).open(&torrent.f1).unwrap().set_len(to).unwrap();
+            rechecks.0.hold(false);
+        }
+        renamed.await.unwrap().unwrap();
+        let _ = normal.await;
+        let Some(to) = cut else { return torrent.whole(&says).await };
+        until(&torrent.engine, id, |s| matches!(s, Status::FilesDontMatch | Status::Seeding)).await;
+        settled(&torrent.engine).await;
+        assert_eq!(find(&torrent.engine, id).await.status, Status::FilesDontMatch, "{says}");
+        assert_eq!(len(&torrent.f1), Some(to), "{says}: as the person left it");
+        torrent.engine.stop().await;
+    })
+    .await;
+}
+
 /// A file left part-lengthened by a pause, or a quit, is noted as it was left: the next start takes its torrent up
 /// without checking it.
 #[tokio::test(flavor = "multi_thread")]
