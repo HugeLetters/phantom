@@ -67,6 +67,9 @@ Six designs; no status has a bar of its own, but Done in Phantom Thieves
 ([its finish line](#progress-bars), the user, 2026-12-27). Elsewhere a full Done takes Downloading's,
 standing still. A bar standing still is the same drawing with its animation stopped.
 
+**The bar follows the status shown, nothing else** (the user, 2026-12-30): a paused torrent that shows Waiting to move
+has Waiting to move's bar.
+
 | bar | running | standing still |
 |---|---|---|
 | Downloading | Downloading, Moving (what's copied) | Done (not full), Waiting to move |
