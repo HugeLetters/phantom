@@ -663,26 +663,43 @@ fn a_long_path_is_shortened_in_the_middle_and_whole_on_hover() {
     assert!(super::generated::rect_of(&rt, "details-location-icon").is_none(), "not a value to change");
 }
 
-/// The name and the path stop at 60 % of the header's width however wide the window gets, a long
-/// one shortened in the middle to that, its whole on hover; the pane's right side stays clear.
+/// A long name and path take the room up to the header's right side, shortened in the middle only past
+/// that, the whole on hover. Before the size is the gap and the reach of the style's field frame, before
+/// an error the gap; with no error the path runs to the header's inset.
 #[test]
-fn a_long_name_and_path_stop_at_60_percent_of_the_header() {
+fn a_long_name_and_path_reach_up_to_the_header_s_right_side() {
     let name = "Tears of Steel (2012) Open Movie Project by the Blender Foundation, the 4K Remastered Edition, Director's Cut.mkv";
-    let mut rt = app(tears(name));
-    tap(&mut rt, "rows/1");
-    for width in [640.0, 960.0, 1400.0, 2000.0] {
-        resize(&mut rt, width, 700.0);
-        let header = rect(&rt, "details-header");
-        let cap = (header[2] - 20.0) * 0.6;
-        for key in ["details-name", "details-location"] {
-            let r = rect(&rt, key);
-            assert!(r[2] <= cap + 1.0, "{key} is {} wide at {width}, the cap {cap}", r[2]);
-        }
-        if width == 960.0 {
+    let failed = TorrentInfo { status: Status::Error { failure: TorrentFailure::DiskFull }, ..torrent(1, name) };
+    for style in [&PHANTOM as &'static dyn AppStyle, &THIEVES] {
+        let mut rt = app(MemoryService::new().with_torrents(vec![torrent(0, "a"), failed.clone(), torrent(2, name)]));
+        super::progress::in_style(&mut rt, style);
+        let sp = ThemeHalf::defaults(style).build().spacing;
+        let before_size = sp.s7 + sp.field_margin.right;
+        tap(&mut rt, "rows/1");
+        for width in [640.0, 960.0, 1400.0, 2000.0] {
+            resize(&mut rt, width, 700.0);
+            for (left, right, gap) in [("details-name", "details-side", before_size), ("details-location", "details-reason-icon", sp.s7)] {
+                let (l, r) = (rect(&rt, left), rect(&rt, right));
+                let free = r[0] - l[0] - l[2];
+                assert!(free >= gap - 0.5, "{left} keeps the gap before {right} at {width}: {free}");
+            }
+            // A cut in the middle leaves up to a character or two of its room.
             let shown = texts(&rt, "details-name").concat();
-            assert!(shown.contains('…'), "the name shortened at {width} though the size is far: {shown:?}");
-            assert_eq!(element(&rt, "details-name").help.as_deref(), Some(name), "whole on hover");
+            if shown != name {
+                let free = rect(&rt, "details-side")[0] - rect(&rt, "details-name")[0] - rect(&rt, "details-name")[2];
+                assert!(free < before_size + 24.0, "the name takes the room at {width}: {free} left");
+                assert_eq!(element(&rt, "details-name").help.as_deref(), Some(name), "whole on hover");
+            }
+            // Past 60 % of the header at 960, and whole there in Phantom's narrower letters.
+            if width != 960.0 || style.id() == "phantom" {
+                assert_eq!(shown == name, width >= 960.0, "whole where it fits, at {width}: {shown:?}");
+            }
         }
+        tap(&mut rt, "rows/2");
+        resize(&mut rt, 640.0, 700.0);
+        let (header, path) = (rect(&rt, "details-header"), rect(&rt, "details-location"));
+        let free = header[0] + header[2] - sp.s5 - path[0] - path[2];
+        assert!(free < sp.s7 - 4.0, "the path runs to the inset with no error: {free} left");
     }
 }
 

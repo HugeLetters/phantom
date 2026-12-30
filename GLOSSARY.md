@@ -426,8 +426,8 @@ _Avoid_: relocate, change folder, set location
 Give a torrent a new name on disk where it is (in the row menu and the palette, for one torrent;
 `phantom rename`): a torrent that is a file the file's, one that is a folder the folder's (the files
 in it keep theirs). The details pane's header name becomes a field with its name, the part before
-the extension selected (all of a folder's), the text where the name was, as wide as the name may be there (60 % of the
-header; a long name scrolls inside it), in a box of its own that grows outward round the text, so the text, the header and the pane stay where they were; the list's row shows the new name once done.
+the extension selected (all of a folder's), the text where the name was, as wide as the name may be there (short
+of the size; a long name scrolls inside it), in a box of its own that grows outward round the text, so the text, the header and the pane stay where they were; the list's row shows the new name once done.
 Return or a click away renames it; only Escape doesn't. A name a file can't have (empty, with `/`
 or `:`, `.` or `..`, too long) keeps the field open, said in a tooltip under it until the next
 keystroke. Its files are renamed as a Move on the same drive does,
