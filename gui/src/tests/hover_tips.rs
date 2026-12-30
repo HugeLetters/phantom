@@ -440,8 +440,7 @@ fn a_look_says_by_itself_that_it_draws_its_tooltips() {
         fn build(&self, settings: &crate::style::setting::Values, parent: crate::style::Parent) -> crate::style::Built {
             let mut built = PHANTOM.build(settings, parent);
             let draw = built.blocks.backdrop.draw.clone();
-            built.blocks.backdrop =
-                crate::ui::Backdrop { draw, exit: self.1, draws_tips: self.0, header_lines: true, cuts_scroll: false, scroll_thumb: None };
+            built.blocks.backdrop = crate::ui::Backdrop { draw, exit: self.1, draws_tips: self.0, ..built.blocks.backdrop };
             built
         }
     }

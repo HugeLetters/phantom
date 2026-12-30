@@ -1775,8 +1775,7 @@ fn phantom_thieves_notice_at_most_brushes_the_line_over_the_bar() {
         assert!(notice[0] + notice[2] > 0.9 * width, "{notice:?} ends far to the right");
         let [x, y, w, h] = in_notice(&window.rt, "after").expect("›").rect;
         let (x, y) = (x + w / 2.0, y + h / 2.0);
-        let bar =
-            |window: &mut Asleep<Phantom>| window.rt.capture_subtree_pixels("status-panel").expect("drawn on the CPU").rgba().to_vec();
+        let bar = |window: &mut Asleep<Phantom>| window.rt.capture_subtree_pixels("status-bar").expect("drawn on the CPU").rgba().to_vec();
         let (rest, across) = (bar(&mut window), 2 * panel[2] as usize);
         // The line's last pixel in each column: the first light it has from the top, to its end.
         let light = |x: usize, y: usize| rest[(y * across + x) * 4..][..3].iter().all(|c| *c > 200);

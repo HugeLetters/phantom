@@ -479,23 +479,24 @@ is the [Backdrop](#the-backdrop)'s.
 ## The Backdrop
 
 The Backdrop is the slot of the Ground part ([design/ui-kit.md](../../design/ui-kit.md) §2, part 1): the
-background of a window, of a panel on it (the list, the details pane), of the status bar, of Settings' cards and of each of their
-rows, of the line of a list's column titles, and the line between two groups of a menu's items. `Fn(&Ui, &BackdropData, El) -> El`: the slot gets the element as the kit laid it out, with its content,
+background of a window, of a panel on it (the list, the details pane, the status bar), of Settings' cards and of each of their
+rows, of the line of a list's column titles, and a line between two groups (in a menu, and under the notices' heading). `Fn(&Ui, &BackdropData, El) -> El`: the slot gets the element as the kit laid it out, with its content,
 and draws behind and around it. It takes no wiring.
 
-- It never moves or resizes the element, unless it's a float (below), but may turn a menu's separator (`Backing::Rule`),
-  whose room is the style's `Spacing::menu_rule`. What it draws past the edges (a rim, a
+- It never moves or resizes the element, unless it's a float (below), but may turn a line between two groups (`Backing::Rule`); a
+  menu's has the room of the style's `Spacing::menu_rule`. What it draws past the edges (a rim, a
   shadow) takes no layout room and no pointer.
 - A panel whose list draws past its edges says so (`bleeds`), and the slot doesn't clip it.
-- A panel says where it lies by the divider, above or below it (`PanelPlace`), since a style may cut their facing
-  edges to match (Phantom Thieves' are one tear) or keep still the end that stays put in a resize.
+- A panel says where it lies (`PanelPlace`): above the divider, below it, or at the window's foot. A style may cut the
+  facing edges of the two at the divider to match (Phantom Thieves' are one tear) or keep still the end that stays put
+  in a resize.
 - The slot may draw over the content at an edge that cuts it: Phantom Thieves' panes have a bent foot, whose rim lies over the
   rows. The kit cuts the rows straight at the box, so such an edge wanders into the box and never out of it.
 - What's in a panel or a card is built for `Ground::Panel`, and what's straight on the window for
   `Ground::Main`, so a style can treat the two apart without knowing the screen.
 - An element's background is drawn after those of all that's in it, a window's after every other on its page. So it may go by
   what they left in the window's local state: Phantom Thieves' stars aren't drawn where a pane covers them.
-- The status bar's backdrop reaches the window's sides and foot, its content's margins in it, and what's in it
+- A panel at the foot (the status bar) reaches the window's sides and foot, its content's margins in it, and what's in it
   is built for `Ground::Panel`.
 - Settings' tabs are straight on the window and have no backdrop. A style draws its tabs in the `segments` slot:
   one that gives them plates there does it by the ground, `Main`, not by the screen. A strip of their own was rejected (the user, 2026-12-25): Phantom's window isn't split
@@ -516,13 +517,13 @@ saved ones) is a `ui.headed_card`, not a `ui.card`, so the view says which it is
   each side, and the room over the first and under the last. Phantom's is `None`: its headed card is its card.
 - A row's place changes as one comes or goes, so a slot that keeps a row's drawing keeps it by its place too.
 
-Phantom's own slot fills them as before; a row, the status bar and a list's header have nothing of
+Phantom's own slot fills them as before; a row, a panel at the foot and a list's header have nothing of
 their own there.
 
 The line of a list's column titles is a background of its own (`Header`, as wide as its panel) and not a ground: the
 titles are a kind of text ([`Column`](../../design/ui-kit.md#text-what-it-is-not-how-it-looks)), so a style knows
-what to set on it from that alone. The hairlines under the titles and between them are the table's, and a style whose own
-band does without them says so (`Backdrop::header_lines`). A style that ends what scrolls in a dialog, a sheet or a popover hard
+what to set on it from that alone. The hairlines under the titles and between them are the table's, in the color the style
+says (`Backdrop::table_lines`), clear where its own band does without them. A style that ends what scrolls in a dialog, a sheet or a popover hard
 rather than fading it says that too (`Backdrop::cuts_scroll`), and draws each edge (`Backing::Cut`); when there's more past one
 is the kit's to know. The headers' presses, their sort mark and what a screen reader hears stay the
 table's.

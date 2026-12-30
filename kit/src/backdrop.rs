@@ -1,10 +1,10 @@
-//! The Backdrop: what a style draws as the background of a window, a panel, the status bar, a card, a
-//! settings row, a menu's separator and what floats over a window ([design/ui-kit.md](../../design/ui-kit.md) §2, part 1). The kit lays the element out and
+//! The Backdrop: what a style draws as the background of a window, a panel, a card, a
+//! settings row, a line between two groups and what floats over a window ([design/ui-kit.md](../../design/ui-kit.md) §2, part 1). The kit lays the element out and
 //! hands it to the look's slot, which draws behind and around it.
 
 use std::rc::Rc;
 
-use rune::El;
+use rune::{Color, El};
 
 use super::Ui;
 use super::float::Float;
@@ -25,12 +25,10 @@ pub enum Backing {
         first: bool,
         last: bool,
     },
-    /// The main window's status bar ([`Ui::status_panel`]), out to the window's sides and foot.
-    StatusBar,
     /// The line of a list's column titles ([`Ui::table`]), as wide as its panel.
     Header,
-    /// The line between two groups of a menu's items, a point tall and as wide as the style's
-    /// [`Spacing::menu_rule`](crate::style::Spacing::menu_rule) leaves it.
+    /// A line between two groups, a point tall: in a menu, between two groups of its items, and
+    /// [`Ui::rule`]'s.
     Rule,
     /// An edge that cuts what scrolls in a dialog, a sheet or a popover ([`Ui::scroll_ends`]), while there's more past it:
     /// its `top` or its foot. As wide as the rows, over them, and a few points into the box from the cut. Only in a style
@@ -54,11 +52,13 @@ pub enum WindowPlace {
     Settings,
 }
 
-/// Where a panel lies by the divider: over it, or on its own; or under it, where it comes and goes.
+/// Where a panel lies: over the divider, or on its own; under it, where it comes and goes; or at the window's
+/// foot, out to its sides.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PanelPlace {
     Above,
     Below,
+    Foot,
 }
 
 /// What a style draws a background from.
@@ -94,9 +94,9 @@ pub struct Backdrop {
     pub exit: Option<f32>,
     /// It draws the tooltips of `.help` too, each a [`Float::Tip`]; else Rune draws those ([`Ui::help_look`]).
     pub draws_tips: bool,
-    /// A list's column titles have the table's own hairlines, under them and between them. Not in a style whose
-    /// [`Backing::Header`] does without. Where a list has room past its edges, they run on into it.
-    pub header_lines: bool,
+    /// The color of the table's own hairlines, under a list's column titles and between them: clear where the
+    /// style's [`Backing::Header`] does without. Where a list has room past its edges, they run on into it.
+    pub table_lines: Color,
     /// What scrolls in a dialog, a sheet, a popover or a menu is cut hard at its edges, each a [`Backing::Cut`]; else a list
     /// fades out there, and a sheet's body and a popover's head have a hairline under them.
     pub cuts_scroll: bool,

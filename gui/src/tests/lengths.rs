@@ -63,7 +63,7 @@ fn header_lines(style: &'static dyn AppStyle) -> [usize; 2] {
 fn a_list_with_room_past_its_edges_keeps_its_headers_lines() {
     static ROOM: Altered = Altered(|b| b.spacing.list_bleed = 12.0);
     static UNLINED: Altered = Altered(|b| {
-        b.blocks.backdrop = Backdrop { header_lines: false, ..crate::style::phantom::built(true).blocks.backdrop };
+        b.blocks.backdrop = Backdrop { table_lines: rune::Color::TRANSPARENT, ..crate::style::phantom::built(true).blocks.backdrop };
     });
     let phantoms = header_lines(&PHANTOM);
     assert!(phantoms.iter().all(|n| *n > 3), "{phantoms:?}");
@@ -168,9 +168,10 @@ fn a_list_of_buttons_clips_past_what_the_look_draws_round_them() {
     assert_eq!(place(&PHANTOM, "clash-reveal-0"), place(&WIDE, "clash-reveal-0"));
 }
 
-/// A menu's separators are drawn by the look: each is told of, and is as the kit laid it out until the look draws it.
+/// A menu's separators and the line under the notices' heading are drawn by the look: each is told of, and is as the
+/// kit laid it out until the look draws it.
 #[test]
-fn the_look_draws_a_menus_separators() {
+fn the_look_draws_the_lines_between_groups() {
     thread_local!(static TOLD: Cell<usize> = const { Cell::new(0) });
     static MARKED: Altered = Altered(|b| {
         let own = crate::style::phantom::built(true).blocks.backdrop;
@@ -193,4 +194,12 @@ fn the_look_draws_a_menus_separators() {
     assert!(phantoms.len() > 1 && TOLD.get() >= marked.len(), "{phantoms:?}, told of {}", TOLD.get());
     assert!(marked.iter().all(|(_, fill)| *fill == rune::Color::BLACK) && phantoms.iter().all(|(_, fill)| *fill != rune::Color::BLACK));
     assert!(phantoms.iter().map(|s| s.0).eq(marked.iter().map(|s| s.0)), "in the same places");
+    let under_the_heading = |style: &'static dyn AppStyle| {
+        let rt = shown(main_window(scene(MAIN, "thieves-notices"), style));
+        let line = rt.elements().into_iter().find(|e| !e.exiting && e.key.as_deref() == Some("notices-head-rule"));
+        line.map(|e| (e.rect, e.fill)).expect("the line")
+    };
+    let (phantoms, marked) = (under_the_heading(&PHANTOM), under_the_heading(&MARKED));
+    assert_eq!(marked, (phantoms.0, rune::Color::BLACK));
+    assert_ne!(phantoms.1, rune::Color::BLACK);
 }
