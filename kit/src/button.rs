@@ -13,7 +13,7 @@ use std::time::Duration;
 use rune::{El, Tx, TxHandler};
 
 use super::popover::EXPLAIN_AFTER;
-use super::wiring::{Attach, ButtonWiring, Flags, Handler, OnPart, Parts, Press, Tracked, handler};
+use super::wiring::{Asked, Attach, ButtonWiring, Flags, Handler, OnPart, Parts, Press, Question, Tracked, handler};
 use super::{HalfPicture, Icon, KeyLine, Ui, heard};
 
 pub struct Button<'a> {
@@ -47,6 +47,8 @@ pub struct Button<'a> {
     /// The tooltip's words, and what puts it on all that's drawn.
     tip: Option<(String, OnPart)>,
     opens: Option<bool>,
+    /// The label that asks, and what assistive technology reads then ([`Button::asks_first`]).
+    asks: Option<(String, String)>,
 }
 
 /// What kind of button it is, one of these: the kit Button's emphasis ([design/ui-kit.md](../../design/ui-kit.md)).
@@ -59,7 +61,8 @@ pub enum Emphasis {
     /// Text only: Phantom's has a fill only under the pointer. `muted`: in the muted text color,
     /// for what shouldn't draw the eye (Dismiss all).
     Quiet { muted: bool },
-    /// It takes something of the person's away: a file to the Trash, a saved theme. Phantom's looks as any other button.
+    /// It takes something of the person's away: a file to the Trash, a saved theme. Phantom's looks as any other button, but
+    /// while it asks ([`AsksFirst::now`]).
     Destructive,
     /// It stands for something that needs attention.
     Warning,
@@ -122,6 +125,17 @@ pub struct ButtonData<'a> {
     pub flags: Flags,
     /// It opens a list (a dropdown, its `label` the value shown), and whether that's open.
     pub opens: Option<bool>,
+    /// It asks before it acts.
+    pub asks: Option<AsksFirst<'a>>,
+}
+
+/// A button that asks before it acts ([`Button::asks_first`]), as its style draws it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AsksFirst<'a> {
+    /// It was pressed and asks for a second press: its emphasis is [`Emphasis::Destructive`], and its label the one that asks.
+    pub now: bool,
+    /// The label it has when that's the other way. The button is as wide as the wider of the two, so asking never resizes it.
+    pub other: &'a str,
 }
 
 /// How big a table row's own button is, and the room round it: compact, so a row keeps its height.
@@ -155,6 +169,7 @@ impl Ui {
             on_part: None,
             tip: None,
             opens: None,
+            asks: None,
         }
     }
 }
@@ -236,9 +251,20 @@ impl Button<'_> {
         self
     }
 
-    /// It takes something of the person's away (Replace, a saved theme's Delete): [`Emphasis::Destructive`].
+    /// It takes something of the person's away, and acts on the first press (Replace): [`Emphasis::Destructive`]. One that
+    /// isn't a dialog's answer asks first ([`Self::asks_first`]).
     pub fn destructive(mut self) -> Self {
         self.emphasis = Emphasis::Destructive;
+        self
+    }
+
+    /// It takes something away, and asks first: the first press only turns it [`Emphasis::Destructive`], showing `label` (a
+    /// word as short as its own), and the second acts. Anything else puts it back: a press elsewhere, the focus leaving it,
+    /// Escape, which does no more than that, or its going from the view. No timer does. The second click of a double-click and
+    /// a held key's repeats aren't a second press. While it asks, assistive technology reads `question` for it, and is told it
+    /// as it begins: what the next press does, and to what ("Press again to delete Evening").
+    pub fn asks_first(mut self, label: &str, question: &str) -> Self {
+        self.asks = Some((label.to_owned(), question.to_owned()));
         self
     }
 
@@ -389,7 +415,7 @@ impl Button<'_> {
         self.placed(Some(Box::new(label)), |ui, data, wiring| (ui.blocks.button)(ui, data, wiring))
     }
 
-    fn placed(mut self, label: Option<Box<dyn FnOnce(El) -> El + '_>>, draw: impl FnOnce(&Ui, &ButtonData, &ButtonWiring) -> El) -> El {
+    fn placed(mut self, in_label: Option<Box<dyn FnOnce(El) -> El + '_>>, draw: impl FnOnce(&Ui, &ButtonData, &ButtonWiring) -> El) -> El {
         let ui = self.ui;
         let name = self.accessible.take().unwrap_or_else(|| self.label.clone());
         // Words that only repeat the name are heard once.
@@ -404,9 +430,23 @@ impl Button<'_> {
             () if self.small => Size::Small,
             () => Size::Regular,
         };
+        let (question, asks_label) =
+            self.asks.map(|(label, words)| (Question { asked: ui.local::<Asked>(&self.key), words }, label)).unzip();
+        if let Some(question) = question.as_ref().filter(|_| self.disabled) {
+            question.put_back();
+        }
+        let asking = question.as_ref().filter(|q| q.asking());
+        let (label, emphasis) = match &asks_label {
+            Some(asks) if asking.is_some() => (asks, Emphasis::Destructive),
+            _ => (&self.label, self.emphasis),
+        };
+        let asks = asks_label.as_ref().map(|asks| match asking {
+            Some(_) => AsksFirst { now: true, other: &self.label },
+            None => AsksFirst { now: false, other: asks },
+        });
         let parts = Parts {
             key: self.key.clone(),
-            label: name,
+            label: asking.map_or(name, |q| q.words.clone()),
             disabled: self.disabled,
             press: self.press,
             when_disabled: self.when_disabled,
@@ -418,14 +458,15 @@ impl Button<'_> {
         };
         let press = Press::new(self.kit_press, self.opens.map(|open| (open, self.label.clone())));
         let mut wiring = ButtonWiring::new(press, parts, ui.local::<Tracked>(&self.key), ui.locals.clone());
-        wiring.labelled = label.is_some();
+        wiring.labelled = in_label.is_some();
+        wiring.question = question;
         let data = ButtonData {
             key: &self.key,
-            label: &self.label,
+            label,
             icon: self.icon,
             picture: self.picture.as_ref(),
             selected: self.selected,
-            emphasis: self.emphasis,
+            emphasis,
             size,
             fill: self.fill,
             after: self.after.as_ref().map(|tail| match tail {
@@ -434,6 +475,7 @@ impl Button<'_> {
             }),
             flags: wiring.flags(),
             opens: self.opens,
+            asks,
         };
         #[cfg(feature = "harness")]
         super::wiring::BUILT.with(|b| b.borrow_mut().push((self.key.clone(), data.flags)));
@@ -444,7 +486,7 @@ impl Button<'_> {
             self.key
         );
         let button = heard::only(if wiring.claimed() { drawn } else { wiring.attach(drawn) });
-        let button = match label {
+        let button = match in_label {
             Some(label) => wiring.attach_label(label(button)),
             None => button,
         };
