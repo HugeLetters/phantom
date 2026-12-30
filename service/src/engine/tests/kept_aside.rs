@@ -316,21 +316,34 @@ async fn a_file_that_isnt_as_phantom_left_it_isnt_written_into() {
     .await;
 }
 
-/// #1730: a.bin has only what's kept aside of it, and no note, as someone's file was put at its path while it was checked.
-/// That one goes as the torrent starts, so a.bin is made, on a drive that hangs right then. A file set Off and gone is set
-/// Normal: a check is due, so librqbit is without the torrent, and only a poll notes the a.bin made. What's shown had of it
-/// follows at once, not at the next size check.
+/// #1730: a file with only what's kept aside of it had, and no note, as someone's was put at its path while it was checked.
+/// That one goes as the torrent starts, so Phantom makes its own, on a drive that hangs right then. A file set Off and gone
+/// is set Normal: a check is due, so librqbit is without the torrent, and only a poll notes the file made. What's shown had
+/// of it follows at once, not at the next size check.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_file_a_given_up_grant_made_is_shown_as_soon_as_a_poll_notes_it() {
+    const LEN: usize = PIECE * 3 / 2;
     let dir = temp();
+    let seeded = dir.path().join("seed/pack");
+    std::fs::create_dir_all(&seeded).unwrap();
+    let mut files = [("a.bin", 3), ("b.bin", 5), ("c.bin", 7)];
+    for (name, k) in files {
+        std::fs::write(seeded.join(name), bytes(LEN, k)).unwrap();
+    }
+    let (seeder, torrent, _, _) = seed(dir.path(), &seeded, PIECE as u32).await;
+    // Whatever order they come in, the first two share a piece, and the last has its own.
+    files.sort_by_key(|(name, _)| torrent.windows(name.len()).position(|w| w == name.as_bytes()));
+    let [_, (own, k), (last, k_last)] = files;
+    let (path, kept) = (file(dir.path(), own), PIECE / 2);
+
     let made = Arc::new(Gate::default());
-    // Someone's file: put at a.bin's path at the next read, or taken from there as a.bin is about to be made.
+    // Someone's file: put at its path at the next read, or taken from there as Phantom is about to make its own.
     let (comes, goes) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
-    let (path, taken) = (file(dir.path(), "a.bin"), dir.path().join("taken"));
     let (holds, coming, going) = (made.clone(), comes.clone(), goes.clone());
+    let (theirs, taken) = (path.clone(), dir.path().join("taken"));
     let hook = move |now| match now {
-        At::Read if coming.swap(false, Ordering::SeqCst) => std::fs::write(&path, vec![9; 2 * PIECE + SHARED]).unwrap(),
-        At::Making if going.swap(false, Ordering::SeqCst) => std::fs::rename(&path, &taken).unwrap(),
+        At::Read if coming.swap(false, Ordering::SeqCst) => std::fs::write(&theirs, [9; LEN]).unwrap(),
+        At::Making if going.swap(false, Ordering::SeqCst) => std::fs::rename(&theirs, &taken).unwrap(),
         At::Made => holds.wait(),
         _ => {}
     };
@@ -339,77 +352,56 @@ async fn a_file_a_given_up_grant_made_is_shown_as_soon_as_a_poll_notes_it() {
     let engine = engine_checking_sizes(dir.path(), factory, trash, Duration::from_secs(60)).await;
     let _opens = Opens(made.clone());
 
-    // a.bin shares a piece with one of the others, whichever order they come in, and the third has no part of it.
-    let seeded = dir.path().join("seed/pack");
-    std::fs::create_dir_all(&seeded).unwrap();
-    let mut files = [("a.bin", 2 * PIECE + SHARED, 3), ("b.bin", 2 * PIECE - SHARED, 5), ("c.bin", 2 * PIECE - SHARED, 7)];
-    for (name, len, k) in files {
-        std::fs::write(seeded.join(name), bytes(len, k)).unwrap();
-    }
-    let (seeder, torrent, _, _) = seed(dir.path(), &seeded, PIECE as u32).await;
-    files.sort_by_key(|(name, ..)| torrent.windows(name.len()).position(|w| w == name.as_bytes()));
-    let at = files.iter().position(|(name, ..)| *name == "a.bin").unwrap();
-    let starts: usize = files[..at].iter().map(|(_, len, _)| len).sum();
-    let (third, hole) = match at {
-        0 => (files[2], 2 * PIECE..2 * PIECE + SHARED),
-        1 => (files[2], 0..PIECE - starts % PIECE),
-        _ => (files[0], 0..PIECE - starts % PIECE),
-    };
-    let (a_path, third_path) = (file(dir.path(), "a.bin"), file(dir.path(), third.0));
-    std::fs::create_dir_all(a_path.parent().unwrap()).unwrap();
-    let (mut partly, kept) = (bytes(2 * PIECE + SHARED, 3), hole.len() as u64);
-    partly[hole].fill(0);
-    std::fs::write(&a_path, partly).unwrap();
-    std::fs::write(&third_path, bytes(third.1, third.2)).unwrap();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, [vec![0; kept], bytes(LEN, k)[kept..].to_vec()].concat()).unwrap();
+    std::fs::write(file(dir.path(), last), bytes(LEN, k_last)).unwrap();
     let id = add(&engine, &dir.path().join("downloads"), AddSource::TorrentFile(torrent), true).await.unwrap().id;
     wait_for(&engine, id, Status::Paused).await;
-    let a = index_of(&engine, id, "a.bin").await;
-    set(&engine, id, a, Priority::Off).await;
-    let c = index_of(&engine, id, third.0).await;
-    set(&engine, id, c, Priority::Off).await;
-    std::fs::remove_file(&third_path).unwrap();
+    let (own, last_index) = (index_of(&engine, id, own).await, index_of(&engine, id, last).await);
+    set(&engine, id, own, Priority::Off).await;
+    set(&engine, id, last_index, Priority::Off).await;
+    std::fs::remove_file(file(dir.path(), last)).unwrap();
     engine.command(id, TorrentCommand::Resume).await.unwrap();
-    until_actor(&engine, "the file gone is let go of", move |x| x.torrents[&id].record.stubs.contains(&c)).await;
+    until_actor(&engine, "the file gone is let go of", move |x| x.torrents[&id].record.stubs.contains(&last_index)).await;
     wait_for(&engine, id, Status::Seeding).await;
     seeder.stop().await;
     engine.command(id, TorrentCommand::Pause).await.unwrap();
     wait_for(&engine, id, Status::Done { reached: None }).await;
 
     // Another name keeps the bytes kept aside out of it.
-    std::fs::hard_link(&a_path, dir.path().join("another")).unwrap();
-    set(&engine, id, a, Priority::Normal).await;
+    std::fs::hard_link(&path, dir.path().join("another")).unwrap();
+    set(&engine, id, own, Priority::Normal).await;
     until(&engine, id, |s| *s == Status::Paused).await;
-    std::fs::remove_file(&a_path).unwrap();
+    std::fs::remove_file(&path).unwrap();
     comes.store(true, Ordering::SeqCst);
     engine.command(id, TorrentCommand::Check).await.unwrap();
-    until_actor(&engine, "it's checked, and a.bin has no note", move |x| {
+    until_actor(&engine, "it's checked, and the file has no note", move |x| {
         let t = &x.torrents[&id];
-        t.lib.torrent().is_some() && t.lifecycle.phase == lifecycle::Phase::Ready && !t.record.notes.contains_key(&a)
+        t.lib.torrent().is_some() && t.lifecycle.phase == lifecycle::Phase::Ready && !t.record.notes.contains_key(&own)
     })
     .await;
-    let had = async || engine.details(id).await.unwrap().files[a].progress_bytes;
-    assert_eq!(had().await, Some(kept), "what's kept aside of it");
+    let had = async || engine.details(id).await.unwrap().files[own].progress_bytes;
+    assert_eq!(had().await, Some(kept as u64), "what's kept aside of it");
 
     let patience = patient(dir.path());
     goes.store(true, Ordering::SeqCst);
     made.hold(true);
     engine.command(id, TorrentCommand::Resume).await.unwrap();
     let gate = made.clone();
-    assert!(eventually(20, move || gate.waiting()).await, "a.bin is never made");
-    set(&engine, id, c, Priority::Normal).await;
+    assert!(eventually(20, move || gate.waiting()).await, "it's never made");
+    set(&engine, id, last_index, Priority::Normal).await;
     until_actor(&engine, "it's out of librqbit", move |x| x.torrents[&id].lib.torrent().is_none()).await;
-    assert_eq!(had().await, Some(kept), "no note says the file seen there is another");
+    assert_eq!(had().await, Some(kept as u64), "no note says the file seen there is another");
     // Recorded, its drive hangs before the slice is over.
     patience.answers(false);
     made.hold(false);
-    until_actor(&engine, "a.bin is noted", move |x| x.torrents[&id].record.notes.contains_key(&a)).await;
+    until_actor(&engine, "it's noted", move |x| x.torrents[&id].record.notes.contains_key(&own)).await;
     let (published, now) = engine.inspect(|x| (x.published.borrow().snapshot.clone(), x.snapshot())).await;
     assert_eq!(published, now, "shown late");
     assert_eq!(had().await, Some(0), "none of the file just made is read yet");
     patience.answers(true);
     engine.stop().await;
 }
-
 /// A relay to the peer on local `port`: its port. Once a piece is asked for, which `asked` says, nothing more of the
 /// peer's gets through till `open`.
 async fn relay(port: u16, asked: Arc<AtomicBool>, open: Arc<tokio::sync::Notify>) -> u16 {
