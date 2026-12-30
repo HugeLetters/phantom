@@ -35,7 +35,7 @@ impl Actor {
     /// Asks for a slice of torrent `id`'s files to be opened: it's added to librqbit once that's all of them.
     pub(super) fn open_files(&mut self, id: TorrentId, mut opening: Opening) {
         if self.away(id) {
-            return self.put_off(id, opening.unnoted.asked);
+            return self.put_off(id);
         }
         let (job, ticket) = Job::new();
         let session = self.session_folder();
@@ -72,11 +72,9 @@ impl Actor {
 
     /// Torrent `id`'s `opening` goes on from a slice that `went` so.
     async fn opened(&mut self, id: TorrentId, opening: Opening, went: anyhow::Result<Slice>) -> Result<(), Failure> {
-        let asked = opening.unnoted.asked;
         match went {
             Ok(Slice::Done) => {
                 if let Some(reason) = opening.found.away() {
-                    self.put_off(id, asked);
                     self.out_of_reach(id, reason).await;
                     return Ok(());
                 }
@@ -87,7 +85,6 @@ impl Actor {
                 Ok(())
             }
             Ok(Slice::Again) => {
-                self.put_off(id, asked);
                 if let Some(inbox) = self.inbox.upgrade() {
                     let _ = inbox.try_send(Message::FilesChanged(vec![self.torrents[&id].record.destination.to_path_buf()]));
                 }
@@ -103,11 +100,10 @@ impl Actor {
         self.torrents.get(&id).is_some_and(|t| matches!(&t.lib, lib::Lib::Opening(job) if job.done() == 0)) && !self.away(id)
     }
 
-    /// Torrent `id` isn't added now: a size check adds it, by the check the person `asked` for if it was one.
-    fn put_off(&mut self, id: TorrentId, asked: bool) {
+    /// Torrent `id` isn't added now: a size check adds it.
+    fn put_off(&mut self, id: TorrentId) {
         let Some(torrent) = self.torrents.get_mut(&id) else { return };
         torrent.lib = lib::Lib::Out;
-        torrent.asked |= asked;
     }
 
     /// How long files are opened or granted in one go.
@@ -163,8 +159,7 @@ impl Actor {
             return;
         }
         let same_paths = opening.found.is_at(&torrent.record.paths());
-        let asked = opening.unnoted.asked;
-        self.put_off(id, false);
+        self.put_off(id);
         // One whose edited file isn't its own is added all the same, stopped by it (`AddAs::theirs`).
         let stopped = !opening.adding.theirs.is_empty();
         let still = |a: &Self| {
@@ -173,13 +168,11 @@ impl Actor {
                 || (stopped && matches!(torrent.lifecycle.phase, super::Phase::FilesDontMatch { .. }))
         };
         let added = if self.away(id) {
-            self.put_off(id, asked);
             self.size_check(id).await;
             Ok(())
         } else if same_paths && still(self) {
             self.opened(id, opening, went).await
         } else {
-            self.put_off(id, asked);
             self.carry_out(id).await
         };
         self.added_back(id, added);
