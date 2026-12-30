@@ -124,8 +124,12 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
 - **A Settings note that would wrap is worded short, the whole sentence on hover** (taken port:
   "Port in use: listening on 54321"); only where even that doesn't fit does it wrap, to two lines at
   most. One width, 120, for every text field of General and Network
-  (`a_taken_port_is_noted_on_one_line_with_the_whole_sentence_on_hover`,
+  (`a_taken_port_is_noted_in_a_few_words_with_the_whole_sentence_on_hover`,
   `every_text_field_of_general_and_network_is_120_wide`).
+- **A warning in a Settings note has the ⚠ sign before its text**, as the default folder's has (#1736;
+  `a_taken_port_is_noted_in_a_few_words_with_the_whole_sentence_on_hover`).
+- **A torrent's reason in the details pane has the error sign before it**, and the path beside it gives up
+  the room (#1736; `the_header_has_two_lines_with_a_right_side`).
 - **Settings rows** put their controls after the label; where they don't fit, the row is compact,
   then stacked. A segmented control never cuts: too long even stacked, it becomes a dropdown, which
   never stacks (`tests/settings/fit.rs`).

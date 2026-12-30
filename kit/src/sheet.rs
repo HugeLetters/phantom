@@ -738,7 +738,8 @@ impl Ui {
     }
 
     /// One note of the row keyed `key`, in its tone: a refusal has the error icon before its text
-    /// ([`Ui::refusal_line`]), the rest are the text in the tone's color.
+    /// ([`Ui::refusal_line`]), a warning the warning sign ([`Ui::warning_sign`]), the rest are the text
+    /// in the tone's color.
     pub fn setting_note(&self, key: &str, note: String, tone: Tone) -> El {
         let which = match tone {
             Tone::Error => "refused",
@@ -750,9 +751,19 @@ impl Ui {
         match tone {
             Tone::Error => self.refusal_line(format!("{note_key}-icon"), Some(note_key), &note, None),
             Tone::Warning | Tone::Normal | Tone::Muted | Tone::Good => {
-                self.text(Role::Detail, &note).tone(tone).cut(Cut::Wrap).build().key(note_key)
+                let text = self.text(Role::Detail, &note).tone(tone).cut(Cut::Wrap).build().key(note_key.clone());
+                self.with_sign(&note_key, tone, text)
             }
         }
+    }
+
+    /// A note's `text`, after the warning sign (keyed `{note_key}-icon`) if it warns.
+    fn with_sign(&self, note_key: &str, tone: Tone, text: El) -> El {
+        if tone != Tone::Warning {
+            return text;
+        }
+        let sign = self.warning_sign(&format!("{note_key}-icon"));
+        row().gap(self.spacing.s3).center_y().child(sign).child(text.min_w(0.0).shrink())
     }
 
     /// A setting's note that stays on one line, in its tone, with all of it `whole` on hover: its
@@ -760,7 +771,9 @@ impl Ui {
     /// window, a large zoom), it wraps to a second line.
     pub fn setting_note_short(&self, key: &str, short: String, tone: Tone, whole: String) -> El {
         let which = if tone == Tone::Warning { "problem" } else { "note" };
-        self.text(Role::Detail, &short).tone(tone).build().key(format!("{key}-{which}")).max_lines(2).help(whole)
+        let note_key = format!("{key}-{which}");
+        let text = self.text(Role::Detail, &short).tone(tone).build().key(note_key.clone()).max_lines(2).help(whole);
+        self.with_sign(&note_key, tone, text)
     }
 
     /// A switch ([`Ui::toggle`]): on or off; a press calls `on_toggle`, which flips it in the app's
