@@ -49,6 +49,7 @@ mod reload_columns;
 mod reload_lettering;
 mod reload_notices;
 mod reload_opening;
+mod reload_palette;
 mod reload_plunge;
 mod reload_scenery;
 mod reload_settings;

@@ -8,10 +8,11 @@
 //! What's here is only what everything else lies on: the scenery behind their windows, the open list, the nearly opaque
 //! details pane, how a row shows it's selected, the progress bars and status words, the controls ([`capsule`]), the modals
 //! ([`surface`]) and how they open ([`opening`]), how the details pane comes and goes ([`plunge`], [`way`]), the list's column
-//! titles ([`columns`]) and the grip over the pane ([`divider`]), what floats ([`float`]) and how the open
-//! notice comes and goes ([`notice`]), the icons and the signs. Every other block is still Phantom's, their parent, in these
-//! colors. `design/persona3/SPEC.md` says what each part looks like and why. Listed in Settings while they're begun; tests meet
-//! them only through `style::begun`.
+//! titles ([`columns`]) and the grip over the pane ([`divider`]), Settings' small round buttons and swatches ([`disc`]) and its
+//! color picker ([`picker`]), what floats ([`float`]), the open notice ([`notice`]), how it and the command palette come and go
+//! ([`wipe`]), the icons and the signs. Every other block is still Phantom's, their parent, in these colors.
+//! `design/persona3/SPEC.md` says what each part looks like and why. Listed in Settings while they're begun; tests meet them
+//! only through `style::begun`.
 
 mod backdrop;
 mod button;
@@ -50,6 +51,7 @@ mod tokens;
 mod tris;
 mod water;
 mod way;
+mod wipe;
 
 use std::rc::Rc;
 
@@ -199,7 +201,7 @@ impl Style for Reload {
                 highlight: Rc::new(move |ui, h, content, wiring| highlight::highlight(ui, h, content, wiring, &rows)),
                 backdrop: Backdrop {
                     draw: Rc::new(move |ui, d, el| backdrop::backdrop(ui, d, el, &grounds, water, &backdrops)),
-                    exit: Some(notice::LEAVES),
+                    exit: Some(wipe::LEAVES),
                     draws_tips: false,
                     table_lines: Color::TRANSPARENT,
                     cuts_scroll: false,

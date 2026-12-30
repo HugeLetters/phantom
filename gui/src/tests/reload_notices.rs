@@ -1,5 +1,5 @@
 //! The notices in Persona 3 Reload's two styles (#12): the arrow and the count on the bar, how the open notice comes and
-//! goes, and the other floats, which leave exactly as Rune has them.
+//! goes, and the other floats but the command palette ([`super::reload_palette`]), which leave exactly as Rune has them.
 
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 
@@ -82,7 +82,7 @@ fn a_small_float_leaves_exactly_as_runes_fade_has_it() {
     }
 }
 
-fn window(style: &'static dyn AppStyle) -> Runtime<Phantom> {
+pub(super) fn window(style: &'static dyn AppStyle) -> Runtime<Phantom> {
     let mut rt = app(MemoryService::new().with_torrents(vec![torrent(1, "A")]));
     in_style(&mut rt, style);
     settle(&mut rt);
@@ -113,11 +113,6 @@ fn leaves_as_runes(what: &str, opens: fn(&mut Runtime<Phantom>)) {
             both.iter_mut().for_each(|rt| _ = rt.frame(FRAME));
         }
     }
-}
-
-#[test]
-fn the_palette_leaves_exactly_as_runes_fade_has_it() {
-    leaves_as_runes("the palette", |rt| rt.key(crate::shortcuts::keys(crate::commands::InApp::Palette)[0].event()));
 }
 
 #[test]

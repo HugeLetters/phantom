@@ -1,6 +1,6 @@
 //! What floats over a window: a flat panel with a thin edge, its corners all but square, and a dark shadow under it. The
-//! parent draws them from these tokens; a menu's edge is this style's ([`super::backdrop`]), and so is the open notice
-//! ([`super::notice`]).
+//! parent draws them from these tokens; a menu's edge is this style's ([`super::backdrop`]), and the open notice is its
+//! own ([`super::notice`]). It and the command palette come and go by the wipe ([`super::wipe`]). The notice and the command palette come and go by the wipe ([`super::wipe`]).
 //!
 //! A menu's row under the pointer or the keys is in a modal's slab color, not on the list's white bar, and keeps its
 //! ink. A notice's line is white, dark by day, over the rest it says.
