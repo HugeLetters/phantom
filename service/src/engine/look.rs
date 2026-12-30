@@ -7,7 +7,8 @@
 //! in mind (a path changed, another file noted), the look says nothing any more ([`Look::stands`]).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::io;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use lifecycle::disk::{Disk, Expected, Found, Noted, Stamp, changed_since_noted};
@@ -32,14 +33,22 @@ pub struct At {
 }
 
 impl At {
-    pub fn of(path: &std::path::Path) -> Self {
+    /// An error if what's there can't be told: nothing is there only if the path isn't, or can't be on its drive (a name
+    /// too long for it).
+    pub fn of(path: &Path) -> io::Result<Self> {
         super::drives::wait_if_silenced(path);
-        let Ok(meta) = fs::symlink_metadata(path) else { return Self { links: 1, ..Self::default() } };
+        let meta = match fs::symlink_metadata(path) {
+            Ok(meta) => meta,
+            Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory | io::ErrorKind::InvalidFilename) => {
+                return Ok(Self { links: 1, ..Self::default() });
+            }
+            Err(e) => return Err(e),
+        };
         let file = meta.is_file().then(|| {
             let stamp = Stamp { inode: meta.ino(), len: meta.len(), modified: meta.modified().ok() };
             (stamp, Identity::of(&meta))
         });
-        Self { taken: file.is_none(), links: meta.nlink(), file }
+        Ok(Self { taken: file.is_none(), links: meta.nlink(), file })
     }
 
     pub fn stamp(&self) -> Option<Stamp> {
@@ -65,6 +74,7 @@ pub struct Asked {
 /// What was at every path of a torrent, from one whole pass.
 pub struct Look {
     asked: Asked,
+    /// Without the files set Off that couldn't be looked at: nothing is said of those.
     at: BTreeMap<usize, At>,
     /// How many bytes were kept aside of each file short of what was had of it.
     aside: BTreeMap<usize, u64>,
@@ -77,7 +87,7 @@ pub struct Look {
 
 pub enum Looked {
     Files(Look),
-    /// The destination can't be reached, or went meanwhile.
+    /// The destination can't be reached, or went meanwhile, or the folder of a file the torrent gets can't be looked into.
     Away(Unavailable),
 }
 
@@ -96,7 +106,12 @@ pub fn look(destination: &AbsolutePath, asked: Asked, aside: impl Fn(usize) -> u
             if !go_on() {
                 return None;
             }
-            let found = At::of(&file.path);
+            let found = match At::of(&file.path) {
+                Ok(found) => found,
+                // The torrent never stops for a file set Off (rule 6).
+                Err(_) if asked.off.contains(&file.index) => continue,
+                Err(e) => return Some(Looked::Away(files::reachable(destination).unwrap_or_else(|| files::cant_open(&e, &file.path)))),
+            };
             if found.stamp().is_some_and(|now| now.len < file.progress_bytes) {
                 kept_aside.insert(file.index, aside(file.index));
             }
@@ -131,6 +146,11 @@ impl Look {
     /// The regular file at the path of `file`, if there was one.
     pub fn at(&self, file: usize) -> Option<(Stamp, Identity)> {
         self.at.get(&file).and_then(|at| at.file)
+    }
+
+    /// Whether there was no regular file at the path of `file`; not of one that couldn't be looked at.
+    pub fn gone(&self, file: usize) -> bool {
+        self.at.get(&file).is_some_and(|at| at.file.is_none())
     }
 
     fn noted(&self, file: usize) -> Noted {
@@ -198,7 +218,6 @@ impl Look {
 #[cfg(test)]
 pub mod tests {
     use std::cell::Cell;
-    use std::path::Path;
 
     use super::super::notes::Why;
     use super::*;
@@ -275,7 +294,7 @@ pub mod tests {
         // Its note kept anew after it was cut, as wherever librqbit may have written into it.
         let mut notes = BTreeMap::from([(0, note(Why::Made, 100, None))]);
         let now = SystemTime::now() + Duration::from_secs(1);
-        notes::refresh(&mut notes, |_| true, |_| At::of(&path).file, now, Duration::ZERO, &notes::Before::new());
+        notes::refresh(&mut notes, |_| true, |_| At::of(&path).unwrap().file, now, Duration::ZERO, &notes::Before::new());
         assert_eq!((notes[&0].why, notes[&0].kept.unwrap().len), (Why::Matched, 40));
         assert!(refused(Some(notes[&0]), 90), "cut, then noted again");
         // Another put over it, of its length and time.

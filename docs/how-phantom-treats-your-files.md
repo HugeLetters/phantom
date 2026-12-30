@@ -86,7 +86,9 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
      10 s, as *Can't open the folder*; a shorter hang changes nothing you see, but at a start, which doesn't wait for a drive, its torrents show *Waiting for drive* meanwhile (#1267). Nothing is written to it
      meanwhile, and its torrents come back by themselves once it answers (#835). Pause waits at most 2 s for
      a write under way; one that still doesn't end keeps its drive unavailable until it does, and whatever
-     moves, deletes or trashes the torrent's files waits for it first (#1116).
+     moves, deletes or trashes the torrent's files waits for it first (#1116). A file Phantom can't look at
+     (no permission to open its folder, a read error) isn't gone: the torrent shows this too, naming that
+     folder, and goes on by itself once it can be opened (#1656).
 
    When one file is gone and another doesn't match, *Files don't match* wins: the pane shows both, and Replace handles both.
    A file of yours Phantom found in the torrent's place isn't one it had: if it goes, the torrent simply downloads its own.
@@ -123,7 +125,8 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
      only those that don't. One that still reads as the torrent's stays where it is, noted anew. A file
      whose time Phantom never learnt is read the same way if its drive doesn't answer as it's set Off.
      Files that changed together are let go of together, once each is read.
-   - **a file that's gone:** Phantom stops offering its pieces.
+   - **a file that's gone:** Phantom stops offering its pieces. One it can't look at isn't gone: it stays as
+     it was, and the torrent runs on (#1656).
    - **a part-downloaded file that's still the torrent's** gets no stub: its part of a shared piece is
      kept in Phantom's own data until the file is set Normal again, or comes back from the Trash. Then
      Phantom writes those bytes into the file at once, even if the torrent is stopped, and downloads

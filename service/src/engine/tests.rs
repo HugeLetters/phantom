@@ -4481,10 +4481,9 @@ async fn an_undo_that_cant_add_its_torrent_again_says_what_went_wrong() {
     let id = add(&engine, &dir.path().join("downloads"), complete_torrent(dir.path()).await, false).await.unwrap().id;
     wait_for(&engine, id, Status::Seeding).await;
     engine.command(id, TorrentCommand::Remove).await.unwrap();
-    let pack = dir.path().join("downloads/pack");
-    std::fs::set_permissions(&pack, std::fs::Permissions::from_mode(0o000)).unwrap();
+    // The file's own, not its folder's: that one is Destination unavailable (#1656).
+    std::fs::set_permissions(file(dir.path(), "a.bin"), std::fs::Permissions::from_mode(0o000)).unwrap();
     let (_, why) = cant_undo(engine.undo().await);
-    std::fs::set_permissions(&pack, std::fs::Permissions::from_mode(0o755)).unwrap();
     let proto::CantUndo::AddFailed { detail } = why else { panic!("{why:?}") };
     assert!(!detail.contains('{') && detail.contains("ermission denied"), "{detail}");
     engine.stop().await;
@@ -6672,6 +6671,7 @@ mod undo_place;
 mod undo_priority;
 #[cfg(target_os = "linux")]
 mod unmounted;
+mod unread;
 #[cfg(target_os = "macos")]
 mod volume_inside;
 mod watching;

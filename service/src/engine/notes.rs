@@ -347,7 +347,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("a");
         std::fs::write(&path, b"abc").unwrap();
-        let meta = crate::engine::look::At::of(&path).stamp().unwrap();
+        let meta = crate::engine::look::At::of(&path).unwrap().stamp().unwrap();
         let mtime = meta.modified.unwrap();
         let tick = std::time::Duration::from_secs(2);
         assert_eq!(seen(&meta, mtime, std::time::Duration::ZERO), Kept { len: 3, modified: Some(mtime) }, "APFS: at once");
@@ -372,7 +372,7 @@ mod tests {
         assert!(start_checks(&notes, &gets, &paths), "nothing kept yet");
         assert!(edited_only(&notes), "nothing kept yet, added back but at a start: only its pieces are checked again");
         let now = SystemTime::now() + std::time::Duration::from_secs(1);
-        let at = |i: usize| crate::engine::look::At::of(&paths[i]).file;
+        let at = |i: usize| crate::engine::look::At::of(&paths[i]).unwrap().file;
         assert!(refresh(&mut notes, |_| true, at, now, std::time::Duration::ZERO, &Before::new()));
         assert!(!start_checks(&notes, &gets, &paths), "b isn't there: made as it starts");
         assert!(edited(&notes, &gets, &paths).is_empty(), "as kept");

@@ -2955,7 +2955,7 @@ impl Actor {
             .filter(|i| !back.contains(i) && !missing.contains(i) && info.files.get(*i).is_some_and(|f| !f.padding))
             .collect();
         // As the step's look found them; none, with none.
-        let again: Vec<usize> = maybe.into_iter().filter(|i| torrent.last_look().is_some_and(|look| look.at(*i).is_none())).collect();
+        let again: Vec<usize> = maybe.into_iter().filter(|i| torrent.last_look().is_some_and(|look| look.gone(*i))).collect();
         if again.is_empty() {
             return false;
         }
@@ -3298,7 +3298,7 @@ fn keep_notes_of(
         Notes::Of(files) => files.contains(&i),
         Notes::Unsettled => unsettled.contains(&i),
     };
-    let at = |i: usize| super::look::At::of(paths.get(i)?).file;
+    let at = |i: usize| super::look::At::of(paths.get(i)?).ok()?.file;
     notes::refresh(notes, which, at, std::time::SystemTime::now(), tick, before)
 }
 

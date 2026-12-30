@@ -120,7 +120,11 @@ impl Torrent {
     /// Whether nothing was at the path of its file `index` as it was last seen, or it's out of reach since; not of files
     /// not looked at yet.
     pub(super) fn gone(&self, index: usize) -> bool {
-        !matches!(self.seen, Seen::NotSinceStart | Seen::Nothing) && !self.on_disk(index)
+        match &self.seen {
+            Seen::NotSinceStart | Seen::Nothing => false,
+            Seen::Last(look) | Seen::Shown(look) => look.gone(index),
+            Seen::Away(_) => true,
+        }
     }
 
     /// Whether the file at the path of its file `index` was last seen to be another than its note names.
