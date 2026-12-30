@@ -227,6 +227,26 @@ fn a_pickers_field_has_the_controls_outline() {
     }
 }
 
+/// What's picked on the bar has a small triangle beside it, at its height up to either end, and nothing on the colors.
+#[test]
+fn a_pickers_bar_has_a_triangle_pointing_at_it() {
+    for (look, ui) in looks() {
+        let white = ui.tokens().c.border_focus;
+        for y in [0.0, 13.0, 40.0] {
+            let field = move |ui: &Ui| {
+                let data = PickerData { key: "bar", field: PickerField::Bar, size: (16.0, 40.0), at: (8.0, y), focused: false };
+                (ui.blocks().picker)(ui, &data, el().size(16.0, 40.0).fill(theirs()[0]))
+            };
+            let pixels = Pixels::of(&mut window(&ui, field));
+            let at = |x: f32, dy: f32| [x - 8.0, y - 20.0 + dy];
+            assert!(pixels.is(at(-10.0, 0.0), white), "{look}, {y}: {:?}", pixels.at(at(-10.0, 0.0)));
+            assert!(!pixels.is(at(-10.0, 6.0), white) && !pixels.is(at(-3.0, 0.0), white), "{look}, {y}");
+            let colors = (3..36).all(|i| pixels.is([0.0, i as f32 - 20.0], theirs()[0]));
+            assert!(colors, "{look}, {y}: nothing lies on the colors");
+        }
+    }
+}
+
 /// A card is the box that menus and dialogs are.
 #[test]
 fn a_cards_edge_is_a_menus() {
