@@ -262,8 +262,11 @@ fn each_command_of_a_group_is_sent_for_its_torrent_alone() {
     }
 }
 
-/// The open palette's list box, and its headings and rows as drawn, top to bottom: `(is a heading, label, rect)`.
-fn drawn_list(rt: &Runtime<Phantom>) -> ([f32; 4], Vec<(bool, String, [f32; 4])>) {
+/// `(is a heading, key, rect)` of a drawn heading or row.
+type Drawn = (bool, String, [f32; 4]);
+
+/// The open palette's list box, and its headings and rows as drawn, top to bottom.
+fn drawn_list(rt: &Runtime<Phantom>) -> ([f32; 4], Vec<Drawn>) {
     let elements = rt.elements();
     let list = elements.iter().find(|e| !e.exiting && e.key.as_deref() == Some("scroll")).expect("the list");
     let inside = format!("{}/", list.path);
@@ -282,7 +285,9 @@ fn assert_selected_in_sight(rt: &Runtime<Phantom>, at: &str) {
     let heading = shown[..i].iter().rev().find(|(heading, ..)| *heading).expect("a heading over it").2;
     assert!(y + h <= list[1] + list[3] + 0.5, "{at}: {row} ends under the list: {y} in {list:?}");
     assert!(heading[1] + heading[3] <= y + 0.5, "{at}: {row} is under its heading: {heading:?}, the row at {y}");
-    assert!(heading[1] + heading[3] > list[1] + 10.0, "{at}: the heading of {row} is out of sight: {heading:?}, list {list:?}");
+    // The first heading has no room over its words, so its height is what every heading shows whole.
+    let words = shown[0].2[3];
+    assert!(heading[1] + heading[3] >= list[1] + words - 0.5, "{at}: the heading of {row} is cut: {heading:?}, list {list:?}");
 }
 
 /// Three torrents of one word, so two sections can reach the list's top.
@@ -300,18 +305,22 @@ fn looks() -> [&'static dyn crate::style::AppStyle; 2] {
 }
 
 /// ↓ and ↑ through every row and round both ends: the highlighted row never goes under the heading that stays at
-/// the list's top, and that heading is its own section's.
+/// the list's top, and that heading is its own section's. In the smallest window too.
 #[test]
 fn the_highlighted_row_and_its_heading_stay_in_sight() {
     for style in looks() {
-        let mut rt = three_movies(style);
-        let rows = listed(&rt.state).len();
-        assert!(rows > 15, "longer than the list: {rows}");
-        for (key, name) in [(Key::Down, "down"), (Key::Up, "up")] {
-            for step in 0..rows + 3 {
-                rt.key(KeyEvent { key: key.clone(), mods: Mods::default() });
-                settle(&mut rt);
-                assert_selected_in_sight(&rt, &format!("{name} {step}"));
+        for (width, height) in [(960.0, 600.0), (640.0, 320.0)] {
+            let mut rt = three_movies(style);
+            rt.set_viewport((width, height), 2.0);
+            settle(&mut rt);
+            let rows = listed(&rt.state).len();
+            assert!(rows > 15, "longer than the list: {rows}");
+            for (key, name) in [(Key::Down, "down"), (Key::Up, "up")] {
+                for step in 0..rows + 3 {
+                    rt.key(KeyEvent { key: key.clone(), mods: Mods::default() });
+                    settle(&mut rt);
+                    assert_selected_in_sight(&rt, &format!("{height} high, {name} {step}"));
+                }
             }
         }
     }
