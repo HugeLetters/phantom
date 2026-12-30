@@ -152,8 +152,9 @@ fn pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
             // The name's line: the size (and Off) whole, the name in what it leaves.
             let (side, side_width) = size_and_off(ui, t);
             let gap = || el().grow(1.0).min_w(ui.spacing().s7);
-            let first =
-                row().w_full().h(NAME_LINE).center_y().child(heading(room - side_width - ui.spacing().s7, false)).child(gap()).child(side);
+            // Before the size, past the gap, the reach of the style's field frame too: a plate behind the name reaches as far.
+            let name_room = room - side_width - ui.spacing().s7 - ui.spacing().field_margin.right;
+            let first = row().w_full().h(NAME_LINE).center_y().child(heading(name_room, false)).child(gap()).child(side);
             // The path's line: the problem whole, the path shortened to what it leaves.
             let reason = reason.map(|(line, more)| {
                 let text = ui.text(Role::Detail, &line).tone(Tone::Error).cut(Cut::End);
@@ -169,8 +170,9 @@ fn pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
                 let sign = ui.mark(MarkData { key: "details-reason-icon", mark, tone: Tone::Error, live: false });
                 (sign_room + width, row().gap(ui.spacing().s3).center_y().child(sign).child(text))
             });
-            let path_room = room - ui.spacing().s7 - reason.as_ref().map_or(0.0, |(w, _)| *w);
-            let second = row().w_full().h(LINE).center_y().child(where_(path_room)).child(gap()).children(reason.map(|(_, r)| r));
+            let path_room = room - reason.as_ref().map_or(0.0, |(w, _)| ui.spacing().s7 + w);
+            let second =
+                row().w_full().h(LINE).center_y().child(where_(path_room)).children(reason.into_iter().flat_map(|(_, r)| [gap(), r]));
             let under = (reach.under > 0.0).then(|| el().h(reach.under));
             let header = col().key("details-header").instant_changes().w_full();
             let header =
