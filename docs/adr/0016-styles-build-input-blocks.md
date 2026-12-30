@@ -347,7 +347,8 @@ it (`flags`, content) and `HighlightData::passing`: the row's content built agai
 the mark's edge, with no part marked and nothing for a style to recolor. At rest there's one copy. The second takes no
 pointer and no focus, and a screen reader doesn't hear it. For it a row that slides is built with `build_sliding`, a
 table's cells are made again by `Ui::rows`, given the table's columns, and a cell is an `El`. The kit, not the style, turns
-off Rune's color fade for a row's words in the frame the mark comes to it or goes. A mark further than two rows from its
+off Rune's color fade for a row's words in the frame the mark comes to it, goes, or sets off towards it (the row is then
+drawn as selected before the mark is there). A mark further than two rows from its
 new row sets off two rows away; to a row that isn't built it's there at once, as it is under Reduce Motion.
 
 **The wiring.** `HighlightWiring` is `Wiring<Highlight>`: the core, plus what's the Highlight's

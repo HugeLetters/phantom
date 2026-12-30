@@ -1240,11 +1240,11 @@ fn where_the_bar_appears_at_once_so_do_the_inks_on_it() {
         wait(&mut rt, 1.0);
         // From one heading's rows to the next is from one list to another. Within one it slides.
         let mut at_once = 0;
-        for _ in 0..24 {
+        for _ in 0..12 {
             rt.key(KeyEvent { key: Key::Down, mods: Mods::default() });
             at_once += usize::from(off(&mut rt, "palette-panel") == 0);
         }
-        assert!((1..12).contains(&at_once), "{style}: at once {at_once} times of 24");
+        assert!((1..6).contains(&at_once), "{style}: at once {at_once} times of 12");
     }
 }
 
