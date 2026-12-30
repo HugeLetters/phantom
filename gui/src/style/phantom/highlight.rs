@@ -49,14 +49,7 @@ pub fn highlight(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiri
             // Every row is a quiet tile, so a chip the color of the sheet still stands off it; what's
             // in use is the accent over the tile, under the row's picture and words.
             let lit = f.in_use.then(|| {
-                el().key("lit")
-                    .absolute(0.0, 0.0)
-                    .w_full()
-                    .h_full()
-                    .radius(k.radius.md)
-                    .fill(c.border_focus.alpha(LIT))
-                    .paint_order(-1)
-                    .a11y_hidden()
+                el().key("lit").absolute(0.0, 0.0).w_full().h_full().radius(k.radius.md).fill(c.border_focus.alpha(LIT)).paint_order(-1)
             });
             let r = content.radius(k.radius.md).focus_ring(2.0, 1.0, c.border_focus).fill(ui.colors().tile_fill).children(lit);
             if f.selected {

@@ -66,7 +66,7 @@ pub(super) fn draw(pal: Palette, ui: &Ui, b: &ButtonData, wiring: &ButtonWiring,
 
     // Both inks are light, so the value takes the press's as a whole, white on its red.
     let ink = off(rest_colors(pal, Emphasis::Secondary).2.mix(pal.white, prs));
-    let value = text(b.label.to_owned()).key("value").font(font).color(ink).truncate().a11y_hidden();
+    let value = text(b.label.to_owned()).key("value").font(font).color(ink).truncate();
     let words = row().pin(Some(SIDE), Some(0.0), Some(SIDE + CHEVRON[0] + GAP), Some(0.0)).center_y().child(value).instant_changes();
     let arrow =
         canvas_with(move |_, _| chevron(ink, open)).size(CHEVRON[0], CHEVRON[1]).pin(None, Some((H - CHEVRON[1]) / 2.0), Some(SIDE), None);

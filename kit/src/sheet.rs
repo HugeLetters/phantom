@@ -260,7 +260,8 @@ impl Ui {
                 enter
             });
         let value = options.get(current).copied().unwrap_or_default();
-        let button = super::text::tip(button.max_w(max_w.unwrap_or(f32::MAX)), value, value).description(value);
+        // Its value says as much.
+        let button = super::text::tip(button.max_w(max_w.unwrap_or(f32::MAX)), value, value).description("");
         let entries = options
             .iter()
             .enumerate()

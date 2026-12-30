@@ -131,8 +131,7 @@ fn pill(ui: &Ui, b: &ButtonData) -> El {
     let tint = tint + lit.unwrap_or(0.0);
     let pill = (!b.label.is_empty()).then(|| {
         let font = k.ty.text_xsmall_medium.features("'tnum' 1");
-        // The wiring says the label to a screen reader.
-        let label = text(b.label.to_owned()).key("label").font(font).color(ink).a11y_hidden();
+        let label = text(b.label.to_owned()).key("label").font(font).color(ink);
         let pill = el().key("pill").h(PILL).min_w(26.0).px(9.0).radius(k.radius.lg.min(PILL / 2.0)).center();
         pill.fill(k.alpha(ink, tint)).child(label)
     });
@@ -155,7 +154,7 @@ fn pill(ui: &Ui, b: &ButtonData) -> El {
 /// focus, so it's handed the press and put in place rather than wired over.
 fn dropdown(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, open: bool) -> El {
     let disabled = b.flags.disabled;
-    let mut select = Select::new(b.key, &[b.label]).label(b.label).current(Some(b.label)).open(open);
+    let mut select = Select::new(b.key, &[b.label]).current(Some(b.label)).open(open);
     if disabled {
         select = select.state(State::Disabled);
     }

@@ -205,7 +205,7 @@ fn checkbox(pal: Palette, ui: &Ui, t: &ToggleData, a: &Amounts, wiring: &ToggleW
     }
     let k = ui.tokens();
     let font = TextStyle::new(k.ty.text_small.size, 700.0).family(Family::Named(fonts::ROUNDED)).lh(24.0);
-    let label = text(t.label.to_owned()).font(font).color(k.c.text_base.mix(k.c.text_muted, d)).a11y_hidden();
+    let label = text(t.label.to_owned()).font(font).color(k.c.text_base.mix(k.c.text_muted, d));
     let boxed_el = posed(wiring, (w, h), 1.5, slope, a.back(pal, &boxed, 3.0), face, None, a.poses(0.08));
     // The whole line takes the pointer, as Phantom's does.
     wiring.attach(row().w_full().gap(10.0).center_y().child(boxed_el).child(label))

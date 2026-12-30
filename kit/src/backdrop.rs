@@ -107,11 +107,11 @@ pub struct Backdrop {
 impl Ui {
     /// `el`, keyed `key`, on the background the look draws for it.
     pub(super) fn backdrop(&self, key: &str, backing: Backing, bleeds: bool, el: El) -> El {
-        (self.blocks.backdrop.draw)(self, &BackdropData { key, backing, bleeds, gone: 0.0, width: None }, el)
+        super::heard::round(el, |el| (self.blocks.backdrop.draw)(self, &BackdropData { key, backing, bleeds, gone: 0.0, width: None }, el))
     }
 
     /// [`Self::backdrop`] of what's `gone` this far, and at most this `width`.
     pub(super) fn backdrop_leaving(&self, key: &str, backing: Backing, el: El, (gone, width): (f32, Option<f32>)) -> El {
-        (self.blocks.backdrop.draw)(self, &BackdropData { key, backing, bleeds: false, gone, width }, el)
+        super::heard::round(el, |el| (self.blocks.backdrop.draw)(self, &BackdropData { key, backing, bleeds: false, gone, width }, el))
     }
 }

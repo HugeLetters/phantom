@@ -131,7 +131,7 @@ pub(super) fn draw(pal: Palette, ui: &Ui, b: &ButtonData, wiring: &ButtonWiring,
     let faced = button::wiped(&rim, &card, [s, s], prs, [page, pal.paper.mix(pal.black, prs)], [pal.primary, pal.black]);
 
     let sign = |ink: Color, half: Option<Color>| {
-        let mark = el().size(s, s).center().child(icon(ui.icon(picture.glyph), SIGN).color(ink).a11y_hidden());
+        let mark = el().size(s, s).center().child(icon(ui.icon(picture.glyph), SIGN).color(ink));
         mark.children(half.map(|color| layer(half_disc(color, s), s, s)))
     };
     let rest = sign(ink, face.half.map(|half| half.mix(pal.bright_on_primary, on.min(1.0))));

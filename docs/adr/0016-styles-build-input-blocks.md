@@ -57,8 +57,11 @@ least height, five rows, and the details pane's sizes count it. `Spacing::contro
 settings are, the line that names a theme sheet's halves and, 4 points less, a Rename field in a list's row: 28 in every
 style, whatever its rows are. A dropdown is a button, as tall as the style makes one.
 
-**What an element is found by is the kit's.** The kit keys what a slot returns (the scrim, a mark, a picture)
-and hides it from screen readers where it says nothing. A slot that keeps state between frames is given a key for it
+**What's heard is the kit's.** A style only draws: the kit puts the screen's words on what a slot returns and hides from
+a screen reader everything else in it, so nothing a slot draws loses, changes or doubles them.
+
+**What an element is found by is the kit's.** The kit keys what a slot returns (the scrim, a mark, a picture).
+A slot that keeps state between frames is given a key for it
 (`ScrimData::key`, `MarkData::key`, `PictureData::key`).
 
 **What goes on is in the kit's words.** A progress bar's slot is told one of ten things any app's progress does

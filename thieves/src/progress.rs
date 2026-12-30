@@ -199,12 +199,6 @@ pub fn bar(pal: Palette, ui: &Ui, d: &ProgressData) -> El {
             bar.child(window.child(drawn))
         }
     };
-    // The bar's value is the torrent's own, not what the shutter still shows.
-    let bar = bar.role("progressbar");
-    let bar = match new.value {
-        Some(v) => bar.range_value((f64::from(v) * 1e4).round() / 1e4, 0.0, 1.0).a11y_value(percent(v)),
-        None => bar.a11y_hidden(),
-    };
     row().w_full().gap(GAP).center_y().child(bar).child(block(pal, ui, shown)).instant_changes()
 }
 
@@ -283,7 +277,7 @@ fn block(pal: Palette, ui: &Ui, d: Drawing) -> El {
     };
     el().size(w, BLOCK)
         .center()
-        .child(ground.pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).inert().a11y_hidden())
+        .child(ground.pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).inert())
         // As the block behind it, the ink changes at once. A row's `instant_changes` leaves colours on
         // their springs.
         .child(text(label).font(face()).color(ink).motion(Spring::NONE))

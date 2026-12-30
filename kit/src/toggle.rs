@@ -128,6 +128,6 @@ impl Toggle<'_> {
             "control {}: a kit component was given the control's parts and not put in place with `hand_over`",
             self.key
         );
-        if wiring.claimed() { drawn } else { wiring.attach(drawn) }
+        super::heard::only(if wiring.claimed() { drawn } else { wiring.attach(drawn) })
     }
 }

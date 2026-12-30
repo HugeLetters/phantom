@@ -143,14 +143,14 @@ impl Editor {
         let before = row().key("prefix").min_w(0.0).shrink().pl(inset).child(before);
         // The strip starts its own inset before its text, over the prefix's end.
         let strip = el().child(strip).grow(1.0).min_w(TYPING + 2.0 * inset).ml(-inset);
-        row().w_full().min_w(0.0).center_y().child(before).child(strip)
+        super::heard::whole(row().w_full().min_w(0.0).center_y().child(before).child(strip))
     }
 
     fn build(self, ui: &Ui, plain: bool) -> El {
         let inner = if plain { self.inner.plain() } else { self.inner };
         let inset = inset_kit(&ui.k, self.inset);
         if self.ink.is_none() && self.selection.is_none() {
-            return inner.build(inset.as_ref().unwrap_or(&ui.k));
+            return super::heard::whole(inner.build(inset.as_ref().unwrap_or(&ui.k)));
         }
         let mut k = inset.unwrap_or_else(|| ui.k.clone());
         if let Some(ink) = self.ink {
@@ -159,7 +159,7 @@ impl Editor {
         if let Some(selection) = self.selection {
             k.c.text_accent = selection;
         }
-        inner.build(&k)
+        super::heard::whole(inner.build(&k))
     }
 }
 
@@ -343,7 +343,7 @@ impl TextField<'_> {
         );
         // Phantom attaches nothing to a field: its editor takes the focus and the keys. Off, it
         // takes nothing at all, whatever the slot drew.
-        let drawn = if wiring.claimed() { drawn } else { drawn.key(self.key.clone()) };
+        let drawn = super::heard::only(if wiring.claimed() { drawn } else { drawn.key(self.key.clone()) });
         let drawn = if self.disabled { drawn.disabled(true) } else { drawn };
         // In a row the field is a chosen place of its own, whether the row round it is chosen or not.
         if ui.ground() == Ground::Chosen { marked(drawn, Ground::Chosen) } else { drawn }

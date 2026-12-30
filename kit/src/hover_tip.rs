@@ -5,8 +5,8 @@
 //! look leaves the drawing to Rune.
 //!
 //! Rune says a tooltip's words as one text, its keys among them. One that lists keys is given here
-//! ([`Ui::help_lines`], [`Ui::help_keyed`]), which keeps what it lists by those words: a line's keys are then a text of their own
-//! ([`Role::Key`]).
+//! ([`Ui::help_lines`], [`help_keyed`](super::Button::help_keyed)), which keeps what it lists by
+//! those words: a line's keys are then a text of their own ([`Role::Key`]).
 //! So is one whose signs are icons ([`Ui::tip_signs`]): the signs of any other stay letters, a person's names among them.
 
 use std::cell::{Cell, RefCell};
@@ -97,10 +97,9 @@ impl Ui {
         el
     }
 
-    /// `el` with the tooltip `help`, a line of words that names a key. A look that draws its own tooltips shows `line` for it.
-    pub fn help_keyed(&self, el: El, help: String, line: KeyLine) -> El {
-        self.locals.hover().keyed.borrow_mut().insert(help.clone(), vec![line]);
-        el.help(help)
+    /// A look that draws its own tooltips shows `line` for the one that reads `words`.
+    pub(super) fn keyed_help(&self, words: &str, line: KeyLine) {
+        self.locals.hover().keyed.borrow_mut().insert(words.to_owned(), vec![line]);
     }
 
     /// Says that the signs in the tooltip that reads `words`, a sentence of Phantom's own, are icons

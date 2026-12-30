@@ -38,7 +38,7 @@ fn color(ui: &Ui, c: Swatch, side: f32) -> El {
 /// The place for one more: a thin outline round a plus.
 fn vacant(ui: &Ui, side: f32) -> El {
     let k = ui.tokens();
-    let plus = text("+".to_owned()).font(k.ty.ui_medium.lh(24.0)).color(k.c.text_muted).a11y_hidden();
+    let plus = text("+".to_owned()).font(k.ty.ui_medium.lh(24.0)).color(k.c.text_muted);
     el().size(side, side).radius(icon_radius(side)).border(1.0, k.c.border_strong).center().child(plus)
 }
 

@@ -10,7 +10,7 @@
 use std::borrow::Cow;
 use std::rc::Rc;
 
-use rune::{Color, El, TextStyle};
+use rune::{Color, El, TextStyle, el};
 
 use super::{Tone, Ui};
 
@@ -127,8 +127,7 @@ pub type PlainText = Rc<dyn Fn(&Ui, &TextData) -> Plain>;
 pub type MeasureText = Rc<dyn Fn(&Ui, &TextData, &str, Option<f32>) -> (f32, f32)>;
 /// Draws a text. `shown` is what of it there's room for, or all of it where the room isn't known: the slot
 /// then lets Rune cut or wrap it in its box, as Phantom's does. A screen reader hears the text as the screen gave
-/// it, which Phantom puts on what's returned; a style that sets letters in elements of their own hides
-/// them (`a11y_hidden`).
+/// it, with its hover, whatever is returned: [`Text::build`] sees to it, and hides the elements of a box.
 pub type DrawText = Rc<dyn Fn(&Ui, &TextData, &str) -> El>;
 
 /// A style's text block, whole: what it draws and what it measures belong together.
@@ -304,7 +303,14 @@ impl<'a> Text<'a> {
 
     pub fn build(self) -> El {
         let (shown, whole) = (self.shown(), self.data.text);
-        let drawn = (self.ui.blocks.text.draw)(self.ui, &self.data, &shown).label(whole);
+        let mut drawn = (self.ui.blocks.text.draw)(self.ui, &self.data, &shown);
+        // A screen reader meets one text, whatever a style's box holds.
+        for part in &mut drawn.children {
+            *part = std::mem::replace(part, el()).a11y_hidden();
+        }
+        let drawn = super::heard::wordless(drawn).role("label").label(whole);
+        // What holds it is named by its value: what's drawn of it, if it's a text of its own.
+        let drawn = if shown == whole { drawn } else { drawn.a11y_value(whole) };
         match self.tip {
             None => drawn,
             // Where the room is a guess or unknown, its own box may still cut it.

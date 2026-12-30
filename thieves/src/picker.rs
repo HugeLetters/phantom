@@ -23,7 +23,7 @@ pub fn picker(pal: Palette, ui: &Ui, d: &PickerData, field: El) -> El {
 }
 
 fn layer(s: Shape, w: f32, h: f32) -> El {
-    canvas(s).size(w, h).pin(Some(0.0), Some(0.0), None, None).instant_changes().inert().a11y_hidden()
+    canvas(s).size(w, h).pin(Some(0.0), Some(0.0), None, None).instant_changes().inert()
 }
 
 /// A card's uneven frame, nowhere less than 2 points from the color, a black line inside it, and `focused` of the cyan

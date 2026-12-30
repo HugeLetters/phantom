@@ -1,5 +1,5 @@
 //! Phantom's toggle: rune-kit's switch (small, its track off the look's strong border color, so it
-//! shows on a light card too, its label for assistive technology only) or checkbox, each with
+//! shows on a light card too) or checkbox, each with
 //! the kit's focus ring on its control, which the wiring leaves alone. The switch leaves the wiring to be attached to
 //! all of it. Disabled, both fade as Phantom's buttons and fields do, to half, the checkbox's label
 //! with it.
@@ -16,7 +16,7 @@ pub fn toggle(ui: &Ui, t: &ToggleData, wiring: &ToggleWiring) -> El {
             let mut k = ui.tokens().clone();
             k.c.layer_04 = k.c.border_strong;
             // The kit dims a disabled switch itself.
-            Switch::new(t.checked).label(t.label).hide_label().control_size(ControlSize::Small).disabled(t.flags.disabled).build(&k)
+            Switch::new(t.checked).control_size(ControlSize::Small).disabled(t.flags.disabled).build(&k)
         }
         // Keyed on itself, not around it: in a dialog's column it stretches to the line's width, and
         // all of it takes the pointer.

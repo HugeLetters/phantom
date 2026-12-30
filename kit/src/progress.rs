@@ -2,7 +2,7 @@
 //! known, drawn whole by the look's slot ([`super::blocks::ProgressBar`]) from what goes on with it,
 //! its value and what it sits on ([`Ui::ground`]: a chosen row or not). It takes no input, so it has no wiring.
 
-use rune::El;
+use rune::{El, row};
 
 use super::Ui;
 
@@ -52,13 +52,22 @@ pub struct ProgressData<'a> {
 }
 
 impl Ui {
-    /// A progress bar as the look draws it.
+    /// A progress bar as the look draws it. A screen reader hears how far it is as [`percent`] says it, or, where
+    /// there's no telling, the status's own word.
     pub fn progress_bar(&self, data: &ProgressData) -> El {
-        (self.blocks.progress_bar)(self, data)
+        let bar = row().w_full().role("progressbar").child((self.blocks.progress_bar)(self, data).a11y_hidden());
+        match data.bar {
+            Bar::Fraction(f) => bar.range_value(f64::from(whole_percent(f)) / 100.0, 0.0, 1.0).a11y_value(percent(f)),
+            Bar::Unknown | Bar::NotYet => bar.a11y_value(data.words),
+        }
     }
 }
 
 /// `fraction` as a percentage, rounded down, so 100% means done.
 pub fn percent(fraction: f32) -> String {
-    format!("{:.0}%", (fraction * 100.0).floor())
+    format!("{:.0}%", whole_percent(fraction))
+}
+
+fn whole_percent(fraction: f32) -> f32 {
+    (fraction * 100.0).floor()
 }

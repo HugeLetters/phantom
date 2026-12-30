@@ -180,7 +180,7 @@ impl Ui {
         let focused = *focus.borrow();
         let heard = BoolHandler::any(move |on, tx| *focus.borrow_mut() = on && tx.focus_visible());
         let el = el.chain_on_focus_change_handler(heard);
-        (self.blocks.picker)(self, &PickerData { key, field, size, at, focused }, el)
+        super::heard::round(el, |el| (self.blocks.picker)(self, &PickerData { key, field, size, at, focused }, el))
     }
 
     /// [`Ui::color_popup`]'s popup, on the ground it makes, and what places it.

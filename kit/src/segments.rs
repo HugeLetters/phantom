@@ -129,7 +129,7 @@ impl SegmentsWiring {
                 }
             }));
         }
-        super::tab_stop(segment)
+        super::tab_stop(super::heard::part(segment))
     }
 
     /// `built`, segment `i` as it's placed in the row: the chosen one is first in the Tab order
@@ -141,19 +141,20 @@ impl SegmentsWiring {
     /// Puts the whole's behaviour on the row holding the segments: the tab list or radio group,
     /// named, its arrows moving between the segments.
     pub fn group(&self, row: El) -> El {
-        row.role(if self.tabs { "tablist" } else { "radiogroup" }).label(self.label.clone()).focus_group()
+        super::heard::part(row.role(if self.tabs { "tablist" } else { "radiogroup" }).label(self.label.clone()).focus_group())
     }
 
-    /// `control` with the picks on it: rune-kit's segmented control, for a style that draws the
+    /// `control` with its name, what it is and the picks on it: rune-kit's segmented control, for a style that draws the
     /// segments as one. Then [`Self::hand_over`] what it builds.
     pub fn segmented(&self, control: SegmentedControl) -> SegmentedControl {
         assert!(!self.handed.replace(true), "segments {}: its picks are handed out once", self.key);
-        (self.segmented)(&*self.kit, control)
+        let control = control.label(self.label.clone());
+        (self.segmented)(&*self.kit, if self.tabs { control.as_tabs().scrolls(false) } else { control })
     }
 
     /// Puts an element that holds the whole in place, keyed as the control.
     pub fn hand_over(&self, built: El) -> El {
-        keyed(&self.key, built)
+        super::heard::whole(keyed(&self.key, built))
     }
 
     /// A choice of two drawn as one control, a switch: `draw` gets its wiring, which takes the
@@ -196,7 +197,7 @@ impl Part for Pair {
     fn attach(wiring: &Wiring<Pair>, part: El, attach: Attach) -> Result<El, El> {
         let pair = wiring.part();
         let press = wiring.press();
-        let mut radios = row().w_full().h_full().absolute(0.0, 0.0);
+        let mut radios = super::heard::whole(row().w_full().h_full().absolute(0.0, 0.0));
         for (i, (key, word)) in pair.options.iter().enumerate() {
             let on = i == pair.chosen;
             let radio = el().key(key.clone()).role("radio").label(word.clone()).focus_selected(on).position_in_set(i + 1, 2);
@@ -214,7 +215,6 @@ impl Part for Pair {
         if let (true, Some(press)) = (attach.press, press) {
             part = part.on_press(press);
         }
-        #[cfg(feature = "harness")]
         let part = part.test_id(super::wiring::WIRED);
         // Beside a leaning part the pointer is on nothing, rather than on the radios under it.
         let cover = el().a11y_hidden().preserve_focus_on_press(true).on_press(TxHandler::from_erased(|_, _| {})).child(part);
@@ -222,7 +222,7 @@ impl Part for Pair {
         let cover = wiring.focused_by_press(cover);
         let group =
             el().role(wiring.part().role()).label(wiring.label().to_owned()).focus_group().focus_follows().child(radios).child(cover);
-        let group = wiring.track_group(group, attach);
+        let group = super::heard::part(wiring.track_group(group, attach));
         Ok(if attach.key { group.key(wiring.key().to_owned()) } else { group })
     }
 }
@@ -345,7 +345,7 @@ impl Segments<'_> {
             one,
         };
         let data = SegmentsData { key: &key, label: &label, segments: &segments, selected, tabs, small };
-        (ui.blocks.segments.draw)(ui, &data, lead, &wiring)
+        super::heard::only((ui.blocks.segments.draw)(ui, &data, lead.map(super::heard::whole), &wiring))
     }
 }
 
@@ -373,7 +373,7 @@ pub fn choice(ui: &Ui, s: &SegmentsData, wiring: &SegmentsWiring) -> El {
     // The selection: an indicator sliding between the segments, drawn as the selected
     // segment's highlight.
     let indicator = ui.highlight(format!("{key}\u{0}indicator"), Shape::Segment).selected(true).slides().indicator().build(|_| {
-        let indicator = el().key("indicator").h(height).a11y_hidden().grid_cell(s.selected);
+        let indicator = el().key("indicator").h(height).grid_cell(s.selected);
         // A small one stands in a popup, which lands every change at once (rune-kit's
         // `popover::anchored`): so the indicator moves on its own motion again; it comes with the
         // popup, no fade of its own.
@@ -391,7 +391,7 @@ pub fn choice(ui: &Ui, s: &SegmentsData, wiring: &SegmentsWiring) -> El {
     for (i, segment) in s.segments.iter().enumerate() {
         let on = i == s.selected;
         let ink = if on { c.text_base } else { c.text_muted };
-        let mut label = text(segment.label.clone()).key("label").font(font).color(ink).a11y_hidden();
+        let mut label = text(segment.label.clone()).key("label").font(font).color(ink);
         if !on {
             label = label.group_color(c.text_base);
         }

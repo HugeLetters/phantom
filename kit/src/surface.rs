@@ -57,6 +57,7 @@ pub struct SurfaceData<'a> {
     pub width: Option<f32>,
     /// It has a × ([`SurfaceWiring::close`]), which the title leaves room for.
     pub closes: bool,
+    /// What a screen reader hears as the surface's name, so the title that's drawn is silent.
     pub title: &'a str,
     /// Where in the title a file's or torrent's name is: what a style cuts when it's too long.
     pub name_in_title: Option<Range<usize>>,
@@ -203,16 +204,12 @@ impl Ui {
         let Acts { on_close, on_key } = acts;
         let sheet = data.level == Level::Sheet;
         let key = key_of(data);
-        let label = sheet.then(|| data.title.to_owned());
+        let title = data.title.to_owned();
         let dismiss = on_close.clone();
         let panel: Wire = Rc::new(move |el| {
             let (dismiss, on_key) = (dismiss.clone(), on_key.clone());
-            let el = el.key(key.clone()).role("dialog");
-            let el = match &label {
-                // A dialog's title is in it as text.
-                None => el.on_key(move |s: &mut S, ev: &KeyEvent, tx: &mut Tx| on_key(s, ev, tx)),
-                Some(label) => el.label(label.clone()),
-            };
+            let el = super::heard::part(el.key(key.clone()).role("dialog").label(title.clone()));
+            let el = if sheet { el } else { el.on_key(move |s: &mut S, ev: &KeyEvent, tx: &mut Tx| on_key(s, ev, tx)) };
             el.modal(true, move |s: &mut S| dismiss(s)).modal_click_outside(false)
         });
         let close = data.closes.then(|| {
@@ -246,11 +243,16 @@ impl Ui {
         });
         let hung = Hung::on(data);
         let wiring = SurfaceWiring { panel, close: close.unwrap_or(Close::None), hung: hung.clone() };
-        let surface = &self.blocks.surface;
-        match surface.exit {
-            None => self.modal(data, layer, None, || (surface.draw)(self, data, parts, &wiring)),
+        let parts = SurfaceParts { body: super::heard::whole(parts.body), buttons: super::heard::whole(parts.buttons), ..parts };
+        match self.blocks.surface.exit {
+            None => self.modal(data, layer, None, || self.surface_drawn(data, parts, &wiring)),
             Some(takes) => self.modal(data, layer, Some(hung), || self.leaves_by_itself(data, parts, wiring, takes)),
         }
+    }
+
+    /// What the look draws, of which a screen reader hears the panel, by its title, and in it the × and the `parts`.
+    fn surface_drawn(&self, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiring) -> Vec<El> {
+        (self.blocks.surface.draw)(self, data, parts, wiring).into_iter().map(super::heard::only).collect()
     }
 
     /// The surface in a style that draws its exit: kept with everything it's drawn from, as the model
@@ -264,7 +266,7 @@ impl Ui {
         self.with_exit(&format!("{key}\u{0}surface"), takes, move |gone| {
             let name_in_title = name.clone();
             let data = SurfaceData { key: &key, level, kind, window, top, width, closes, title: &title, name_in_title, gone };
-            let draw = |wiring: &SurfaceWiring| (ui.blocks.surface.draw)(&ui, &data, parts.clone(), wiring);
+            let draw = |wiring: &SurfaceWiring| ui.surface_drawn(&data, parts.clone(), wiring);
             match open.take() {
                 Some(open) => draw(&open),
                 None => draw(&leaving).into_iter().chain([leaving.hung.draw()]).collect(),

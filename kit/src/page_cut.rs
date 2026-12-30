@@ -87,6 +87,6 @@ impl Ui {
         // A layer of its own, or what erases the page would erase the window's background too. On what's opaque,
         // as that is, this mode draws as the normal one does, which makes no layer.
         let page = el().key("page").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).blend_mode(BlendMode::SrcAtop);
-        page.child(body).child(over.children(drawn.into_iter().flatten()))
+        page.child(body).child(over.a11y_hidden().children(drawn.into_iter().flatten()))
     }
 }

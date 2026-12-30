@@ -53,6 +53,9 @@
 //!
 //! The mark ([`DrawMark`]) takes no input: the slot gets its shape, its tone and whether it's what's going on now.
 //!
+//! What a screen reader hears isn't a slot's to say or to hide: the kit puts the screen's words on the parts, and hides
+//! the rest of what a slot returns.
+//!
 //! Still to come with Persona 5's other blocks: the cells themselves.
 //!
 //! [ADR 0004]: ../../docs/adr/0004-themes-override-building-blocks.md

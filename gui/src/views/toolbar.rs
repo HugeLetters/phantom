@@ -119,10 +119,14 @@ pub fn toolbar(s: &Phantom, ui: &Ui, band: Band, menu: Option<El>, overlays: &mu
     let add = ui.note("add-note", add, note.map_or("", |n| &n.message), note.is_some(), close, overlays);
     // Where the focus a click on Add leaves is looked for once its add lands (`refocus_link`).
     let add = row().key("add-focus").children([add]);
-    let add_file =
-        ui.button(InApp::AddFile.spec().id, InApp::AddFile.spec().name).tab_stop().disabled(away).on_press_tx(add_torrent_file).build();
     let help = display::app::add_file_help(&crate::shortcuts::hint(InApp::AddFile));
-    let add_file = ui.help_keyed(add_file, help, KeyLine::new(display::app::ADD_FILE, crate::shortcuts::keycaps(InApp::AddFile)));
+    let add_file = ui
+        .button(InApp::AddFile.spec().id, InApp::AddFile.spec().name)
+        .tab_stop()
+        .disabled(away)
+        .help_keyed(help, KeyLine::new(display::app::ADD_FILE, crate::shortcuts::keycaps(InApp::AddFile)))
+        .on_press_tx(add_torrent_file)
+        .build();
     let placeholder =
         PLACEHOLDERS.into_iter().find(|p| ui.placeholder_fits(p, band.field())).unwrap_or(PLACEHOLDERS[PLACEHOLDERS.len() - 1]);
     let field = ui

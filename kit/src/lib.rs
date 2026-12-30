@@ -19,6 +19,7 @@ mod empty;
 mod exit;
 mod float;
 mod ground;
+mod heard;
 pub mod highlight;
 mod hover_tip;
 mod icon;

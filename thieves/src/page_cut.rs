@@ -115,7 +115,7 @@ fn draw(pal: Palette, _: &Ui, d: &PageCutData) -> Vec<El> {
     let ([w, _], edge) = (d.window, Edge::new(d.window[0], d.tabs, d.rests));
     // Any color erases, being opaque.
     let away = edge.above().into_iter().fold(Shape::new(), |shape, above| shape.cut(above, pal.black));
-    let drawn = |drawing: El| drawing.size(w, d.rests).absolute(0.0, 0.0).instant_changes().inert().a11y_hidden();
+    let drawn = |drawing: El| drawing.size(w, d.rests).absolute(0.0, 0.0).instant_changes().inert();
     let mut all = vec![d.erases(drawn(canvas(away)).key("cut-away"))];
     if d.past {
         all.push(drawn(canvas(edge.line(pal, Shape::new()))).key("cut-line"));

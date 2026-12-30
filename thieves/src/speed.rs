@@ -41,8 +41,7 @@ pub fn size(words: &str) -> (f32, f32) {
     (rune::text::measure(words, &[], face(), None).0 + 2.0 * ROOM[1], HEIGHT)
 }
 
-/// The text `d`, on its plate. The plate is nothing to a screen reader, which hears the figure on it: the words and
-/// the hover put on what's returned make no element of their own.
+/// The text `d`, on its plate.
 pub fn plate(pal: Palette, d: &TextData, tint: Tint) -> El {
     let (color, seed) = match tint {
         Tint::In => (pal.speed_down, activation_seed(d.key, 1)),
@@ -55,7 +54,7 @@ pub fn plate(pal: Palette, d: &TextData, tint: Tint) -> El {
     let plate = behind(plate.pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)));
     let room = || el().grow(1.0).min_w(least);
     let figure = text(d.text.to_owned()).font(face()).color(pal.black).truncate().min_w(0.0).shrink();
-    row().w(width).h(HEIGHT).min_w(0.0).shrink().ml(-OUT).role("none").child(plate).child(room()).child(figure).child(room())
+    row().w(width).h(HEIGHT).min_w(0.0).shrink().ml(-OUT).child(plate).child(room()).child(figure).child(room())
 }
 
 #[cfg(test)]

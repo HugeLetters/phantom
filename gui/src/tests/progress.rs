@@ -392,7 +392,7 @@ fn on_a_selected_row_the_squares_are_red() {
 fn a_done_bar_is_heard_as_a_full_one() {
     // What a screen reader is told of the bar: all but where it is, which the Status column's words move.
     fn find(node: &rune::rune_json::Value) -> Option<String> {
-        if node["key"] == "progress-bar" {
+        if node["role"] == "progress-indicator" {
             let children = node["children"].as_array().map_or(0, |c| c.len());
             let [role, value, range] = ["role", "value", "range"].map(|k| node[k].to_string());
             return Some(format!("{role} {value} {range}, {children} under it"));

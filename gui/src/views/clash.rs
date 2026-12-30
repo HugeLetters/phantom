@@ -91,11 +91,11 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
     let asks = Asks { key: "clash", title: &title, name: Some(&name), kind: Some(ModalKind::Question), window };
     let content = |ui: &Ui| {
         // What a choice does, in a tooltip under it while the pointer rests on it.
-        let explained = |key: &'static str, button: El, message: &str| {
-            ui.explained(button, message, move |s: &mut Phantom, resting| explain(s, key, resting))
+        let choice = |key: &'static str, label: &str, message: &str| {
+            ui.button(key, label).explained(message, move |s: &mut Phantom, resting| explain(s, key, resting))
         };
-        let rename_button = ui.button("clash-rename", rename_to).on_press(rename).primary().first_focus(true);
-        let rename_button = explained("clash-rename", presses(rename_button.build(), |s, _| rename(s)), rename_help);
+        let rename_button = choice("clash-rename", rename_to, rename_help).on_press(rename).primary().first_focus(true);
+        let rename_button = presses(rename_button.build(), |s, _| rename(s));
         let foot = DialogButtons::new(rename_button).cancel(cancel_button(ui)).above(over_buttons(ui));
         let body = col().key("clash-body").w_full().gap(ui.spacing().s5);
         let (body, foot) = match &clash.other {
@@ -107,11 +107,9 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
             None => {
                 let replace_it: fn(&mut Phantom, &mut Tx) = |s, tx| choose(s, proto::Clash::Replace, tx);
                 let use_it: fn(&mut Phantom, &mut Tx) = |s, tx| choose(s, proto::Clash::UseExisting, tx);
-                let replace = ui.button("clash-replace", replace).destructive().on_press_tx(replace_it).build();
-                let use_existing = ui.button("clash-use-existing", use_existing).on_press_tx(use_it).build();
-                let replace = explained("clash-replace", presses(replace, replace_it), replace_help);
-                let use_existing = explained("clash-use-existing", presses(use_existing, use_it), use_help);
-                (body, foot.other(replace).other(use_existing))
+                let replace = choice("clash-replace", replace, replace_help).destructive().on_press_tx(replace_it).build();
+                let use_existing = choice("clash-use-existing", use_existing, use_help).on_press_tx(use_it).build();
+                (body, foot.other(presses(replace, replace_it)).other(presses(use_existing, use_it)))
             }
         };
         (body.child(paths(clash, ui, asks)).children(list(clash, ui, asks)), foot)
@@ -172,9 +170,7 @@ fn paths(clash: &Clash, ui: &Ui, asks: Asks) -> El {
         let name = f.file_name().map_or_else(|| f.display().to_string(), |n| n.to_string_lossy().into_owned());
         let key = format!("clash-reveal-{i}");
         let tip = key.clone();
-        // With the focus, Return presses it, as on any button of the dialog. The tooltip is anchored
-        // to the keyed element around it, which hears the pointer rest: on the button itself, the
-        // button would hear the pointer come as late.
+        // With the focus, Return presses it, as on any button of the dialog.
         let button = ui
             .button(key, "")
             .icon(Icon::Reveal)
@@ -184,8 +180,8 @@ fn paths(clash: &Clash, ui: &Ui, asks: Asks) -> El {
             .tab_stop()
             .on_press(move |s: &mut Phantom| reveal(s, i))
             .on_part(move |part| part.on_key(move |s: &mut Phantom, ev: &KeyEvent, _: &mut Tx| return_does(ev, || reveal(s, i))))
+            .explained(display::app::reveal(), move |s: &mut Phantom, resting| explain(s, &tip, resting))
             .build();
-        let button = ui.explained(button, display::app::reveal(), move |s: &mut Phantom, resting| explain(s, &tip, resting));
         reveal_line(ui, path, button)
     });
     // The list clips; it reaches past its place by what a look draws past a Reveal button, and pads
