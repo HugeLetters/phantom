@@ -6,7 +6,7 @@ use std::rc::Rc;
 use rune::{Color, El};
 use rune_kit::popover;
 
-use kit::{Backdrop, BackdropData, Backing, Float, PanelPlace, Ui, WindowPlace};
+use kit::{Backdrop, BackdropData, Backing, Float, Ground, PanelPlace, Ui, WindowPlace};
 
 pub fn block(table_lines: Color) -> Backdrop {
     Backdrop { draw: Rc::new(backdrop), exit: None, draws_tips: false, table_lines, cuts_scroll: false, scroll_thumb: None }
@@ -20,7 +20,8 @@ fn backdrop(ui: &Ui, d: &BackdropData, el: El) -> El {
         Backing::Panel(PanelPlace::Above | PanelPlace::Below) | Backing::Card => {
             let el = el.radius(ui.tokens().radius.md).fill(c.bg_base);
             let el = if d.bleeds { el } else { el.clip_rounded(ui.tokens().radius.md) };
-            if d.backing == Backing::Card { el.border(1.0, ui.colors().border_on_page) } else { el }
+            // A theme's editor's has no edge: in its other form, a light page beside a dark one, no edge suits both.
+            if d.backing == Backing::Card && d.beside.is_none() { el.border(1.0, ui.colors().border_on_page) } else { el }
         }
         Backing::Row
         | Backing::UnderHead { .. }
@@ -28,7 +29,13 @@ fn backdrop(ui: &Ui, d: &BackdropData, el: El) -> El {
         | Backing::Header
         | Backing::Cut { .. }
         | Backing::ScrollThumb => el,
-        Backing::Rule => el.fill(c.border_muted),
+        Backing::Rule => el.fill(match (d.beside, ui.ground()) {
+            // Between a light page and a dark one, a tone that reads on both, the same all the way across.
+            (Some(beside), _) => c.border_base.mix(beside.tokens().c.border_base, 0.5),
+            (None, Ground::Panel) => c.border_weak,
+            (None, Ground::Secondary) => c.text_base.alpha(0.2),
+            (None, _) => c.border_muted,
+        }),
         Backing::Search => {
             // In the last point of the row's height, under the field.
             let rule = rune::el().key("rule").pin(Some(0.0), None, Some(0.0), Some(0.0)).h(1.0);

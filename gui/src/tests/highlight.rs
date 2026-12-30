@@ -359,3 +359,50 @@ fn in_every_style_the_segment_tab_reaches_is_the_focused_one() {
         assert!(focused.iter().all(|k| k == "tone\u{0}segment1"), "{at}: only Dark has it: {focused:?}");
     }
 }
+
+struct Titled {
+    ui: Ui,
+    locals: Locals,
+    presses: u32,
+}
+
+/// A section's title that folds has the look's focus and no other: each style's shows, a look that draws none has none.
+/// A press anywhere on it folds.
+#[test]
+fn in_every_style_a_folding_title_draws_the_looks_focus() {
+    let view = |s: &Titled, _: &mut rune::Cx<Titled>| {
+        s.locals.begin();
+        let ui = s.ui.in_window(&s.locals).on(Ground::Panel).into_owned();
+        let title = ui.section_title("every", "Every color", Some(false), |s: &mut Titled| s.presses += 1);
+        el().key("root").w_full().h_full().child(el().size(200.0, 60.0).absolute(AT.0, AT.1).child(title))
+    };
+    // How its focus changes what's drawn, and how many presses a click at its end runs.
+    let run = |ui: Ui| {
+        let state = Titled { ui, locals: Locals::default(), presses: 0 };
+        let mut rt = Runtime::new(state, view, (300.0, 140.0), Env { system_dark: true, scale: 2.0 });
+        rt.poll = Some(|s, now, tx| s.locals.poll(now, tx));
+        let settled = |rt: &mut Runtime<Titled>| {
+            (0..60).for_each(|_| _ = rt.frame(FRAME));
+            rt.capture_subtree_pixels("root").expect("the window draws on the CPU").rgba().to_vec()
+        };
+        let before = settled(&mut rt);
+        rt.update(|_, tx| tx.focus("every-section", true));
+        let focused = settled(&mut rt);
+        let at = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("every-section")).expect("the title").rect;
+        let end = (at[0] + at[2] - 4.0, at[1] + at[3] / 2.0);
+        assert!(at[2] > 190.0, "as wide as its section: {at:?}");
+        rt.pointer_move(end.0, end.1);
+        rt.frame(FRAME);
+        rt.pointer_down(end.0, end.1);
+        rt.frame(FRAME);
+        rt.pointer_up(end.0, end.1);
+        rt.frame(FRAME);
+        (before != focused, rt.state.presses)
+    };
+    for style in every_style() {
+        assert_eq!(run(Look::build(&ThemeHalf::defaults(style)).ui), (true, 1), "{}", style.id());
+    }
+    let mut bare = crate::style::phantom::built(true);
+    bare.blocks.highlight = Rc::new(|_, _, content, _| content.no_focus_ring());
+    assert_eq!(run(Ui::of(bare)), (false, 1));
+}

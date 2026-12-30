@@ -10,7 +10,7 @@
 
 use client::display;
 use proto::{SettingName, Settings};
-use rune::{Cx, El, Key, KeyEvent, Mods, Tx, col, el, row, text};
+use rune::{Cx, El, Key, KeyEvent, Mods, Tx, col, el, row};
 use rune_kit::Kit;
 
 mod customize;
@@ -508,17 +508,7 @@ fn editor(
                             })
                             .px(ui.spacing().s2)
                         },
-                        |group| {
-                            let k = ui.tokens();
-                            text(group.to_owned())
-                                .key(format!("{EDIT}-group-{}-{}", group.to_lowercase(), side.key()))
-                                .font(k.ty.text_small_medium)
-                                .color(k.c.text_muted)
-                                .wrap()
-                                .px(ui.spacing().s2)
-                                .pt(ui.spacing().s4)
-                                .pb(ui.spacing().s2)
-                        },
+                        |group| ui.group_title(&format!("{EDIT}-group-{}-{}", group.to_lowercase(), side.key()), group).px(ui.spacing().s2),
                     );
                     lines.extend(heads.into_iter().map(|h| (h, true)));
                     if shown {

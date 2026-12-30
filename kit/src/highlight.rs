@@ -34,6 +34,8 @@ pub enum Shape {
     Tab,
     /// One of a few values side by side: a segmented choice, Hex's space.
     Segment,
+    /// A section's title that folds it ([`Ui::section_title`]), as wide as its section. It's never selected.
+    Heading,
 }
 
 /// What a highlighted thing is doing now, as the screen and the wiring last saw it.

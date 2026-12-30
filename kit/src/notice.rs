@@ -7,7 +7,7 @@ use std::ops::Add;
 use std::rc::Rc;
 
 use super::float::{At, Beside, Close, Floating};
-use super::{Backing, Float, Icon, Mark, MarkData, Tone, Ui};
+use super::{Float, Icon, Mark, MarkData, Tone, Ui};
 use crate::style::Sides;
 
 /// Of the popover's padding (the look's `s5`), what's inside the scrolling body, so a focused
@@ -79,14 +79,6 @@ impl Ui {
             })
             .sum();
         texts.chain([title, row]).fold(0.0, f32::max).add(frame)
-    }
-
-    /// A line across, `key`ed, between two groups, as the look draws one ([`Backing::Rule`]): under a popover's top
-    /// row. `None` in a look that cuts what scrolls, whose line is there only once something is scrolled away under
-    /// it ([`Ui::scroll_ends`]).
-    pub fn rule(&self, key: &str) -> Option<El> {
-        let rule = || self.backdrop(key, Backing::Rule, false, el().key(key.to_owned()).w_full().h(1.0).a11y_hidden());
-        (!self.blocks.backdrop.cuts_scroll).then(rule)
     }
 
     /// `trigger` (the bar's notice), with a panel above it while `open`, holding what `parts` builds with

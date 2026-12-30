@@ -3,7 +3,7 @@
 //! `ui.window_page("settings", "Settings", tabs, Some(body), room, close)`.
 
 use super::menu::{At, Entry};
-use rune::{El, Live, ScrollSpec, Spring, col, el, icon, row, text};
+use rune::{El, Live, ScrollSpec, Spring, col, el, icon, row};
 
 /// How tall the tabs are.
 const TABS: f32 = 28.0;
@@ -33,7 +33,7 @@ use super::chip::{CHIP, CHIPS_APART};
 use super::ground::{Ground, marked};
 use super::page_cut::{BODY, PageRoom};
 use super::surface::{Acts, Level, SurfaceData, SurfaceParts};
-use super::{Backing, Cut, Icon, Role, ToggleKind, Tone, Ui, WindowPlace};
+use super::{BackdropData, Backing, Cut, Icon, Role, Shape, ToggleKind, Tone, Ui, WindowPlace};
 use crate::style::{CardRows, Sides};
 
 /// What a sheet runs on a press, on its state `S`.
@@ -57,15 +57,9 @@ impl HalvesOn {
         light.tokens().c.bg_base == dark.tokens().c.bg_base
     }
 
-    /// Both halves are one look that draws each row on a background of its own ([`CardRows::Gap`]), so a row across
-    /// them is such a row whole, and its halves draw no page.
-    fn backed(looks: [&Ui; 2]) -> bool {
-        HalvesOn::one_page(looks) && looks.iter().all(|look| matches!(look.spacing.card_rows, CardRows::Gap(_)))
-    }
-
-    /// The halves' pages under a row: their looks' own, or none where the row is `backed`.
+    /// The halves' pages under a row: their looks' own, or none on one page, where the row lies on its look's card.
     fn pages(looks: [&Ui; 2]) -> [rune::Color; 2] {
-        if HalvesOn::backed(looks) { [rune::Color::TRANSPARENT; 2] } else { looks.map(|look| look.tokens().c.bg_base) }
+        if HalvesOn::one_page(looks) { [rune::Color::TRANSPARENT; 2] } else { looks.map(|look| look.tokens().c.bg_base) }
     }
 }
 
@@ -367,9 +361,8 @@ impl Ui {
         };
         let parts = |ui: &Ui| {
             let (body, leading) = content(ui);
-            let k = &ui.k;
-            // A hairline right under the body, the card's width, drawn only while the body can scroll; or, in a look that
-            // cuts what scrolls, its own line at each end with more past it.
+            // The look's line right under the body, the card's width, shown only while the body can scroll; or, in a look
+            // that cuts what scrolls, its own at each end with more past it.
             let cuts = ui.blocks.backdrop.cuts_scroll;
             let scrolls = rune::runtime_slot(|| BodyScrolls(Live::new(0.0)), None).borrow().0.clone();
             let watch = scrolls.clone();
@@ -386,15 +379,9 @@ impl Ui {
                 .child(body);
             let sides = Sides { left: ui.spacing.s7, right: ui.spacing.s7, ..Sides::default() };
             let body = if cuts { ui.scroll_ends(key, body, sides) } else { body };
-            let rule = (!cuts).then(|| {
-                col().key("body-rule-pad").w_full().px(ui.spacing.s7).a11y_hidden().child(
-                    el().key("body-rule")
-                        .w_full()
-                        .h(1.0)
-                        .fill(k.c.text_base.alpha(0.2))
-                        .a11y_hidden()
-                        .live_opacity(scrolls.smooth(Spring::new(0.15, 0.0))),
-                )
+            let rule = ui.rule("body-rule").map(|rule| {
+                let rule = rule.live_opacity(scrolls.smooth(Spring::new(0.15, 0.0)));
+                col().key("body-rule-pad").w_full().px(ui.spacing.s7).a11y_hidden().child(rule)
             });
             let done = ui.button(format!("{key}-done"), "Done").primary().default_button().tab_stop().on_press(on_done).build();
             let mut buttons = super::DialogButtons::new(done).other_all(leading);
@@ -463,7 +450,7 @@ impl Ui {
                     card = card.child(match self.spacing.card_rows {
                         CardRows::Gap(gap) => el().w_full().h(gap).a11y_hidden(),
                         CardRows::Hairline => {
-                            col().w_full().px(self.spacing.s2).child(el().h(1.0).mx(self.spacing.s4).fill(k.c.border_weak).a11y_hidden())
+                            col().w_full().px(self.spacing.s2 + self.spacing.s4).child(self.line(&format!("{key}-rule-{i}"), None))
                         }
                     });
                 }
@@ -562,42 +549,40 @@ impl Ui {
         row().key(key.to_owned()).w_full().equal_columns(2).child(left).child(half(right, pages[1], "right", 1))
     }
 
-    /// The editor's rows in one card, split down the middle ([`Ui::halves_row`]): between each, one
-    /// hairline across both halves (keyed `halves-rule-<n>`, its line `…-line`), the two looks'
-    /// strong borders mixed half and half: a neutral mid tone, it reads on a light page and a dark
-    /// one. The two halves' pages run under it, so the seam is unbroken. A line that's a section's
-    /// header or a group's (`(line, true)`) has no hairline above or below it.
+    /// The editor's rows in one card, split down the middle ([`Ui::halves_row`]): between each, a line across
+    /// both halves (keyed `halves-rule-<n>`), each half's part drawn by its look, on its page, told whose the
+    /// other is ([`BackdropData::beside`](super::BackdropData::beside)). A line that's a section's
+    /// header or a group's (`(line, true)`) has none above or below it.
     ///
-    /// Where both halves are one look that draws each row on its own background, it's that look's card
-    /// ([`Ui::card_with_headers`]), each row across both halves.
+    /// Where both halves are one page they lie on their look's own card, each row across both; in one that leaves room
+    /// between its rows, as any card's ([`Ui::card_with_headers`]).
     pub fn halves_card(&self, lines: Vec<(El, bool)>, looks: [&Ui; 2]) -> El {
-        if HalvesOn::backed(looks) {
+        let one_page = HalvesOn::one_page(looks);
+        if one_page && matches!(looks[0].spacing.card_rows, CardRows::Gap(_)) {
             return looks[0].card_with_headers("halves-card", lines);
         }
         let k = &self.k;
-        let mut card = col().key("halves-card").w_full().radius(k.radius.md).clip_rounded(k.radius.md);
-        let [light, dark] = looks.map(|l| l.tokens().c);
-        let ink = light.border_base.mix(dark.border_base, 0.5);
-        let page = |c: rune::Color, cell: usize| el().grow(1.0).h(1.0).fill(c).grid_cell(cell).a11y_hidden();
+        let mut card = col().key("halves-card").w_full();
+        let ([light, dark], pages) = (looks, HalvesOn::pages(looks));
+        // As far in from the card's sides as a row's content.
+        let half =
+            |look: &Ui, beside: &Ui, key: &str| col().key(key.to_owned()).grow(1.0).child(look.line(&format!("{key}-line"), Some(beside)));
         let mut after_header = true;
         for (i, (line, header)) in lines.into_iter().enumerate() {
             if i > 0 && !header && !after_header {
-                let line_over = el().key(format!("halves-rule-{i}-line")).w_full().h(1.0).fill(ink).a11y_hidden();
-                card = card.child(
-                    row()
-                        .key(format!("halves-rule-{i}"))
-                        .w_full()
-                        .h(1.0)
-                        .equal_columns(2)
-                        .child(page(light.bg_base, 0))
-                        .child(page(dark.bg_base, 1))
-                        .child(row().absolute(0.0, 0.0).w_full().h(1.0).px(self.spacing.s4).child(line_over)),
-                );
+                let key = format!("halves-rule-{i}");
+                let left = half(light, dark, &format!("{key}-left")).fill(pages[0]).pl(self.spacing.s4).grid_cell(0);
+                let right = half(dark, light, &format!("{key}-right")).fill(pages[1]).pr(self.spacing.s4).grid_cell(1);
+                card = card.child(row().key(key).w_full().equal_columns(2).a11y_hidden().child(left).child(right));
             }
             after_header = header;
             card = card.child(line);
         }
-        card
+        if !one_page {
+            return card.radius(k.radius.md).clip_rounded(k.radius.md);
+        }
+        let data = BackdropData { key: "halves-card", backing: Backing::Card, bleeds: false, gone: 0.0, width: None, beside: Some(dark) };
+        light.drawn(data, card)
     }
 
     /// A section's header across both halves of the editor, each on its half's window color:
@@ -616,8 +601,8 @@ impl Ui {
     }
 
     /// A section's title, keyed `<key>-title`; one that folds (`open` is `Some`) has a chevron and
-    /// is pressed to open or close, keyed `<key>-section`, and Tab reaches it with Full Keyboard
-    /// Access off.
+    /// is a highlight ([`Shape::Heading`]) pressed to open or close, keyed `<key>-section`, and Tab reaches it with
+    /// Full Keyboard Access off.
     pub fn section_title<S: 'static>(&self, key: &str, title: &str, open: Option<bool>, on_press: impl Fn(&mut S) + 'static) -> El {
         let k = &self.k;
         let mut head = row().gap(self.spacing.s3).center_y();
@@ -626,21 +611,14 @@ impl Ui {
             head = head.child(icon(self.icon(glyph), 12.0).color(k.c.text_muted).a11y_hidden());
         }
         head = head.child(self.text(Role::Heading, title).cut(Cut::Wrap).build());
-        let left = col()
-            .key(format!("{key}-{}", if open.is_some() { "section" } else { "title" }))
-            .w_full()
-            .pt(self.spacing.s6)
-            .pb(self.spacing.s4)
-            .child(head);
+        let key = format!("{key}-{}", if open.is_some() { "section" } else { "title" });
+        let left = col().key(key.clone()).w_full().pt(self.spacing.s6).pb(self.spacing.s4).child(head);
         match open {
-            Some(open) => super::tab_stop(
-                left.role("button")
-                    .label(title.to_owned())
-                    .expanded(open)
-                    .focusable(true)
-                    .focus_ring(2.0, 1.0, k.c.border_focus)
-                    .on_press(on_press),
-            ),
+            Some(open) => {
+                let left = super::tab_stop(left.role("button").label(title.to_owned()).expanded(open).focusable(true));
+                let fold = rune::TxHandler::new(move |s: &mut S, _: &mut rune::Tx| on_press(s));
+                self.highlight(key, Shape::Heading).takes_focus().on_select(fold).build(|_| left)
+            }
             None => left,
         }
     }
@@ -649,9 +627,14 @@ impl Ui {
     /// colors, keyed `<key>`.
     pub fn group_header(&self, key: &str, name: &str, looks: [&Ui; 2]) -> El {
         let [light, dark] = looks;
-        let k = &light.k;
-        let left = text(name.to_owned()).font(k.ty.text_small_medium).color(k.c.text_muted).wrap().pt(self.spacing.s4).pb(self.spacing.s2);
+        let left = light.group_title(&format!("{key}-name"), name);
         self.halves_line(key, left, col().w_full(), [light.k.c.page, dark.k.c.page], false)
+    }
+
+    /// A group's name inside a section, keyed `key`: a small [`Role::Heading`].
+    pub fn group_title(&self, key: &str, name: &str) -> El {
+        let name = self.text(Role::Heading, name).small().cut(Cut::Wrap).build();
+        col().key(key.to_owned()).w_full().pt(self.spacing.s4).pb(self.spacing.s2).child(name)
     }
 
     /// The heading of a theme's editor's half, drawn in that half's look (`self`): ☀ Light
@@ -861,7 +844,7 @@ impl Ui {
         };
         // A row of a list on a sheet: chosen whole while it's in use (a press does nothing then),
         // in use while either appearance shows it.
-        let row = self.highlight(key, super::Shape::Row).selected(in_use).in_use(lit).takes_focus();
+        let row = self.highlight(key, Shape::Row).selected(in_use).in_use(lit).takes_focus();
         let row = if in_use { row } else { row.on_select(rune::TxHandler::new(move |s: &mut S, _: &mut rune::Tx| on_press(s))) };
         row.build_with(body)
     }
@@ -879,7 +862,7 @@ impl Ui {
             .center_y()
             .focusable(true)
             .on_press(on_press);
-        self.highlight(key.to_owned(), super::Shape::Row).vacant().takes_focus().build_with(|ui, f| {
+        self.highlight(key.to_owned(), Shape::Row).vacant().takes_focus().build_with(|ui, f| {
             // Large: a look may set it as tall as the icons' names beside it.
             let words = ui.text(Role::Detail, "Add image…").large().build();
             tile.child(ui.row_picture(key, super::Pictured::Vacant, f.hovered || f.focused)).child(words.a11y_hidden())

@@ -167,7 +167,7 @@ impl Spacing {
 /// What's between two rows of a card.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum CardRows {
-    /// A hairline, which the kit draws.
+    /// A line a point tall, as the style draws one ([`crate::Backing::Rule`]).
     Hairline,
     /// So much room and no line, for a style that draws each row on a background of its own.
     Gap(f32),

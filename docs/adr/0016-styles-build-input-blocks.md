@@ -499,7 +499,8 @@ is the [Backdrop](#the-backdrop)'s.
 
 The Backdrop is the slot of the Ground part ([design/ui-kit.md](../../design/ui-kit.md) §2, part 1): the
 background of a window, of a panel on it (the list, the details pane, the status bar), of Settings' cards and of each of their
-rows, of the line of a list's column titles, and a line between two groups (in a menu, and under the notices' heading). `Fn(&Ui, &BackdropData, El) -> El`: the slot gets the element as the kit laid it out, with its content,
+rows, of the line of a list's column titles, and of every line between two groups (`Backing::Rule`): a menu's, those between a card's rows, the one where a sheet's body or
+the notices scroll under what stays, and those across a theme's editor's halves. `Fn(&Ui, &BackdropData, El) -> El`: the slot gets the element as the kit laid it out, with its content,
 and draws behind and around it. It takes no wiring.
 
 - It never moves or resizes the element, unless it's a float (below), but may turn a line between two groups (`Backing::Rule`); a
@@ -523,8 +524,13 @@ and draws behind and around it. It takes no wiring.
 
 The room between backgrounds is the style's `Spacing`: the window's `margin`, the `divider` (which the model
 lays the pane out with), `foot` over the status bar, `page_top` over Settings' first heading or row, and `card_rows`, what's
-between a card's rows: a hairline, which the kit draws, or room and no line. A length says no more than the room it names: where
+between a card's rows: a line, which the style draws, or room and no line. A length says no more than the room it names: where
 it once drew or left out something too, or changed how rows lie, that's a value of its own (#1552).
+
+**One separator.** The kit says where a line is and never how it looks. A style tells one line from another by its ground, as it
+does everything: between rows on a panel, on a dialog, in a float. Where a line crosses a theme's editor's halves, each
+half's look draws its own part, and is told the look of the other (`BackdropData::beside`), so that two halves of one style can
+agree on a color that reads on both. One look in both halves has that look's own card, told the same.
 
 **Rows under a head row.** A card whose first row the others belong to (the themes' card: the current theme, then the
 saved ones) is a `ui.headed_card`, not a `ui.card`, so the view says which it is and a style never guesses it.

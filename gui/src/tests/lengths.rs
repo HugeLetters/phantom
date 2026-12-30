@@ -168,38 +168,62 @@ fn a_list_of_buttons_clips_past_what_the_look_draws_round_them() {
     assert_eq!(place(&PHANTOM, "clash-reveal-0"), place(&WIDE, "clash-reveal-0"));
 }
 
-/// A menu's separators and the line under the notices' heading are drawn by the look: each is told of, and is as the
-/// kit laid it out until the look draws it.
+/// Every line between groups is drawn by the look: each is told of, and is as the kit laid it out until the look draws it.
 #[test]
 fn the_look_draws_the_lines_between_groups() {
-    thread_local!(static TOLD: Cell<usize> = const { Cell::new(0) });
     static MARKED: Altered = Altered(|b| {
         let own = crate::style::phantom::built(true).blocks.backdrop;
         let draw = own.draw.clone();
-        let draw = move |ui: &Ui, d: &BackdropData, el: El| {
-            if d.backing != Backing::Rule {
-                return draw(ui, d, el);
-            }
-            TOLD.set(TOLD.get() + 1);
-            el.fill(rune::Color::BLACK)
+        let draw = move |ui: &Ui, d: &BackdropData, el: El| match d.backing {
+            Backing::Rule => el.fill(rune::Color::BLACK),
+            _ => draw(ui, d, el),
         };
         b.blocks.backdrop = Backdrop { draw: Rc::new(draw), ..own };
     });
-    let separators = |style: &'static dyn AppStyle| -> Vec<_> {
-        let rt = shown(main_window(scene(MAIN, "row-menu"), style));
-        let all = rt.elements().into_iter().filter(|e| !e.exiting && e.role == "separator" && e.path.contains("/sep"));
-        all.map(|e| (e.rect, e.fill)).collect()
-    };
-    let (phantoms, marked) = (separators(&PHANTOM), separators(&MARKED));
-    assert!(phantoms.len() > 1 && TOLD.get() >= marked.len(), "{phantoms:?}, told of {}", TOLD.get());
-    assert!(marked.iter().all(|(_, fill)| *fill == rune::Color::BLACK) && phantoms.iter().all(|(_, fill)| *fill != rune::Color::BLACK));
-    assert!(phantoms.iter().map(|s| s.0).eq(marked.iter().map(|s| s.0)), "in the same places");
-    let under_the_heading = |style: &'static dyn AppStyle| {
-        let rt = shown(main_window(scene(MAIN, "thieves-notices"), style));
-        let line = rt.elements().into_iter().find(|e| !e.exiting && e.key.as_deref() == Some("notices-head-rule"));
-        line.map(|e| (e.rect, e.fill)).expect("the line")
-    };
-    let (phantoms, marked) = (under_the_heading(&PHANTOM), under_the_heading(&MARKED));
-    assert_eq!(marked, (phantoms.0, rune::Color::BLACK));
-    assert_ne!(phantoms.1, rune::Color::BLACK);
+    /// Where each line whose key `is` one is, and its color.
+    fn lines<W: 'static>(rt: Runtime<W>, is: fn(&str) -> bool) -> Vec<([f32; 4], rune::Color)> {
+        let elements = shown(rt).elements();
+        elements.into_iter().filter(|e| !e.exiting && e.key.as_deref().is_some_and(is)).map(|e| (e.rect, e.fill)).collect()
+    }
+    let main = |name, is| [&PHANTOM as &'static dyn AppStyle, &MARKED].map(|style| lines(main_window(scene(MAIN, name), style), is));
+    let settings =
+        |name, is| [&PHANTOM as &'static dyn AppStyle, &MARKED].map(|style| lines(settings_window(scene(SETTINGS, name), style), is));
+    let between = [
+        ("a menu's groups", main("row-menu", |key| key.starts_with("sep"))),
+        ("the notices and their heading", main("thieves-notices", |key| key == "notices-head-rule")),
+        ("a card's rows", settings("settings-network", |key| key.starts_with("service-card-rule-"))),
+        ("a sheet's body and its buttons", settings("settings-customize-different-icons", |key| key == "body-rule")),
+    ];
+    for (what, [phantoms, marked]) in between {
+        assert!(!phantoms.is_empty() && phantoms.iter().all(|(_, fill)| *fill != rune::Color::BLACK), "{what}: {phantoms:?}");
+        assert!(marked.iter().all(|(_, fill)| *fill == rune::Color::BLACK), "{what}: {marked:?}");
+        assert!(phantoms.iter().map(|line| line.0).eq(marked.iter().map(|line| line.0)), "{what}: in the same places");
+    }
+}
+
+/// A theme's editor with one look in both halves is that look's card, whether it draws a line between rows or leaves room.
+#[test]
+fn one_look_in_both_halves_is_that_looks_card() {
+    thread_local!(static CARDS: Cell<usize> = const { Cell::new(0) });
+    /// Its Light is as its Dark.
+    fn dark(b: &mut Built) {
+        *b = crate::style::phantom::built(true);
+        let draw = b.blocks.backdrop.draw.clone();
+        b.blocks.backdrop.draw = Rc::new(move |ui: &Ui, d: &BackdropData, el: El| {
+            if (d.key, d.backing) == ("halves-card", Backing::Card) {
+                CARDS.set(CARDS.get() + 1);
+            }
+            draw(ui, d, el)
+        });
+    }
+    static LINED: Altered = Altered(dark);
+    static APART: Altered = Altered(|b| {
+        dark(b);
+        b.spacing.card_rows = CardRows::Gap(5.0);
+    });
+    for style in [&LINED, &APART] {
+        CARDS.set(0);
+        shown(settings_window(scene(SETTINGS, "settings-customize-different-icons"), style));
+        assert!(CARDS.get() > 0);
+    }
 }
