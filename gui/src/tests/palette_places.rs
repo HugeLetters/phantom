@@ -326,7 +326,8 @@ fn show_info_shows_the_tab_and_opens_a_collapsed_pane() {
     d.main.set_viewport((960.0, 260.0), 2.0);
     d.settle();
     assert!(!d.main.state.screen.pane_tabbed.get(), "collapsed in so short a window");
-    search(&mut d, Which::Main, "show files");
+    // A keyword of the tab's: off macOS "show files" also finds "Show in Files", which is listed first.
+    search(&mut d, Which::Main, "contents");
     press(&mut d, Key::Enter);
     d.settle();
     assert!(d.main.state.screen.pane_tabbed.get(), "opened");

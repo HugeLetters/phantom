@@ -746,7 +746,11 @@ fn a_heading_is_hidden_once_nothing_under_it_matches() {
     }
     assert_eq!(headings(&rt), ["Album", "front.jpg", "Phantom", "Settings"], "the text cleared, all are back");
     type_text(&mut rt, "trash");
-    assert_eq!(headings(&rt), ["front.jpg", "Album"], "the Trash commands of the file, which match best, then the torrent's");
+    assert_eq!(
+        headings(&rt),
+        ["Album", "front.jpg"],
+        "both have a Trash command that matches as well: the torrent's group first, as listed"
+    );
     for _ in 0.."trash".len() {
         press(&mut rt, Key::Backspace);
     }
@@ -1173,5 +1177,23 @@ fn a_word_that_begins_a_name_ranks_over_a_whole_word_further_in() {
     assert_eq!(first("h"), "Copy info hash");
     assert_eq!(first("move"), "Move to…");
     assert_eq!(first("trash"), "Delete (files to the Trash)");
-    assert_eq!(first("folder"), "Move to…");
+    assert_eq!(first("folder"), if cfg!(target_os = "macos") { "Reveal in Finder" } else { "Show in Files" });
+}
+
+/// #1742: entries that match equally well keep the order they're listed in with nothing typed: the
+/// priorities as the file menu has them, the pages as Settings has them.
+#[test]
+fn equal_matches_keep_the_order_listed_with_nothing_typed() {
+    let mut rt = app(with_an_album());
+    select(&mut rt, 1);
+    tap(&mut rt, "files/viewport/rows/2");
+    settle(&mut rt);
+    cmd_p(&mut rt);
+    let mut found = |query: &str| -> Vec<String> {
+        rt.update(|s, _| s.palette.query = rune::TextEdit::new(query));
+        crate::model::palette::listed(&rt.state).into_iter().map(|e| e.label).collect()
+    };
+    assert_eq!(found("priority"), ["Priority: High", "Priority: Normal", "Priority: Low", "Priority: Off"]);
+    // "Settings…" has the word in its name, so it's first.
+    assert_eq!(found("settings")[..4], ["Settings…", "General", "Network", "Appearance"]);
 }
