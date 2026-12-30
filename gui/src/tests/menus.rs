@@ -871,3 +871,31 @@ fn a_menus_scroll_bar_lies_inside_it_and_drags() {
     long.opens(At::Below);
     assert_eq!(keyed(&long, "look-thumb")[0][3], 24.0, "as short as a thumb gets");
 }
+
+/// Hotkeys and, where `subs`, a submenu under them.
+fn keys_beside(subs: bool) -> Vec<Entry> {
+    let mut entries = hinted(3).split_off(1);
+    if subs {
+        entries.push(sub("sub", "More", false, Vec::new()));
+    }
+    entries
+}
+
+/// Hotkeys end at a menu's right edge whether or not it has a submenu, and a submenu's arrow is there too.
+#[test]
+fn hotkeys_and_a_submenus_arrow_end_at_the_right_edge() {
+    let entries: [Entries; 2] = [|_| keys_beside(false), |_| keys_beside(true)];
+    for style in styles() {
+        let ends = entries.map(|entries| {
+            let mut d = Desk::new(style, true, entries, true);
+            d.opens(At::Point(200.0, 20.0));
+            let [mx, _, mw, _] = keyed(&d, "m-menu")[0];
+            // How far short of the menu's edge each of them ends.
+            ["shortcut", "chevron"].map(|key| keyed(&d, key).iter().map(|[x, _, w, _]| mx + mw - (x + w)).collect::<Vec<_>>())
+        });
+        let [[without, none], [with, arrow]] = &ends;
+        assert_eq!((without.len(), none.len(), arrow.len()), (3, 0, 1), "{}", style.id());
+        assert_eq!(with, without, "{}", style.id());
+        assert_eq!(arrow[0], without[0], "{}", style.id());
+    }
+}

@@ -10,6 +10,9 @@
 //! A menu, and each submenu on its own, has a gutter (a column left of the labels for an icon or a
 //! ✓) only if one of its items shows an icon or can be checked ([`gutter`]): File, Edit… at the
 //! main menu's top have none, so their labels start at the menu's edge.
+//!
+//! A row ends with its key or its submenu's arrow, at its right end; no room is kept there for the
+//! other rows' arrows.
 
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -77,7 +80,7 @@ const ENDS: [f32; 2] = [12.0, 6.0];
 const GAP: f32 = 8.0;
 /// An item's icon, in the gutter.
 const ICON: f32 = 14.0;
-/// The column at a menu's right edge: a submenu's arrow.
+/// A submenu's arrow.
 const ARROW: f32 = 16.0;
 /// A separator, in the look's room ([`Spacing::menu_rule`](crate::style::Spacing::menu_rule)).
 const RULE: f32 = 1.0;
@@ -146,29 +149,23 @@ struct Over {
 /// The submenus open in one menu: the place of each one's row, its key and its id.
 type OpenSubs = Rc<[(usize, String, String)]>;
 
-/// The columns of a menu beside its labels and keys.
+/// The columns of a menu beside its labels and what's after them.
 #[derive(Clone, Copy)]
 struct Columns {
     gutter: bool,
-    /// The one at the right edge ([`ARROW`]): a menu with a submenu, or with ticks, whose keys end before it.
-    right: bool,
-    ticks: bool,
     /// The room at the rows' right ends for a look's scroll bar ([`Ui::scroll_bar_room`]).
     bar: f32,
 }
 
 impl Columns {
     fn of(entries: &[Entry]) -> Columns {
-        let ticks = entries.iter().any(|e| e.checked().is_some());
-        let subs = entries.iter().any(|e| matches!(e, Entry::Sub { .. }));
-        Columns { gutter: gutter(entries), right: ticks || subs, ticks, bar: 0.0 }
+        Columns { gutter: gutter(entries), bar: 0.0 }
     }
 
     /// What of a menu's width isn't an item's label or what's after it ([`Ui::after_label`]).
     fn width(self) -> f32 {
         let gutter = if self.gutter { ICON + GAP } else { 0.0 };
-        let ticks = if self.ticks { 2.0 * GAP + ARROW } else { 0.0 };
-        ENDS[0] + ENDS[1] + self.bar + gutter + ticks + 2.0 * PAD + SPARE
+        ENDS[0] + ENDS[1] + self.bar + gutter + 2.0 * PAD + SPARE
     }
 }
 
@@ -411,22 +408,15 @@ impl Ui {
                 true => ui.signed(&shown, ui.k.ty.ui_compact, c.text_base),
                 false => rune::text(shown.clone()).key("label").font(ui.k.ty.ui_compact).color(c.text_base).truncate(),
             };
-            let words = row().key("content").shrink().min_w(0.0).gap(GAP).center_y().a11y_hidden().children(slot).child(words);
-            let after = (hint.is_some() || columns.right).then(|| rune::spacer().a11y_hidden());
+            // It takes what's spare, so what's after it ends at the row's right end.
+            let words = row().key("content").grow(1.0).shrink().min_w(0.0).gap(GAP).center_y().a11y_hidden().children(slot).child(words);
             let key_hint = hint
                 .as_ref()
                 .map(|h| rune::text(h.clone()).key("shortcut").font(ui.hint_style()).color(c.text_faint).dir(Direction::Ltr).a11y_hidden());
-            let right = columns.right.then(|| {
-                let arrow = opens.then(|| {
-                    rune::icon(ui.icon(Icon::Submenu), ARROW)
-                        .key("chevron")
-                        .a11y_hidden()
-                        .mirror_in_rtl()
-                        .color(marks.unwrap_or(c.text_faint))
-                });
-                el().size(ARROW, ARROW).center().children(arrow).a11y_hidden()
+            let arrow = opens.then(|| {
+                rune::icon(ui.icon(Icon::Submenu), ARROW).key("chevron").a11y_hidden().mirror_in_rtl().color(marks.unwrap_or(c.text_faint))
             });
-            [Some(words), after, key_hint, right].into_iter().flatten()
+            [Some(words), key_hint, arrow].into_iter().flatten()
         };
 
         // What assistive technology hears, and the focus.
