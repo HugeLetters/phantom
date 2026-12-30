@@ -9,6 +9,7 @@ mod common;
 mod destructive;
 mod foundation;
 mod jose_shop;
+mod jose_today;
 mod motion;
 mod nebula;
 mod noise;
@@ -282,7 +283,9 @@ fn sheet(s: &S, p: &Parts) -> El {
 
 fn view(s: &S, _: &mut Cx<S>) -> El {
     let p = &themes::PARTS;
-    if s.board.is_some() {
+    if s.today {
+        jose_today::view(s)
+    } else if s.board.is_some() {
         status::view(s, p)
     } else if let Some(b) = s.destructive {
         destructive::view(s, b)
@@ -384,6 +387,12 @@ fn main() {
                 s.status_flip = true;
             }),
             ("jose-shop", |_| common::set_theme(Theme::JoseShop)),
+            // Today's window and the toolbar's buttons (#1324, round 1), see jose_today.rs.
+            ("jose-today", |s| {
+                common::set_theme(Theme::JoseShop);
+                s.today = true;
+                s.selected = Some(if std::env::var("P5_VIEW").is_ok_and(|v| v == "list") { 2 } else { 1 });
+            }),
             ("jose-shop-parts", |s| {
                 common::set_theme(Theme::JoseShop);
                 s.sheet = true;

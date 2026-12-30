@@ -405,7 +405,7 @@ pub(crate) fn jose_shop_button(s: &S, key: &str, label: &str, primary: bool, loo
     // The glow stays in the tree at zero, so the board's children never change and its springs
     // carry on across hover, leave and idle.
     let glow = layer(Shape::new().fill(inflate(&plate, 3.0), yellow.alpha(0.0)), w, h).blur(6.0);
-    let font = TextStyle::new(15.0, 600.0).family(Family::Named(JOSE_SHOP_FAMILY));
+    let font = TextStyle::new(15.0, 600.0).family(Family::Named(jose_family()));
     // Title case, as the shop's boards: "OPEN…" reads "Open...".
     let mut word = label.to_lowercase().replace('…', "...");
     if let Some(f) = word.get(0..1) {
@@ -532,6 +532,9 @@ pub(crate) fn jose_shop_sky(s: &S, w: f32, h: f32) -> El {
     let (reach, ha, hblur) = (1.06, 0.62, 4.0);
     let mut order: Vec<u32> = (0..140).collect();
     order.sort_by(|a, b| noise(a * 5 + 2).partial_cmp(&noise(b * 5 + 2)).unwrap().reverse());
+    // `P5_HEAP=blue`: behind the details pane of `jose-today` the heap is in the night's blue, a
+    // proposal, so its gold doesn't go olive under the pane's smoke.
+    let shade = (std::env::var("P5_HEAP").as_deref() == Ok("blue")).then(|| vec![[10.9, 253.8], [950.9, 248.2], [949.1, 552.2], [9.1, 557.8]]);
     for i in order {
         // Each item gets its own slot of the lane, nudged within it, and drifts at about the
         // same speed as the others, a touch apart.
@@ -560,12 +563,21 @@ pub(crate) fn jose_shop_sky(s: &S, w: f32, h: f32) -> El {
             }
         };
         for q in shape_at(r * reach) {
-            hg = hg.fill(q, halo.alpha(ha));
+            let shaded = shade.is_some() && y > 250.0 && y < 555.0 && x > 10.0 && x < 950.0;
+            hg = hg.fill(q, if shaded { hex("#3f7bff").alpha(0.5) } else { halo.alpha(ha) });
         }
         // In convex pieces: as one polygon, Rune's ear-clipper sometimes found no ear and
         // fanned the moon into a full disk for a frame.
         for q in shape_at(r) {
-            sharp = sharp.fill(q, fill);
+            let dark = shade.as_ref().map(|p| clip_convex(&q, p)).filter(|p| p.len() >= 3);
+            // Gold only outside the pane, or it shows at the seams between the blue pieces.
+            let within = shade.is_some() && q.iter().all(|p| p[0] > 12.0 && p[0] < 948.0 && p[1] > 255.0 && p[1] < 547.0);
+            if !within {
+                sharp = sharp.fill(q, fill);
+            }
+            if let Some(p) = dark {
+                sharp = sharp.fill(p, hex("#4f86ff").mix(if v > 0.0 { hex("#b4d4ff") } else { hex("#2450c8") }, v.abs()));
+            }
         }
     }
     // White glints among the heap, twinkling; any of them flashes a four-point sparkle now and

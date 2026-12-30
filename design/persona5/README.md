@@ -53,6 +53,15 @@ and compare the frames: any difference is a real change.
   (`-progress-sweep`);
 - a torrent pausing itself under a hovered Pause (`-status-flip`).
 
+Jose's shop on today's window (#1324) is one scene, `jose-today`; the environment picks the view
+and the option, as the head of `src/jose_today.rs` lists. `scripts/jose-today.json` and
+`scripts/jose-floats.json` are its pointer scripts.
+
+**Font:** Rune doesn't find a family whose name starts with a dot, so Jose's face, `.SF Compact
+Rounded`, falls back to Avenir Next. Put a copy of the Mac's `SFCompactRounded.ttf`, its family
+renamed `xSF Compact Rounded`, in a folder outside the repo and name that folder in
+`P5_FONT_DIR`.
+
 ## Code
 
 ```
@@ -61,6 +70,7 @@ src/common.rs           # theme switch, palette, fonts, state, hover/press track
 src/themes.rs           # each Part, choosing between the two themes
 src/phantom_thieves.rs  # the press wipe and ransom lettering, ghost, progress fill
 src/jose_shop.rs        # button, bars and patterns, pill, footer moon, night sky
+src/jose_today.rs       # Jose's shop on today's window: button directions, details pane, menu, dialog
 src/shapes.rs           # geometry: cut and jagged outlines, bursts, rounded corners, stars, moons, clipping
 src/paint.rs            # layers, outlines, halftone, hatching
 src/noise.rs            # seeded noise; value, fractal and ridged noise

@@ -66,7 +66,15 @@ pub fn jose_shop_yellow_glow() -> Color {
 }
 
 /// Jose's rounded face.
-pub const JOSE_SHOP_FAMILY: &str = "'.SF Compact Rounded'";
+pub const JOSE_SHOP_FAMILY: &str = "'.SF Compact Rounded', 'xSF Compact Rounded'";
+
+/// That face, or the one `P5_JOSE_FACE` names, to compare others in its place. Rune no longer finds a
+/// family whose name starts with a dot, so the Mac's file goes in `P5_FONT_DIR` under a name without.
+pub fn jose_family() -> &'static str {
+    static FACE: std::sync::LazyLock<&'static str> =
+        std::sync::LazyLock::new(|| std::env::var("P5_JOSE_FACE").map_or(JOSE_SHOP_FAMILY, |f| Box::leak(f.into_boxed_str())));
+    *FACE
+}
 
 /// The color an error is drawn in: the main color, or on Jose's navy the bars' red, so an
 /// error's status, number and bar all match.
@@ -113,19 +121,19 @@ pub fn faced(name: &'static str) -> &'static str {
 /// Caps for labels and numbers.
 pub fn caps(size: f32, weight: f32) -> TextStyle {
     if jose_shop() {
-        return TextStyle::new(size * 0.95, weight.min(700.0)).family(Family::Named(JOSE_SHOP_FAMILY)).tracking(0.3);
+        return TextStyle::new(size * 0.95, weight.min(700.0)).family(Family::Named(jose_family())).tracking(0.3);
     }
     TextStyle::new(size, 800.0).family(Family::Named(GEOMETRIC)).tracking(0.4).features("'tnum' 1")
 }
 pub fn sans(size: f32, weight: f32) -> TextStyle {
     if jose_shop() {
-        return TextStyle::new(size * 0.95, weight.min(600.0)).family(Family::Named(JOSE_SHOP_FAMILY));
+        return TextStyle::new(size * 0.95, weight.min(600.0)).family(Family::Named(jose_family()));
     }
     TextStyle::new(size, 700.0).family(Family::Named(ROUNDED))
 }
 pub fn figures(size: f32) -> TextStyle {
     if jose_shop() {
-        return TextStyle::new(size * 0.95, 500.0).family(Family::Named(JOSE_SHOP_FAMILY)).features("'tnum' 1");
+        return TextStyle::new(size * 0.95, 500.0).family(Family::Named(jose_family())).features("'tnum' 1");
     }
     TextStyle::new(size, 800.0).family(Family::Named(GEOMETRIC)).features("'tnum' 1")
 }
@@ -179,6 +187,8 @@ pub struct S {
     pub hovered_at: f32,
     /// A foundation part's scene (`foundation`): which part and option, and its panel's life.
     pub stage: Option<crate::foundation::Stage>,
+    /// Jose's shop on today's window (`jose_today`).
+    pub today: bool,
     /// The destructive button's sheets and close-ups (`destructive`).
     pub destructive: Option<crate::destructive::Board>,
 }
@@ -204,6 +214,7 @@ impl S {
             select_all: None,
             hovered_at: 0.0,
             stage: None,
+            today: false,
             destructive: None,
         }
     }

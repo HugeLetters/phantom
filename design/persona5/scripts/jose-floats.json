@@ -1,0 +1,11 @@
+[
+  {"t": 0.3, "type": "move", "key": "row-1"},
+  {"t": 1.2, "type": "move", "key": "m-open"},
+  {"t": 1.5, "type": "move", "key": "m-reveal"},
+  {"t": 1.8, "type": "move", "key": "m-rename"},
+  {"t": 2.2, "type": "move", "key": "m-copy"},
+  {"t": 2.6, "type": "move", "key": "m-delete"},
+  {"t": 5.0, "type": "move", "key": "d-use"},
+  {"t": 5.8, "type": "move", "key": "d-replace"},
+  {"t": 6.6, "type": "move", "key": "d-rename"}
+]

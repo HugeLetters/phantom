@@ -2719,7 +2719,7 @@ fn tab_bar(s: &S, st: &Stage, n: u8, w: f32) -> El {
             } else {
                 el().size(widths[i], TAB_H)
                     .center()
-                    .child(text(l.to_string()).font(TextStyle::new(14.0, 700.0).family(Family::Named(JOSE_SHOP_FAMILY))).color(c))
+                    .child(text(l.to_string()).font(TextStyle::new(14.0, 700.0).family(Family::Named(jose_family()))).color(c))
             }
         };
         let rest_c = if selected { ink } else { dim.mix(ink, 0.6 * ha) };
