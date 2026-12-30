@@ -34,6 +34,8 @@ pub fn raised(pal: Palette, tokens: Tokens) -> Tokens {
     let mut t = surface::tokens(pal, tokens);
     let k = &mut t.kit;
     (k.c.surface_raised, k.c.std_border) = (pal.black, pal.paper);
+    // The palette's sheet: what a stuck heading lies on.
+    k.c.layer_01 = pal.black;
     (k.c.text_weak, k.c.text_muted, k.c.text_faint) = (pal.raised_muted, pal.raised_muted, pal.raised_muted);
     (k.radius.sm, k.radius.md, k.radius.lg) = (0.0, 0.0, 0.0);
     // A menu's separators, its ticks and arrows.
