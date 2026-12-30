@@ -12,6 +12,7 @@
 
 pub mod icon;
 pub mod phantom;
+pub mod reload;
 pub mod saved;
 #[cfg(all(debug_assertions, not(test)))]
 pub mod standin;
@@ -56,6 +57,12 @@ impl AppStyle for phantom::Phantom {
             let [tile, ghost] = ["background", "text"].map(|key| look.settings.color(key).expect("one of its colors"));
             ghost::Colors { tile, ghost, eyes: tile }
         });
+    }
+}
+
+impl AppStyle for reload::Reload {
+    fn app_icon(&self, _: &Values, _: Appearance) -> &'static str {
+        self.app_icon
     }
 }
 
@@ -176,18 +183,19 @@ impl Look {
 
 /// Every style there is.
 pub fn styles() -> &'static [&'static dyn AppStyle] {
-    // Phantom Thieves, begun (#1012), in every build: the work in progress shows as it goes.
+    // Phantom Thieves (#1012) and Persona 3 Reload's two (#12), begun, in every build: the work in progress shows as it
+    // goes.
     #[cfg(all(not(test), not(debug_assertions)))]
-    static STYLES: [&dyn AppStyle; 2] = [&phantom::PHANTOM, &thieves::THIEVES];
+    static STYLES: [&dyn AppStyle; 4] = [&phantom::PHANTOM, &thieves::THIEVES, &reload::FULL_MOON, &reload::DARK_HOUR];
     // A second style to see the editor's two lists with (#87), in debug builds only.
     #[cfg(all(not(test), debug_assertions))]
-    static STYLES: [&dyn AppStyle; 3] = [&phantom::PHANTOM, &standin::STAND_IN, &thieves::THIEVES];
+    static STYLES: [&dyn AppStyle; 5] = [&phantom::PHANTOM, &standin::STAND_IN, &thieves::THIEVES, &reload::FULL_MOON, &reload::DARK_HOUR];
     // A second style, so tests meet a look that isn't Phantom's.
     #[cfg(test)]
     static STYLES: [&dyn AppStyle; 2] = [&phantom::PHANTOM, &tests::SAMPLE];
     #[cfg(test)]
     if BEGUN_LISTED.get() {
-        static ALL: [&dyn AppStyle; 3] = [&phantom::PHANTOM, &tests::SAMPLE, &thieves::THIEVES];
+        static ALL: [&dyn AppStyle; 5] = [&phantom::PHANTOM, &tests::SAMPLE, &thieves::THIEVES, &reload::FULL_MOON, &reload::DARK_HOUR];
         return &ALL;
     }
     &STYLES
@@ -199,18 +207,18 @@ thread_local! {
     pub static BEGUN_LISTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// The styles begun but not whole (#1012): every build lists them in [`styles`], tests don't,
+/// The styles begun but not whole (#1012, #12): every build lists them in [`styles`], tests don't,
 /// since their generated Settings steps read a button's label as one text, and a style's name
 /// must fit Settings' Style dropdown. What every style must pass, they pass too.
 #[cfg(test)]
 pub fn begun() -> &'static [&'static dyn AppStyle] {
-    static BEGUN: [&dyn AppStyle; 1] = [&thieves::THIEVES];
+    static BEGUN: [&dyn AppStyle; 3] = [&thieves::THIEVES, &reload::FULL_MOON, &reload::DARK_HOUR];
     &BEGUN
 }
 
 /// Hands every style's faces ([`Style::fonts`]) to Rune's text engine, once, whichever window draws first: Rune keeps
-/// them for the process, and hands them to every window. A file Rune can't read is left out, and its names fall back
-/// to the system's.
+/// them for the process, and hands them to every window. A file two styles share is handed over once. A file Rune can't
+/// read is left out, and its names fall back to the system's.
 pub fn add_fonts(tx: &mut rune::Tx) {
     thread_local! {
         static DONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -221,8 +229,12 @@ pub fn add_fonts(tx: &mut rune::Tx) {
     let every = styles().iter();
     #[cfg(test)]
     let every = every.chain(begun());
+    let mut handed = Vec::new();
     for file in every.flat_map(|style| style.fonts()) {
-        tx.add_font(*file);
+        if !handed.contains(&file.as_ptr()) {
+            handed.push(file.as_ptr());
+            tx.add_font(*file);
+        }
     }
 }
 

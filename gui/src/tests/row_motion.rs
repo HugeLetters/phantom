@@ -1,5 +1,5 @@
 //! A torrent's row coming to the list and leaving it ([`crate::views`]' `row_motion`): in Phantom Thieves it slams in
-//! and slides out, in the other styles it's there and gone at once. Checked on every frame.
+//! and slides out, in Persona 3 Reload's two it's a short step, in the other styles it's there and gone at once. Checked on every frame.
 
 use std::collections::BTreeMap;
 
@@ -12,6 +12,7 @@ use super::{app, settle, torrent};
 use crate::model::Phantom;
 use crate::service::{Connection, Live, MemoryService};
 use crate::style::phantom::PHANTOM;
+use crate::style::reload::BOTH;
 use crate::style::setting::{Setting, Values};
 use crate::style::thieves::THIEVES;
 use crate::style::{AppStyle, Built, RowMotion, Style};
@@ -445,4 +446,88 @@ fn a_styles_own_values_say_how_a_row_moves() {
     assert!((34..=38).contains(&gone), "gone and its gap closed after {gone} frames");
     let far = way.iter().filter_map(|s| s.left.get(&50)).map(|at| at[0] - rests.rows[&50][0]).fold(0.0, f32::max);
     assert!((far - 28.0).abs() < 0.1, "to {far}");
+}
+
+/// No two rows lie on each other in any frame, one that leaves included: each is a row's height from the next.
+fn apart(at: &str, way: &[Seen]) {
+    for (i, s) in way.iter().enumerate() {
+        let mut y: Vec<f32> = s.rows.values().chain(s.left.values()).map(|at| at[1]).collect();
+        y.sort_by(f32::total_cmp);
+        assert!(y.windows(2).all(|w| w[1] - w[0] > STEP - 0.1), "{at}, frame {i}: {s:?}");
+    }
+}
+
+/// A row's height in Persona 3 Reload.
+const STEP: f32 = 30.0;
+
+/// Persona 3 Reload: a short step from the right, its room there at once; out the same way, then the rows below go up at once.
+#[test]
+fn in_persona_3_reload_a_row_takes_a_short_step_and_no_row_lies_on_another() {
+    for look in BOTH {
+        let mut rt = window(look, 8);
+        // In the middle, five at once, and the last.
+        for (at, count) in [(2, 1), (3, 5), (8, 1)] {
+            let what = format!("{look}: {count} at {at}");
+            let before = seen(&rt);
+            hear(&mut rt, move |t| drop(t.splice(at..at, (50..50 + count).map(listed))));
+            let way = frames(&mut rt, WHOLE);
+            apart(&what, &way);
+            still(&what, &way[19..]);
+            let rests = &way[WHOLE - 1];
+            for id in 50..50 + count {
+                let x: Vec<f32> = way.iter().map(|s| s.rows[&id][0] - rests.rows[&id][0]).collect();
+                assert!((x[0] - 36.0).abs() < 0.1 && x.is_sorted_by(|a, b| a >= b) && x[14] > 0.0, "{what}: {x:?}");
+            }
+            for (id, at) in &before.rows {
+                assert!(way.iter().all(|s| s.rows[id] == rests.rows[id]), "{what}: {id} from {at:?} moves once");
+            }
+
+            let before = seen(&rt);
+            hear(&mut rt, move |t| t.retain(|t| !(50..50 + count).contains(&t.id)));
+            let way = frames(&mut rt, WHOLE);
+            apart(&what, &way);
+            stays(&what, &before, &way[0]);
+            let gone = way.iter().position(|s| s.left.is_empty()).expect("they leave");
+            assert!((8..=10).contains(&gone), "{what}: gone after {gone} frames");
+            // The gap is there until then, and closes in the frame they're gone.
+            assert!(way[..gone].iter().all(|s| s.rows.iter().all(|(id, at)| close(*at, before.rows[id]))), "{what}: {way:?}");
+            still(&what, &way[gone..]);
+            let far = way[gone - 1].left.iter().map(|(id, at)| at[0] - before.rows[id][0]).fold(0.0, f32::max);
+            assert!((20.0..=36.1).contains(&far), "{what}: {far}");
+        }
+    }
+}
+
+/// Undone as it still leaves, it comes back from where it is; and the first torrent of an empty list steps in too.
+#[test]
+fn in_persona_3_reload_a_row_turned_round_and_the_first_one_step_in() {
+    for look in BOTH {
+        let mut rt = window(look, 6);
+        hear(&mut rt, |t| drop(t.remove(2)));
+        let out = frames(&mut rt, 5).pop().expect("frames");
+        hear(&mut rt, |t| t.insert(2, listed(2)));
+        let way = frames(&mut rt, WHOLE);
+        apart("turned round", &way);
+        assert!((way[0].rows[&2][0] - out.left[&2][0]).abs() < 12.0, "{look}: {out:?} {:?}", way[0]);
+        assert!(way.iter().all(|s| s.rows.len() == 6), "{look}: it's there in every frame");
+
+        let mut rt = window(look, 0);
+        hear(&mut rt, |t| t.push(listed(7)));
+        let way = frames(&mut rt, WHOLE);
+        let x: Vec<f32> = way.iter().filter_map(|s| s.rows.get(&7)).map(|at| at[0]).collect();
+        assert!(x.len() >= WHOLE - 1 && (x[0] - x[x.len() - 1] - 36.0).abs() < 0.1, "{look}: {x:?}");
+    }
+}
+
+#[test]
+fn in_persona_3_reload_reduce_motion_has_a_row_there_and_gone_at_once() {
+    for look in BOTH {
+        let mut rt = window(look, 6);
+        rt.set_system_reduced_motion(true);
+        frames(&mut rt, 2);
+        hear(&mut rt, |t| t.insert(2, listed(50)));
+        still("added", &frames(&mut rt, 20));
+        hear(&mut rt, |t| drop(t.remove(3)));
+        as_rune_has_it("removed", &frames(&mut rt, WHOLE));
+    }
 }

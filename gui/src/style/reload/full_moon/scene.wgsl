@@ -1,0 +1,60 @@
+// Full Moon's scene, laid together from the back to the front (water.wgsl, surface.wgsl, afloat.wgsl).
+//
+// params, as floats: 0 how far through the loop it is, 0 to 1; 1 whether a list lies on it, 1 or 0; 2 the most light
+// (relative luminance) anything under the list may have; 3 whether the water is quick, 1 or 0; 4
+// whether it's by day, 1 or 0: then nothing there has less light than that; 5 and 6 which strip of the window it is
+// (`placed`). Then where what floats is (afloat.rs), then the colors.
+
+fn scene(s: vec2<f32>, at: vec2<f32>) -> vec3<f32> {
+    let q = s - MOON.xy;
+    let near_moon = q.x > -REACH;
+    var w = Waves(vec2<f32>(0.0), vec2<f32>(0.0));
+    var to = Seen(q, q, q);
+    if (near_moon) {
+        w = waves(s);
+        to = seen(s, w);
+    }
+    let r = length(q);
+    let radius = MOON.z;
+    let d = length(to.outline) - radius;
+    let rim = flat_edge(length(to.markings) - radius * 0.925);
+    let soft = max(fwidth(d), 1.0 / fine) * 0.75;
+    let moon = ease(soft, -soft, d);
+
+    var c = water_color(s.y / 600.0);
+    // The moon's glow, and light the water scatters in front of it, which stays round whatever the surface does.
+    let from = max(length(to.glow) - radius, 0.0) / radius;
+    c = mix(c, tone(GLOW), 0.6 * (0.55 * exp(-from / 0.55) + 0.30 * exp(-from / 1.7)));
+    c = mix(c, tone(HAZE), 0.372 * ease(radius * 1.10, radius * 0.80, r));
+
+    // Light on the waves round the moon: slopes that lean to it are lit, those that lean away are dark. It fades where the
+    // waves aren't worked out, and at the top, which is the surface's.
+    let near = 0.75 * exp(-max(r - radius, 0.0) / 120.0) * ease(40.0, 130.0, s.y) * ease(-REACH, 100.0 - REACH, q.x);
+    let lean = dot(w.slope, normalize(vec2<f32>(-q.x * 0.12, 0.01 - q.y)));
+    c = mix(c, tone(LIT), ease(0.18, 1.05, lean) * near * 0.58);
+    c = mix(c, tone(UNLIT), ease(0.18, 1.05, -lean) * near * 0.42);
+
+    c = surface(c, s);
+
+    let far = ease(radius * 1.2, radius * 3.4, r);
+    if (moon > 0.0) { c = mix(c, face(to.markings, rim, far), moon * (1.0 - 0.35 * far)); }
+    return afloat(c, s, at, 1.0 - moon);
+}
+
+@fragment
+fn fs_main(in: RuneShaderIn) -> @location(0) vec4<f32> {
+    let at = placed(in.uv, rune_param(5u), rune_param(6u));
+    let s = set_scene(at);
+    set_clock(rune_param(0u));
+    quick = rune_param(3u) > 0.5;
+    // Set in any case: not every graphics chip starts it at 0.
+    under = 0.0;
+    if (rune_param(1u) > 0.5) { under = below_line(at); }
+    var c = clamp(scene(s, at), vec3<f32>(0.0), vec3<f32>(1.0));
+    if (under > 0.0) {
+        if (rune_param(4u) > 0.5) { c = mix(c, raised(c, rune_param(2u), 0.5), under); } else { c = mix(c, held(c, rune_param(2u), 0.8), under); }
+    }
+    // Half a step of grain, so the long gradients show no bands.
+    c += (dice(vec2<i32>(in.pos.xy), 97u) - 0.5) / 255.0;
+    return rune_from_srgb(vec4<f32>(c, 1.0));
+}

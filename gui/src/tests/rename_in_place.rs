@@ -40,10 +40,13 @@ fn window(style: &'static dyn AppStyle, size: (f32, f32), folder: &str) -> Runti
     let torrents = vec![still(0, "a"), still(1, "Album"), still(2, "Zebra")];
     let mut rt = in_style_with(style, MemoryService::new().with_torrents(torrents).with_files(1, files.collect()).paused());
     rt.set_viewport(size, 2.0);
+    // The pane is there at once: what a style draws over it as it opens is no part of it.
+    rt.set_system_reduced_motion(true);
     rt.update(|s, _| s.table.select("1"));
     for _ in 0..3 {
         settle(&mut rt);
     }
+    rt.set_system_reduced_motion(false);
     rt.update(|s, tx| {
         s.pane.files.select(FILE.to_string());
         tx.scroll_into_view_in("files", FILE.to_string());

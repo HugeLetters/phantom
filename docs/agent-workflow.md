@@ -68,7 +68,7 @@
 
       | Changed | Run |
       | --- | --- |
-      | a style (`gui/src/style/`) | `cargo nextest run --workspace --bin phantom-gui -E 'test(/thieves\|wired\|highlight\|style/)'` |
+      | a style (`gui/src/style/`) | `cargo nextest run --workspace --bin phantom-gui -E 'test(/thieves\|reload\|wired\|highlight\|style/)'` |
       | Phantom Thieves (`thieves/`) | `cargo nextest run --workspace -E 'package(thieves) or (package(gui) and test(/thieves\|wired\|highlight\|style/))'` |
       | a view | `cargo nextest run --workspace --bin phantom-gui -E 'test(/<screen>/)'`, e.g. `space`, `moving`; for `settings` and `files`, which `gui/tests/` tests too, `--workspace -E 'package(gui) and test(/<screen>/)'` |
       | the shared UI parts (`kit/`) | `cargo nextest run --workspace -E 'package(kit) or package(thieves) or package(gui)'` |

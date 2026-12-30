@@ -12,6 +12,7 @@ use crate::model::Phantom;
 use crate::model::zoom::{Zoom, Zooms};
 use crate::service::MemoryService;
 use crate::style::AppStyle;
+use crate::style::reload::BOTH;
 use crate::style::thieves::THIEVES;
 use crate::ui::divider::DIVIDERS;
 
@@ -223,4 +224,66 @@ fn under_reduce_motion_the_plate_is_there_and_gone_in_one_frame() {
     rt.pointer_move(x, y - 100.0);
     rt.frame(FRAME);
     assert_eq!(painted(&mut rt), (0, 0), "gone in the first frame");
+}
+
+/// Where the grip is in the divider, from its left to its right in points, and how much light its middle has: what's
+/// brightest in the middle of the gap's height.
+fn bar(rt: &mut Runtime<Phantom>) -> ([f32; 2], u32) {
+    let pixels = rt.capture_subtree_pixels("divider").expect("the window draws on the CPU");
+    let (w, h) = (pixels.size().0 as usize, pixels.size().1 as usize);
+    let row: Vec<u32> = pixels.rgba().chunks(4).skip(h / 2 * w).take(w).map(|p| u32::from(p[3])).collect();
+    let (from, to) = (row.iter().position(|a| *a > 0), row.iter().rposition(|a| *a > 0));
+    let (from, to) = (from.expect("a grip"), to.expect("a grip"));
+    let x = rect(rt, "divider")[0];
+    ([x + from as f32 / 2.0, x + (to + 1) as f32 / 2.0], row[(from + to) / 2])
+}
+
+/// Persona 3 Reload's: the same small bar, brighter pointed at and dragged, at once under Reduce Motion.
+#[test]
+fn in_persona_3_reload_the_grip_is_brighter_under_the_pointer_and_brightest_dragged() {
+    for look in BOTH {
+        for reduced in [false, true] {
+            let mut rt = window(look);
+            rt.set_system_reduced_motion(reduced);
+            wait(&mut rt, 0.3);
+            let waits = if reduced { 2.5 * FRAME } else { 0.4 };
+            let (x, y) = middle(&rt);
+            let (place, rest) = bar(&mut rt);
+            assert_eq!(place, [462.0, 498.0], "{look}: in the window's middle");
+            // Anywhere on the gap, not only on the bar.
+            rt.pointer_move(x - 300.0, y);
+            wait(&mut rt, waits);
+            let (_, pointed) = bar(&mut rt);
+            rt.pointer_down(x - 300.0, y);
+            rt.pointer_move(x - 300.0, y - 30.0);
+            wait(&mut rt, waits);
+            let (at, dragged) = bar(&mut rt);
+            assert!(rest > 100 && pointed > rest + 30 && dragged > pointed + 30, "{look}: {rest} {pointed} {dragged}");
+            assert_eq!(at, place, "{look}: it stays there");
+            rt.pointer_up(x - 300.0, y - 30.0);
+            rt.pointer_move(2.0, 2.0);
+            wait(&mut rt, waits);
+            assert_eq!(bar(&mut rt), (place, rest), "{look}: let go");
+        }
+    }
+}
+
+/// A long name's white bar reaches past the window's middle: the grip is clear of it, and the whole gap still drags.
+#[test]
+fn in_persona_3_reload_a_long_name_leaves_the_grip_whole() {
+    for look in BOTH {
+        let mut rt = window(look);
+        rt.update(|s, _| s.torrents.iter_mut().for_each(|t| t.name = Some("A.Name.That.Reaches.Past.The.Middle".into())));
+        settle(&mut rt);
+        wait(&mut rt, 0.5);
+        let (place, _) = bar(&mut rt);
+        let name = rect(&rt, "details-name");
+        assert!(place[0] > name[0] + name[2] + 30.0, "{look}: {place:?} clear of {name:?}");
+        assert!(place[1] < 950.0 && place[1] - place[0] == 36.0, "{look}: {place:?} whole");
+        let (x, y) = middle(&rt);
+        rt.pointer_down(x, y);
+        rt.pointer_move(x, y - 20.0);
+        rt.frame(FRAME);
+        assert!(rt.state.prefs.dragging.is_some(), "{look}: in the window's middle it drags too");
+    }
 }

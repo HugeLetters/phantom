@@ -423,6 +423,70 @@ fn the_style_dropdown_starts_under_its_heading_at_640() {
     }
 }
 
+/// Every style's name but the longest is whole in the Theme sheet's Style dropdown, and every one in its list, in each style and
+/// in two of them, in the narrowest window; and it's clear of Split, Join and the other half.
+#[test]
+fn every_styles_name_is_whole_in_the_style_dropdown() {
+    let all = ["phantom", "phantom-thieves", "full-moon", "dark-hour"].map(|id| {
+        let mut all = crate::style::styles().iter().chain(crate::style::begun());
+        *all.find(|style| style.id() == id).expect("it's a style")
+    });
+    let names = all.map(|style| style.name());
+    let [_, thieves, moon, hour] = all;
+    let pairs = all.map(|style| [style; 2]).into_iter().chain([[moon, hour], [thieves, hour]]);
+    let width = 640.0;
+    for styles in pairs {
+        let [one, other] = styles.map(|style| style.name());
+        crate::style::BEGUN_LISTED.set(true);
+        let mut d = theme_sheet(width, false, styles[0].id() != styles[1].id());
+        for (half, style) in Appearance::BOTH.into_iter().zip(styles) {
+            d.main.state.looks.borrow_mut().set(half, crate::style::ThemeHalf::defaults(style));
+        }
+        d.settle();
+        d.wait(1.0);
+        let elements = d.settings.elements();
+        let shown = |ends: &str| elements.iter().find(|e| !e.exiting && e.path.ends_with(ends));
+        let mut triggers = Vec::new();
+        for side in ["both", "light", "dark"] {
+            let key = format!("edit-theme-{side}-trigger");
+            let Some(trigger) = shown(&key) else { continue };
+            let at = format!("{one} and {other}, {side} at {width}");
+            let value =
+                elements.iter().find(|e| e.path.starts_with(&trigger.path) && e.key.as_deref() == Some("value")).expect("its value");
+            assert!(names.contains(&value.text.as_deref().expect("a name")), "{at}: {:?}", value.text);
+            let cut = value.text_cut.then_some(value.rect);
+            if value.text.as_deref() == Some(kit::style::Style::name(&crate::style::thieves::THIEVES)) {
+                // The one name longer than half of the narrowest window: its tooltip has it whole there.
+                assert!(cut.is_none() || trigger.help == value.text, "{at}: {:?} is cut to {cut:?}", value.text);
+            } else {
+                assert_eq!(cut, None, "{at}: {:?} is cut", value.text);
+            }
+            let ends = trigger.rect[0] + trigger.rect[2];
+            for next in ["edit-theme-split", "edit-theme-join"].into_iter().filter_map(shown) {
+                assert!(ends <= next.rect[0], "{at}: clear of {:?}", next.key);
+            }
+            triggers.push((key, trigger.rect));
+        }
+        assert!(!triggers.is_empty(), "the dropdowns were found");
+        if let [(_, light), (_, dark)] = &triggers[..] {
+            assert!(light[0] + light[2] <= dark[0], "{one} and {other} at {width}: Light's is clear of Dark's");
+        }
+        press(&mut d, &triggers[0].0);
+        d.wait(1.0);
+        let elements = d.settings.elements();
+        for name in &names {
+            let item = elements
+                .iter()
+                .find(|e| !e.exiting && ["menuitemcheckbox", "option"].contains(&e.role) && e.label.as_deref() == Some(name));
+            let item = item.unwrap_or_else(|| panic!("{name} is listed"));
+            let below = format!("{}/", item.path);
+            let text = elements.iter().find(|e| e.path.starts_with(&below) && e.text.as_deref() == Some(name));
+            let text = text.unwrap_or_else(|| panic!("{one}, at {width}: {name} is whole in the list"));
+            assert!(!text.text_cut, "{one}, at {width}: {name} is cut in the list");
+        }
+    }
+}
+
 /// With Phantom Thieves in both halves, each line of the theme's sheet and of Edit App icon lies on a black plate of
 /// its own across both halves, the sheet's grey between two, joined and split.
 #[test]

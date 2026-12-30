@@ -96,7 +96,8 @@ fn frames(rt: &mut Runtime<Phantom>, row: &str, count: usize) -> Vec<Seen> {
 
 /// [`frames`] until it's there: the view is built for that, and nothing moves any more.
 fn way(rt: &mut Runtime<Phantom>, row: &str) -> Vec<Seen> {
-    let mut seen = frames(rt, row, 12);
+    // No more than are looked at: one that's there at once has landed in the first of them.
+    let mut seen = frames(rt, row, 8);
     let landed = |last: &[Seen]| {
         last.iter().any(|s| s.views > 0) && last[4..].iter().all(|s| s.views == 0) && last.iter().all(|s| s.foot == last[0].foot)
     };
@@ -107,6 +108,21 @@ fn way(rt: &mut Runtime<Phantom>, row: &str) -> Vec<Seen> {
     seen
 }
 
+fn motion(style: &'static dyn AppStyle) -> PaneMotion {
+    crate::style::ThemeHalf::defaults(style).build().pane_motion
+}
+
+/// Whether its pane takes all its room in one frame, as one that comes with a splash does.
+fn at_once(style: &'static dyn AppStyle) -> bool {
+    motion(style).enter == Pace::Timed(0.0)
+}
+
+/// Whether it gives all of it back in one: its style draws it leaving over the list ([`crate::ui::Ui::with_exit`]), and the
+/// view is built as it goes.
+fn leaves_at_once(style: &'static dyn AppStyle) -> bool {
+    motion(style).leave == Pace::Timed(0.0)
+}
+
 /// They meet on every frame, and the foot goes only one way but for a slap's overshoot, no more than 8 points.
 fn meets(at: &str, style: &'static dyn AppStyle, seen: &[Seen], up: bool) {
     let feet: Vec<f32> = seen.iter().map(|s| s.foot).collect();
@@ -114,15 +130,17 @@ fn meets(at: &str, style: &'static dyn AppStyle, seen: &[Seen], up: bool) {
         assert!(s.pane.is_none_or(|top| (top - s.foot).abs() < 0.01), "{at}, frame {i}: {s:?} of {feet:?}");
     }
     let last = *feet.last().expect("frames");
-    let enter = crate::style::ThemeHalf::defaults(style).build().pane_motion.enter;
+    let enter = motion(style).enter;
+    let at_once = if up { at_once(style) } else { leaves_at_once(style) };
     let slaps = matches!(enter, Pace::Spring(spring) if spring.zeta < 1.0);
     let past = if slaps && up { 8.0 } else { 0.0 };
     let least = feet.iter().copied().fold(f32::MAX, f32::min);
     let end = if up { last } else { feet[0] };
-    assert!(least >= end - past - 0.01, "{at}: to {least}, past {end}: {feet:?}");
+    // On its way it goes by half points, and it may stand between two.
+    assert!(least >= end - past - 0.25, "{at}: to {least}, past {end}: {feet:?}");
     let far = feet[0] - last > 100.0;
     assert_eq!(slaps && up && far, up && least < last - 1.0, "{at}: only a slap goes past its place: {feet:?}");
-    assert!(feet.windows(2).all(|f| (f[1] - f[0]).abs() < 45.0), "{at}: a jump: {feet:?}");
+    assert!(at_once || feet.windows(2).all(|f| (f[1] - f[0]).abs() < 45.0), "{at}: a jump: {feet:?}");
 }
 
 /// The view is built as it sets off (twice: the pane's own tables, or the service's word that no details are sent any
@@ -135,10 +153,10 @@ fn built_at_the_ends(at: &str, seen: &[Seen]) {
 }
 
 /// The row whose feet these are moves on every frame as its neighbours do, and stays as the pane lands.
-fn no_jump(at: &str, seen: &[Seen]) {
+fn no_jump(at: &str, seen: &[Seen], at_once: bool) {
     let feet: Vec<f32> = seen.iter().map(|s| s.row.expect("the row is laid out")).collect();
-    assert!(feet.windows(2).all(|f| (f[1] - f[0]).abs() < 45.0), "{at}: a jump: {feet:?}");
-    let land = seen.iter().rposition(|s| s.views > 0).expect("it lands").saturating_sub(2);
+    assert!(at_once || feet.windows(2).all(|f| (f[1] - f[0]).abs() < 45.0), "{at}: a jump: {feet:?}");
+    let land = seen.iter().rposition(|s| s.views > 0).expect("it lands").saturating_sub(2).max(usize::from(at_once));
     assert!(feet[land..].iter().all(|f| (f - feet[feet.len() - 1]).abs() < 8.0), "{at}: it stays as it lands: {feet:?}");
 }
 
@@ -165,7 +183,9 @@ fn ride(count: u64, rounds: u32) {
             escape(&mut rt);
             let seen = way(&mut rt, "rows/1");
             meets(&format!("{at}, out"), style, &seen, false);
-            built_at_the_ends(&format!("{at}, out"), &seen);
+            if !leaves_at_once(style) {
+                built_at_the_ends(&format!("{at}, out"), &seen);
+            }
             assert!(rect(&rt, "details").is_none(), "{at}: gone");
         }
     }
@@ -200,15 +220,20 @@ fn pushed_up(count: u64, scroll: f32) {
         let seen = way(&mut rt, &row);
         let cut: Vec<_> = seen.iter().enumerate().filter(|(_, s)| s.row.is_none_or(|r| r > s.foot + 0.5)).collect();
         assert!(cut.is_empty(), "{at}: cut on {cut:?}");
-        no_jump(&at, &seen);
+        no_jump(&at, &seen, at_once(style));
         let there = seen.last().expect("frames");
         assert!((there.foot - there.row.expect("the row")).abs() < 0.3, "{at}: right above the pane: {there:?}");
-        built_at_the_ends(&at, &seen);
+        // One that's there at once has no way to build none on: the pointer is over it by then.
+        if !at_once(style) {
+            built_at_the_ends(&at, &seen);
+        }
         assert_ne!(rt.state.screen.hot, Some(last as _), "{at}: the pointer isn't on it any more");
         escape(&mut rt);
         let seen = way(&mut rt, &row);
-        no_jump(&format!("{at}, out"), &seen);
-        built_at_the_ends(&format!("{at}, out"), &seen);
+        no_jump(&format!("{at}, out"), &seen, leaves_at_once(style));
+        if !leaves_at_once(style) {
+            built_at_the_ends(&format!("{at}, out"), &seen);
+        }
     }
 }
 
@@ -225,14 +250,14 @@ fn in_every_style_the_lists_end_comes_down_with_the_pane() {
         let seen = way(&mut rt, "table/viewport/rows/999");
         let off: Vec<_> = seen.iter().map(|s| s.foot - s.row.expect("the last row")).collect();
         assert!(off.iter().all(|o| (o - off[0]).abs() < 1.0), "{}: {off:?}", style.id());
-        no_jump(style.id(), &seen);
+        no_jump(style.id(), &seen, leaves_at_once(style));
     }
 }
 
 /// Turned round midway, it goes on from where it is: no frame moves it further than the frames round it do.
 #[test]
 fn in_every_style_turned_round_midway_it_goes_on_from_where_it_is() {
-    every_style().for_each(turned_round);
+    every_style().filter(|s| !at_once(*s)).for_each(turned_round);
 }
 
 fn turned_round(style: &'static dyn AppStyle) {
@@ -329,7 +354,7 @@ fn in_every_style_under_reduce_motion_its_there_and_gone_in_one_frame() {
     }
 }
 
-/// Nor does a screen reader find it on the screen. (Rows are no Tab stops, covered or not.)
+/// Nor does a screen reader find it on the screen while the pane is on its way. (Rows are no Tab stops, covered or not.)
 #[test]
 fn in_every_style_a_row_the_pane_covers_has_no_place_for_a_screen_reader() {
     let placed = |rt: &Runtime<Phantom>| {
@@ -337,7 +362,7 @@ fn in_every_style_a_row_the_pane_covers_has_no_place_for_a_screen_reader() {
         let row = tree.nodes.iter().find(|(_, n)| n.role() == rune::rune_a11y::Role::Row && n.author_id() == Some("13"));
         row.expect("row 13 in the accessibility tree").1.bounds().is_some()
     };
-    for style in every_style() {
+    for style in every_style().filter(|s| !at_once(*s)) {
         let mut rt = window(style, 15);
         assert!(placed(&rt), "{}", style.id());
         press(&mut rt, "rows/1");
@@ -354,14 +379,19 @@ fn in_every_style_the_pane_of_a_deleted_torrent_leaves_whole() {
         press(&mut rt, "rows/1");
         way(&mut rt, "rows/1");
         let drawn = |rt: &Runtime<Phantom>| -> Vec<_> {
-            let of = |e: &rune::ElementInfo| e.path.split("/pane-slot/").nth(1).map(|p| (p.to_owned(), e.text.clone(), e.label.clone()));
-            rt.elements().iter().filter(|e| !e.exiting).filter_map(of).collect()
+            // Where it stood, or over the list, in a style that draws it leaving there.
+            let of = |e: &rune::ElementInfo| e.path.split("/details/").nth(1).map(|p| (p.to_owned(), e.text.clone(), e.label.clone()));
+            rt.elements().iter().filter(|e| !e.exiting && (e.text.is_some() || e.label.is_some())).filter_map(of).collect()
         };
+        // What a style plays over a pane that comes is over.
+        frames(&mut rt, "rows/1", 80);
         let whole = drawn(&rt);
         crate::model::command(&mut *rt.state.service, &[1], proto::TorrentCommand::Remove);
         let seen = frames(&mut rt, "rows/2", 8);
-        assert!(seen[7].foot > seen[0].foot && seen[7].pane.is_some(), "{}: on its way: {seen:?}", style.id());
+        let goes = seen[7].foot > seen[0].foot && seen[7].pane.is_some();
+        assert!(leaves_at_once(style) || goes, "{}: on its way: {seen:?}", style.id());
         assert!(rt.state.torrents.iter().all(|t| t.id != 1));
+        assert!(!whole.is_empty());
         assert_eq!(drawn(&rt), whole, "{}", style.id());
         assert_eq!(rt.state.pane.left.as_ref().map(|(_, status)| status), Some(&proto::Status::Paused));
         way(&mut rt, "rows/2");
@@ -372,7 +402,7 @@ fn in_every_style_the_pane_of_a_deleted_torrent_leaves_whole() {
 /// Files that come once it's on its way make it taller: it goes on to there, with no jump.
 #[test]
 fn in_every_style_files_that_come_late_turn_no_corner() {
-    for style in every_style() {
+    for style in every_style().filter(|s| !at_once(*s)) {
         let mut rt = window_on(service(3).with_files(1, files(12)).details_after(0.06), style, (960.0, 600.0));
         press(&mut rt, "rows/1");
         let seen = way(&mut rt, "rows/1");

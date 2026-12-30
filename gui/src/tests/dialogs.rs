@@ -7,10 +7,14 @@
 use super::moving::{answer, press};
 use super::wired::{every_style, in_style_with};
 use super::*;
-use crate::style::AppStyle;
+use crate::style::reload::{self, DARK_HOUR, FULL_MOON};
 use crate::style::thieves::THIEVES;
+use crate::style::{AppStyle, Style};
 
 const DIALOG: &str = "clash-dialog";
+
+/// The styles that draw how a dialog leaves.
+const LEAVES: [&dyn AppStyle; 3] = [&THIEVES, &FULL_MOON, &DARK_HOUR];
 
 /// One torrent, standing still, so nothing but a dialog draws a frame, and its file already in /Films.
 fn one() -> MemoryService {
@@ -193,8 +197,9 @@ fn in_every_style_its_default_has_the_focus_from_the_first_frame() {
 
 #[test]
 fn it_leaves_in_its_own_time_closed_while_open_or_still_opening() {
-    for (opened_for, by_click) in [(1, false), (4, false), (60, false), (60, true)] {
-        let mut rt = asked_after(&THIEVES, opened_for);
+    let ways = [(1, false), (4, false), (60, false), (60, true)];
+    for (style, (opened_for, by_click)) in LEAVES.into_iter().flat_map(|style| ways.map(|way| (style, way))) {
+        let mut rt = asked_after(style, opened_for);
         match by_click {
             false => escape(&mut rt),
             true => {
@@ -205,7 +210,7 @@ fn it_leaves_in_its_own_time_closed_while_open_or_still_opening() {
         }
         rt.frame(FRAME);
         rt.frame(FRAME);
-        let at = format!("after {opened_for} frames, clicked {by_click}");
+        let at = format!("{} after {opened_for} frames, clicked {by_click}", style.id());
         assert!(!open(&rt) && leaving(&rt), "{at}: it's on its way out");
         wait(&mut rt, 0.3);
         assert!(!leaving(&rt), "{at}: gone");
@@ -216,22 +221,24 @@ fn it_leaves_in_its_own_time_closed_while_open_or_still_opening() {
 /// the focus is where it is once it's gone.
 #[test]
 fn leaving_the_window_under_it_is_live() {
-    let mut rt = asked(&THIEVES);
-    escape(&mut rt);
-    rt.frame(FRAME);
-    rt.frame(FRAME);
-    let focus = |rt: &Runtime<Phantom>| rt.elements().into_iter().find(|e| e.focused && !e.exiting).map(|e| e.path);
-    let now = focus(&rt);
-    // Behind the scrim, clear of the dialog.
-    let (x, y) = rt.find("rows/0").expect("the torrent's row");
-    rt.pointer_down(x, y);
-    rt.pointer_up(x, y);
-    rt.frame(FRAME);
-    assert!(leaving(&rt) && rt.state.table.selected_len() == 1, "the click selects the row");
-    let mut rt = asked(&THIEVES);
-    escape(&mut rt);
-    wait(&mut rt, 1.0);
-    assert_eq!(now, focus(&rt), "the focus is back from the start");
+    for style in LEAVES {
+        let mut rt = asked(style);
+        escape(&mut rt);
+        rt.frame(FRAME);
+        rt.frame(FRAME);
+        let focus = |rt: &Runtime<Phantom>| rt.elements().into_iter().find(|e| e.focused && !e.exiting).map(|e| e.path);
+        let now = focus(&rt);
+        // Behind the scrim, clear of the dialog.
+        let (x, y) = rt.find("rows/0").expect("the torrent's row");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(FRAME);
+        assert!(leaving(&rt) && rt.state.table.selected_len() == 1, "the click selects the row");
+        let mut rt = asked(style);
+        escape(&mut rt);
+        wait(&mut rt, 1.0);
+        assert_eq!(now, focus(&rt), "the focus is back from the start");
+    }
 }
 
 /// A Move's question comes while Resume's is up, and beats it: no click closed Resume's, which leaves
@@ -399,6 +406,8 @@ fn the_scrim_stays(style: &'static dyn AppStyle, by_answer: bool) {
             .holding("/Films")
             .clashes_take(if by_answer && !swap { 60.0 } else { 1.0 });
         let mut rt = in_style_with(style, service);
+        // What a modal opens with there reaches far out of it.
+        rt.set_system_reduced_motion(reload::BOTH.iter().any(|both| both.id() == style.id()));
         rt.set_viewport(WIDE, SCALE);
         rt.update(|s, _| crate::model::moving::start(s, vec![0], proto::AbsolutePath::new("/Films").expect("a path")));
         if by_answer {
@@ -427,12 +436,12 @@ fn the_scrim_stays(style: &'static dyn AppStyle, by_answer: bool) {
 
 #[test]
 fn the_scrim_stays_as_it_is_while_one_dialog_replaces_another() {
-    the_scrim_stays(&THIEVES, false);
+    LEAVES.into_iter().for_each(|style| the_scrim_stays(style, false));
 }
 
 #[test]
 fn the_scrim_stays_as_it_is_when_the_services_answer_brings_the_next_dialog() {
-    the_scrim_stays(&THIEVES, true);
+    LEAVES.into_iter().for_each(|style| the_scrim_stays(style, true));
 }
 
 #[test]

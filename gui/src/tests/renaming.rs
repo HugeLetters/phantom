@@ -133,10 +133,13 @@ fn opening_the_field_moves_nothing() {
         let size = (style.id(), at);
         let mut rt = super::wired::in_style_with(style, with_a_movie());
         rt.set_viewport(at, 2.0);
+        // The pane is there at once: what a style draws over it as it opens is no part of it.
+        rt.set_system_reduced_motion(true);
         tap(&mut rt, "rows/1");
         for _ in 0..3 {
             settle(&mut rt);
         }
+        rt.set_system_reduced_motion(false);
         let closed = pane_layout(&rt, "Album");
         assert!(!in_header(&rt));
         row_pick(&mut rt, 1, RENAME);

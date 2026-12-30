@@ -72,6 +72,26 @@ impl Style for Sample {
 /// Sample's Accent until one is picked.
 pub const SAMPLE_ACCENT: super::setting::Rgb = super::setting::Rgb::Srgb([0x33, 0x66, 0xff]);
 
+/// A shader that never ends hangs the machine's graphics: each of the `loops` in `shader` counts from 0 to a number, `most`
+/// at the highest.
+pub(crate) fn every_loop_ends(shader: &str, loops: usize, most: u32) {
+    let code: Vec<&str> = shader.lines().map(|l| l.split("//").next().unwrap_or_default().trim()).collect();
+    assert!(!code.iter().any(|l| l.contains("while") || l.starts_with("loop")));
+    let found: Vec<&str> = code.into_iter().filter(|l| l.contains("for (")).collect();
+    assert_eq!(found.len(), loops);
+    for l in found {
+        let [from, to, step]: [&str; 3] = l.split(';').collect::<Vec<_>>().try_into().expect("three parts");
+        let name = from.strip_prefix("for (var ").and_then(|f| f.strip_suffix(" = 0")).expect("from 0");
+        let end = to.trim().strip_prefix(&format!("{name} < ")).expect("up to an end");
+        let count = end.parse().ok().or_else(|| {
+            let line = shader.lines().find(|l| l.starts_with(&format!("const {end}: i32 = ")))?;
+            line.trim_end_matches(';').rsplit(' ').next()?.parse::<u32>().ok()
+        });
+        assert!(count.is_some_and(|n| n <= most), "{l}");
+        assert!(step.trim().starts_with(&format!("{name}++) {{")), "{l}");
+    }
+}
+
 /// Whether `style`'s slot is its own, or its parent's as it was handed in. A style that never asks for its parent
 /// draws every slot itself, the kit's plain drawings it takes being its choice; Phantom is the parent, and draws none
 /// of another's.
