@@ -21,10 +21,12 @@ const LATER: drives::Patience = drives::Patience { wait: drives::PATIENCE.wait, 
 struct Drive {
     engine: Arc<Engine>,
     gate: Arc<super::super::files::Gate>,
+    /// Holds each write before it begins.
+    begins: Arc<super::super::files::Gate>,
     /// Holds a grant as it's about to write into a file.
     grants: Arc<super::super::files::Gate>,
-    /// Lets both go however the test ends.
-    _opens: [Opens; 2],
+    /// Lets them all go however the test ends.
+    _opens: [Opens; 3],
     /// Keeps the drive's patience.
     _patience: drives::Silence,
     _seeder: Arc<librqbit::Session>,
@@ -45,10 +47,11 @@ async fn drive(dir: &Path, patience: drives::Patience) -> Drive {
         std::fs::write(seeded.join(name), bytes).unwrap();
     }
     let (seeder, torrent, hash, _) = seed(dir, &seeded, PIECE as u32).await;
-    let (gate, grants) = <(Arc<super::super::files::Gate>, Arc<super::super::files::Gate>)>::default();
-    let opens = [Opens(gate.clone()), Opens(grants.clone())];
-    let (writing, growing) = (gate.clone(), grants.clone());
+    let [gate, begins, grants]: [Arc<super::super::files::Gate>; 3] = Default::default();
+    let opens = [Opens(gate.clone()), Opens(begins.clone()), Opens(grants.clone())];
+    let (writing, beginning, growing) = (gate.clone(), begins.clone(), grants.clone());
     let hook = Arc::new(move |at| match at {
+        super::super::files::At::Begin => beginning.wait(),
         super::super::files::At::Writing => writing.wait(),
         super::super::files::At::Growing => growing.wait(),
         _ => {}
@@ -66,6 +69,7 @@ async fn drive(dir: &Path, patience: drives::Patience) -> Drive {
     Drive {
         engine: Arc::new(engine),
         gate,
+        begins,
         grants,
         _opens: opens,
         _patience: held,
@@ -314,12 +318,15 @@ async fn a_move_to_trash_waits_for_a_stuck_write() {
 }
 
 /// Pieces of `a.bin` that came as it was in the Trash are kept aside, and ⌘Z's check counts them (#1634): it says
-/// Seeding from then on, but runs only once they're written into the file.
+/// Seeding from then on, but runs only once they're written into the file. One that comes before it goes is
+/// kept aside too since it was set Off, and forgotten as it goes (ADR 0014): it's downloaded again (#1800).
 #[tokio::test(flavor = "multi_thread")]
 async fn pieces_that_came_as_a_file_was_in_the_trash_are_in_it_before_its_torrent_runs() {
     let dir = temp();
     let d = drive(dir.path(), LATER).await;
     d.sticks().await;
+    // The rest comes only once `a.bin` is in the Trash.
+    d.begins.hold(true);
     let (film, a) = (d.film, index_of(&d.engine, d.film, "a.bin").await);
     let trashed = tokio::spawn(d.engine.command_later(film, TorrentCommand::TrashFiles { files: vec![a] }));
     d.waits().await;
@@ -344,6 +351,10 @@ async fn pieces_that_came_as_a_file_was_in_the_trash_are_in_it_before_its_torren
     });
     begins.await.unwrap();
     d.answers();
+    let folder = d.downloads.join("film");
+    let at = folder.join("a.bin");
+    assert!(eventually(20, move || !at.exists()).await, "a.bin doesn't go to the Trash");
+    d.begins.hold(false);
     assert!(came.await.unwrap() > 0, "nothing came once a.bin was in the Trash");
     trashed.await.unwrap().unwrap();
     d.back().await;
@@ -354,7 +365,6 @@ async fn pieces_that_came_as_a_file_was_in_the_trash_are_in_it_before_its_torren
     let grants = d.grants.clone();
     assert!(eventually(20, move || grants.waiting()).await, "nothing is written in");
     until(&d.engine, film, |s| *s == Status::Seeding).await;
-    let folder = d.downloads.join("film");
     assert!(std::fs::read(folder.join("a.bin")).unwrap() != d.whole[0], "not written in yet");
     assert!(!librqbit_live(&d.engine, film).await, "nothing is offered to peers yet");
     let written_in = async {

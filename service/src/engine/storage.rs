@@ -50,6 +50,8 @@ pub enum At {
     Length,
     /// A read with its file in hand, as one from a disk that doesn't answer.
     Reading,
+    /// A write about to begin, nothing held yet: whatever changes the torrent's files goes first.
+    Begin,
     /// A write about to look which file it goes into.
     Write,
     /// A write with its file locked, as one a disk doesn't answer holds it.
@@ -602,6 +604,8 @@ impl Files {
         if bufs.iter().all(|buf| buf.is_empty()) {
             return Ok(());
         }
+        #[cfg(test)]
+        self.at(At::Begin);
         let _changing = self.torrent.changes.read().unwrap_or_else(std::sync::PoisonError::into_inner);
         #[cfg(test)]
         self.at(At::Change);
