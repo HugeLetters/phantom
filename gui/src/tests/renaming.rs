@@ -386,8 +386,8 @@ fn a_refused_name_keeps_the_field_open_after_a_click_away() {
     assert!(renames_sent(&probe).is_empty());
 }
 
-/// The field is as wide as the header's name may be (60 % of the header's text room), for a long
-/// name (which scrolls inside it) as for a short one, ending before the size on the right; its text
+/// The field is as wide as the header's name may be (all the header's text room but the size and the
+/// gap before it), for a long name (which scrolls inside it) as for a short one; its text
 /// starts where the name's did. Escape shows the name again.
 #[test]
 fn the_field_is_the_header_names_width() {
@@ -401,11 +401,12 @@ fn the_field_is_the_header_names_width() {
         let side = super::generated::rect_of(&rt, "details-side").expect("the size");
         open_field(&mut rt, id);
         let field = super::generated::rect_of(&rt, "rename-over").expect("the field");
-        let cap = 0.6 * (header[2] - 20.0);
-        let inset = crate::style::phantom::spacing().field_text;
+        let sp = crate::style::phantom::spacing();
+        let cap = header[2] - 2.0 * sp.s5 - side[2] - sp.s7;
+        let inset = sp.field_text;
         let text_x = field[0] + inset;
         assert!((text_x - name[0]).abs() <= 1.0, "torrent {id}: its text where the name was: {text_x} by {}", name[0]);
-        assert!((field[2] - inset - cap).abs() <= 1.0, "torrent {id}: the cap's width: {field:?}, cap {cap}");
+        assert!((field[2] - inset - cap).abs() <= 1.0, "torrent {id}: the name's width: {field:?}, {cap}");
         assert!(field[0] + field[2] <= side[0], "torrent {id}: before the size: {field:?}, {side:?}");
         assert!(in_header(&rt));
         escape(&mut rt);

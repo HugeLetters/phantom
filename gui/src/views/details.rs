@@ -69,10 +69,6 @@ fn reason(s: &Phantom, t: &TorrentInfo) -> Option<(String, Option<display::Sente
     display::app::pane_reason(&t.status, count(|f| f.missing), count(|f| f.mismatched))
 }
 
-/// The name and the path stop at this share of the header's width, however wide it is: shortened
-/// in the middle to it, whole on hover.
-const NAME_CAP: f32 = 0.6;
-
 /// The share of the header's width the reason and its sign may take on the right.
 const REASON_CAP: f32 = 0.6;
 
@@ -156,13 +152,8 @@ fn pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
             // The name's line: the size (and Off) whole, the name in what it leaves.
             let (side, side_width) = size_and_off(ui, t);
             let gap = || el().grow(1.0).min_w(ui.spacing().s7);
-            let first = row()
-                .w_full()
-                .h(NAME_LINE)
-                .center_y()
-                .child(heading((room - side_width - ui.spacing().s7).min(room * NAME_CAP), false))
-                .child(gap())
-                .child(side);
+            let first =
+                row().w_full().h(NAME_LINE).center_y().child(heading(room - side_width - ui.spacing().s7, false)).child(gap()).child(side);
             // The path's line: the problem whole, the path shortened to what it leaves.
             let reason = reason.map(|(line, more)| {
                 let text = ui.text(Role::Detail, &line).tone(Tone::Error).cut(Cut::End);
@@ -179,13 +170,7 @@ fn pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
                 (sign_room + width, row().gap(ui.spacing().s3).center_y().child(sign).child(text))
             });
             let path_room = room - ui.spacing().s7 - reason.as_ref().map_or(0.0, |(w, _)| *w);
-            let second = row()
-                .w_full()
-                .h(LINE)
-                .center_y()
-                .child(where_(path_room.min(room * NAME_CAP)))
-                .child(gap())
-                .children(reason.map(|(_, r)| r));
+            let second = row().w_full().h(LINE).center_y().child(where_(path_room)).child(gap()).children(reason.map(|(_, r)| r));
             let under = (reach.under > 0.0).then(|| el().h(reach.under));
             let header = col().key("details-header").instant_changes().w_full();
             let header =
@@ -287,8 +272,8 @@ fn size_and_off(ui: &Ui, t: &TorrentInfo) -> (El, f32) {
 /// The rename field (#331), in place of the header's name, with a box of its own. The name's place
 /// stays as the title takes it (`title`, undrawn) and the box is drawn over it, out of the layout, reaching
 /// the style's `field_text` left (where its field's text starts) and [`BOX_OUT`] above and below the text, so the text stays where it was and
-/// opening or closing the field moves nothing. The box ends at `room`: as wide as the name may be
-/// (the 60 % cap), or short of the size in the one-line header; a long name scrolls inside it. Its
+/// opening or closing the field moves nothing. The box ends at `room`: as wide as the name may be,
+/// or short of the size in the one-line header; a long name scrolls inside it. Its
 /// tooltip, while the name typed is refused, is drawn by the window under the element keyed
 /// [`RENAME_FIELD`].
 fn rename_field(s: &Phantom, ui: &Ui, title: Text, closed: f32, room: f32) -> El {
