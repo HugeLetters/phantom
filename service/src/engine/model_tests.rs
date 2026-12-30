@@ -1324,6 +1324,10 @@ impl Pack {
                 missing.retain(|&f| !self.off[f]);
                 self.missing = missing;
                 self.dont_match = dont_match;
+                // A file set Normal from its stub counts what the last poll had of the stub, as at a quit (#1532).
+                if let Some(polled) = self.polled {
+                    self.counts_as_polled(polled);
+                }
                 self.out = true;
                 self.unsaved = true;
             }
@@ -11479,4 +11483,30 @@ fn a_file_moved_by_hand_is_had_once_its_place_is_finished_after_an_undone_delete
         LastFirst(Box::new(Ticked { at: 1, step: Box::new(Restart) })),
         PlaceCrashed { id: 0, files: vec![1], once_moved: true },
     ]);
+}
+
+/// #1532's count after a cancelled Check too (`cc c19f25c5…`): an Off file set Normal from its stub starts one, and
+/// Cancel check puts back the Missing files it came from (rule 5), with what the last poll had of the stub. With nothing at
+/// its path, that file is listed missing beside the other. Seeding before, it's added back without what the stub had, and
+/// downloaded.
+#[test]
+fn an_off_file_set_normal_beside_a_missing_one_is_missing_once_its_check_is_cancelled() {
+    use Step::*;
+    let (delete, other) = ([DeleteFile { pack: 0, file: 0 }], DeleteFile { pack: 0, file: 1 });
+    let cancelled = [HoldChecks, NORMAL, CancelCheck(0), ReleaseChecks];
+    let with = |then: &[Step]| [&with_a_stub()[..], &delete, then, &cancelled].concat();
+    let missing = with(&[other]);
+    let then = |then: &[Step]| [&missing[..], then].concat();
+    let lists = [
+        // As it was found, but for its `AtOnce`: the Move leaves the edited file at the old place.
+        [&with_a_stub()[..], &[Move(0), DeleteFile { pack: 0, file: 1 }], &cancelled].concat(),
+        then(&[PutBack { pack: 0, file: 1 }]),
+        then(&[Restart, PutBack { pack: 0, file: 1 }]),
+        then(&[Resume(0)]),
+        with(&[Edit { pack: 0, file: 1 }, Check(0)]),
+        with(&[]),
+    ];
+    for steps in lists {
+        replay(&steps);
+    }
 }
