@@ -460,7 +460,7 @@ fn the_choice_under_the_pointer_is_previewed_before_the_highlighted_one() {
     d.main.pointer_move(row[0] + row[2] / 2.0, row[1] + row[3] / 2.0);
     d.settle();
     let night_dark = |d: &Desk, when: &str| {
-        assert_eq!((half(d, Appearance::Light), half(d, Appearance::Dark)), (small.clone(), round.clone()), "Night ☾ {when}");
+        assert_eq!((half(d, Appearance::Light), half(d, Appearance::Dark)), (small, round), "Night ☾ {when}");
     };
     night_dark(&d, "under the pointer");
     for (key, when) in
