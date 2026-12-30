@@ -20,8 +20,10 @@ use super::{Tone, Ui};
 pub enum Role {
     /// What all of the dialog, the sheet or the panel it's on is about ([`Ui::ground`] says which it is).
     Title,
-    /// Over a section, or for all an area has to say.
+    /// A section's title, over it.
     Heading,
+    /// The one thing an area with nothing in it has to say.
+    Message,
     /// A list's column's ([`Ui::table`]); quiet but for the one it's sorted by.
     Column,
     /// A torrent's, an App icon's, the folder shown in the folder browser.
@@ -169,6 +171,12 @@ impl Ui {
 }
 
 impl<'a> Text<'a> {
+    /// Of a size the caller was given.
+    pub fn size(mut self, size: TextSize) -> Self {
+        self.data.size = size;
+        self
+    }
+
     pub fn small(mut self) -> Self {
         self.data.size = TextSize::Small;
         self

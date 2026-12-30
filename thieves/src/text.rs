@@ -67,7 +67,7 @@ fn set(names: Names, ui: &Ui, d: &TextData) -> Set {
         // A panel's is a name.
         Role::Title if ui.ground() == Ground::Panel => (17.0, 22.0, names.kind()),
         Role::Title => (21.0, 26.0, Kind::Ransom(Base::Geometric)),
-        Role::Heading if large => (17.0, 22.0, Kind::Ransom(Base::Geometric)),
+        Role::Message => (17.0, 22.0, Kind::Ransom(Base::Geometric)),
         Role::Heading | Role::Column => (13.5, 18.0, Kind::Ransom(Base::Geometric)),
         Role::Name => (14.0, 18.0, names.kind()),
         Role::State => (14.0, 18.0, Kind::Ransom(Base::Rounded)),
@@ -234,13 +234,18 @@ fn measure_words(names: Names, ui: &Ui, d: &TextData, shown: &str, wrap: Option<
 /// A drawing for a box this large.
 type Plate = fn(Palette, f32, f32) -> rune::Shape;
 
+/// A heading or a message: what stands on a plate or a strip of its own.
+fn heads(d: &TextData) -> bool {
+    matches!(d.role, Role::Heading | Role::Message)
+}
+
 /// What's under a text, and the room round its words there: a heading straight on the window, a dialog or a sheet has
 /// an off-white plate; a line straight on the window a black one, since the poster runs from off-white to black. No
 /// other kind of text lies on the window.
 fn plate(ui: &Ui, d: &TextData) -> Option<([f32; 2], Plate)> {
     match (d.role, ui.ground()) {
-        (Role::Heading, Ground::Main) => Some(([14.0, 0.0], backdrop::tag)),
-        (Role::Heading, Ground::Secondary) => Some(([14.0, backdrop::TAG_OVER], backdrop::tag_inside)),
+        (Role::Heading | Role::Message, Ground::Main) => Some(([14.0, 0.0], backdrop::tag)),
+        (Role::Heading | Role::Message, Ground::Secondary) => Some(([14.0, backdrop::TAG_OVER], backdrop::tag_inside)),
         (Role::Detail, Ground::Main) => Some(([12.0, 6.0], backdrop::slip)),
         _ => None,
     }
@@ -266,7 +271,7 @@ fn draw(pal: Palette, names: Names, ui: &Ui, d: &TextData, shown: &str) -> El {
     if let Some(tint) = plated(ui, d) {
         return speed::plate(pal, d, tint);
     }
-    if d.role == Role::Heading && ui.ground() == Ground::Raised {
+    if heads(d) && ui.ground() == Ground::Raised {
         let ([x, y], seed) = (STRIP, key_seed(d.text));
         let strip = move |w: f32, h: f32| rune::Shape::new().fill(loose(w, h, 11.0, seed), pal.paper);
         let strip = backdrop::kept(pal, ui, &format!("{}\u{0}strip", d.text), strip).pin(Some(-x), Some(-y), Some(-x), Some(-y));
@@ -288,7 +293,7 @@ fn draw(pal: Palette, names: Names, ui: &Ui, d: &TextData, shown: &str) -> El {
         Some(([x, y], draws)) => {
             // By its words, as a text has no key.
             let kept = backdrop::kept(pal, ui, &format!("{}\u{0}{:?}", d.text, d.role), move |w, h| draws(pal, w, h));
-            let (ink, behind) = if d.role == Role::Heading { (pal.black, pal.paper) } else { (ink, behind) };
+            let (ink, behind) = if heads(d) { (pal.black, pal.paper) } else { (ink, behind) };
             let plate =
                 row().self_start().min_w(0.0).shrink().px(x).py(y).child(kept).child(words(names, ui, d, shown, ink, behind).min_w(0.0));
             // A text that wraps fills its room, up to its words in one line: its plate has to as well.

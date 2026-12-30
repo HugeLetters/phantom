@@ -94,12 +94,13 @@ fn a_names_width_and_cut_follow_its_choice() {
     }
 }
 
-/// Titles that aren't a name's, headings, column titles, figures and the app's state: the same in all three.
+/// Titles that aren't a name's, headings, messages, column titles, figures and the app's state: the same in all three.
 #[test]
 fn what_is_no_name_keeps_its_letters() {
     let others = [
         (Role::Title, Ground::Secondary),
         (Role::Heading, Ground::Main),
+        (Role::Message, Ground::Panel),
         (Role::Column, Ground::Panel),
         (Role::State, Ground::Main),
         (Role::Text, Ground::Panel),

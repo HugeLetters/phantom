@@ -23,7 +23,7 @@ fn ui() -> Ui {
     Look::build(&ThemeHalf::defaults(&THIEVES)).ui
 }
 
-const ROLES: [Role; 7] = [Role::Title, Role::Heading, Role::Name, Role::Text, Role::Detail, Role::Value, Role::Status];
+const ROLES: [Role; 8] = [Role::Title, Role::Heading, Role::Message, Role::Name, Role::Text, Role::Detail, Role::Value, Role::Status];
 
 /// Each ground a text lies on, with what's behind it there. A raised panel is black, as the window.
 fn grounds() -> [(Ground, Color); 6] {
@@ -74,7 +74,10 @@ fn each_kind_is_set_as_its_look_says() {
         let font = ui.text(role, "Sintel").font();
         (font.size, font.italic)
     };
-    assert_eq!(ROLES.map(face), [(21.0, false), (13.5, false), (14.0, false), (13.5, false), (13.0, false), (14.0, true), (14.0, true)]);
+    assert_eq!(
+        ROLES.map(face),
+        [(21.0, false), (13.5, false), (17.0, false), (14.0, false), (13.5, false), (13.0, false), (14.0, true), (14.0, true)]
+    );
     // A status is in capitals, and measured in them.
     let status = |s: &str| ui.text(Role::Status, s).width();
     assert_eq!(status("Seeding"), status("SEEDING"));
