@@ -117,10 +117,6 @@ fn under(d: &Desk, heading: &str) -> Vec<String> {
     drawn(&d.settings).into_iter().find(|(h, _)| h == heading).map(|(_, rows)| rows).unwrap_or_default()
 }
 
-fn focused(d: &Desk) -> String {
-    d.settings.elements().iter().find(|e| e.focused && !e.exiting).map(|e| e.path.clone()).unwrap_or_default()
-}
-
 fn tab(d: &Desk) -> Option<Tab> {
     d.settings.state.sheet.as_ref().map(|s| s.tab)
 }
@@ -322,36 +318,15 @@ fn restore_defaults_from_the_palette_follows_done_and_cancel() {
     assert_eq!(look(&d, Appearance::Light, "corners"), Some(Value::Choice("round")), "⌘Z took the whole restore back");
 }
 
-/// A jump focuses the control where it is: a switch on another tab, a field with its text
-/// selected, a control of the Theme sheet (opened), the App icon's first chip.
+/// In Settings Return acts in place: a switch on another tab flips, and the tab stays.
 #[test]
-fn a_jump_focuses_the_control_in_place() {
+fn return_acts_in_place() {
     let mut d = in_settings();
-    for (typed, tab_after, control) in [("upnp", Tab::Network, "upnp-switch"), ("keep awake", Tab::General, "keep-awake-switch")] {
-        search(&mut d, typed);
-        d.key(cmd_key(Key::Enter));
-        d.wait(0.5);
-        d.settle();
-        assert!(!is_open(&d), "{typed}");
-        assert!(!d.main.state.palette.is_open(), "{typed}");
-        assert_eq!(tab(&d), Some(tab_after), "{typed}");
-        assert!(focused(&d).contains(control), "{typed}: {:?} has the focus", focused(&d));
-        // The sheet, if one opened, closes as the next one is looked for.
-        d.settings.update(|s, _| crate::model::settings::close_over(s));
-        d.settle();
-    }
-}
-
-/// In Settings Return acts and ⌘Return focuses the control in place; on a Choice's options both
-/// still work as in the main window.
-#[test]
-fn return_acts_and_cmd_return_focuses_the_control() {
-    let mut d = in_settings();
-    let before = d.settings.state.sheet.as_ref().and_then(|s| s.service.as_ref()).map(|s| s.upnp).expect("read");
+    let upnp = |d: &Desk| d.settings.state.sheet.as_ref().and_then(|s| s.service.as_ref()).map(|s| s.upnp);
+    let before = upnp(&d).expect("read");
     search(&mut d, "upnp");
     press(&mut d, Key::Enter);
     assert!(!is_open(&d));
-    let upnp = |d: &Desk| d.settings.state.sheet.as_ref().and_then(|s| s.service.as_ref()).map(|s| s.upnp);
     d.wait(0.5);
     d.settle();
     assert_eq!(upnp(&d), Some(!before), "Return flipped it, and stays on its tab");

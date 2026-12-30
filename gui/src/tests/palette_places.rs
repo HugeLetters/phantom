@@ -48,10 +48,6 @@ fn everything() -> Desk {
     d
 }
 
-fn cmd(key: Key) -> KeyEvent {
-    KeyEvent { key, mods: Mods { cmd: true, ..Default::default() } }
-}
-
 fn press(d: &mut Desk, key: Key) {
     d.key(KeyEvent { key, mods: Mods::default() });
     d.settle();
@@ -383,7 +379,7 @@ fn columns_opens_the_menu_for_the_keyboard_from_either_window() {
     }
 }
 
-/// Every entry either window's palette lists over a sheet, picked by Return and by ⌘Return: the
+/// Every entry either window's palette lists over a sheet, picked by Return: the
 /// sheet and what was done in it stay. But its own buttons, and Undo, which say what they do.
 #[test]
 fn nothing_picked_replaces_a_sheet() {
@@ -405,37 +401,34 @@ fn nothing_picked_replaces_a_sheet() {
                 .collect();
             assert!(!picks.is_empty(), "{place}, {window:?}");
             for name in picks {
-                for key in [KeyEvent { key: Key::Enter, mods: Mods::default() }, cmd(Key::Enter)] {
-                    open_sheet(&mut d, open);
-                    let before = kept(&d);
-                    search(&mut d, window, &name);
-                    let at = listed(&d, window).iter().position(|e| e.label == name);
-                    let at = at.unwrap_or_else(|| panic!("{place}, {window:?}: {name} isn't listed"));
-                    for _ in 0..at {
-                        press(&mut d, Key::Down);
-                    }
-                    d.key(key);
-                    d.settle();
-                    d.settle();
-                    assert_eq!(kept(&d).0, before.0, "{place}, {window:?}: {name} left the sheet");
-                    assert!(kept(&d) == before, "{place}, {window:?}: {name} changed what the sheet holds");
-                    // Whatever it opened goes.
-                    if d.main.file_dialog().is_some() {
-                        d.main.resolve_file_dialog(None).expect("the dialog closes");
-                    }
-                    if d.settings.file_dialog().is_some() {
-                        d.settings.resolve_file_dialog(None).expect("the dialog closes");
-                    }
-                    d.main.update(|s, _| {
-                        s.menu = crate::menu::Menu::Closed;
-                        s.zoom.borrow_mut().step(crate::model::zoom::Step::Actual);
-                        s.zoom.borrow_mut().step(crate::model::zoom::Step::In);
-                        if s.bar.entries().is_empty() {
-                            s.bar.tell(Notice::warning("Something happened"));
-                        }
-                    });
-                    close_palette(&mut d);
+                open_sheet(&mut d, open);
+                let before = kept(&d);
+                search(&mut d, window, &name);
+                let at = listed(&d, window).iter().position(|e| e.label == name);
+                let at = at.unwrap_or_else(|| panic!("{place}, {window:?}: {name} isn't listed"));
+                for _ in 0..at {
+                    press(&mut d, Key::Down);
                 }
+                press(&mut d, Key::Enter);
+                d.settle();
+                assert_eq!(kept(&d).0, before.0, "{place}, {window:?}: {name} left the sheet");
+                assert!(kept(&d) == before, "{place}, {window:?}: {name} changed what the sheet holds");
+                // Whatever it opened goes.
+                if d.main.file_dialog().is_some() {
+                    d.main.resolve_file_dialog(None).expect("the dialog closes");
+                }
+                if d.settings.file_dialog().is_some() {
+                    d.settings.resolve_file_dialog(None).expect("the dialog closes");
+                }
+                d.main.update(|s, _| {
+                    s.menu = crate::menu::Menu::Closed;
+                    s.zoom.borrow_mut().step(crate::model::zoom::Step::Actual);
+                    s.zoom.borrow_mut().step(crate::model::zoom::Step::In);
+                    if s.bar.entries().is_empty() {
+                        s.bar.tell(Notice::warning("Something happened"));
+                    }
+                });
+                close_palette(&mut d);
             }
         }
     }

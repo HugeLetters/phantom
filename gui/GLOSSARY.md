@@ -333,10 +333,9 @@ place of a setting), the last two by a word's start. Name matches rank first, th
 the name, then whole words over prefixes, then names of fewer words; names of as many keep the order
 they have with nothing typed; the group with the best match first; ↑ ↓ move. The list is ten lines' height, a
 heading being one (as tall as a row), or the whole lines a low window has room for, and shows no scroll bar.
-Return runs a command, flips an on/off setting (the status bar tells so, with Undo), lists a Choice
-setting's options (Escape goes back a level, from the list it closes) or **shows the setting in
-Settings**; ⌘Return shows any setting in Settings, with its control focused; ⇧Return runs without
-closing the palette. A command that asks for more starts its usual flow (Rename… the header's name
+Return runs a command, flips an on/off setting (the status bar tells so, with Undo), or lists a Choice
+setting's options (Escape goes back a level, from the list it closes), Themes' ending with
+**Show in Settings**; ⇧Return runs without closing the palette. A command that asks for more starts its usual flow (Rename… the header's name
 field, Move to… the folder picker). With nothing typed, **Recent**, the last 3 settings or places
 picked (kept in memory only), comes first.
 Some entries have **trigger words**: such an entry is listed once one of them is typed, so never with

@@ -1,7 +1,6 @@
 //! The command palette (#33, #434) of either window, while it's open: its field, and the entries `model::palette`
 //! lists for its text, each with its icon and key, a setting with its place and value. Its keys: ↑ and
-//! ↓ move the highlight, Return picks it, ⇧Return picks it and stays, ⌘Return shows a setting in
-//! Settings, Escape goes back one
+//! ↓ move the highlight, Return picks it, ⇧Return picks it and stays, Escape goes back one
 //! level; the field keeps the rest for its text.
 
 use rune::{El, Key, KeyEvent, Tx};
@@ -74,7 +73,8 @@ fn on_key<H: Host>(s: &mut H, ev: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Escape => palette::back(s, tx),
         // In a second step, Backspace with nothing typed goes back too, as Escape does.
         Key::Backspace if s.palette().sub.is_some() && s.palette().query.text.is_empty() => palette::back(s, tx),
-        Key::Enter if ev.mods.cmd => palette::show_highlighted(s, tx),
+        // ⌘Return does nothing: taken here, or the field would submit it as Return.
+        Key::Enter if ev.mods.cmd => {}
         Key::Enter if ev.mods.shift => palette::run_and_stay(s, tx),
         // With nothing typed, ⌘Z is the app's, not the field's own: it takes back what ⇧Return ran.
         Key::Command('z') if ev.mods.cmd && !ev.mods.shift && s.palette().query.text.is_empty() => s.undo(),

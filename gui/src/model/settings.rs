@@ -592,21 +592,6 @@ pub fn show_setting(s: &mut SettingsWindow, key: &'static str, tx: Option<&mut T
     show(s, key, None, tx);
 }
 
-/// Show in Settings (#434): [`show_setting`], and the setting's control takes the focus itself,
-/// not as the first of the Tab order: a field through its text, selected; any other by its key,
-/// once it's shown.
-pub fn show_service(s: &mut SettingsWindow, key: &'static str, tx: &mut Tx) {
-    show(s, key, None, Some(&mut *tx));
-    let control = match service_setting(key).map(|setting| setting.control) {
-        Some(Control::Switch(switch)) => Some(switch.key()),
-        Some(Control::Folder) => Some("choose-folder"),
-        Some(Control::Field(_)) | None => None,
-    };
-    if let Some(control) = control {
-        tx.focus_when_shown(control, true);
-    }
-}
-
 /// The saved themes' section, on Appearance.
 pub fn show_themes(s: &mut SettingsWindow, tx: &mut Tx) {
     show(s, themes::SETTING, None, Some(tx));
