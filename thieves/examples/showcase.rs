@@ -70,6 +70,7 @@ fn view(s: &Showcase, cx: &mut Cx<Showcase>) -> El {
     let entries = ["Send calling card", "Call it off"].map(|label| Entry::Choice {
         id: label.into(),
         label: label.into(),
+        value: None,
         hint: None,
         icon: None,
         checked: None,

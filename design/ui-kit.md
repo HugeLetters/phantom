@@ -231,7 +231,7 @@ These are built from kit parts and need no slot of their own:
 |---|---|
 | Torrent list, files list | Highlight (row) + Text + Progress bar + Mark + Button (in-row toggle) + list header |
 | List header | Ground (list header) + Text (column) + Icons (sort) + Rule (grip) |
-| Menu (row, file, columns, main) | Surface (float) + Highlight (item) + Text (label, key) + Icons + Rule |
+| Menu (row, file, columns, main) | Surface (float) + Highlight (item) + Text (label, value, key) + Icons + Rule |
 | Dropdown | Button (secondary, chevron) + the menu above |
 | Command palette | Ground (`Backing::Float`, `Backing::Search`) + Field + Highlight (item) + Text (group, key) |
 | Dialog | Surface (modal) + Text (title) + Button (× quiet icon; the choices) |

@@ -2,12 +2,13 @@
 //! every style: its rows, submenus, keys and pointer are Phantom's own (#1012). Where its items come from and
 //! what they do is tested with their screens.
 
+use super::wired::every_style;
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, PointerButton, Runtime, col, el, row};
 
 use crate::style::phantom::PHANTOM;
 use crate::style::thieves::THIEVES;
 use crate::style::{AppStyle, Look, Style, ThemeHalf};
-use crate::ui::{At, Entry, Icon, Locals, Ui, WhyOff};
+use crate::ui::{At, Entry, Icon, Locals, Role, Ui, WhyOff};
 
 pub const FRAME: f64 = 1.0 / 60.0;
 pub const SIZE: (f32, f32) = (900.0, 420.0);
@@ -167,7 +168,7 @@ impl Desk {
 }
 
 pub fn choice(id: &'static str, label: &str) -> Entry {
-    Entry::Choice { id: id.into(), label: label.into(), hint: None, icon: None, checked: None }
+    Entry::Choice { id: id.into(), label: label.into(), value: None, hint: None, icon: None, checked: None }
 }
 
 pub fn off(id: &'static str, label: &str, why: Option<&str>) -> Entry {
@@ -181,13 +182,34 @@ pub fn sub(id: &'static str, label: &str, open: bool, entries: Vec<Entry>) -> En
 /// One of everything.
 pub fn all(open: &dyn Fn(&str) -> bool) -> Vec<Entry> {
     let ticks = vec![
-        Entry::Choice { id: "tick-a".into(), label: "Automatic".into(), hint: None, icon: Some(Icon::Check), checked: Some(true) },
-        Entry::Choice { id: "tick-b".into(), label: "By hand".into(), hint: Some("⌘7".into()), icon: None, checked: Some(false) },
+        Entry::Choice {
+            id: "tick-a".into(),
+            label: "Automatic".into(),
+            value: None,
+            hint: None,
+            icon: Some(Icon::Check),
+            checked: Some(true),
+        },
+        Entry::Choice {
+            id: "tick-b".into(),
+            label: "By hand".into(),
+            value: None,
+            hint: Some("⌘7".into()),
+            icon: None,
+            checked: Some(false),
+        },
         off("tick-c", "Never", Some("Something needs it")),
         sub("sub-deep", "Deeper", open("sub-deep"), vec![choice("deep-1", "First"), choice("deep-2", "Second")]),
     ];
     vec![
-        Entry::Choice { id: "open".into(), label: "Open".into(), hint: Some("⌘O".into()), icon: Some(Icon::Folder), checked: None },
+        Entry::Choice {
+            id: "open".into(),
+            label: "Open".into(),
+            value: None,
+            hint: Some("⌘O".into()),
+            icon: Some(Icon::Folder),
+            checked: None,
+        },
         choice("rename", "Rename"),
         off("gone", "Gone", None),
         off("why", "Move", Some("The disk is away")),
@@ -195,7 +217,14 @@ pub fn all(open: &dyn Fn(&str) -> bool) -> Vec<Entry> {
         sub("sub-copy", "Copy", open("sub-copy"), vec![choice("name", "Name"), choice("magnet", "Magnet link and all that follows it")]),
         sub("sub-mode", "Mode", open("sub-mode"), ticks),
         Entry::Separator,
-        Entry::Choice { id: "delete".into(), label: "Delete".into(), hint: Some("⌘⌫".into()), icon: Some(Icon::Trash), checked: None },
+        Entry::Choice {
+            id: "delete".into(),
+            label: "Delete".into(),
+            value: None,
+            hint: Some("⌘⌫".into()),
+            icon: Some(Icon::Trash),
+            checked: None,
+        },
     ]
 }
 
@@ -608,7 +637,8 @@ fn a_closed_menu_leaves() {
 }
 
 fn ticked(_: &dyn Fn(&str) -> bool) -> Vec<Entry> {
-    let tick = |id: &'static str, on| Entry::Choice { id: id.into(), label: id.into(), hint: None, icon: None, checked: Some(on) };
+    let tick =
+        |id: &'static str, on| Entry::Choice { id: id.into(), label: id.into(), value: None, hint: None, icon: None, checked: Some(on) };
     vec![tick("Low", false), tick("Normal", false), tick("High", true)]
 }
 
@@ -757,7 +787,14 @@ fn the_band_hangs_out_of_its_menu() {
 
 fn long(_: &dyn Fn(&str) -> bool) -> Vec<Entry> {
     (0..40)
-        .map(|i| Entry::Choice { id: format!("{i}").into(), label: format!("Item {i}"), hint: None, icon: None, checked: None })
+        .map(|i| Entry::Choice {
+            id: format!("{i}").into(),
+            label: format!("Item {i}"),
+            value: None,
+            hint: None,
+            icon: None,
+            checked: None,
+        })
         .collect()
 }
 
@@ -834,8 +871,14 @@ fn persona_3s_scroll_bar_is_whole_over_a_lit_row() {
 }
 /// `n` items with keys, after one with a submenu.
 fn hinted(n: usize) -> Vec<Entry> {
-    let item =
-        |i| Entry::Choice { id: format!("{i}").into(), label: format!("Item {i}"), hint: Some("⌘⌫".into()), icon: None, checked: None };
+    let item = |i| Entry::Choice {
+        id: format!("{i}").into(),
+        label: format!("Item {i}"),
+        value: None,
+        hint: Some("⌘⌫".into()),
+        icon: None,
+        checked: None,
+    };
     std::iter::once(sub("sub", "More", false, Vec::new())).chain((0..n).map(item)).collect()
 }
 
@@ -945,7 +988,8 @@ fn ink_end(rt: &mut Runtime<Window>, [x, y, w, h]: [f32; 4]) -> f32 {
 /// Items with keys as each platform writes them, one of them off.
 fn keyed_items(_: &dyn Fn(&str) -> bool) -> Vec<Entry> {
     let (id, icon, checked) = (|i: &'static str| i.into(), None, None);
-    let item = |label: &str, hint: &str| Entry::Choice { id: id("a"), label: label.into(), hint: Some(hint.into()), icon, checked };
+    let item =
+        |label: &str, hint: &str| Entry::Choice { id: id("a"), label: label.into(), value: None, hint: Some(hint.into()), icon, checked };
     let off = Entry::Disabled { id: id("off"), label: "Delete".into(), hint: Some("⌘⌫".into()), icon, checked, why: None };
     vec![item("Add from a .torrent file…", "⇧⌘A"), off, item("Copy magnet link", "Ctrl+Shift+C"), item("Settings", "⌘,")]
 }
@@ -1003,5 +1047,29 @@ fn a_menus_shortcuts_are_the_looks() {
                 assert!(right, "{written}: {seen:?}");
             }
         }
+    }
+}
+
+fn noted_item(_: &dyn Fn(&str) -> bool) -> Vec<Entry> {
+    let value = Some("Default".into());
+    vec![Entry::Choice { id: "a".into(), label: "Downloads".into(), value, hint: None, icon: None, checked: None }]
+}
+
+/// A row's quiet words are drawn as a value, in every style, and as no shortcut: at the row's end, clear of its
+/// label, which is whole.
+#[test]
+fn a_menus_quiet_words_are_no_shortcut() {
+    for style in every_style() {
+        let mut d = Desk::new(style, true, noted_item, false);
+        d.opens(At::Below);
+        assert!(keyed(&d, "shortcut").is_empty(), "{}", style.id());
+        let elements = d.0.elements();
+        let words = elements.iter().find(|e| !e.exiting && e.key.as_deref() == Some("value")).expect("drawn");
+        assert_eq!(words.text.as_deref(), Some("Default"), "{}", style.id());
+        let ui = &d.0.state.ui.on(crate::ui::Ground::Raised);
+        let ([x, _, w, _], [lx, _, lw, _], [mx, _, mw, _]) = (words.rect, keyed(&d, "label")[0], keyed(&d, "m-menu")[0]);
+        let value = ui.text(Role::Value, "Default").quiet().line(16.0).width();
+        assert!((w - value).abs() < 0.6, "{}: {w}, not {value}", style.id());
+        assert!(lw + 0.5 >= ui.label_width("Downloads") && lx + lw < x && x + w < mx + mw, "{}", style.id());
     }
 }

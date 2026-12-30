@@ -790,6 +790,10 @@ fn move_to_offers_the_default_folder_then_the_recent_ones_in_the_menu_and_the_pa
     assert!(rt.state.menu.is_open(), "Move to opens its folders, the menu staying");
     let some = |l: &str| Some(l.to_owned());
     assert_eq!(move_to_menu(&rt), [some("Downloads"), some("Films"), some("Isos"), None, some("Other…")]);
+    // "Default" is said of the folder, and is no key of it.
+    let tree = rt.accessibility_tree();
+    let (_, default) = tree.nodes.iter().find(|(_, n)| n.label() == Some("Downloads")).expect("a screen reader finds it");
+    assert_eq!((default.description(), default.keyboard_shortcut()), (Some("Default"), None));
     super::pick_choice(&mut rt, "row-menu", "Isos");
     assert!(rt.file_dialog().is_none(), "no picker");
     wait(&mut rt, 2.5);
@@ -807,6 +811,8 @@ fn move_to_offers_the_default_folder_then_the_recent_ones_in_the_menu_and_the_pa
     rt.update(|s, tx| crate::model::palette::pick(s, 0, tx));
     let listed: Vec<String> = crate::model::palette::listed(&rt.state).into_iter().map(|e| e.label).collect();
     assert_eq!(listed, ["Downloads", "Isos", "Films", "Choose folder…"], "the second step, newest first");
+    let default = &crate::model::palette::listed(&rt.state)[0];
+    assert_eq!((default.hint.as_deref(), default.read().as_deref()), (None, Some("Downloads, Default")));
     let films = listed.iter().position(|l| l == "Films").unwrap();
     rt.update(move |s, tx| crate::model::palette::pick(s, films, tx));
     wait(&mut rt, 2.5);
