@@ -4,7 +4,8 @@
 //!
 //! What shutters stays the real text, or the real drawing: a shader on it finds the line inside its edge (`shutter.wgsl`). The
 //! window is woken when a shutter begins and drawn again while one runs, with no view built. While what never stops
-//! stands still ([`Ui::runs`]), and under a modal, letters stay filled.
+//! stands still ([`Ui::runs`]), and under a modal, letters stay filled; only a modal's first shutter is played while the look saves
+//! power, as a part of its opening.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -100,16 +101,33 @@ enum Phase {
     Back(f32),
 }
 
+/// A frame this much early is the one meant.
+const EARLY: f64 = 1e-4;
+
+/// The last shutter whose time has come, or the first one there is.
+struct Turn {
+    began: f64,
+    /// Seconds from one to the next.
+    round: f64,
+    /// What began before this isn't played: the letters had only just come.
+    no_sooner: f64,
+}
+
+impl Turn {
+    /// Of what was first drawn at `shown`, at `now`.
+    fn of(when: When, shown: f64, now: f64) -> Turn {
+        let (from, every, no_sooner) = match when {
+            When::Page { every, at } => (f64::from(at) * SLOT, every, shown + FIRST),
+            When::Modal { every } => (shown + FIRST_IN_MODAL, every, shown),
+        };
+        let round = f64::from(every) * SLOT;
+        Turn { began: from + ((now + EARLY - from) / round).floor().max(0.0) * round, round, no_sooner }
+    }
+}
+
 /// How far the shutter of what was first drawn at `shown` is at `now`, and in how long that changes.
 fn phase(when: When, shown: f64, now: f64) -> (Phase, f64) {
-    /// A frame this much early is the one meant.
-    const EARLY: f64 = 1e-4;
-    let (from, every, no_sooner) = match when {
-        When::Page { every, at } => (f64::from(at) * SLOT, every, shown + FIRST),
-        When::Modal { every } => (shown + FIRST_IN_MODAL, every, shown),
-    };
-    let round = f64::from(every) * SLOT;
-    let began = from + ((now + EARLY - from) / round).floor().max(0.0) * round;
+    let Turn { began, round, no_sooner } = Turn::of(when, shown, now);
     let sooner = began < no_sooner;
     let u = now + EARLY - began;
     if u < 0.0 || sooner {
@@ -128,6 +146,51 @@ fn phase(when: When, shown: f64, now: f64) -> (Phase, f64) {
     }
 }
 
+/// Shutters that aren't to begin: while what never stops stands still, and the rest of the one whose time came meanwhile. One
+/// that has begun runs to its end, so nothing jumps as it's held or let go.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Held {
+    /// Since when.
+    since: Option<f64>,
+    /// When the one began that was held as it was last let go.
+    skips: Option<f64>,
+}
+
+impl Held {
+    /// `holds` from `now` on, or no more, what shutters `when` and was first drawn at `shown`.
+    fn told(&mut self, holds: bool, when: When, shown: f64, now: f64) {
+        match self.since {
+            None if holds => self.since = Some(now),
+            Some(_) if !holds => {
+                let began = Turn::of(when, shown, now).began;
+                self.skips = self.keeps(when, shown, began).then_some(began);
+                self.since = None;
+            }
+            _ => {}
+        }
+    }
+
+    /// Whether the shutter that `began` then isn't played. A modal's first is a part of its opening, which a person set off: it
+    /// always is.
+    fn keeps(&self, when: When, shown: f64, began: f64) -> bool {
+        !is_the_first(when, shown, began) && (self.since.is_some_and(|since| began >= since) || self.skips == Some(began))
+    }
+
+    /// [`phase`], but for what's held: that rests, and asks for no frame while it is.
+    fn phase(&self, when: When, shown: f64, now: f64) -> (Phase, f64) {
+        let turn = Turn::of(when, shown, now);
+        if self.keeps(when, shown, turn.began) {
+            return (Phase::Rests, if self.since.is_some() { f64::INFINITY } else { turn.began + turn.round - now });
+        }
+        let (phase, next) = phase(when, shown, now);
+        let comes = is_the_first(when, shown, turn.began) && now + EARLY < turn.began;
+        (phase, if phase == Phase::Rests && self.since.is_some() && !comes { f64::INFINITY } else { next })
+    }
+}
+
+fn is_the_first(when: When, shown: f64, began: f64) -> bool {
+    matches!(when, When::Modal { .. }) && began <= shown + FIRST_IN_MODAL
+}
 /// The game's train speeds up about four times on its way.
 fn run(u: f32) -> f32 {
     0.4 * u + 0.6 * u * u
@@ -143,6 +206,12 @@ fn edges(phase: Phase, place: &Place) -> [f32; 2] {
         Phase::Stands => [FAR, -FAR],
         Phase::Back(u) => [FAR, from + (to - from) * run(u)],
     }
+}
+
+/// Whether letters can be anything but filled. While the look saves power the shutter that has begun still ends ([`Held`]); under
+/// Reduce Motion and behind another app they're filled at once.
+fn shutters(ui: &Ui) -> bool {
+    ui.runs() || (ui.still() && !ui.reduced_motion())
 }
 
 /// How many modals are over the page as the view was last built.
@@ -163,13 +232,14 @@ pub fn under_a_modal(ui: &Ui, leaves: bool) {
 #[derive(Clone)]
 struct Told {
     shown: Rc<Cell<Option<f64>>>,
+    held: Rc<Cell<Held>>,
     train: Live<[f32; 4]>,
     line: Live<[f32; 2]>,
 }
 
 impl Default for Told {
     fn default() -> Told {
-        Told { shown: Rc::default(), train: Live::new([-1e5, -1e5, 0.0, 0.0]), line: Live::new([0.0; 2]) }
+        Told { shown: Rc::default(), held: Rc::default(), train: Live::new([-1e5, -1e5, 0.0, 0.0]), line: Live::new([0.0; 2]) }
     }
 }
 
@@ -188,7 +258,11 @@ impl Told {
     /// What says how far the shutter is, each time it's painted: it draws nothing, and is as large as what it's put in.
     fn teller(&self, ui: &Ui, when: When, place: impl Fn([f32; 2]) -> Place + 'static) -> El {
         let whole = Some(0.0);
-        let teller = if ui.runs() {
+        let now = ui.clocks()[1];
+        let mut held = self.held.get();
+        held.told(!ui.runs(), when, self.shown.get().unwrap_or(now), now);
+        self.held.set(held);
+        let teller = if shutters(ui) {
             let over = over(ui);
             if let When::Page { .. } = when {
                 over.set(0);
@@ -197,11 +271,11 @@ impl Told {
             let shown = self.shown.clone();
             let still = move || over.get() != own;
             let stands = still.clone();
-            let next = move |now| if stands() { f64::INFINITY } else { phase(when, shown.get().unwrap_or(now), now).1 };
+            let next = move |now| if stands() { f64::INFINITY } else { held.phase(when, shown.get().unwrap_or(now), now).1 };
             ui.canvas_on_clock(next, move |size, now, shape| {
                 let shown = told.shown.get().unwrap_or(now);
                 told.shown.set(Some(shown));
-                told.tell(if still() { Phase::Rests } else { phase(when, shown, now).0 }, &place(size));
+                told.tell(if still() { Phase::Rests } else { held.phase(when, shown, now).0 }, &place(size));
                 shape
             })
         } else {
@@ -220,7 +294,7 @@ pub fn letters(ui: &Ui, key: &str, when: When, words: El, size: f32, wide: f32) 
     let told = ui.local::<Told>(key).borrow().clone();
     let teller = told.teller(ui, when, move |[w, h]| Place::of_line(size, wide.min(w), h));
     let words = words.min_w(0.0).shrink();
-    row().min_w(0.0).shrink().child(teller).child(if ui.runs() { words.shader(told.shader(false)) } else { words })
+    row().min_w(0.0).shrink().child(teller).child(if shutters(ui) { words.shader(told.shader(false)) } else { words })
 }
 
 /// `mark`, a drawing in one ink as large as what it's put in, which rests as an outline and is filled as it shutters.
@@ -267,6 +341,52 @@ mod tests {
         assert!(matches!(at(3.0 + at(3.0).1).0, Phase::Stripes(_)));
     }
 
+    /// Held in the middle of one, it goes to its end and no further; let go in the middle of the next, that one is left out.
+    #[test]
+    fn held_or_let_go_midway_nothing_jumps() {
+        let when = When::Page { every: 3, at: 0 };
+        let round = 3.0 * SLOT;
+        for hold_at in [0.0, 0.3, 1.2, 1.7, 2.0].map(|u| 2.0 * round + u + 1e-3) {
+            for let_go_at in [0.2, 0.5, 2.5, 7.0, 7.5, 8.0, 8.8, 9.0].map(|u| hold_at + u) {
+                let mut held = Held::default();
+                let began = |now: f64| Turn::of(when, 0.0, now).began;
+                let mut was = Phase::Rests;
+                let mut played = Vec::new();
+                for i in 0..(5.0 * round * 60.0) as u32 {
+                    let now = round + f64::from(i) / 60.0;
+                    held.told((hold_at..let_go_at).contains(&now), when, 0.0, now);
+                    let (is, next) = held.phase(when, 0.0, now);
+                    let goes_on = match (was, is) {
+                        (Phase::Rests, Phase::Rests) | (Phase::Stands, Phase::Stands) => true,
+                        (Phase::Rests, Phase::Stripes(u)) => u < 0.05,
+                        (Phase::Stripes(a), Phase::Stripes(b)) | (Phase::Back(a), Phase::Back(b)) => a < b,
+                        (Phase::Stripes(_), Phase::Stands) | (Phase::Stands, Phase::Back(_)) | (Phase::Back(_), Phase::Rests) => true,
+                        _ => false,
+                    };
+                    assert!(goes_on, "held {hold_at} to {let_go_at}, at {now}: {was:?} then {is:?}");
+                    if was == Phase::Rests && is != Phase::Rests {
+                        played.push(began(now));
+                    }
+                    assert!(is != Phase::Rests || held.since.is_none() || next == f64::INFINITY, "at rest it asks for nothing");
+                    was = is;
+                }
+                assert!(played.iter().all(|began| !(hold_at..let_go_at).contains(began)), "{hold_at} to {let_go_at}: {played:?}");
+                assert!(played.len() >= 3, "it goes on afterwards: {played:?}");
+            }
+        }
+    }
+
+    /// The first of a modal's is played though the others are held.
+    #[test]
+    fn a_modals_first_is_played_while_the_rest_are_held() {
+        let when = When::Modal { every: 2 };
+        let mut held = Held::default();
+        held.told(true, when, 5.0, 5.0);
+        assert!((held.phase(when, 5.0, 5.2).1 - 0.8).abs() < 1e-6, "it waits for it");
+        assert!(matches!(held.phase(when, 5.0, 6.2).0, Phase::Stripes(_)));
+        assert_eq!(held.phase(when, 5.0, 8.0), (Phase::Rests, f64::INFINITY));
+        assert_eq!(held.phase(when, 5.0, 10.9), (Phase::Rests, f64::INFINITY));
+    }
     /// Letters that come in the middle of their own slot are filled, and wait for the next.
     #[test]
     fn what_has_just_come_is_filled() {

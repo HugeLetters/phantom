@@ -42,7 +42,13 @@ fn texts_whole(d: &Desk, width: f32, at: &str) {
         }
         assert!(x >= -0.5 && x + w <= width + 0.5, "{at}: {text:?} at {:?} spills out of the window", e.rect);
         if let Some(half) = half_of(&e.path) {
-            let [hx, _, hw, _] = half.rect;
+            let [hx, _, mut hw, _] = half.rect;
+            // One control for both halves may reach into the right one.
+            if e.path.contains("-both") {
+                let right = half.key.as_deref().unwrap_or("").replace("-left", "-right");
+                let right = elements.iter().find(|r| !r.exiting && r.key.as_deref() == Some(&*right)).expect("the right half").rect;
+                hw = right[0] + right[2] - hx;
+            }
             assert!(x >= hx - 0.5 && x + w <= hx + hw + 0.5, "{at}: {text:?} at {:?} spills out of its half {:?}", e.rect, half.rect);
         }
     }
@@ -247,6 +253,34 @@ fn segments_too_long_for_their_line_are_a_dropdown() {
     }
 }
 
+/// Both of Persona 3 Reload's styles in the Theme sheet, every label and value whole and no dropdown under its label: at
+/// Settings' own width and in small windows, one theme for both halves and one in each.
+#[test]
+fn persona_3_reloads_sheet_fits() {
+    crate::style::BEGUN_LISTED.set(true);
+    for style in crate::style::reload::BOTH {
+        for width in [720.0, 560.0, 480.0] {
+            for split in [false, true] {
+                let mut d = theme_sheet(width, true, split);
+                for half in Appearance::BOTH {
+                    d.main.state.looks.borrow_mut().set(half, crate::style::ThemeHalf::defaults(style));
+                }
+                d.settle();
+                for key in ["motion", "power-saving"] {
+                    if split && d.settings.find(&format!("edit-{key}-split")).is_some() {
+                        press(&mut d, &format!("edit-{key}-split"));
+                    }
+                }
+                let at = format!("{style} at {width} pt, split {split}");
+                texts_whole(&d, width, &at);
+                let rows = stacked_rows(&d);
+                for key in ["edit-motion", "edit-power-saving"] {
+                    assert!(rows.iter().any(|(r, stacked)| r == key && !stacked), "{at}: {key}: {rows:?}");
+                }
+            }
+        }
+    }
+}
 /// The current theme's sheet in Phantom Thieves at `width`, its Power saving `saving`, the styles
 /// begun listed as in the builds people run.
 fn thieves_sheet(width: f32, saving: &'static str) -> Desk {
