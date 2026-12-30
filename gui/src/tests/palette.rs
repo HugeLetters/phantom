@@ -1123,3 +1123,24 @@ fn the_palette_list_ends_at_a_whole_row_with_no_scroll_bar() {
     }
     assert!(elements.iter().all(|e| e.exiting || e.role != "scrollbar"), "no scroll bar");
 }
+
+/// #1712: a word that begins a name outranks the same word whole further in; the other first
+/// results are as they were.
+#[test]
+fn a_word_that_begins_a_name_ranks_over_a_whole_word_further_in() {
+    let mut rt = app(with_an_album());
+    select(&mut rt, 1);
+    cmd_p(&mut rt);
+    let mut first = |query: &str| {
+        rt.update(|s, _| s.palette.query = rune::TextEdit::new(query));
+        crate::model::palette::listed(&rt.state).first().map(|e| e.label.clone()).unwrap_or_default()
+    };
+    assert_eq!(first("the"), "Themes");
+    assert_eq!(first("color"), "Colors");
+    // Elsewhere the reveal command is "Show in Files".
+    assert_eq!(first("files"), if cfg!(target_os = "macos") { "Remove (keep files)" } else { "Show in Files" });
+    assert_eq!(first("h"), "Copy info hash");
+    assert_eq!(first("move"), "Move to…");
+    assert_eq!(first("trash"), "Delete (files to the Trash)");
+    assert_eq!(first("folder"), "Move to…");
+}
