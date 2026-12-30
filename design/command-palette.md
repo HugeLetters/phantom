@@ -43,29 +43,24 @@ enum Kind {
 
 ## What picking does
 
-| Kind | Return | ⌘Return |
-|---|---|---|
-| Action | runs it (today) | the same |
-| Place | opens Settings there; Edit… opens the theme sheet on the current theme | the same |
-| Setting, on/off (Keep awake, UPnP, a style toggle) | flips it now; the status bar says "Keep awake: On", with Undo | Show in Settings |
-| Setting, Choice (Tone, Corners, Motion, Style) | lists its choices in the palette, the current one ticked and highlighted; Return sets it | Show in Settings |
-| Setting, typed value (port, limits, folder, a color) | Show in Settings | the same |
+| Kind | Return |
+|---|---|
+| Action | runs it (today) |
+| Place | opens Settings there; Edit… opens the theme sheet on the current theme |
+| Setting, on/off (Keep awake, UPnP) | flips it now; the status bar says "Keep awake: On", with Undo |
+| Themes | lists the saved themes in the palette; Return applies one |
 
-**Show in Settings** opens the Settings window at the setting's tab (and the theme sheet for a
-theme setting), with its control focused, as an undo of that setting does today
-(`show_setting`, `focus_setting`). A field takes the focus with its text selected.
+Themes' choices end with **Show in Settings**, which opens the Settings window at the themes.
 
 A change from the palette is the same **Settings change** as the one in Settings: one undo step,
 the same status bar wording, and Settings shows it live if it's open. If the theme sheet is open
 on a saved theme, a style setting from the palette still changes the current theme; the
 sheet's preview is unchanged.
 
-Show in Settings for a setting outside an open sheet closes that sheet the way an undo does today:
-the current theme's sheet keeps its changes (Done), a saved theme's goes back (Cancel).
 
 ## Keyboard
 
-- ↑ ↓ move (wrapping round), Return picks, ⌘Return shows the setting in Settings.
+- ↑ ↓ move (wrapping round), Return picks. ⌘Return does nothing.
 - Escape goes back one level: from a setting's choices to the list, with the typed text back;
   from the list, closes.
 - ⇧Return runs an action, an on/off flip or a Choice's option like Return, but the palette stays
@@ -79,8 +74,7 @@ the current theme's sheet keeps its changes (Done), a saved theme's goes back (C
 ## VoiceOver
 
 - The field is labelled "Commands and settings". Each row reads its name, value and place:
-  "Corners, Small, Appearance, Edit…, Details". A Choice setting adds "has choices", and a Show in
-  Settings row its key.
+  "Corners, Small, Appearance, Edit…, Details". A Choice setting adds "has choices".
 - Entering a setting's choices says "Corners, 3 choices", and the current one is a selected
   option. Group headings stay headings, as today.
 - The status bar's notice after a change is announced, as notices are today.
@@ -135,20 +129,18 @@ fn entries(host) -> Vec<Entry>   // registry(host) in its scope here, commands E
 
 An entry that would replace a sheet (a theme's editor drops its changes on closing) has only
 `Sheet::Closed` in its scope, so neither window offers it while one's open: the main window reads
-what's open over Settings from what Settings tells it. In a sheet ⌘Return is Return, as showing a
-setting would close it. Sort by… and Torrent list columns… take the focus to the main window.
+what's open over Settings from what Settings tells it. Themes' choices have no
+Show in Settings there, as showing the themes would close the sheet. Sort by… and Torrent list columns… take the focus to the main window.
 
 `gui/src/tests/palette_places.rs` names everything each place lists, at once and once typed.
 
-Return acts in every window. ⌘Return is Show in Settings: from the main window it opens Settings at
-the control; in Settings it focuses the control where it is, since Return, acting, is all else it
-could mean. With nothing typed: Recent, then this window's context (the tab shown, under its name),
+Return acts in every window. With nothing typed: Recent, then this window's context (the tab shown, under its name),
 then everything else. A flip in Settings has no notice (there's no status bar there): the control
 shows it, and ⌘Z takes it back.
 
 ## Out of scope
 
-- Typing a value in the palette (port, speed limits, a color's hex): Show in Settings instead.
+- Typing a value in the palette (port, speed limits, a color's hex): Settings has the field.
 - A saved theme's Delete, and the App icon's choices.
 - Changing a style's own declarations, other than adding keywords.
 

@@ -1,7 +1,6 @@
 //! The palette's settings and places (#434), driven as a person would with both windows: ⌘P, a few
-//! letters, Return or ⌘Return. Each kind of entry does what the design says: an action runs, a place
-//! opens Settings there, an on/off setting flips with an Undo, a Choice lists its options, a typed
-//! value shows in Settings with its control focused.
+//! letters, Return. Each kind of entry does what the design says: an action runs, a place
+//! opens Settings there, an on/off setting flips with an Undo, Themes lists its choices.
 
 use rune::{Key, KeyEvent, Mods};
 
@@ -230,22 +229,27 @@ fn the_notices_undo_takes_the_flip_back() {
     assert_eq!(keep_awake(&d), Some(false));
 }
 
-/// ⌘Return on any setting opens Settings at it with its control focused itself, not first in the
-/// Tab order; a field takes it with its text selected.
+/// Themes' last row, Show in Settings, opens Settings at the themes. ⌘Return does nothing: it isn't
+/// taken as Return.
 #[test]
-fn cmd_return_shows_a_setting_in_settings_with_its_control_focused() {
+fn show_in_settings_opens_the_themes_and_cmd_return_does_nothing() {
     let mut d = desk_with_palette();
-    for (typed, tab, control) in [("keep awake", Tab::General, "keep-awake-switch"), ("upnp", Tab::Network, "upnp-switch")] {
-        search(&mut d, typed);
-        cmd(&mut d, Key::Enter);
-        d.wait(0.5);
-        d.settle();
-        assert!(!palette_open(&d), "{typed}");
-        assert!(d.shown().settings, "{typed}");
-        assert_eq!(d.settings.state.sheet.as_ref().map(|s| s.tab), Some(tab), "{typed}");
-        let focused = focused_in_settings(&d).unwrap_or_default();
-        assert!(focused.contains(control), "{typed}: {focused:?} has the focus");
-    }
+    search(&mut d, "keep awake");
+    cmd(&mut d, Key::Enter);
+    d.wait(0.5);
+    d.settle();
+    assert!(palette_open(&d) && !d.shown().settings);
+    assert_eq!(keep_awake(&d), Some(false));
+    press(&mut d, Key::Escape);
+    search(&mut d, "themes");
+    press(&mut d, Key::Enter);
+    type_in(&mut d, "show");
+    press(&mut d, Key::Enter);
+    d.wait(0.5);
+    d.settle();
+    assert!(!palette_open(&d));
+    assert!(d.shown().settings);
+    assert_eq!(d.settings.state.sheet.as_ref().map(|s| s.tab), Some(Tab::Appearance));
 }
 
 /// Recent: with nothing typed, the last 3 settings or places picked come first, newest first, and

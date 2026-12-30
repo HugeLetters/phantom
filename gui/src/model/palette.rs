@@ -35,21 +35,20 @@
 //! setting and place (scrolling), each group under its heading. Typing filters them and puts first
 //! the group with the best match.
 //!
-//! | Entry | Return | ⌘Return |
-//! |---|---|---|
-//! | Action | runs it; Rename… opens the Name cell's field, Move to… the folder picker | the same |
-//! | Place | opens Settings there | the same |
-//! | Setting, on or off | flips it, the status bar telling so with Undo | Show in Settings |
-//! | Setting, a Choice | lists its choices ([`Sub`]), the current one ticked; Return sets it | Show in Settings |
-//! | Setting, a typed value, a color | Show in Settings | the same |
+//! | Entry | Return |
+//! |---|---|
+//! | Action | runs it; Rename… opens the Name cell's field, Move to… the folder picker |
+//! | Place | opens Settings there |
+//! | Setting, on or off | flips it, the status bar telling so with Undo |
+//! | Setting, a Choice | lists its choices ([`Sub`]), the current one ticked; Return sets it |
 //!
 //! ⇧Return runs an action, a flip or a Choice's option like Return, but the palette stays open, its
 //! field empty and the list at the top level, so the next one can be typed at once; for the rest
-//! (a place, Rename…, a setting's choices, Show in Settings) it is Return.
+//! (a place, Rename…, a setting's choices, Show in Settings) it is Return. ⌘Return does nothing.
 //!
 //! A change from the palette is the same Settings change as one made in Settings: one undo step.
-//! Show in Settings opens Settings at the setting with its control focused. With nothing matching,
-//! Return does nothing. It's one of the overlays (`overlay`): opening it closes the others, and
+//! Themes' choices end with Show in Settings, which opens Settings at the themes. With nothing
+//! matching, Return does nothing. It's one of the overlays (`overlay`): opening it closes the others, and
 //! theirs close it.
 //!
 //! What it offers isn't kept: it's read from the selection, the service's settings and the Active
@@ -313,8 +312,8 @@ pub enum Kind {
     Choice(SettingRef, &'static str),
     /// One of the saved themes' choices: the theme applied, to both halves (`None`) or one.
     Apply(Name, Option<Appearance>),
-    /// Last in a setting's choices: the setting in Settings.
-    Show(SettingRef),
+    /// Last in Themes' choices: the themes in Settings.
+    Show,
     /// a folder in Move to…'s second step; none is Choose folder…, the picker.
     Folder(Option<proto::AbsolutePath>),
 }
@@ -419,9 +418,9 @@ pub trait Host: Sized + 'static {
     fn choose_step(&mut self, of: SettingRef, name: String, tx: &mut Tx) {
         choose_step(self, of, name, tx);
     }
-    /// The setting's control, focused, in Settings: the main window opens Settings there, Settings
-    /// focuses it where it is.
-    fn show(&mut self, of: SettingRef, tx: &mut Tx);
+    /// The saved themes' section, in Settings: the main window opens Settings there, Settings goes
+    /// there where it is.
+    fn show_themes(&mut self, tx: &mut Tx);
     /// Flips a service switch.
     fn flip_switch(&mut self, switch: Switch, name: &str);
     fn apply_theme(&mut self, name: Name, half: Option<Appearance>);
@@ -764,26 +763,6 @@ pub fn settings_entries<H: Host>(s: &H) -> Vec<Entry> {
     entries(s).into_iter().filter(|e| !matches!(e.kind, Kind::Action(_))).collect()
 }
 
-/// What picking a setting does, by what it is.
-enum How {
-    /// On or off: flipped at once.
-    Flip,
-    /// One of a few: its choices are listed.
-    Choose,
-    /// A typed value, a color: shown in Settings.
-    Show,
-}
-
-fn how(of: SettingRef) -> How {
-    match of {
-        SettingRef::Service(key) => match st::service_setting(key).map(|setting| setting.control) {
-            Some(Control::Switch(_)) => How::Flip,
-            _ => How::Show,
-        },
-        SettingRef::Themes | SettingRef::MoveTo(_) | SettingRef::SortBy => How::Choose,
-    }
-}
-
 /// The choices of the setting listed, the current one ticked, then Show in Settings.
 fn choices<H: Host>(s: &H, sub: &Sub) -> Vec<Entry> {
     let entry = |kind: Kind, label: &str, hint: Option<&str>, selected: bool| Entry {
@@ -828,9 +807,9 @@ fn choices<H: Host>(s: &H, sub: &Sub) -> Vec<Entry> {
             return s.sort_columns().into_iter().map(|(id, title, on)| entry(Kind::Choice(sub.of, id), &title, None, on)).collect();
         }
     };
+    // Showing a setting would close a sheet over Settings: under one, the row isn't offered.
     if s.context().sheet == Sheet::Closed {
-        let hint = chord(Named::Return, true, false).hint();
-        out.push(entry(Kind::Show(sub.of), client::display::app::show_in_settings(), Some(&hint), false));
+        out.push(entry(Kind::Show, client::display::app::show_in_settings(), None, false));
     }
     out
 }
@@ -1327,9 +1306,6 @@ pub fn down<H: Host>(s: &mut H, tx: &mut Tx) {
 enum Pick {
     /// Return: it runs, and the palette closes.
     Return,
-    /// ⌘Return: a setting shows in Settings (in Settings, its control focused where it is); any
-    /// other entry as [`Pick::Return`].
-    Show,
     /// ⇧Return: what runs without leaving the palette (an action, a flip, a choice) runs and leaves
     /// it open, its field empty, at the top level; any other entry as [`Pick::Return`].
     Keep,
@@ -1342,14 +1318,9 @@ pub fn run<H: Host>(s: &mut H, tx: &mut Tx) {
     pick_highlighted(s, Pick::Return, tx);
 }
 
-/// ⌘Return: the highlighted setting in Settings, its control focused; any other entry as Return.
-pub fn show_highlighted<H: Host>(s: &mut H, tx: &mut Tx) {
-    pick_highlighted(s, Pick::Show, tx);
-}
-
 /// ⇧Return: runs the highlighted entry and keeps the palette open for the next, its field empty and
 /// the list back at the top level, Recent first. An entry that opens something (Rename…, a place, a
-/// setting's choices or its control in Settings) leaves the palette as Return does.
+/// setting's choices or the themes in Settings) leaves the palette as Return does.
 pub fn run_and_stay<H: Host>(s: &mut H, tx: &mut Tx) {
     pick_highlighted(s, Pick::Keep, tx);
 }
@@ -1384,8 +1355,6 @@ fn done<H: Host>(s: &mut H, pick: Pick, tx: &mut Tx) {
 
 /// What picking `entry` does: the same in every window ([`Host`] says how it's done there).
 fn pick_entry<H: Host>(s: &mut H, entry: Entry, pick: Pick, tx: &mut Tx) {
-    // Showing a setting would close a sheet over Settings: under one, ⌘Return is Return.
-    let show = pick == Pick::Show && s.context().sheet == Sheet::Closed;
     match entry.kind.clone() {
         // Move to… is a second step, whose rows are the folders.
         Kind::Action(Command::Torrents(OnTorrents::MoveTo)) => enter(s, SettingRef::MoveTo(None), "Move to".to_owned(), tx),
@@ -1425,27 +1394,28 @@ fn pick_entry<H: Host>(s: &mut H, entry: Entry, pick: Pick, tx: &mut Tx) {
         }
         Kind::Setting(of) => {
             s.palette_mut().remember(&entry.kind);
-            // Sort by… has no control in Settings to show.
-            match (show && of != SettingRef::SortBy, how(of)) {
-                (false, How::Flip) => {
+            match of {
+                // The service's settings listed are the on and off ones: flipped at once.
+                SettingRef::Service(key) => {
                     done(s, pick, tx);
-                    flip(s, of, &entry.label);
+                    flip(s, key, &entry.label);
                 }
-                (false, How::Choose) => s.choose_step(of, entry.label, tx),
-                (true, _) | (false, How::Show) => show_in_settings(s, of, tx),
+                SettingRef::Themes | SettingRef::MoveTo(_) | SettingRef::SortBy => s.choose_step(of, entry.label, tx),
             }
         }
-        Kind::Choice(of, id) if !show => {
+        Kind::Choice(of, id) => {
             done(s, pick, tx);
             choose(s, of, id);
         }
-        Kind::Apply(name, half) if !show => {
+        Kind::Apply(name, half) => {
             done(s, pick, tx);
             s.apply_theme(name, half);
             s.tell(client::display::settings::theme_applied().to_owned(), &entry.label);
         }
-        Kind::Choice(of, _) | Kind::Show(of) => show_in_settings(s, of, tx),
-        Kind::Apply(..) => show_in_settings(s, SettingRef::Themes, tx),
+        Kind::Show => {
+            dismiss(s, tx);
+            s.show_themes(tx);
+        }
     }
 }
 
@@ -1486,14 +1456,9 @@ fn enter<H: Host>(s: &mut H, of: SettingRef, name: String, tx: &mut Tx) {
 }
 
 /// Flips an on or off setting, and tells so.
-fn flip<H: Host>(s: &mut H, of: SettingRef, name: &str) {
-    match of {
-        SettingRef::Service(key) => {
-            let Some(Control::Switch(switch)) = st::service_setting(key).map(|setting| setting.control) else { return };
-            s.flip_switch(switch, name);
-        }
-        SettingRef::Themes | SettingRef::MoveTo(_) | SettingRef::SortBy => {}
-    }
+fn flip<H: Host>(s: &mut H, key: &str, name: &str) {
+    let Some(Control::Switch(switch)) = st::service_setting(key).map(|setting| setting.control) else { return };
+    s.flip_switch(switch, name);
 }
 
 /// Sets the choice `id` of a setting: the column Sort by… sorts by.
@@ -1501,13 +1466,6 @@ fn choose<H: Host>(s: &mut H, of: SettingRef, id: &'static str) {
     if of == SettingRef::SortBy {
         s.sort_by_column(id);
     }
-}
-
-/// Show in Settings: the palette closes, the setting's control is focused in Settings (opened at its
-/// tab, and the Look's sheet, for a style setting, if it isn't there).
-fn show_in_settings<H: Host>(s: &mut H, of: SettingRef, tx: &mut Tx) {
-    dismiss(s, tx);
-    s.show(of, tx);
 }
 
 /// The key of the `i`-th command's row, as the palette draws it.
@@ -1637,8 +1595,8 @@ impl Host for Phantom {
         });
     }
 
-    fn show(&mut self, of: SettingRef, _: &mut Tx) {
-        self.settings.post(move |w, tx| st::palette::show_setting_ref(w, of, tx));
+    fn show_themes(&mut self, _: &mut Tx) {
+        self.settings.post(st::show_themes);
     }
 
     fn flip_switch(&mut self, switch: Switch, name: &str) {

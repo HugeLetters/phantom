@@ -6,7 +6,7 @@
 //!
 //! | Entry | Main window | Settings |
 //! |---|---|---|
-//! | A setting's jump (⌘Return) | opens Settings, the control focused | focuses the control where it is |
+//! | Themes' Show in Settings | opens Settings at the themes | goes to them where it is |
 //! | A place, a tab | opens Settings there | goes there |
 //! | An on/off setting (Return) | flips it, the status bar telling so with Undo | flips it: the control shows it, ⌘Z takes it back |
 //! | Sort by…, Torrent list columns… | the palette's second step, the menu | the same, in the main window |
@@ -69,15 +69,6 @@ pub fn run_in_app(s: &SettingsWindow, c: InApp) {
         crate::commands::run_in_app(m, c, tx);
     });
 }
-/// Show in Settings: the control of `of` focused, in place.
-pub fn show_setting_ref(s: &mut SettingsWindow, of: SettingRef, tx: &mut Tx) {
-    match of {
-        SettingRef::Service(key) => super::show_service(s, key, tx),
-        SettingRef::Themes => super::show_themes(s, tx),
-        SettingRef::MoveTo(_) | SettingRef::SortBy => {}
-    }
-}
-
 impl Host for SettingsWindow {
     fn palette(&self) -> &Palette {
         &self.palette
@@ -213,8 +204,8 @@ impl Host for SettingsWindow {
         }
     }
 
-    fn show(&mut self, of: SettingRef, tx: &mut Tx) {
-        show_setting_ref(self, of, tx);
+    fn show_themes(&mut self, tx: &mut Tx) {
+        super::show_themes(self, tx);
     }
 
     fn flip_switch(&mut self, switch: Switch, _: &str) {

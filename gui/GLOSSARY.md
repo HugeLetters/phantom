@@ -335,7 +335,7 @@ they have with nothing typed; the group with the best match first; ↑ ↓ move.
 heading being one (as tall as a row), or the whole lines a low window has room for, and shows no scroll bar.
 Return runs a command, flips an on/off setting (the status bar tells so, with Undo), lists a Choice
 setting's options (Escape goes back a level, from the list it closes) or **shows the setting in
-Settings**; ⌘Return shows any setting in Settings, with its control focused; ⇧Return runs without
+Settings**; ⇧Return runs without
 closing the palette. A command that asks for more starts its usual flow (Rename… the header's name
 field, Move to… the folder picker). With nothing typed, **Recent**, the last 3 settings or places
 picked (kept in memory only), comes first.
