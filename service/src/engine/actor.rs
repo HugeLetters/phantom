@@ -447,8 +447,8 @@ pub(super) struct Torrent {
     /// ([`notes::Before`]); `None`: nothing was there. What a size check tells a change by (rule 2,
     /// [`Found::changed`](files::Found::changed)). Memory only: none since a start has nothing to compare.
     last_read: BTreeMap<usize, Option<lifecycle::disk::Stamp>>,
-    /// The check due or under way is one the person asked for, by Check or by Resume: the add that
-    /// checks takes it ([`Unnoted::asked`]). Not kept across a restart.
+    /// The check due or under way is one the person asked for, by Check or by Resume: each add for
+    /// it is too ([`Unnoted::asked`]). Not kept across a restart.
     pub(super) asked: bool,
     /// The pieces librqbit saved of it when it was taken out because its destination went away, kept
     /// aside (as for a let-go): put back if its files are as noted once the destination is back, and
@@ -1403,10 +1403,11 @@ impl Actor {
                 torrent.before_check = None;
             }
             // The person's Check or Resume: its check gets a file that went from nothing (#757). Asked
-            // of none that isn't due any more.
-            if checks(&torrent.lifecycle.phase) && !checks(&before) {
+            // of none that isn't due any more, but one a Delete halts, which goes again if that's refused.
+            let checked = |p: &Phase| checks(if let Phase::Deleting { was } = p { was } else { p });
+            if checked(&torrent.lifecycle.phase) && !checked(&before) {
                 torrent.asked = !self.unasked && matches!(event, Event::Command(proto::Action::Check | proto::Action::Resume));
-            } else if !checks(&torrent.lifecycle.phase) {
+            } else if !checked(&torrent.lifecycle.phase) {
                 torrent.asked = false;
             }
             // librqbit's check since the torrent was added is over: the files it read are noted, those
@@ -1730,7 +1731,7 @@ impl Actor {
         }
         let torrent = self.torrents.get_mut(&id).expect("just found");
         // A check the person asked for; not one in full for a file replaced by hand.
-        let asked = adding.checks && !adding.replaced && std::mem::take(&mut torrent.asked);
+        let asked = adding.checks && !adding.replaced && torrent.asked;
         // Of one set Normal from its stub, it was the stub's.
         let had = expected(torrent).into_iter().filter(|f| !asked && !torrent.unstubbed.contains(&f.index));
         let had = had.map(|f| (f.index, f.progress_bytes)).collect();

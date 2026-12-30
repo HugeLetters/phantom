@@ -685,7 +685,10 @@ impl Actor {
         let returned: std::collections::BTreeSet<usize> =
             previous.iter().filter(|(_, _, path)| back.iter().any(|t| path.starts_with(&t.from))).map(|(i, _, _)| *i).collect();
         if !self.unstub(id, &returned).is_empty() {
-            // Read at its path once it's added again: the check after the undo.
+            // Read at its path once it's added again: the check after the undo, Phantom's own.
+            if let Some(torrent) = self.torrents.get_mut(&id) {
+                torrent.asked = false;
+            }
             self.take_out(id).await?;
         }
         // What the put-back says is back, and what never moved: a file at an emptied one's path isn't
