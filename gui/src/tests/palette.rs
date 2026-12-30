@@ -6,11 +6,13 @@
 use proto::{TorrentCommand, TorrentId};
 use rune::{Key, KeyEvent, Mods};
 
+use super::grounds::{main_window, settings_window};
 use super::*;
 use crate::commands::{Command, InApp, OnTorrents};
-use crate::model::palette::row_key;
+use crate::model::palette::{Host, row_key};
+use crate::style::{AppStyle, styles};
 
-fn press(rt: &mut Runtime<Phantom>, key: Key) {
+fn press<S: 'static>(rt: &mut Runtime<S>, key: Key) {
     rt.key(KeyEvent { key, mods: Mods::default() });
     settle(rt);
 }
@@ -20,7 +22,7 @@ fn cmd_p(rt: &mut Runtime<Phantom>) {
     settle(rt);
 }
 
-fn type_text(rt: &mut Runtime<Phantom>, text: &str) {
+fn type_text<S: 'static>(rt: &mut Runtime<S>, text: &str) {
     for c in text.chars() {
         rt.key(KeyEvent { key: Key::Text(c.to_string()), mods: Mods::default() });
     }
@@ -305,23 +307,55 @@ fn the_palette_lists_the_selected_files_commands_as_the_file_menu_words_them() {
     assert_eq!(priorities, [proto::Priority::Off, proto::Priority::Normal], "Move to Trash ran on the selected file only");
 }
 
-/// The palette is never narrower than its minimum, and anchored on its left: when a long command
-/// widens it (Undo names what it takes back), or a filter narrows it again, only its right edge moves.
-/// With nothing to list the palette still opens, and its words are there to read, in a low window too.
+/// #1745: in every style, either window, whatever its size, a text nothing matches leaves "No command matches"
+/// whole in the list's box, a torrent's name in it or not; and the rows are back as they were once it's gone.
 #[test]
 fn no_command_matches_is_read_whole() {
-    let mut rt = app(MemoryService::new().with_torrents(vec![torrent(0, "a")]));
-    for size in [(960.0, 600.0), (640.0, 320.0)] {
-        rt.set_viewport(size, 2.0);
-        cmd_p(&mut rt);
-        type_text(&mut rt, "qwerty");
-        let rect = |key: &str| rt.elements().iter().find(|e| !e.exiting && e.key.as_deref() == Some(key)).expect("shown").rect;
-        let ([_, list, _, tall], [_, line, _, high]) = (rect("scroll"), rect("empty"));
-        assert!(high > 0.0 && line >= list && line + high <= list + tall + 0.1, "{size:?}: {line}+{high} in {list}+{tall}");
-        press(&mut rt, Key::Escape);
+    fn holds<S: Host>(mut rt: Runtime<S>, window: &str) {
+        let drawn = |rt: &Runtime<S>, wanted: fn(&rune::ElementInfo) -> bool| -> Vec<[f32; 4]> {
+            rt.elements().iter().filter(|e| !e.exiting && wanted(e)).map(|e| e.rect).collect()
+        };
+        for size in [(960.0, 600.0), (640.0, 320.0)] {
+            rt.set_viewport(size, 2.0);
+            rt.update(|s, _| crate::model::palette::open(s));
+            // Phantom Thieves' sheet comes by the clock, which settling leaves alone.
+            wait(&mut rt, 0.5);
+            settle(&mut rt);
+            let rows = |rt: &Runtime<S>| drawn(rt, |e| e.role == "option").iter().map(|r| r.map(f32::round)).collect::<Vec<_>>();
+            let before = rows(&rt);
+            assert!(!before.is_empty(), "{window}, {size:?}: opened with rows");
+            for typed in ["qwerty", "debian qwerty"] {
+                let at = format!("{window}, {size:?}, {typed:?}");
+                type_text(&mut rt, typed);
+                assert_eq!(rows(&rt).len(), 0, "{at}");
+                let [[_, text, _, high]] = drawn(&rt, |e| e.text.as_deref() == Some("No command matches"))[..] else {
+                    panic!("{at}: said once")
+                };
+                let [[_, list, _, tall]] = drawn(&rt, |e| e.key.as_deref() == Some("scroll") && e.path.contains("palette-panel"))[..]
+                else {
+                    panic!("{at}: one list")
+                };
+                assert!(high > 0.0 && text >= list && text + high <= list + tall, "{at}: {text}+{high} in {list}+{tall}");
+                assert!(list + tall <= size.1, "{at}: the list ends at {}", list + tall);
+                for _ in typed.chars() {
+                    rt.key(KeyEvent { key: Key::Backspace, mods: Mods::default() });
+                }
+                settle(&mut rt);
+                assert_eq!(rows(&rt), before, "{at}: typed and deleted");
+            }
+            press(&mut rt, Key::Escape);
+        }
+    }
+    let thieves: &dyn AppStyle = &crate::style::thieves::THIEVES;
+    for style in styles().iter().copied().chain([thieves]) {
+        let debian = |s: &mut Phantom| s.service = Box::new(MemoryService::new().with_torrents(vec![torrent(0, "debian")]));
+        holds(main_window(debian, style), &format!("{}'s main window", style.name()));
+        holds(settings_window(crate::model::settings::open, style), &format!("{}'s Settings", style.name()));
     }
 }
 
+/// The palette is never narrower than its minimum, and anchored on its left: when a long command
+/// widens it (Undo names what it takes back), or a filter narrows it again, only its right edge moves.
 #[test]
 fn the_palette_has_a_minimum_width_and_widens_to_the_right() {
     let mut rt = app(MemoryService::new().with_torrents(vec![torrent(0, "a"), torrent(1, "b")]));

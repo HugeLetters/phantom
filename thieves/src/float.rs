@@ -77,7 +77,6 @@ pub const PALETTE_ROOM: PaletteRoom = PaletteRoom {
     rows: Sides { left: 12.0, top: 5.0, right: 12.0, bottom: 0.0 },
     heading: Sides { left: 14.0, top: 0.0, right: 14.0, bottom: 3.0 },
     heading_over: 5.0,
-    none: 28.0,
     under: 34.0,
 };
 
