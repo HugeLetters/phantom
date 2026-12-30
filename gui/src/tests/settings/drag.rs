@@ -91,10 +91,7 @@ fn a_drag_in_the_app_icons_picker_builds_no_look() {
         d.settle();
         for (part, by, columns) in [("square", (40.0, 20.0), COLUMNS[1]), ("bar", (0.0, 30.0), COLUMNS[0])] {
             let [built, hues, views] = moved(&mut d, &format!("customize-tile-both-{part}"), 1, by);
-            // A look that isn't Phantom's takes the ghost's colors from a fresh one's, a half each, for the icon shown
-            // and for the one kept.
-            let ghosts = if thieves { 4 } else { 0 };
-            assert!(built <= CHIPS + ghosts, "thieves {thieves}, {part}: {built} halves built");
+            assert!(built <= CHIPS, "thieves {thieves}, {part}: {built} halves built");
             assert!(hues <= columns + 2, "thieves {thieves}, {part}: {hues} hues worked out");
             assert_eq!(views, 1, "thieves {thieves}, {part}: views built");
         }

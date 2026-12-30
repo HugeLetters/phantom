@@ -99,7 +99,7 @@ impl Host for SettingsWindow {
             look: self.theme_sheet(),
             customize: self.customize_sheet(),
             can_save_as: sheet.is_some_and(|sheet| sheet.save_as.is_none()),
-            can_edit_icon: super::customize::customizable(&self.app_icon).is_some(),
+            can_edit_icon: super::customize::customizable(&self.app_icon),
             undo: self.palette.app.undo.is_some(),
             notices: self.palette.app.notices,
             zoom: self.zoom.borrow().get(),

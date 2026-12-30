@@ -26,7 +26,9 @@ pub fn status_bar(s: &Phantom, ui: &Ui, width: f32, room: f32, layer: &mut Vec<E
     let tone = match &s.connection {
         Connection::Connected { .. } if s.hard_to_reach().is_some() => Tone::Warning,
         Connection::Connected { .. } => Tone::Good,
-        Connection::Lost { .. } | Connection::Stuck { .. } | Connection::Outdated => Tone::Error,
+        // Nothing failed: the app only has to be restarted.
+        Connection::Outdated => Tone::Warning,
+        Connection::Lost { .. } | Connection::Stuck { .. } => Tone::Error,
         Connection::Connecting | Connection::Replacing { .. } | Connection::Terminating { .. } | Connection::Spawning { .. } => Tone::Muted,
     };
     // The words are red while the dot is, as an error notice's line is.

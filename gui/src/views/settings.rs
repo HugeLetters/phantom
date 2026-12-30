@@ -1081,7 +1081,7 @@ fn app_icon(icon: &AppIcon, sheet: &SettingsSheet, ui: &Ui, faces: [(rune::Color
     let shows = if same { Pictured::One(on_light) } else { Pictured::Sides { light: on_light, dark: on_dark, faces } };
     let preview = ui.small_picture("app-icon-preview", shows);
     // Only an icon with settings of its own has them to edit.
-    let customize = crate::model::settings::customize::customizable(icon).map(|_| {
+    let customize = crate::model::settings::customize::customizable(icon).then(|| {
         let edit = ui.button("app-icon-edit", "Edit…").accessible("Edit the App icon").fill();
         ui.theme_edit_column(edit.on_press(crate::model::settings::customize::open).build())
     });

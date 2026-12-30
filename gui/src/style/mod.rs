@@ -26,7 +26,8 @@ use rune::El;
 
 use crate::model::Phantom;
 use crate::ui::Ui;
-use icon::GhostColors;
+use icon::IconColors;
+use icon::ghost::{self, GHOST};
 // What every style is, by the names the app's code has for it.
 pub use kit::style::*;
 use setting::{Resolved, Values};
@@ -39,16 +40,8 @@ pub trait AppStyle: Style {
     fn app_icon(&self, _settings: &Values, _half: Appearance) -> &'static str {
         "phantom"
     }
-    /// The App icons it draws from settings of their own (#417); most draw none.
-    fn icons(&self) -> &'static [icon::StyleIcon] {
-        &[]
-    }
-    /// The colors it gives Phantom's ghost where that icon follows the theme (#1484), in the icon
-    /// of the `half` it's shown in, `resolved` being what its settings come to. With none, the
-    /// ghost can't follow it there.
-    fn icon_ghost(&self, _resolved: &Resolved, _half: Appearance) -> Option<GhostColors> {
-        None
-    }
+    /// Registers the colors it gives App icons (#1701), a function for each icon. One it leaves out has nothing to follow in it.
+    fn icon_colors(&self, _icons: &mut IconColors) {}
     /// The screens it lays out itself with `settings`: only as a last resort.
     fn screens(&self, _settings: &Values) -> Screens {
         Screens::phantom()
@@ -56,15 +49,13 @@ pub trait AppStyle: Style {
 }
 
 impl AppStyle for phantom::Phantom {
-    fn icons(&self) -> &'static [icon::StyleIcon] {
-        &icon::ghost::ICONS
-    }
-
     /// Neutral, never the Accent: a tile of its Background, its Text for the ghost, and eyes of the
     /// tile's color, as if cut out of it.
-    fn icon_ghost(&self, resolved: &Resolved, _: Appearance) -> Option<GhostColors> {
-        let tile = resolved.color("background")?;
-        Some(GhostColors { tile, ghost: resolved.color("text")?, eyes: tile })
+    fn icon_colors(&self, icons: &mut IconColors) {
+        icons.register(&GHOST, |look| {
+            let [tile, ghost] = ["background", "text"].map(|key| look.settings.color(key).expect("one of its colors"));
+            ghost::Colors { tile, ghost, eyes: tile }
+        });
     }
 }
 
@@ -157,12 +148,12 @@ impl ThemeHalf {
 
 /// A style half resolved: what the views draw with.
 pub struct Look {
-    /// The id of the style it's of.
-    pub style: &'static str,
     pub ui: Ui,
     pub screens: Screens,
     /// As [`Built::resolved`].
     pub resolved: Resolved,
+    /// As [`AppStyle::icon_colors`] registers them.
+    pub icon_colors: IconColors,
 }
 
 impl Look {
@@ -171,7 +162,9 @@ impl Look {
         let mut built = look.build();
         let resolved = std::mem::take(&mut built.resolved);
         let screens = look.style.screens(&look.settings);
-        Look { style: look.style.id(), ui: Ui::of(built), screens, resolved }
+        let mut icon_colors = IconColors::default();
+        look.style.icon_colors(&mut icon_colors);
+        Look { ui: Ui::of(built), screens, resolved, icon_colors }
     }
 
     /// [`ThemeHalf::phantom`], resolved.
