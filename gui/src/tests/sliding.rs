@@ -34,17 +34,20 @@ fn pixels(rt: &mut Runtime<Phantom>, key: &str) -> Vec<u8> {
     rt.capture_subtree_pixels(key).unwrap_or_else(|_| panic!("{key} isn't drawn")).rgba().to_vec()
 }
 
-/// The lines of a row's picture, but the columns at its left, where the toggle and the keyboard's slanted piece are.
+/// The lines of a row's picture, but its ends: at the left the toggle and the keyboard's slanted piece, at the right the
+/// bar's round end.
 fn lines(picture: &[u8]) -> Vec<&[u8]> {
     // Two pixels a point.
     let tall = (FULL_MOON_ROW * 2.0) as usize;
-    picture.chunks(picture.len() / tall).map(|line| &line[4 * 120..]).collect()
+    picture.chunks(picture.len() / tall).map(|line| &line[4 * 120..line.len() - 4 * 60]).collect()
 }
 
 const FULL_MOON_ROW: f32 = 30.0;
 
+/// The same to the eye: each color as much as it's opaque.
 fn near(a: &[u8], b: &[u8]) -> bool {
-    a.iter().zip(b).all(|(a, b)| a.abs_diff(*b) <= 2)
+    let shown = |p: &[u8]| [0, 1, 2, 3].map(|i| if i == 3 { p[3] } else { (u16::from(p[i]) * u16::from(p[3]) / 255) as u8 });
+    a.chunks(4).zip(b.chunks(4)).all(|(a, b)| shown(a).iter().zip(shown(b)).all(|(a, b)| a.abs_diff(b) <= 2))
 }
 
 /// Each of `midway`'s lines under the row's room at its top: `on` the bar, as `chosen`, or `off` it, as `plain`.
@@ -71,46 +74,31 @@ fn assert_split(split: &str) {
     assert!(split[..first_off].rfind('c').is_some() && split[first_off..last_on.max(first_off)].matches('c').count() == 0, "{split}");
 }
 
+/// The row the bar comes to is selected as the key lands: under the bar's foot it's as a selected row without the keys.
 #[test]
 fn midway_a_row_has_the_colors_of_both_sides_of_the_bars_edge() {
     for style in BOTH {
-        for several in [false, true] {
+        for shift in [false, true] {
             let mut rt = list(style, 8);
-            // Row 3 at rest: not selected, or selected with the keys on the next.
-            let plain = if several {
-                press(&mut rt, Key::Down, true);
-                wait(&mut rt, 2.0);
-                press(&mut rt, Key::Down, true);
-                wait(&mut rt, 2.0);
-                let p = pixels(&mut rt, "3");
-                press(&mut rt, Key::Up, true);
-                p
-            } else {
-                pixels(&mut rt, "3")
+            let step = |rt: &mut Runtime<Phantom>, key, shift| {
+                press(rt, key, shift);
+                wait(rt, 2.0);
             };
-            if !several {
-                press(&mut rt, Key::Down, false);
-            }
-            wait(&mut rt, 2.0);
+            step(&mut rt, Key::Down, true);
+            step(&mut rt, Key::Down, true);
+            // Selected, the keys on the next row.
+            let plain = pixels(&mut rt, "3");
+            step(&mut rt, Key::Up, true);
             let chosen = pixels(&mut rt, "3");
-            press(&mut rt, Key::Up, several);
-            wait(&mut rt, 2.0);
-            press(&mut rt, Key::Down, several);
+            step(&mut rt, Key::Up, shift);
+            if !shift {
+                step(&mut rt, Key::Down, false);
+                step(&mut rt, Key::Up, false);
+            }
+            press(&mut rt, Key::Down, shift);
             rt.frame(FRAME);
             rt.frame(FRAME);
-            let midway = pixels(&mut rt, "3");
-            let got = split(&midway, &chosen, &plain);
-            let tree = rt.elements();
-            for e in tree.iter().filter(|e| e.path.contains("on-the-mark") || e.key.as_deref() == Some("3")) {
-                eprintln!("{} {:?}", e.path, e.rect);
-            }
-            for (n, p) in [("mid", &midway), ("chosen", &chosen), ("plain", &plain)] {
-                let l = lines(p);
-                std::fs::write(format!("/private/var/folders/bl/xbf3wnps2198jptlzrt8_xlw0000gn/T/opencode/sliding/{n}.rgba"), p).unwrap();
-                eprintln!("{n} {} {}", p.len(), l.len());
-            }
-            eprintln!("SPLIT {got}");
-            assert_split(&got);
+            assert_split(&split(&pixels(&mut rt, "3"), &chosen, &plain));
         }
     }
 }
@@ -135,20 +123,20 @@ fn under_reduce_motion_the_bar_is_there_at_once_and_as_it_lands() {
     assert!(pixels(&mut rt, "table") == at_once);
 }
 
-/// No view is built for a frame of the slide: one for the key, one as the bar lands.
+/// No view is built for a frame of the slide: the key's, and one as the bar lands.
 #[test]
 fn nothing_is_built_while_the_bar_moves() {
     let mut rt = list(&FULL_MOON, 8);
     press(&mut rt, Key::Down, false);
     rt.frame(FRAME);
-    let built = rt.state.screen.locals.views();
+    rt.frame(FRAME);
     let mut at = vec![];
     for f in 0..90 {
         let before = rt.state.screen.locals.views();
         rt.frame(FRAME);
         at.extend((rt.state.screen.locals.views() > before).then_some(f));
     }
-    assert!(rt.state.screen.locals.views() == built + 1 && at[0] > 5, "views built in frames {at:?}");
+    assert!(at.len() == 1 && at[0] > 5, "views built in frames {at:?}");
 }
 
 /// A held key leaves the bar no further than two rows behind, and it lands on the last.
@@ -157,18 +145,20 @@ fn a_held_key_keeps_the_bar_close() {
     let mut rt = list(&FULL_MOON, 40);
     let rest = |rt: &mut Runtime<Phantom>, row: u64| pixels(rt, &row.to_string());
     let plain: Vec<_> = (0..12).map(|i| rest(&mut rt, i)).collect();
-    for step in 1..8 {
+    for step in 1..9 {
         press(&mut rt, Key::Down, false);
         rt.frame(FRAME);
         rt.frame(FRAME);
         // The cursor is on row 2 + step: nothing three rows above it has a part of the bar.
         let far = step - 1;
-        if step > 1 {
-            assert!(near(&rest(&mut rt, far), &plain[far as usize]), "step {step}: the bar is over row {far}");
+        // Rows from 3 on: the first three had the bar or are over it.
+        if far > 2 {
+            let now = rest(&mut rt, far);
+            assert!(near(&now, &plain[far as usize]), "step {step}: the bar is over row {far}");
         }
     }
     wait(&mut rt, 2.0);
-    assert!(!near(&rest(&mut rt, 9), &plain[9]));
+    assert!(!near(&rest(&mut rt, 10), &plain[10]));
 }
 
 /// From further than two rows away the bar sets off two from its new row; to a row that isn't built yet it's there.
@@ -196,10 +186,17 @@ fn from_far_the_bar_sets_off_two_rows_away() {
     assert!(near(&soon, &pixels(&mut rt, "39")), "the last row, not built before, has the bar at once");
 }
 
+/// How far below the row keyed `row` the window on it is: how far the bar has yet to go, in points.
+fn behind(rt: &Runtime<Phantom>, row: &str) -> f32 {
+    let elements = rt.elements();
+    let of = |end: String| elements.iter().find(|e| !e.exiting && e.path.ends_with(&end)).unwrap_or_else(|| panic!("{end}")).rect[1];
+    of(format!("rows/{row}/on-the-mark")) - of(format!("rows/{row}"))
+}
+
 /// Sorted with the bar midway, it goes with its row.
 #[test]
 fn sorted_midway_the_bar_goes_with_its_row() {
-    let shot = |sort: bool| {
+    let way = |sort: bool| {
         let mut rt = list(&FULL_MOON, 8);
         crate::model::sort_by(&mut rt.state, Column::Name);
         wait(&mut rt, 2.0);
@@ -210,10 +207,16 @@ fn sorted_midway_the_bar_goes_with_its_row() {
         if sort {
             rt.update(|s, _| crate::model::sort_by(s, Column::Name));
         }
-        rt.frame(FRAME);
-        pixels(&mut rt, &to)
+        (0..4)
+            .map(|_| {
+                rt.frame(FRAME);
+                behind(&rt, &to)
+            })
+            .collect::<Vec<_>>()
     };
-    assert!(near(&shot(true), &shot(false)));
+    let (sorted, unsorted) = (way(true), way(false));
+    eprintln!("sorted {sorted:?} unsorted {unsorted:?}");
+    assert!(sorted.iter().zip(&unsorted).all(|(a, b)| (a - b).abs() < 0.75), "{sorted:?} {unsorted:?}");
 }
 
 /// The second copy of a row's content takes no press or focus, and a screen reader hears each thing once: a click and

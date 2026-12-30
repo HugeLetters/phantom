@@ -435,7 +435,7 @@ impl<'u> HighlightBuilder<'u> {
                 _ => content,
             };
             let content = if self.on_chosen(flags) { marked(content, Ground::Chosen) } else { content };
-            self.turned(content, flags)
+            self.turned(content, flags, passing.is_some())
         };
         let part = Highlight {
             selected: real.selected,

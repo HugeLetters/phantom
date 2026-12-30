@@ -57,10 +57,12 @@ impl Track {
             return;
         };
         let old = old as f32;
+        // Moved as they are, their clocks and speeds too: this frame's way is still to go.
         let set = |s: &mut Self, to: &dyn Fn(f32) -> f32| {
             for (g, at) in s.glides.iter_mut().zip(&mut s.at) {
-                *at = to(*at);
-                *g = Glide::going(*at, g.speed(), now);
+                let moved = to(*at);
+                g.shift(moved - *at);
+                *at = moved;
             }
         };
         if row == key && old != new {
@@ -123,19 +125,20 @@ fn has_mark(f: HighlightFlags) -> bool {
     f.selected && (f.focused || f.sole)
 }
 
-/// Whether a row has the mark, and the frame that last changed it.
+/// Which inks a row has for the mark's sake: whether it has the mark, and whether it's drawn as selected while the mark
+/// passes it, as a row it's coming to is before it's there. With the frame that last changed them.
 #[derive(Default)]
 struct Turn {
-    mark: bool,
+    inks: [bool; 2],
     /// Each view of that frame has no fade, not the first alone.
     at: Option<f64>,
 }
 
 impl Turn {
-    /// Whether it changed in this frame, `now`.
-    fn to(&mut self, mark: bool, now: f64) -> bool {
-        if mark != self.mark {
-            (self.mark, self.at) = (mark, Some(now));
+    /// Whether they changed in this frame, `now`.
+    fn to(&mut self, inks: [bool; 2], now: f64) -> bool {
+        if inks != self.inks {
+            (self.inks, self.at) = (inks, Some(now));
         }
         self.at == Some(now)
     }
@@ -150,15 +153,15 @@ pub(super) struct Mark {
 }
 
 impl HighlightBuilder<'_> {
-    /// The row's content, its flags `f`, with no fade in the frame the mark comes to it or goes: the words, icons and marks
-    /// change ink with the mark, never after it. The spring is the row's and all it holds, for their places too, so only that
+    /// The row's content, its flags `f`, with no fade in the frame the mark comes to it, goes, or sets off towards it: the
+    /// words, icons and marks change ink with the mark, never after it. The spring is the row's and all it holds, for their places too, so only that
     /// frame has none. Where the look slides nothing, `content` as it is.
-    pub(super) fn turned(&self, content: El, f: HighlightFlags) -> El {
+    pub(super) fn turned(&self, content: El, f: HighlightFlags, passing: bool) -> El {
         if self.ui.blocks.slides.is_empty() || !matches!(self.shape, Shape::Row | Shape::Item) {
             return content;
         }
         let turn = self.ui.local::<Turn>(&format!("{}\u{0}turn", self.key));
-        let turns = turn.borrow_mut().to(has_mark(f), self.ui.clocks()[0]);
+        let turns = turn.borrow_mut().to([has_mark(f), passing && f.selected], self.ui.clocks()[0]);
         if turns { content.motion(rune::Spring::NONE) } else { content }
     }
 
