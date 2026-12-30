@@ -57,6 +57,7 @@ fn lit(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiring, pal: &
         // Round its label, which is text and takes no children.
         Shape::Tab => return alone(ui, h, row().h_full().center_y().child(content), pal),
         Shape::Segment => return alone(ui, h, content, pal),
+        Shape::Heading => return title(h, content, pal),
     }
     let f = h.flags;
     // A list's rows that can have the bar. Tiles and lines only to read keep their size.
@@ -121,6 +122,17 @@ fn alone(ui: &Ui, h: &HighlightData, content: El, pal: &Rc<Palette>) -> El {
         Body { fill, edge: pill.edge.map(|e| e.mix(fill, m.at.on)), ..pill }.draw(m.at, size)
     });
     content.no_focus_ring().child(behind.paint_order(-1))
+}
+
+/// A section's title that folds: with the keyboard, the controls' thin outline just inside its place, where nothing cuts it, and
+/// the dark that sets it off as a line inside that, as the title has no body to cover it.
+fn title(h: &HighlightData, content: El, pal: &Palette) -> El {
+    let line = |by: f32, wide: f32, ink| {
+        let (by, round) = (Some(by), 5.0 - by);
+        el().pin(by, by, by, by).radius(round).border(wide, ink).instant_changes().inert().a11y_hidden()
+    };
+    let lines = h.flags.focused.then(|| [line(0.5, 1.6, pal.controls.outline), line(2.1, 1.1, pal.skin.deep)]);
+    content.no_focus_ring().children(lines.into_iter().flatten())
 }
 
 /// For a canvas drawn from `moving`: it's drawn again while that's on its way.
