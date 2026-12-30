@@ -790,7 +790,8 @@ impl Actor {
                         let _ = reply.send(());
                         return;
                     }
-                    // Looks without changing anything, so publishes nothing.
+                    // Publishes nothing, so what the engine fails to publish stays so: a setup that changes what's
+                    // listed publishes it itself (#1723), as no poll that finds nothing new does.
                     #[cfg(test)]
                     Some(Message::Inspect(f)) => {
                         f(&mut self);
@@ -914,7 +915,7 @@ impl Actor {
 
     /// Publishes the snapshot the state makes now, if it isn't the last one, and tells
     /// `space::watch` what to probe now, and the drive watch which folders to ask of.
-    fn publish(&self) {
+    pub(super) fn publish(&self) {
         self.drive_watch.want(self.folders_to_reach());
         let counted = self.counted();
         let next = self.snapshot_of(&counted);

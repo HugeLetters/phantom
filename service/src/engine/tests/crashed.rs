@@ -105,6 +105,7 @@ async fn interrupted(at: At, gone: &[&str], put: Put, when: When, off: bool, cra
                     let record = &mut a.torrents.get_mut(&id).unwrap().record;
                     record.had = vec![0; 3];
                     a.save();
+                    a.publish();
                 })
                 .await;
         }

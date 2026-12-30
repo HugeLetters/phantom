@@ -5439,7 +5439,12 @@ async fn two_torrents(dir: &Path) -> (Engine, super::trash::Gate, u64, u64) {
     let (engine, gate, a) = gated_pack(dir).await;
     engine.command(a, TorrentCommand::SetPriority { files: vec![2], priority: Priority::Off }).await.unwrap();
     // Setup, not what the tests are of: the priority change off the stack (#1032).
-    engine.inspect(|a| a.steps.forget_stack()).await;
+    engine
+        .inspect(|a| {
+            a.steps.forget_stack();
+            a.publish();
+        })
+        .await;
     let b = add_made(&engine, &dir.join("downloads"), torrent_file("other.bin"), true).await.unwrap().id;
     (engine, gate, a, b)
 }
