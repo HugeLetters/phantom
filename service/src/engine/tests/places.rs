@@ -36,7 +36,7 @@ impl Disk {
         let hung = Arc::new(Mutex::new(HashSet::<String>::new()));
         let waiting = Arc::new(Mutex::new(Vec::new()));
         let (at, of, now) = (gate.clone(), hung.clone(), waiting.clone());
-        let factory = Factory::default().holding_reads_of(Arc::new(move |hash: &str| {
+        let factory = Factory::default().holding_reads_of(Arc::new(move |hash: &str, _: &dyn Fn() -> bool| {
             if of.lock().unwrap().contains(hash) && at.is_held() {
                 now.lock().unwrap().push(hash.to_owned());
                 at.wait();

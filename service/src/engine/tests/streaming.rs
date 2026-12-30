@@ -450,7 +450,7 @@ async fn reads_that_hang_on_a_drive_hold_up_no_other_drive() {
     // The torrent whose reads hang, and how many do.
     let (of, stuck) = (Arc::new(Mutex::new(String::new())), Arc::new(AtomicUsize::new(0)));
     let (at, hash, count) = (gate.clone(), of.clone(), stuck.clone());
-    let reads_of = move |torrent: &str| {
+    let reads_of = move |torrent: &str, _: &dyn Fn() -> bool| {
         if at.is_held() && *hash.lock().unwrap() == torrent {
             count.fetch_add(1, Ordering::SeqCst);
             at.wait();

@@ -70,9 +70,10 @@ pub enum At {
 #[cfg(test)]
 pub type Hook = Arc<dyn Fn(At) + Send + Sync>;
 
-/// A test's hold on librqbit's reads of torrent `.0` (its info hash): it returns once the read may go on.
+/// A test's hold on librqbit's reads of torrent `.0` (its info hash): it returns once the read may go on. `.1`: whether
+/// the storage read has been taken since, as when its torrent is taken out of librqbit.
 #[cfg(test)]
-pub type ReadsOf = Arc<dyn Fn(&str) + Send + Sync>;
+pub type ReadsOf = Arc<dyn Fn(&str, &dyn Fn() -> bool) + Send + Sync>;
 
 /// A torrent's open files, shared by every storage of it.
 #[derive(Default)]
@@ -932,7 +933,7 @@ impl TorrentStorage for Files {
         self.at(At::Read);
         #[cfg(test)]
         if let Some((reads_of, hash)) = &self.reads_of {
-            reads_of(hash);
+            reads_of(hash, &|| self.files.is_handed_on());
         }
         // Nothing to read: librqbit asks so of the file a piece starts right after, whether it's
         // there or not (one let go of, say), and a failed read would drop the peer that asked.

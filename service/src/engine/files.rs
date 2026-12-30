@@ -212,6 +212,13 @@ impl Gate {
         self.held() > 0
     }
 
+    /// Returns once the gate is open, or `over`.
+    pub fn wait_unless(&self, over: &dyn Fn() -> bool) {
+        while self.is_held() && !over() {
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    }
+
     /// How many wait there now.
     pub fn held(&self) -> usize {
         self.waiting.load(std::sync::atomic::Ordering::SeqCst)
@@ -306,12 +313,13 @@ impl Factory {
 
     /// With every read of a check in full waiting at `gate` while it's held: one of a torrent
     /// librqbit has saved no pieces of in `session` (it drops them before such a check). A sampling
-    /// of what it saved, as it's added back with it, never waits.
+    /// of what it saved, as it's added back with it, never waits. Nor does a check once its torrent is taken out of
+    /// librqbit: it ends at its next piece, and leaves its place to the drive's next (librqbit checks three at once).
     #[cfg(test)]
     pub fn holding_full_checks(self, gate: Arc<Gate>, session: PathBuf) -> Self {
-        let reads_of: super::storage::ReadsOf = Arc::new(move |hash| {
+        let reads_of: super::storage::ReadsOf = Arc::new(move |hash, taken| {
             if !super::bitv::path(&session, hash).exists() {
-                gate.wait();
+                gate.wait_unless(taken);
             }
         });
         Self { storage: self.storage.clone().with_reads_of(reads_of), ..self }
@@ -321,7 +329,7 @@ impl Factory {
     /// while it's held.
     #[cfg(test)]
     pub fn holding_reads(self, gate: Arc<Gate>) -> Self {
-        self.holding_reads_of(Arc::new(move |_| gate.wait()))
+        self.holding_reads_of(Arc::new(move |_, _| gate.wait()))
     }
 
     /// With every read librqbit's storage makes held at `reads_of`, given its torrent's info hash.
