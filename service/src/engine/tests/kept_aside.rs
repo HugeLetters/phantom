@@ -409,6 +409,7 @@ async fn a_file_a_given_up_grant_made_is_shown_as_soon_as_a_poll_notes_it() {
     patience.answers(true);
     engine.stop().await;
 }
+
 /// A relay to the peer on local `port`: its port. Once a piece is asked for, which `asked` says, nothing more of the
 /// peer's gets through till `open`.
 async fn relay(port: u16, asked: Arc<AtomicBool>, open: Arc<tokio::sync::Notify>) -> u16 {
