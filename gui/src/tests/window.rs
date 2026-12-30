@@ -11,8 +11,8 @@ use rune::{Key, KeyEvent, Mods, Runtime};
 use super::{FRAME, MIB, app, hovered, on_screen, settle, tap, toggle, toggle_of, torrent};
 use crate::model::Phantom;
 use crate::model::layout::{
-    self, COLUMN_ORDER, COLUMN_WIDTHS, Column, ColumnOrder, ColumnWidths, HIDDEN_COLUMNS, Header, INFO_LINE, INFO_PAD, Kept, NAME_MIN,
-    PaneTab, ROW, TABLE_HEADER, WindowPrefs,
+    self, COLUMN_ORDER, COLUMN_WIDTHS, Column, ColumnOrder, ColumnWidths, HIDDEN_COLUMNS, Header, INFO_LINE, INFO_PAD, Kept, LINE,
+    NAME_MIN, PaneTab, ROW, TABLE_HEADER, WindowPrefs,
 };
 use crate::service::{DiskChange, MemoryService};
 use crate::settings::{Stores, file};
@@ -582,24 +582,39 @@ const SIZE_AND_OFF: &str = "3.3 GiB · 4.1 GiB Off";
 /// pane's right edge.
 #[test]
 fn the_header_has_two_lines_with_a_right_side() {
-    let mut rt = app(tears("Tears of Steel (2012)"));
-    resize(&mut rt, 960.0, 700.0);
-    tap(&mut rt, "rows/1");
-    settle(&mut rt);
-    assert_eq!(texts(&rt, "details-name"), ["Tears of Steel (2012)"]);
-    assert_eq!(texts(&rt, "details-side"), [SIZE_AND_OFF]);
-    assert_eq!(element(&rt, "details-side").help, None, "all of it shows");
-    assert!(texts(&rt, "details-location").concat().contains("Tears of Steel"), "where it is");
-    assert_eq!(texts(&rt, "details-reason"), ["The disk is full"]);
-    let pane = rect(&rt, "details");
-    for key in ["details-side", "details-reason"] {
-        let r = rect(&rt, key);
-        assert!((pane[0] + pane[2] - (r[0] + r[2]) - 10.0).abs() < 1.0, "{key} on the right: {r:?} in {pane:?}");
+    for style in [&PHANTOM as &'static dyn AppStyle, &THIEVES] {
+        for width in [640.0, 960.0] {
+            let at = format!("{} {width}", style.id());
+            let mut rt = app(tears("Tears of Steel (2012)"));
+            super::progress::in_style(&mut rt, style);
+            resize(&mut rt, width, 700.0);
+            tap(&mut rt, "rows/1");
+            settle(&mut rt);
+            // A look may draw a text in pieces, as Phantom Thieves' title and greyed Off are.
+            assert_eq!(texts(&rt, "details-name").concat(), "Tears of Steel (2012)", "{at}");
+            let side = texts(&rt, "details-side").concat().replace(' ', "");
+            assert_eq!(side, SIZE_AND_OFF.replace(' ', ""), "{at}");
+            assert_eq!(element(&rt, "details-side").help, None, "{at}: all of it shows");
+            assert!(texts(&rt, "details-location").concat().contains("Tears of Steel"), "{at}: where it is");
+            assert_eq!(texts(&rt, "details-reason").concat(), "The disk is full", "{at}");
+            let pane = rect(&rt, "details");
+            for key in ["details-side", "details-reason"] {
+                let r = rect(&rt, key);
+                assert!((pane[0] + pane[2] - (r[0] + r[2]) - 10.0).abs() < 1.0, "{at}: {key} on the right: {r:?} in {pane:?}");
+            }
+            let (name, side, path, reason) =
+                (rect(&rt, "details-name"), rect(&rt, "details-side"), rect(&rt, "details-location"), rect(&rt, "details-reason"));
+            assert!(
+                name[1] < path[1] && (side[1] + side[3] / 2.0 - name[1] - name[3] / 2.0).abs() < 1.0,
+                "{at}: the size on the name's line"
+            );
+            assert!((reason[1] - path[1]).abs() < 1.0, "{at}: the reason on the path's line");
+            let sign = rect(&rt, "details-reason-icon");
+            assert!(sign[0] + sign[2] <= reason[0], "{at}: the error sign before the reason: {sign:?} {reason:?}");
+            assert!(!super::generated::overlaps(path, sign), "{at}: the path gives way to the sign: {path:?} {sign:?}");
+            assert!(sign[3] <= LINE, "{at}: the sign fits the line: {sign:?}");
+        }
     }
-    let (name, side, path, reason) =
-        (rect(&rt, "details-name"), rect(&rt, "details-side"), rect(&rt, "details-location"), rect(&rt, "details-reason"));
-    assert!(name[1] < path[1] && (side[1] + side[3] / 2.0 - name[1] - name[3] / 2.0).abs() < 1.0, "the size on the name's line");
-    assert!((reason[1] - path[1]).abs() < 1.0, "the reason on the path's line");
 }
 
 /// The size and Off stay whole as the pane narrows; it's the name that's shortened, in the middle,
@@ -712,6 +727,7 @@ fn the_path_line_says_why_it_needs_the_user() {
         tap(&mut rt, "rows/1");
         settle(&mut rt);
         assert!(texts(&rt, "details-location").concat().contains("Album"), "where it is");
+        assert_eq!(super::generated::rect_of(&rt, "details-reason-icon").is_some(), why.is_some(), "the sign goes with a reason");
         assert_eq!(texts(&rt, "details-reason"), why.into_iter().map(String::from).collect::<Vec<_>>());
     }
 }

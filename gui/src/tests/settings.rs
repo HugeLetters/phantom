@@ -3244,29 +3244,43 @@ fn every_text_field_of_general_and_network_is_120_wide() {
 /// field and inside the row.
 #[test]
 fn a_taken_port_is_noted_in_a_few_words_with_the_whole_sentence_on_hover() {
-    let mut d = typing_port_in(MemoryService::new().port_taken(TAKEN), &TAKEN.to_string());
-    d.settings.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
-    d.settle();
-    for size in [(600.0, 460.0), (480.0, 320.0)] {
-        d.settings.set_viewport(size, 1.0);
-        d.settle();
-        let note = element(&d.settings, "listen_port-problem");
-        let text = note.text.clone().unwrap_or_default();
-        assert!(text.starts_with("Port in use: listening on "), "{size:?}: {text}");
-        let one_line = element(&d.settings, "upnp-note").rect[3];
-        assert!(note.rect[3] <= 2.0 * one_line + 1.0, "{size:?}: at most two lines ({one_line} each), not {}", note.rect[3]);
-        let row = element(&d.settings, "listen_port").rect;
-        for control in ["port-field", "pick-port"] {
-            let c = element(&d.settings, control).rect;
-            assert!(!super::generated::overlaps(note.rect, c), "{size:?}: the note clears {control}: {:?} {c:?}", note.rect);
+    let styles: [&'static dyn crate::style::AppStyle; 2] = [&crate::style::phantom::PHANTOM, &crate::style::thieves::THIEVES];
+    for style in styles {
+        let mut d = typing_port_in(MemoryService::new().port_taken(TAKEN), &TAKEN.to_string());
+        d.settings.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+        for half in Appearance::BOTH {
+            d.main.state.looks.borrow_mut().set(half, crate::style::ThemeHalf::defaults(style));
         }
-        assert!(
-            row[1] <= note.rect[1] && note.rect[1] + note.rect[3] <= row[1] + row[3] + 0.5,
-            "{size:?}: the note is inside the row, not clipped: {row:?} {:?}",
-            note.rect
-        );
-        let hover = note.help.unwrap_or_default();
-        assert!(hover.starts_with("Set by you, but another app has it: listening on "), "{size:?}: {hover}");
+        d.settle();
+        for size in [(600.0, 460.0), (480.0, 320.0)] {
+            let at = format!("{} {size:?}", style.id());
+            d.settings.set_viewport(size, 1.0);
+            d.settle();
+            let note = element(&d.settings, "listen_port-problem");
+            let text = note.text.clone().unwrap_or_default();
+            assert!(text.starts_with("Port in use: listening on "), "{at}: {text}");
+            let one_line = element(&d.settings, "upnp-note").rect[3];
+            assert!(note.rect[3] <= 2.0 * one_line + 1.0, "{at}: at most two lines ({one_line} each), not {}", note.rect[3]);
+            if style.id() != "phantom-thieves" && size.0 == 600.0 {
+                assert!(note.rect[3] <= one_line + 1.0, "{at}: one line ({one_line}), not {}", note.rect[3]);
+            }
+            let sign = element(&d.settings, "listen_port-problem-icon").rect;
+            assert!(sign[0] + sign[2] <= note.rect[0], "{at}: the warning sign before the text: {sign:?} {:?}", note.rect);
+            assert!(sign[3] <= note.rect[3] + 0.5, "{at}: the sign makes the row no taller: {sign:?} {:?}", note.rect);
+            assert!(d.settings.find("upnp-note-icon").is_none(), "{at}: a plain note has no sign");
+            let row = element(&d.settings, "listen_port").rect;
+            for control in ["port-field", "pick-port"] {
+                let c = element(&d.settings, control).rect;
+                assert!(!super::generated::overlaps(note.rect, c), "{at}: the note clears {control}: {:?} {c:?}", note.rect);
+            }
+            assert!(
+                row[1] <= note.rect[1] && note.rect[1] + note.rect[3] <= row[1] + row[3] + 0.5,
+                "{at}: the note is inside the row, not clipped: {row:?} {:?}",
+                note.rect
+            );
+            let hover = note.help.unwrap_or_default();
+            assert!(hover.starts_with("Set by you, but another app has it: listening on "), "{at}: {hover}");
+        }
     }
 }
 

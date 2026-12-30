@@ -31,7 +31,7 @@ use crate::commands::OnTorrents;
 use crate::model::layout::{Header, HeaderRoom, INFO_LINE, INFO_PAD, LINE, NAME_LINE, NO_FILES, PaneContent, PaneTab, TABS};
 use crate::model::{Phantom, copy_magnet, cycle_priority, placing, renaming, reveal_target, size_label, sort_files};
 use crate::shortcuts;
-use crate::ui::{Cut, Ground, PanelPlace, Role, TABLE_ROOM, Table, TableColumn, Text, Tone, Ui};
+use crate::ui::{Cut, Ground, Icon, Mark, MarkData, PanelPlace, Role, TABLE_ROOM, Table, TableColumn, Text, Tone, Ui};
 
 /// How the pane is drawn: its header's shape and its width, for fitting the header's sides.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -73,8 +73,11 @@ fn reason(s: &Phantom, t: &TorrentInfo) -> Option<(String, Option<display::Sente
 /// in the middle to it, whole on hover.
 const NAME_CAP: f32 = 0.6;
 
-/// The share of the header's width the reason may take on the right.
+/// The share of the header's width the reason and its sign may take on the right.
 const REASON_CAP: f32 = 0.6;
+
+/// How big the sign before the reason is.
+const SIGN: f32 = 14.0;
 
 pub fn details_pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
     // Where the look leaves room past a list's edges, the Files list reaches into it past the
@@ -163,15 +166,17 @@ fn pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
             // The path's line: the problem whole, the path shortened to what it leaves.
             let reason = reason.map(|(line, more)| {
                 let text = ui.text(Role::Detail, &line).tone(Tone::Error).cut(Cut::End);
-                let width = text.width().min(room * REASON_CAP);
+                // The error sign before it, sized and spaced as a refusal's, takes its room from the path.
+                let sign_room = SIGN + ui.spacing().s3;
+                let width = text.width().min(room * REASON_CAP - sign_room);
                 let text = text.build().key("details-reason").min_w(0.0).max_w(width + 1.0);
-                (
-                    width,
-                    match more {
-                        Some(more) => sentences::helped(ui, text, &more),
-                        None => text,
-                    },
-                )
+                let text = match more {
+                    Some(more) => sentences::helped(ui, text, &more),
+                    None => text,
+                };
+                let mark = Mark::Icon { icon: Icon::Error, size: SIGN };
+                let sign = ui.mark(MarkData { key: "details-reason-icon", mark, tone: Tone::Error, live: false });
+                (sign_room + width, row().gap(ui.spacing().s3).center_y().child(sign).child(text))
             });
             let path_room = room - ui.spacing().s7 - reason.as_ref().map_or(0.0, |(w, _)| *w);
             let second = row()

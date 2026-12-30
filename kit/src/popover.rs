@@ -148,6 +148,13 @@ impl Ui {
         self.tip_body(key, line, self.spacing.note + ICON + self.spacing.s3)
     }
 
+    /// The sign before a line that says what's wrong now with what's set: a setting's warning note, the
+    /// default folder's.
+    pub fn warning_sign(&self, key: &str) -> El {
+        let mark = Mark::Icon { icon: Icon::Warning, size: ICON };
+        self.mark(MarkData { key, mark, tone: Tone::Warning, live: false })
+    }
+
     /// A [refusal](Self::refusal)'s line without a surface: the error icon (keyed `icon_key`) before
     /// the text (keyed `text_key`, if any), in at most `lines` lines (all it needs, if none). A setting's note under its label
     /// (`setting_row`) is this line, so a note about text that isn't allowed looks the same in a

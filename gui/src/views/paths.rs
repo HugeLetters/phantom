@@ -6,7 +6,7 @@ use client::display::{Piece, Sentence};
 use rune::{El, icon, row};
 
 use super::sentences::sentence_line;
-use crate::ui::{Cut, Icon, Mark, MarkData, Role, Tone, Ui};
+use crate::ui::{Cut, Icon, Role, Tone, Ui};
 
 /// How big the icon before a path is.
 const ICON: f32 = 14.0;
@@ -50,8 +50,7 @@ pub fn path_unreachable(ui: &Ui, key: &str, why: &Sentence, path: &Path, room: O
     let words = sentence_line(ui, why, ui.tokens().ty.text_small, ink, room).key(key.to_owned());
     let names_one = why.pieces().iter().any(|piece| matches!(piece, Piece::Path(_)));
     let words = if names_one { words } else { words.help(path.display().to_string()) };
-    let mark = Mark::Icon { icon: Icon::Warning, size: ICON };
-    let sign = ui.mark(MarkData { key: &format!("{key}-icon"), mark, tone: Tone::Warning, live: false });
+    let sign = ui.warning_sign(&format!("{key}-icon"));
     path_line(ui, key, Some(sign), words)
 }
 
