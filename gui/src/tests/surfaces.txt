@@ -421,7 +421,7 @@
     Phantom  #main-window
   Help:
  row menu:
-    Pause  None Some(Pause) None  #pause
+    Pause  Some("Space") Some(Pause) None  #pause
     Check  None Some(Verify) None  #check
     —
     Move to ▸ Some(MoveTo) open: false  #move
@@ -470,7 +470,7 @@
     ⌘- → None, offered: None
     ⌘0 → None, offered: None
  main palette:
-    Torrents | Pause | None | Some(Pause) | None | None | choices: false | Action(Torrents(Pause))
+    Torrents | Pause | Some("Space") | Some(Pause) | None | None | choices: false | Action(Torrents(Pause))
     Torrents | Check | None | Some(Verify) | None | None | choices: false | Action(Torrents(Check))
     Torrents | Move to… | None | Some(MoveTo) | None | None | choices: false | Action(Torrents(MoveTo))
     Torrents | Rename… | None | Some(Rename) | None | None | choices: false | Action(Torrents(Rename))
@@ -684,7 +684,7 @@
     Phantom  #main-window
   Help:
  row menu:
-    Pause  None Some(Pause) None  #pause
+    Pause  Some("Space") Some(Pause) None  #pause
     Check  None Some(Verify) None  #check
     —
     Move to ▸ Some(MoveTo) open: false  #move
@@ -733,7 +733,7 @@
     ⌘- → None, offered: None
     ⌘0 → None, offered: None
  main palette:
-    Torrents | Pause | None | Some(Pause) | None | None | choices: false | Action(Torrents(Pause))
+    Torrents | Pause | Some("Space") | Some(Pause) | None | None | choices: false | Action(Torrents(Pause))
     Torrents | Check | None | Some(Verify) | None | None | choices: false | Action(Torrents(Check))
     Torrents | Move to… | None | Some(MoveTo) | None | None | choices: false | Action(Torrents(MoveTo))
     Torrents | Rename… | None | Some(Rename) | None | None | choices: false | Action(Torrents(Rename))
@@ -781,15 +781,15 @@
     Paste and Add  ⌘V  @paste:
     Select All  ⌘A  @selectAll:
   Torrent:
-    Pause  (Space)  #pause
+    Pause  #pause
     Check  #check
     —
-    Open  (⌘O)  #open
-    Reveal in Finder  (⇧⌘O)  #reveal
+    Open  #open
+    Reveal in Finder  #reveal
     Move To…  #move
     Rename…  #rename
     —
-    Remove (Keep Files)  #remove
+    Remove (Keep Files)  (⌫)  #remove
     Delete (Files to the Trash)  #delete
   View:
     Columns ▸
@@ -947,7 +947,7 @@
     Phantom  #main-window
   Help:
  row menu:
-    Pause  None Some(Pause) None  #pause
+    Pause  Some("Space") Some(Pause) None  #pause
     Check  None Some(Verify) None  #check
     —
     Move to ▸ Some(MoveTo) open: false  #move
@@ -1012,7 +1012,7 @@
     ⌘- → None, offered: None
     ⌘0 → None, offered: None
  main palette:
-    Torrents | Pause | None | Some(Pause) | None | None | choices: false | Action(Torrents(Pause))
+    Torrents | Pause | Some("Space") | Some(Pause) | None | None | choices: false | Action(Torrents(Pause))
     Torrents | Check | None | Some(Verify) | None | None | choices: false | Action(Torrents(Check))
     Torrents | Move to… | None | Some(MoveTo) | None | None | choices: false | Action(Torrents(MoveTo))
     Torrents | Rename… | None | Some(Rename) | None | None | choices: false | Action(Torrents(Rename))
@@ -1237,7 +1237,7 @@
     Phantom  #main-window
   Help:
  row menu:
-    Resume  None Some(Resume) None  #resume
+    Resume  Some("Space") Some(Resume) None  #resume
     Check  None Some(Verify) None  #check
     —
     Move to ▸ Some(MoveTo) open: false  #move
@@ -1287,7 +1287,7 @@
     ⌘- → None, offered: None
     ⌘0 → None, offered: None
  main palette:
-    Torrents | Resume | None | Some(Resume) | None | None | choices: false | Action(Torrents(Resume))
+    Torrents | Resume | Some("Space") | Some(Resume) | None | None | choices: false | Action(Torrents(Resume))
     Torrents | Check | None | Some(Verify) | None | None | choices: false | Action(Torrents(Check))
     Torrents | Move to… | None | Some(MoveTo) | None | None | choices: false | Action(Torrents(MoveTo))
     Torrents | Rename… | None | Some(Rename) | None | None | choices: false | Action(Torrents(Rename))
@@ -1508,7 +1508,7 @@
     Phantom  #main-window
   Help:
  row menu:
-    Resume  None Some(Resume) None  #resume
+    Resume  Some("Space") Some(Resume) None  #resume
     Check  None Some(Verify) None  #check
     Cancel check  None Some(CancelCheck) None  #cancel-check
     Cancel move  None Some(CancelMove) None  #cancel-move
@@ -1560,7 +1560,7 @@
     ⌘- → None, offered: None
     ⌘0 → None, offered: None
  main palette:
-    Torrents | Resume | None | Some(Resume) | None | None | choices: false | Action(Torrents(Resume))
+    Torrents | Resume | Some("Space") | Some(Resume) | None | None | choices: false | Action(Torrents(Resume))
     Torrents | Check | None | Some(Verify) | None | None | choices: false | Action(Torrents(Check))
     Torrents | Cancel check | None | Some(CancelCheck) | None | None | choices: false | Action(Torrents(CancelCheck))
     Torrents | Cancel move | None | Some(CancelMove) | None | None | choices: false | Action(Torrents(CancelMove))
@@ -1777,7 +1777,7 @@
     Phantom  #main-window
   Help:
  row menu:
-    Resume  None Some(Resume) None  #resume
+    Resume  Some("Space") Some(Resume) None  #resume
     Pause  None Some(Pause) None  #pause
     Check  None Some(Verify) None  #check
     —
@@ -1827,7 +1827,7 @@
     ⌘- → None, offered: None
     ⌘0 → None, offered: None
  main palette:
-    Torrents | Resume | None | Some(Resume) | None | None | choices: false | Action(Torrents(Resume))
+    Torrents | Resume | Some("Space") | Some(Resume) | None | None | choices: false | Action(Torrents(Resume))
     Torrents | Pause | None | Some(Pause) | None | None | choices: false | Action(Torrents(Pause))
     Torrents | Check | None | Some(Verify) | None | None | choices: false | Action(Torrents(Check))
     Torrents | Move to… | None | Some(MoveTo) | None | None | choices: false | Action(Torrents(MoveTo))
@@ -2278,7 +2278,7 @@
     Phantom  #main-window
   Help:
  row menu:
-    Pause  None Some(Pause) None  #pause
+    Pause  Some("Space") Some(Pause) None  #pause
     Check  None Some(Verify) None  #check
     —
     Open  Some("⌘O") Some(Open) None  #open
@@ -2329,7 +2329,7 @@
     ⌘- → None, offered: None
     ⌘0 → None, offered: None
  main palette:
-    Torrents | Pause | None | Some(Pause) | None | None | choices: false | Action(Torrents(Pause))
+    Torrents | Pause | Some("Space") | Some(Pause) | None | None | choices: false | Action(Torrents(Pause))
     Torrents | Check | None | Some(Verify) | None | None | choices: false | Action(Torrents(Check))
     Torrents | Open | Some("⌘O") | Some(Open) | None | None | choices: false | Action(Torrents(Open))
     Torrents | Reveal in Finder | Some("⇧⌘O") | Some(Reveal) | None | None | choices: false | Action(Torrents(Reveal))
@@ -2547,7 +2547,7 @@
     Phantom  #main-window
   Help:
  row menu:
-    Pause  None Some(Pause) None  #pause
+    Pause  Some("Space") Some(Pause) None  #pause
     Check  None Some(Verify) None  #check
     —
     Open  Some("⌘O") Some(Open) None  #open
@@ -2598,7 +2598,7 @@
     ⌘- → None, offered: None
     ⌘0 → None, offered: None
  main palette:
-    Torrents | Pause | None | Some(Pause) | None | None | choices: false | Action(Torrents(Pause))
+    Torrents | Pause | Some("Space") | Some(Pause) | None | None | choices: false | Action(Torrents(Pause))
     Torrents | Check | None | Some(Verify) | None | None | choices: false | Action(Torrents(Check))
     Torrents | Open | Some("⌘O") | Some(Open) | None | None | choices: false | Action(Torrents(Open))
     Torrents | Reveal in Finder | Some("⇧⌘O") | Some(Reveal) | None | None | choices: false | Action(Torrents(Reveal))
@@ -2816,7 +2816,7 @@
     Phantom  #main-window
   Help:
  row menu:
-    Pause  None Some(Pause) None  #pause
+    Pause  Some("Space") Some(Pause) None  #pause
     Check  None Some(Verify) None  #check
     —
     Open  Some("⌘O") Some(Open) None  #open
@@ -2867,7 +2867,7 @@
     ⌘- → None, offered: None
     ⌘0 → None, offered: None
  main palette:
-    Torrents | Pause | None | Some(Pause) | None | None | choices: false | Action(Torrents(Pause))
+    Torrents | Pause | Some("Space") | Some(Pause) | None | None | choices: false | Action(Torrents(Pause))
     Torrents | Check | None | Some(Verify) | None | None | choices: false | Action(Torrents(Check))
     Torrents | Open | Some("⌘O") | Some(Open) | None | None | choices: false | Action(Torrents(Open))
     Torrents | Reveal in Finder | Some("⇧⌘O") | Some(Reveal) | None | None | choices: false | Action(Torrents(Reveal))
@@ -3085,7 +3085,7 @@
     Phantom  #main-window
   Help:
  row menu:
-    Pause  None Some(Pause) None  #pause
+    Pause  Some("Space") Some(Pause) None  #pause
     Check  None Some(Verify) None  #check
     —
     Open  Some("⌘O") Some(Open) None  #open
@@ -3136,7 +3136,7 @@
     ⌘- → None, offered: None
     ⌘0 → None, offered: None
  main palette:
-    Torrents | Pause | None | Some(Pause) | None | None | choices: false | Action(Torrents(Pause))
+    Torrents | Pause | Some("Space") | Some(Pause) | None | None | choices: false | Action(Torrents(Pause))
     Torrents | Check | None | Some(Verify) | None | None | choices: false | Action(Torrents(Check))
     Torrents | Open | Some("⌘O") | Some(Open) | None | None | choices: false | Action(Torrents(Open))
     Torrents | Reveal in Finder | Some("⇧⌘O") | Some(Reveal) | None | None | choices: false | Action(Torrents(Reveal))
@@ -3420,7 +3420,7 @@
     Settings
   Help:
  row menu:
-    Pause  None Some(Pause) None  #pause
+    Pause  Some("Space") Some(Pause) None  #pause
     Check  None Some(Verify) None  #check
     —
     Open  Some("⌘O") Some(Open) None  #open
@@ -3471,7 +3471,7 @@
     ⌘- → None, offered: None
     ⌘0 → None, offered: None
  main palette:
-    Torrents | Pause | None | Some(Pause) | None | None | choices: false | Action(Torrents(Pause))
+    Torrents | Pause | Some("Space") | Some(Pause) | None | None | choices: false | Action(Torrents(Pause))
     Torrents | Check | None | Some(Verify) | None | None | choices: false | Action(Torrents(Check))
     Torrents | Open | Some("⌘O") | Some(Open) | None | None | choices: false | Action(Torrents(Open))
     Torrents | Reveal in Finder | Some("⇧⌘O") | Some(Reveal) | None | None | choices: false | Action(Torrents(Reveal))
@@ -3773,7 +3773,7 @@
     Settings
   Help:
  row menu:
-    Pause  None Some(Pause) None  #pause
+    Pause  Some("Space") Some(Pause) None  #pause
     Check  None Some(Verify) None  #check
     —
     Open  Some("⌘O") Some(Open) None  #open
@@ -3824,7 +3824,7 @@
     ⌘- → None, offered: None
     ⌘0 → None, offered: None
  main palette:
-    Torrents | Pause | None | Some(Pause) | None | None | choices: false | Action(Torrents(Pause))
+    Torrents | Pause | Some("Space") | Some(Pause) | None | None | choices: false | Action(Torrents(Pause))
     Torrents | Check | None | Some(Verify) | None | None | choices: false | Action(Torrents(Check))
     Torrents | Open | Some("⌘O") | Some(Open) | None | None | choices: false | Action(Torrents(Open))
     Torrents | Reveal in Finder | Some("⇧⌘O") | Some(Reveal) | None | None | choices: false | Action(Torrents(Reveal))
@@ -4126,7 +4126,7 @@
     Settings
   Help:
  row menu:
-    Pause  None Some(Pause) None  #pause
+    Pause  Some("Space") Some(Pause) None  #pause
     Check  None Some(Verify) None  #check
     —
     Open  Some("⌘O") Some(Open) None  #open
@@ -4177,7 +4177,7 @@
     ⌘- → None, offered: None
     ⌘0 → None, offered: None
  main palette:
-    Torrents | Pause | None | Some(Pause) | None | None | choices: false | Action(Torrents(Pause))
+    Torrents | Pause | Some("Space") | Some(Pause) | None | None | choices: false | Action(Torrents(Pause))
     Torrents | Check | None | Some(Verify) | None | None | choices: false | Action(Torrents(Check))
     Torrents | Open | Some("⌘O") | Some(Open) | None | None | choices: false | Action(Torrents(Open))
     Torrents | Reveal in Finder | Some("⇧⌘O") | Some(Reveal) | None | None | choices: false | Action(Torrents(Reveal))
@@ -4481,7 +4481,7 @@
     Settings
   Help:
  row menu:
-    Pause  None Some(Pause) None  #pause
+    Pause  Some("Space") Some(Pause) None  #pause
     Check  None Some(Verify) None  #check
     —
     Open  Some("⌘O") Some(Open) None  #open
@@ -4532,7 +4532,7 @@
     ⌘- → None, offered: None
     ⌘0 → None, offered: None
  main palette:
-    Torrents | Pause | None | Some(Pause) | None | None | choices: false | Action(Torrents(Pause))
+    Torrents | Pause | Some("Space") | Some(Pause) | None | None | choices: false | Action(Torrents(Pause))
     Torrents | Check | None | Some(Verify) | None | None | choices: false | Action(Torrents(Check))
     Torrents | Open | Some("⌘O") | Some(Open) | None | None | choices: false | Action(Torrents(Open))
     Torrents | Reveal in Finder | Some("⇧⌘O") | Some(Reveal) | None | None | choices: false | Action(Torrents(Reveal))
@@ -4820,7 +4820,7 @@
     Settings
   Help:
  row menu:
-    Pause  None Some(Pause) None  #pause
+    Pause  Some("Space") Some(Pause) None  #pause
     Check  None Some(Verify) None  #check
     —
     Open  Some("⌘O") Some(Open) None  #open
@@ -4871,7 +4871,7 @@
     ⌘- → None, offered: None
     ⌘0 → None, offered: None
  main palette:
-    Torrents | Pause | None | Some(Pause) | None | None | choices: false | Action(Torrents(Pause))
+    Torrents | Pause | Some("Space") | Some(Pause) | None | None | choices: false | Action(Torrents(Pause))
     Torrents | Check | None | Some(Verify) | None | None | choices: false | Action(Torrents(Check))
     Torrents | Open | Some("⌘O") | Some(Open) | None | None | choices: false | Action(Torrents(Open))
     Torrents | Reveal in Finder | Some("⇧⌘O") | Some(Reveal) | None | None | choices: false | Action(Torrents(Reveal))
@@ -5159,7 +5159,7 @@
     Settings
   Help:
  row menu:
-    Pause  None Some(Pause) None  #pause
+    Pause  Some("Space") Some(Pause) None  #pause
     Check  None Some(Verify) None  #check
     —
     Open  Some("⌘O") Some(Open) None  #open
@@ -5210,7 +5210,7 @@
     ⌘- → None, offered: None
     ⌘0 → None, offered: None
  main palette:
-    Torrents | Pause | None | Some(Pause) | None | None | choices: false | Action(Torrents(Pause))
+    Torrents | Pause | Some("Space") | Some(Pause) | None | None | choices: false | Action(Torrents(Pause))
     Torrents | Check | None | Some(Verify) | None | None | choices: false | Action(Torrents(Check))
     Torrents | Open | Some("⌘O") | Some(Open) | None | None | choices: false | Action(Torrents(Open))
     Torrents | Reveal in Finder | Some("⇧⌘O") | Some(Reveal) | None | None | choices: false | Action(Torrents(Reveal))
@@ -5496,7 +5496,7 @@
     Settings
   Help:
  row menu:
-    Pause  None Some(Pause) None  #pause
+    Pause  Some("Space") Some(Pause) None  #pause
     Check  None Some(Verify) None  #check
     —
     Open  Some("⌘O") Some(Open) None  #open
@@ -5547,7 +5547,7 @@
     ⌘- → None, offered: None
     ⌘0 → None, offered: None
  main palette:
-    Torrents | Pause | None | Some(Pause) | None | None | choices: false | Action(Torrents(Pause))
+    Torrents | Pause | Some("Space") | Some(Pause) | None | None | choices: false | Action(Torrents(Pause))
     Torrents | Check | None | Some(Verify) | None | None | choices: false | Action(Torrents(Check))
     Torrents | Open | Some("⌘O") | Some(Open) | None | None | choices: false | Action(Torrents(Open))
     Torrents | Reveal in Finder | Some("⇧⌘O") | Some(Reveal) | None | None | choices: false | Action(Torrents(Reveal))
@@ -5834,7 +5834,7 @@
     Settings
   Help:
  row menu:
-    Pause  None Some(Pause) None  #pause
+    Pause  Some("Space") Some(Pause) None  #pause
     Check  None Some(Verify) None  #check
     —
     Open  Some("⌘O") Some(Open) None  #open
@@ -5885,7 +5885,7 @@
     ⌘- → None, offered: None
     ⌘0 → None, offered: None
  main palette:
-    Torrents | Pause | None | Some(Pause) | None | None | choices: false | Action(Torrents(Pause))
+    Torrents | Pause | Some("Space") | Some(Pause) | None | None | choices: false | Action(Torrents(Pause))
     Torrents | Check | None | Some(Verify) | None | None | choices: false | Action(Torrents(Check))
     Torrents | Open | Some("⌘O") | Some(Open) | None | None | choices: false | Action(Torrents(Open))
     Torrents | Reveal in Finder | Some("⇧⌘O") | Some(Reveal) | None | None | choices: false | Action(Torrents(Reveal))
@@ -6173,7 +6173,7 @@
     Settings
   Help:
  row menu:
-    Pause  None Some(Pause) None  #pause
+    Pause  Some("Space") Some(Pause) None  #pause
     Check  None Some(Verify) None  #check
     —
     Open  Some("⌘O") Some(Open) None  #open
@@ -6224,7 +6224,7 @@
     ⌘- → None, offered: None
     ⌘0 → None, offered: None
  main palette:
-    Torrents | Pause | None | Some(Pause) | None | None | choices: false | Action(Torrents(Pause))
+    Torrents | Pause | Some("Space") | Some(Pause) | None | None | choices: false | Action(Torrents(Pause))
     Torrents | Check | None | Some(Verify) | None | None | choices: false | Action(Torrents(Check))
     Torrents | Open | Some("⌘O") | Some(Open) | None | None | choices: false | Action(Torrents(Open))
     Torrents | Reveal in Finder | Some("⇧⌘O") | Some(Reveal) | None | None | choices: false | Action(Torrents(Reveal))
@@ -6527,7 +6527,7 @@
     Settings
   Help:
  row menu:
-    Pause  None Some(Pause) None  #pause
+    Pause  Some("Space") Some(Pause) None  #pause
     Check  None Some(Verify) None  #check
     —
     Open  Some("⌘O") Some(Open) None  #open
@@ -6578,7 +6578,7 @@
     ⌘- → None, offered: None
     ⌘0 → None, offered: None
  main palette:
-    Torrents | Pause | None | Some(Pause) | None | None | choices: false | Action(Torrents(Pause))
+    Torrents | Pause | Some("Space") | Some(Pause) | None | None | choices: false | Action(Torrents(Pause))
     Torrents | Check | None | Some(Verify) | None | None | choices: false | Action(Torrents(Check))
     Torrents | Open | Some("⌘O") | Some(Open) | None | None | choices: false | Action(Torrents(Open))
     Torrents | Reveal in Finder | Some("⇧⌘O") | Some(Reveal) | None | None | choices: false | Action(Torrents(Reveal))
@@ -6883,7 +6883,7 @@
     Settings
   Help:
  row menu:
-    Pause  None Some(Pause) None  #pause
+    Pause  Some("Space") Some(Pause) None  #pause
     Check  None Some(Verify) None  #check
     —
     Open  Some("⌘O") Some(Open) None  #open
@@ -6934,7 +6934,7 @@
     ⌘- → None, offered: None
     ⌘0 → None, offered: None
  main palette:
-    Torrents | Pause | None | Some(Pause) | None | None | choices: false | Action(Torrents(Pause))
+    Torrents | Pause | Some("Space") | Some(Pause) | None | None | choices: false | Action(Torrents(Pause))
     Torrents | Check | None | Some(Verify) | None | None | choices: false | Action(Torrents(Check))
     Torrents | Open | Some("⌘O") | Some(Open) | None | None | choices: false | Action(Torrents(Open))
     Torrents | Reveal in Finder | Some("⇧⌘O") | Some(Reveal) | None | None | choices: false | Action(Torrents(Reveal))
@@ -7222,7 +7222,7 @@
     Settings
   Help:
  row menu:
-    Pause  None Some(Pause) None  #pause
+    Pause  Some("Space") Some(Pause) None  #pause
     Check  None Some(Verify) None  #check
     —
     Open  Some("⌘O") Some(Open) None  #open
@@ -7273,7 +7273,7 @@
     ⌘- → None, offered: None
     ⌘0 → None, offered: None
  main palette:
-    Torrents | Pause | None | Some(Pause) | None | None | choices: false | Action(Torrents(Pause))
+    Torrents | Pause | Some("Space") | Some(Pause) | None | None | choices: false | Action(Torrents(Pause))
     Torrents | Check | None | Some(Verify) | None | None | choices: false | Action(Torrents(Check))
     Torrents | Open | Some("⌘O") | Some(Open) | None | None | choices: false | Action(Torrents(Open))
     Torrents | Reveal in Finder | Some("⇧⌘O") | Some(Reveal) | None | None | choices: false | Action(Torrents(Reveal))
@@ -7512,7 +7512,7 @@
     Phantom  #main-window
   Help:
  row menu:
-    Pause  None Some(Pause) None  #pause
+    Pause  Some("Space") Some(Pause) None  #pause
     Check  None Some(Verify) None  #check
     —
     Open  Some("⌘O") Some(Open) None  #open
@@ -7563,7 +7563,7 @@
     ⌘- → None, offered: None
     ⌘0 → None, offered: None
  main palette:
-    Torrents | Pause | None | Some(Pause) | None | None | choices: false | Action(Torrents(Pause))
+    Torrents | Pause | Some("Space") | Some(Pause) | None | None | choices: false | Action(Torrents(Pause))
     Torrents | Check | None | Some(Verify) | None | None | choices: false | Action(Torrents(Check))
     Torrents | Open | Some("⌘O") | Some(Open) | None | None | choices: false | Action(Torrents(Open))
     Torrents | Reveal in Finder | Some("⇧⌘O") | Some(Reveal) | None | None | choices: false | Action(Torrents(Reveal))

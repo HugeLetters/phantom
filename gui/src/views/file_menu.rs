@@ -8,7 +8,7 @@ use proto::Priority;
 use rune::{El, PointerPress, Tx};
 
 use super::sentences::note;
-use crate::commands::{Offer, OnFiles, on_files, on_files_offered};
+use crate::commands::{Command, Context, Focus, Offer, OnFiles, on_files, on_files_offered};
 use crate::menu::{Event, Menu, Open};
 use crate::model::{Phantom, common_priority, look_at_file, select_file_for_menu};
 use crate::ui::{Entry, Icon, Ui};
@@ -49,7 +49,7 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
 
 /// The file menu's entries, as it's drawn now.
 pub fn drawn(s: &Phantom) -> Vec<Entry> {
-    entries(&on_files_offered(s), common_priority(&s.table, &s.torrents, &s.pane), s.screen.file_sub)
+    entries(&on_files_offered(s), &Context::main(s, Focus::List), common_priority(&s.table, &s.torrents, &s.pane), s.screen.file_sub)
 }
 
 /// A submenu of the file menu.
@@ -96,7 +96,7 @@ pub fn pick(s: &mut Phantom, picked: &str, tx: &mut Tx) {
 /// submenu that's open. Those an undo
 /// putting the torrent back keeps off are greyed and say so in their tip (`Offer::comes_back`,
 /// #468): for a submenu, the item itself, which then opens nothing.
-pub fn entries(items: &[(OnFiles, Offer)], checked: Option<Priority>, open: Option<Sub>) -> Vec<Entry> {
+pub fn entries(items: &[(OnFiles, Offer)], ctx: &Context, checked: Option<Priority>, open: Option<Sub>) -> Vec<Entry> {
     let mut entries = Vec::new();
     for group in 0..5u8 {
         let in_group: Vec<(OnFiles, Offer)> = items.iter().filter(|(i, _)| i.group() == group).cloned().collect();
@@ -108,7 +108,7 @@ pub fn entries(items: &[(OnFiles, Offer)], checked: Option<Priority>, open: Opti
         }
         match group {
             2 => {
-                entries.push(copies(&in_group, open == Some(Sub::Copy)));
+                entries.push(copies(&in_group, ctx, open == Some(Sub::Copy)));
                 continue;
             }
             3 => {
@@ -122,7 +122,7 @@ pub fn entries(items: &[(OnFiles, Offer)], checked: Option<Priority>, open: Opti
             let (id, label) = (spec.id.into(), spec.name.into());
             let icon = spec.icon;
             entries.push(match offer {
-                Offer::Enabled => Entry::Choice { id, label, hint: spec.hint(), icon, checked: None },
+                Offer::Enabled => Entry::Choice { id, label, hint: Command::from(item).hint(ctx), icon, checked: None },
                 Offer::Disabled(_) | Offer::Hidden => {
                     Entry::Disabled { id, label, hint: None, icon, checked: None, why: offer.why().as_ref().map(note) }
                 }
@@ -171,7 +171,7 @@ fn priorities(items: &[(OnFiles, Offer)], checked: Option<Priority>, open: bool)
 
 /// Copy ▸ for the copy `items`: a submenu of them, each by what it copies ("Path" with its key),
 /// greyed with the first one's tip while none can be done.
-fn copies(items: &[(OnFiles, Offer)], open: bool) -> Entry {
+fn copies(items: &[(OnFiles, Offer)], ctx: &Context, open: bool) -> Entry {
     let (id, label, icon) = (COPY.into(), client::display::app::copy_submenu().to_owned(), Some(Icon::Copy));
     if !items.iter().any(|(_, offer)| offer.enabled()) {
         let why = items.iter().find_map(|(_, offer)| offer.why().as_ref().map(note));
@@ -183,7 +183,9 @@ fn copies(items: &[(OnFiles, Offer)], open: bool) -> Entry {
             let spec = item.spec();
             let label = item.copies().map(client::display::app::copy_item).unwrap_or(spec.name).to_owned();
             match offer {
-                Offer::Enabled => Entry::Choice { id: spec.id.into(), label, hint: spec.hint(), icon: None, checked: None },
+                Offer::Enabled => {
+                    Entry::Choice { id: spec.id.into(), label, hint: Command::from(*item).hint(ctx), icon: None, checked: None }
+                }
                 Offer::Disabled(_) | Offer::Hidden => Entry::Disabled {
                     id: spec.id.into(),
                     label,

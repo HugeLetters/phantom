@@ -115,6 +115,15 @@ pub enum At {
     Below,
 }
 
+/// The item of `entries`, or of their submenus, that shows Space as its key and can be picked.
+fn shows_space(entries: &[Entry]) -> Option<Cow<'static, str>> {
+    entries.iter().find_map(|entry| match entry {
+        Entry::Choice { id, hint, .. } if hint.as_deref() == Some("Space") => Some(id.clone()),
+        Entry::Sub { entries, .. } => shows_space(entries),
+        Entry::Choice { .. } | Entry::Disabled { .. } | Entry::Separator => None,
+    })
+}
+
 /// An open menu, as its rows and those of its submenus need it.
 struct Shown<'a, S> {
     /// Its key.
@@ -126,6 +135,8 @@ struct Shown<'a, S> {
     why_off: Option<WhyOff<'a, S>>,
     /// The ids of the submenus open in it, and in them.
     open: Rc<[String]>,
+    /// The item that shows Space as its key: what Space picks while no item is seen lit.
+    space: Option<Cow<'static, str>>,
     /// Where the pointer heads, for the slide to a submenu over the rows beside it.
     aim: Rc<RefCell<MenuAimTracker>>,
 }
@@ -281,6 +292,7 @@ impl Ui {
             on_sub,
             why_off,
             open: open.into(),
+            space: shows_space(&entries),
             aim: self.local::<MenuAimTracker>(&key),
         };
         let closes_subs = menu.closes_subs();
@@ -438,8 +450,19 @@ impl Ui {
                 item = item.help(help);
             }
             // The menu opens on its checked item.
-            let row = of(item).build_menu_item(key.to_owned(), checked == Some(true));
-            row.h(ROW).pl(END).pr(END + columns.bar)
+            let row = of(item).build_menu_item(key.to_owned(), checked == Some(true)).h(ROW).pl(END).pr(END + columns.bar);
+            // Rune drops a Space on an item that has the focus but isn't seen lit, before the window's keys.
+            let Some(id) = menu.space.clone() else { return row };
+            let (pick, closes_subs, key) = (menu.on_pick.clone(), menu.closes_subs(), key.to_owned());
+            row.on_key_preview(move |s: &mut S, ev: &KeyEvent, tx: &mut Tx| {
+                let space = ev.key == Key::Text(" ".into()) && ev.mods == Mods::default();
+                if !space || tx.key_repeat() || tx.focus_visible() || tx.is_hovered(&key) {
+                    return false;
+                }
+                closes_subs(s);
+                pick(s, &id, tx);
+                true
+            })
         };
         let lit = |key: &str| self.highlight(key, Shape::Item).index(i).over_edge(self.spacing.menu_bleed).lit_by_focus();
         match entry {

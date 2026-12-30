@@ -501,21 +501,21 @@ fn torrents_triggered(s: &Phantom, query: &str) -> Triggered {
             triggers: vec![name.clone()],
             // Its key would act on the selection.
             hint: None,
-            ..command_entry(Command::Torrents(*c), Group::Of(t.id), c.wording(1, can_delete))
+            ..command_entry(Command::Torrents(*c), &ctx, Group::Of(t.id), c.wording(1, can_delete))
         }));
     }
     Triggered { entries, exact, cut: (listed < groups.len()).then(|| client::display::app::torrents_listed(listed, groups.len())) }
 }
 
-/// `command` as the palette lists it, worded `label`.
-pub(crate) fn command_entry(command: Command, group: Group, label: String) -> Entry {
+/// `command` as the palette lists it in `ctx`, worded `label`.
+pub(crate) fn command_entry(command: Command, ctx: &Context, group: Group, label: String) -> Entry {
     Entry {
         kind: Kind::Action(command),
         group,
         label,
         keywords: command.spec().keywords,
         triggers: Vec::new(),
-        hint: command.spec().hint(),
+        hint: command.hint(ctx),
         icon: command.spec().icon,
         place: None,
         value: None,
@@ -530,17 +530,17 @@ pub(crate) fn command_entry(command: Command, group: Group, label: String) -> En
 /// (while the Files list shows some selected), then the app's. Move to… (which asks for a folder)
 /// is followed by "Move to <folder>" for each folder Move to ▸ offers.
 pub fn offered(s: &Phantom) -> Vec<Entry> {
-    let selected = Selected::of(&s.table, &s.torrents);
     let offered = on_torrents(s);
     let can_delete = offered.contains(&OnTorrents::Delete);
-    let entry = command_entry;
+    let ctx = Context::main(s, Focus::List);
+    let entry = |c, group, label| command_entry(c, &ctx, group, label);
     let mut entries = Vec::new();
     for c in offered {
-        entries.push(entry(Command::Torrents(c), Group::Torrents, c.wording(selected.counted(c), can_delete)));
+        entries.push(entry(Command::Torrents(c), Group::Torrents, c.wording(ctx.selected.counted(c), can_delete)));
     }
     // Worded as the file menu words them, but for the priorities ([`label_of`]).
     entries.extend(on_files(s).into_iter().map(|c| entry(Command::Files(c), Group::Files, label_of(c))));
-    entries.extend(app_commands(&Context::main(s, Focus::List), |c| c.wording(s)));
+    entries.extend(app_commands(&ctx, |c| c.wording(s)));
     entries
 }
 
@@ -551,7 +551,7 @@ pub(crate) fn app_commands(ctx: &Context, label: impl Fn(InApp) -> String) -> Ve
     let app = InApp::ALL.into_iter().filter(|c| *c != InApp::Palette && Command::App(*c).offer(ctx) == Offer::Enabled);
     app.map(|c| {
         let group = if matches!(c, InApp::ShowTab(_)) { Group::Torrents } else { Group::App };
-        let entry = command_entry(Command::App(c), group, label(c));
+        let entry = command_entry(Command::App(c), ctx, group, label(c));
         match c {
             InApp::SortBy => Entry { kind: Kind::Setting(SettingRef::SortBy), has_choices: true, ..entry },
             _ => entry,

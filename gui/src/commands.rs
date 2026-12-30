@@ -3,7 +3,8 @@
 //! (`when`) and what it does (`run`), in one [`Decl`]. The menu bar (`menu_bar`), the row menu, the
 //! file menu, the command palette, the empty list's hint, the tooltips, the keys (`shortcuts`) and
 //! each row's toggle ([`row_toggle`]) all read it, and each asks [`Command::offer`] whether it can
-//! be done, so a name, an icon, a key or a rule can't differ between two places. A new command
+//! be done, so a name, an icon, a key or a rule can't differ between two places. The key a surface
+//! shows beside a command is [`Command::hint`]'s, which has none where the key would do something else. A new command
 //! is a variant and its arm in its kind's `decl`; `gui/RECIPES.md` lists the other places it touches.
 //!
 //! There are four kinds, each its own type, so a place offers only its own kind (the row menu holds
@@ -106,16 +107,9 @@ pub struct Spec {
     pub id: &'static str,
     pub name: &'static str,
     pub icon: Option<Icon>,
-    /// Its keys on this platform.
+    /// Its keys on this platform: which of them do it now, and what's shown, [`Command::keys_in`] says.
     pub keys: &'static [Chord],
     pub keywords: &'static [&'static str],
-}
-
-impl Spec {
-    /// The key shown beside it: its first.
-    pub fn hint(&self) -> Option<String> {
-        self.keys.first().map(|k| k.hint())
-    }
 }
 
 listed_enum! {
@@ -224,6 +218,8 @@ pub(crate) enum Assume {
 pub enum Focus {
     /// The window is in front, nothing over it but the notices.
     List,
+    /// As `List`, the details pane's file list having the focus: the menu bar's to see.
+    Files,
     /// As `List`, a text field of the window having the focus: ⌫ and ⌘⌫ are its own.
     Field,
     /// A dialog, a menu or the palette is over the window. This and the two below are only the
@@ -272,6 +268,8 @@ pub struct Context<'a> {
     pub can_edit_icon: bool,
     /// The selected torrents an undo is putting back, as their actions say ([`put_back`]).
     pub put_back: BTreeSet<TorrentId>,
+    /// Which of Resume and Pause their one key does ([`toggle`]).
+    pub toggle: OnTorrents,
     /// What `when` is asked as if: set only in the copies [`Command::offer`] asks why of.
     pub(crate) assume: Assume,
 }
@@ -322,6 +320,7 @@ impl<'a> Context<'a> {
             can_save_as: false,
             can_edit_icon: false,
             put_back: BTreeSet::new(),
+            toggle: OnTorrents::Pause,
             assume: Assume::Nothing,
         }
     }
@@ -340,6 +339,7 @@ impl<'a> Context<'a> {
             notices: !s.bar.entries().is_empty(),
             zoom: s.zoom.borrow().get(),
             sheet: s.settings_told.sheet,
+            toggle: toggle(s),
             tab_in_sight: s.screen.pane_tabbed.get().then(|| s.prefs.tab()),
             ..Context::empty(Which::Main, focus)
         }
@@ -363,7 +363,7 @@ impl<'a> Context<'a> {
 
     /// The window has the keyboard and nothing's over it.
     pub fn live(&self) -> bool {
-        matches!(self.focus, Focus::List | Focus::Field)
+        matches!(self.focus, Focus::List | Focus::Files | Focus::Field)
     }
 
     /// The screen shown offers `command`: a view registered it.
@@ -465,8 +465,8 @@ impl<'a> Context<'a> {
 
 const OPEN_KEYS: Keys = Keys::all(&[chord(Named::Letter('o'), true, false), chord(Named::Return, false, false)]);
 const COPY_KEYS: Keys = Keys::all(&[chord(Named::Letter('c'), true, false)]);
-/// Pauses or resumes the selection by its focused torrent ([`toggle`]), in the list.
-pub const TOGGLE_KEY: Chord = chord(Named::Space, false, false);
+/// Resume's and Pause's: one key, which does the one [`toggle`] says ([`Command::keys_in`]).
+const TOGGLE_KEYS: Keys = Keys::all(&[chord(Named::Space, false, false)]).in_list();
 const REVEAL_KEYS: Keys = Keys::all(&[chord(Named::Letter('o'), true, true)]);
 /// ⌘⌫ on macOS, as Finder's Move to Trash; Ctrl+Delete elsewhere, where Backspace is only text's.
 const DELETE_KEYS: Keys = Keys::all(&[chord(Named::Backspace, true, false)]).off_mac(&[chord(Named::Delete, true, false)]);
@@ -538,7 +538,7 @@ impl OnTorrents {
                 hide_when_off: false,
                 name: display::app::resume(),
                 icon: Some(Icon::Resume),
-                keys: Keys::NONE,
+                keys: TOGGLE_KEYS,
                 keywords: &["start", "continue", "play", "unpause"],
                 scope,
                 when: Some(|ctx, c| ctx.any(c)),
@@ -552,7 +552,7 @@ impl OnTorrents {
                 hide_when_off: false,
                 name: display::app::pause(),
                 icon: Some(Icon::Pause),
-                keys: Keys::NONE,
+                keys: TOGGLE_KEYS,
                 keywords: &["stop", "halt", "suspend", "hold"],
                 scope,
                 when: Some(|ctx, c| ctx.any(c)),
@@ -865,13 +865,14 @@ pub fn row_toggle(s: &Phantom, t: &TorrentInfo) -> (OnTorrents, Offer) {
 /// What Space and Torrent ▸ Resume or Pause do to the selection, by its focused torrent (the
 /// selected one the keyboard is on, else the first selected in the list): running, every selected
 /// one pauses; otherwise every one resumes: the focused torrent's row toggle decides, so Space does what
-/// that row's button does in every status (an Error resumes, which retries). None with nothing selected.
-pub fn toggle(s: &Phantom) -> Option<OnTorrents> {
+/// that row's button does in every status (an Error resumes, which retries). Pause with nothing
+/// selected, where neither can be done.
+pub fn toggle(s: &Phantom) -> OnTorrents {
     let selected = selected_torrents(&s.table);
     let cursor = s.table.cursor().and_then(|id| id.parse().ok()).filter(|id| selected.contains(id));
-    let focused = s.torrents.iter().find(|t| cursor.is_none_or(|id| t.id == id) && selected.contains(&t.id))?;
-    let running = crate::model::toggle_icon(focused) == Action::Pause;
-    Some(if running { OnTorrents::Pause } else { OnTorrents::Resume })
+    let focused = s.torrents.iter().find(|t| cursor.is_none_or(|id| t.id == id) && selected.contains(&t.id));
+    let running = focused.is_none_or(|t| crate::model::toggle_icon(t) == Action::Pause);
+    if running { OnTorrents::Pause } else { OnTorrents::Resume }
 }
 
 /// The commands the screen shown now offers, as its views registered them while they were built
@@ -1448,8 +1449,29 @@ impl Command {
         }
     }
 
+    /// The keys that do it in `ctx`, the shown one first: its declared ones, unless they'd do something
+    /// else there. Resume and Pause share theirs, which does the one [`toggle`] says; and what has the
+    /// keyboard may take a torrent's: the file list its own commands' keys, it and a field those of the
+    /// torrent list alone ([`Keys::in_list`]).
+    pub fn keys_in(self, ctx: &Context) -> &'static [Chord] {
+        let keys = self.spec().keys;
+        let Command::Torrents(c) = self else { return keys };
+        let the_others = matches!(c, OnTorrents::Resume | OnTorrents::Pause) && c != ctx.toggle;
+        let a_files = || OnFiles::ALL.into_iter().any(|f| ctx.offers(f) && f.spec().keys.iter().any(|k| keys.contains(k)));
+        let taken = match ctx.focus {
+            Focus::Files => self.keys().list_only || a_files(),
+            Focus::Field => self.keys().list_only,
+            Focus::List | Focus::Modal | Focus::Panel | Focus::Away => false,
+        };
+        if the_others || taken { &[] } else { keys }
+    }
+
+    /// The key every surface shows beside it in `ctx`.
+    pub fn hint(self, ctx: &Context) -> Option<String> {
+        self.keys_in(ctx).first().map(|k| k.hint())
+    }
+
     /// Its keys on every platform; [`Spec::keys`] has this one's.
-    #[cfg(test)]
     pub fn keys(self) -> Keys {
         match self {
             Command::Torrents(c) => c.decl().keys,
@@ -1732,8 +1754,11 @@ mod tests {
                             continue;
                         }
                         assert_ne!(a.spec().id, b.spec().id, "{a:?} and {b:?} in {window:?}, {sheet:?}");
-                        for key in a.spec().keys {
-                            assert!(!b.spec().keys.contains(key), "{key:?} is both {a:?}'s and {b:?}'s in {window:?}, {sheet:?}");
+                        for toggle in [OnTorrents::Resume, OnTorrents::Pause] {
+                            let ctx = Context { toggle, ..Context::empty(window, Focus::List) };
+                            for key in a.keys_in(&ctx) {
+                                assert!(!b.keys_in(&ctx).contains(key), "{key:?} is both {a:?}'s and {b:?}'s in {window:?}, {sheet:?}");
+                            }
                         }
                     }
                 }
