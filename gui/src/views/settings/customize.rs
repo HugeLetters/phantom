@@ -9,7 +9,7 @@
 
 use rune::{El, col, row};
 
-use super::{Restore, restore_defaults_button};
+use super::{Restore, chip_colors, restore_defaults_button};
 use crate::model::settings::customize::{
     self, Customize, can_follow, close_picker, escape_picker, follow, icon_with, open_picker, original, pick, shown, shown_on, submit_hex,
 };
@@ -17,7 +17,7 @@ use crate::model::settings::{SettingsWindow, Side};
 use crate::style::icon::{Row, Tint};
 use crate::style::oklab::Gamut;
 use crate::style::theme::Appearance;
-use crate::ui::{Art, FIELD_HEIGHT, Fit, Ground, Halves, PopupParts, Swatch, Ui};
+use crate::ui::{Art, FIELD_HEIGHT, Fit, Ground, Halves, InAppearance, Pictured, PopupParts, Swatch, Ui};
 
 /// How wide the sheet gets.
 const WIDTH: f32 = 600.0;
@@ -101,7 +101,9 @@ fn index(half: Appearance) -> usize {
 fn picture(s: &SettingsWindow, id: &str, half: Appearance, ui: &Ui) -> El {
     let art = Art { image: s.app_icon.image_in(id, half), id, drawing: s.app_icon.drawing_in(id, half) };
     let key = format!("customize-icon-{}-picture", half.key());
-    row().py(ui.spacing().s3).child(ui.half_picture(&key, art, half == Appearance::Dark, PREVIEW))
+    let (page, text, _) = chip_colors(ui.tokens());
+    let of = InAppearance { dark: half == Appearance::Dark, face: (page, text) };
+    row().py(ui.spacing().s3).child(ui.sized_picture(&key, Pictured::One(art, Some(of)), PREVIEW))
 }
 
 /// What the swatch of `setting` in `half` says on hover: its color and where it comes from.
@@ -139,11 +141,9 @@ fn swatch(s: &SettingsWindow, open: &Customize, setting: Row, side: Side, ui: &U
         color: color.color(),
         by_hand: tints.iter().all(|t| matches!(t, Tint::Color(_))),
         dark: side == Side::Only(Appearance::Dark),
-        pressed: false,
-        focused: false,
-        open: open.picker.as_ref().is_some_and(|p| p.half == side && p.key == key),
     };
-    let swatch = ui.color_swatch(swatch_key.clone(), color, &label, help(s, icon, first, key), move |s: &mut SettingsWindow| {
+    let showing = open.picker.as_ref().is_some_and(|p| p.half == side && p.key == key);
+    let swatch = ui.color_swatch(swatch_key.clone(), color, showing, &label, help(s, icon, first, key), move |s: &mut SettingsWindow| {
         open_picker(s, side, key)
     });
     let Some(picker) = open.picker.as_ref().filter(|p| p.half == side && p.key == key) else { return Some(swatch) };

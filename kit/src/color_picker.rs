@@ -15,8 +15,7 @@ use rune_kit::Placement;
 
 use super::float::{At, Beside, Close, Floating, Placing};
 use super::sheet::natural_width;
-use super::wiring::Attach;
-use super::{ButtonData, ButtonWiring, Cut, Float, Ground, PictureData, Pictured, Role, Swatch, Tone, Ui};
+use super::{Cut, Float, Ground, PictureData, Pictured, Role, Swatch, Tone, Ui};
 use crate::style::oklab::{Gamut, Hue, Okhsl, encode, encoded_byte};
 use crate::style::setting::Space;
 
@@ -109,26 +108,24 @@ impl Ui {
         "0123456789abcdefABCDEF".chars().map(width).fold(0.0, f32::max) + 2.0 * self.spacing.field_text + CARET
     }
 
-    /// A color setting's swatch, keyed `key`: `color`, pressed to open its picker, as the look's
-    /// Picture draws it. Screen readers hear `label`; the pointer resting on it shows `help`. Tab
-    /// reaches it with Full Keyboard Access off.
+    /// A color setting's swatch, keyed `key`: the look's Picture of `color`, pressed to open its picker, which is
+    /// showing if `open`. Screen readers hear `label`; the pointer resting on it shows `help`. Tab reaches it with Full
+    /// Keyboard Access off.
     pub fn color_swatch<S: 'static>(
         &self,
         key: String,
         color: Swatch,
+        open: bool,
         label: &str,
         help: String,
         on_press: impl Fn(&mut S) + 'static,
     ) -> El {
-        let draw = move |ui: &Ui, b: &ButtonData, wiring: &ButtonWiring| {
-            let flags = b.flags;
-            let shows = Pictured::Color(Swatch { pressed: flags.pressed, focused: flags.focused, ..color });
-            let data = PictureData { key: b.key, shows, side: Some(SWATCH), active: flags.hovered };
-            // Keyed on the part itself: it's what the popup opens beside, and what a tooltip is of.
-            wiring.attach_with((ui.blocks.picture)(ui, &data), Attach { key: false, ..Attach::ALL }).key(wiring.key().to_owned())
-        };
         let swatch = self.button(key, "").accessible(label).tab_stop().on_press(on_press);
-        let swatch = swatch.on_part(move |part| part.description(help.clone()).help(help)).drawn_by(draw).build();
+        let swatch = swatch.on_part(move |part| part.description(help.clone()).help(help)).headless(|ui, button| {
+            let (shows, flags) = (Pictured::Color(color), button.flags);
+            let (active, pressed, focused) = (flags.hovered, flags.pressed, flags.focused);
+            (ui.blocks.picture)(ui, &PictureData { key: button.key, shows, side: Some(SWATCH), active, pressed, focused, open })
+        });
         row().size(PLACE, PLACE).center().child(swatch)
     }
 

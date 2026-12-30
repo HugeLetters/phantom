@@ -11,7 +11,7 @@ use std::rc::Rc;
 
 use rune::{El, Tx, TxHandler};
 
-use super::wiring::{ButtonWiring, Flags, Handler, OnPart, Parts, Press, Tracked, handler};
+use super::wiring::{Attach, ButtonWiring, Flags, Handler, OnPart, Parts, Press, Tracked, handler};
 use super::{HalfPicture, Icon, Ui};
 
 pub struct Button<'a> {
@@ -43,11 +43,7 @@ pub struct Button<'a> {
     in_row: bool,
     on_part: Option<OnPart>,
     opens: Option<bool>,
-    drawn_by: Option<DrawnBy>,
 }
-
-/// What draws a button in place of the style's button slot: a part that takes no input of its own, pressed.
-type DrawnBy = Box<dyn Fn(&Ui, &ButtonData, &ButtonWiring) -> El>;
 
 /// What kind of button it is, one of these: the kit Button's emphasis ([design/ui-kit.md](../../design/ui-kit.md)).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -154,7 +150,6 @@ impl Ui {
             in_row: false,
             on_part: None,
             opens: None,
-            drawn_by: None,
         }
     }
 }
@@ -177,13 +172,6 @@ impl Button<'_> {
     /// A table row's own button ([`Size::InRow`]).
     pub fn in_row(mut self) -> Self {
         self.in_row = true;
-        self
-    }
-
-    /// `draw` draws it, not the style's button slot: for another part that's pressed (a color's
-    /// swatch, the Picture), which gets the Button's behaviour.
-    pub(super) fn drawn_by(mut self, draw: impl Fn(&Ui, &ButtonData, &ButtonWiring) -> El + 'static) -> Self {
-        self.drawn_by = Some(Box::new(draw));
         self
     }
 
@@ -348,7 +336,17 @@ impl Button<'_> {
     /// The button as the look's style draws it, with Phantom's behaviour attached: to the part
     /// the slot picked, or to all it drew.
     pub fn build(self) -> El {
-        self.placed(None)
+        self.placed(None, |ui, data, wiring| (ui.blocks.button)(ui, data, wiring))
+    }
+
+    /// The button with no look of its own, so the style's button slot isn't asked: `content` is all there is of it, told
+    /// what the button is doing ([`ButtonData::flags`]), with Phantom's behaviour on the element it returns, which the
+    /// button keys. It makes anything that takes no input of its own pressable: a preview.
+    pub fn headless(self, content: impl FnOnce(&Ui, &ButtonData) -> El) -> El {
+        self.placed(None, |ui, data, wiring| {
+            // Keyed on the part itself: it's what a popup opens beside, and what a tooltip is of.
+            wiring.attach_with(content(ui, data), Attach { key: false, ..Attach::ALL }).key(wiring.key().to_owned())
+        })
     }
 
     /// [`Self::build`] inside `label`, which puts words round it, as an HTML `<label>` does: all of that is the
@@ -356,10 +354,10 @@ impl Button<'_> {
     /// reads the words and its own label as one. The style draws the button as it draws any, and isn't told: it lights
     /// for the words where the style draws its hover from [`ButtonData::flags`], as every style does a tiny one's.
     pub fn build_in_label(self, label: impl FnOnce(El) -> El) -> El {
-        self.placed(Some(Box::new(label)))
+        self.placed(Some(Box::new(label)), |ui, data, wiring| (ui.blocks.button)(ui, data, wiring))
     }
 
-    fn placed(self, label: Option<Box<dyn FnOnce(El) -> El + '_>>) -> El {
+    fn placed(self, label: Option<Box<dyn FnOnce(El) -> El + '_>>, draw: impl FnOnce(&Ui, &ButtonData, &ButtonWiring) -> El) -> El {
         let ui = self.ui;
         let size = match () {
             () if self.inline => Size::Inline,
@@ -401,10 +399,7 @@ impl Button<'_> {
         };
         #[cfg(feature = "harness")]
         super::wiring::BUILT.with(|b| b.borrow_mut().push((self.key.clone(), data.flags)));
-        let drawn = match &self.drawn_by {
-            Some(draw) => draw(ui, &data, &wiring),
-            None => (ui.blocks.button)(ui, &data, &wiring),
-        };
+        let drawn = draw(ui, &data, &wiring);
         assert!(
             !wiring.left_in_hand(),
             "control {}: a kit component was given the control's parts and not put in place with `hand_over`",

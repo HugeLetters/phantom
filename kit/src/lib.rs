@@ -79,7 +79,7 @@ pub use menu::{At, Entry, WhyOff};
 pub use notice::{NOTICES_REST, NoticeParts};
 pub use page_cut::{PageCut, PageCutData, PageRoom};
 pub use palette::{PaletteParts, PaletteRow};
-pub use picture::{Art, Drawing, PictureData, Pictured, Swatch};
+pub use picture::{Art, Drawing, InAppearance, PictureData, Pictured, Swatch};
 pub use popover::Said;
 pub use progress::{Bar, Doing, ProgressData, percent};
 pub use segments::{OneWiring, Segment, Segments, SegmentsData, SegmentsSlot, SegmentsWiring};
