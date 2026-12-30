@@ -20,6 +20,7 @@ use rune::{BoolHandler, El, PointerHandler, TxHandler, el};
 
 use super::Ui;
 use super::ground::{Ground, marked};
+use super::local::Moves;
 use super::wiring::{Attach, Claim, Part, Parts, Tracked as CoreTracked, Wiring};
 
 /// What a highlight is the highlight of.
@@ -103,9 +104,9 @@ pub struct HighlightAttach {
     pub open: bool,
     /// Its menu, on a right-click. Off, [`HighlightWiring::on_menu`].
     pub menu: bool,
-    /// The pointer coming and going: [`HighlightFlags::hovered`]. Off, it stays false, and no view is built for the
-    /// pointer; Phantom still hears it for what it does with it (a torrent row's toggle shows stronger). On a row lit by the
-    /// focus ([`HighlightBuilder::lit_by_focus`]) it's the light: off, the style has Rune paint it
+    /// The pointer coming and going: [`HighlightFlags::hovered`] and [`HighlightWiring::moves_on_hover`]. Off, the flag
+    /// stays false, and no view is built for the pointer; Phantom still hears it for what it does with it (a torrent row's
+    /// toggle shows stronger). On a row lit by the focus ([`HighlightBuilder::lit_by_focus`]) it's the light: off, the style has Rune paint it
     /// (`El::focus_highlight`), and [`HighlightFlags::selected`] doesn't follow it.
     pub hover: bool,
 }
@@ -132,6 +133,10 @@ pub struct Highlight {
     on_menu: Option<PointerHandler>,
     /// What the screen does as the pointer comes and goes, whatever the flag tracks.
     hover: Option<BoolHandler>,
+    /// What the style moves for the pointer ([`HighlightWiring::moves_on_hover`]).
+    moves: RefCell<Option<Rc<dyn Fn(bool)>>>,
+    /// The content is drawn from the flags ([`HighlightBuilder::build_with`]), so a view is built for the pointer.
+    told: bool,
     /// The content takes the keyboard focus: track it for [`HighlightFlags::focused`].
     takes_focus: bool,
     /// The pointer only moves the focus here ([`HighlightBuilder::lit_by_focus`]).
@@ -173,13 +178,19 @@ impl Highlight {
         if !self.lit_by_focus {
             let tracked = self.tracked.clone();
             let (screen, locals) = (self.hover.clone(), self.locals.clone());
+            let moves = self.moves.borrow().clone().filter(|_| attach.hover && !self.told);
+            let builds = attach.hover && moves.is_none();
             part = part.chain_on_hover_change_handler(BoolHandler::from_erased(move |state, inside, tx| {
                 tracked.borrow_mut().hovered = attach.hover && inside;
+                // While something passes under the pointer, the view built as that lands moves it.
+                if let Some(moves) = moves.as_ref().filter(|_| !locals.passing()) {
+                    moves(inside);
+                }
                 match &screen {
                     // The view draws the flag, whatever else the screen has built again.
-                    Some(screen) if attach.hover => tx.chain_step(|tx| screen.call(state, inside, tx)),
+                    Some(screen) if builds => tx.chain_step(|tx| screen.call(state, inside, tx)),
                     Some(screen) => screen.call(state, inside, tx),
-                    None if attach.hover => {}
+                    None if builds => {}
                     None => tx.live_only(),
                 }
                 locals.hovers(tx);
@@ -234,6 +245,15 @@ impl Wiring<Highlight> {
     #[allow(dead_code, reason = "no style that ships puts the menu itself yet")]
     pub fn on_menu(&self) -> Option<PointerHandler> {
         self.part().on_menu.clone()
+    }
+
+    /// The pointer coming and going moves what the style keeps under this highlight's key ([`Ui::moves`]), as `change`
+    /// says, with no view built for it. Said before the wiring is attached. A view built for anything else has
+    /// [`HighlightFlags::hovered`] as ever, for the same change there. What's drawn at rest is to be what moves too, a
+    /// [`Ui::canvas_on_clock`] or a `Live` value.
+    pub fn moves_on_hover<T: Moves>(&self, change: impl Fn(&mut T, bool) + 'static) {
+        let (locals, key) = (self.part().locals.clone(), self.key().to_owned());
+        *self.part().moves.borrow_mut() = Some(Rc::new(move |inside| locals.moves_now::<T>(&key, |t| change(t, inside))));
     }
 
     /// [`Wiring::attach`], with only what `attach` says of the highlight's own.
@@ -374,12 +394,16 @@ impl<'u> HighlightBuilder<'u> {
     /// attached. It's handed the `Ui` of what it sits on: a chosen row or item is a ground of its own
     /// ([`Ground::Chosen`]); a tab or a segment isn't.
     pub fn build(self, content: impl FnOnce(&Ui) -> El) -> El {
-        self.build_with(|ui, _| content(ui))
+        self.drawn(false, |ui, _| content(ui))
     }
 
     /// [`Self::build`], its content told what the highlight is doing too: for a part in it that moves with it (an
     /// App icon's picture).
     pub fn build_with(self, content: impl FnOnce(&Ui, HighlightFlags) -> El) -> El {
+        self.drawn(true, content)
+    }
+
+    fn drawn(self, told: bool, content: impl FnOnce(&Ui, HighlightFlags) -> El) -> El {
         let ui = self.ui;
         let tracked = ui.local::<Tracked>(&format!("{}\u{0}highlight", self.key));
         let lit = {
@@ -407,6 +431,8 @@ impl<'u> HighlightBuilder<'u> {
             on_open: self.on_open,
             on_menu: self.on_menu,
             hover: self.hover,
+            moves: RefCell::default(),
+            told,
             takes_focus: self.takes_focus,
             lit_by_focus: self.lit_by_focus,
             off: self.off,

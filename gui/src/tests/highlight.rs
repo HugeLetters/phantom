@@ -116,11 +116,13 @@ fn last() -> HighlightFlags {
     HIGHLIGHTS.with(|b| b.borrow().iter().rev().find(|e| e.0 == "lit").expect("it was built").2)
 }
 
-/// The flags of each build over `frames` frames, the pointer resting at `x`, `y` as a hand does.
+/// The flags of each of `frames` builds, a frame each, the pointer resting at `x`, `y` as a hand does. A style may move its
+/// hover with no view built, so something else has it built.
 fn builds(rt: &mut Runtime<Window>, (x, y): (f32, f32), frames: usize) -> Vec<HighlightFlags> {
     let from = HIGHLIGHTS.with(|b| b.borrow().len());
     for i in 0..frames {
         rt.pointer_move(x + if i % 2 == 0 { 0.05 } else { -0.05 }, y);
+        rt.update(|_, _| ());
         rt.frame(FRAME);
     }
     HIGHLIGHTS.with(|b| b.borrow()[from..].iter().filter(|e| e.0 == "lit").map(|e| e.2).collect())

@@ -78,6 +78,7 @@ mod warning_sign;
 mod window;
 mod wired;
 mod zoom;
+mod zz_frames;
 
 use std::path::Path;
 

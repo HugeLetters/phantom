@@ -988,6 +988,36 @@ fn the_toggle_is_muted_until_its_row_is_hovered_or_selected() {
     assert_eq!([glyph(&rt, 0), glyph(&rt, 1)], [Some(rest), Some(strong)], "the padding is the row's");
 }
 
+/// In Phantom Thieves a row steps in under the pointer, in the list and in Files, with no view built: the pointer moves
+/// its springs by itself (#1768).
+#[test]
+fn in_phantom_thieves_the_pointer_over_the_rows_builds_no_view() {
+    let album = super::files::album([false; 3], [false; 3], None);
+    let mut rt = app(album.with_torrents(vec![torrent(2, "Two"), torrent(3, "Three")]).paused());
+    super::progress::in_style(&mut rt, &crate::style::thieves::THIEVES);
+    resize(&mut rt, 960.0, 600.0);
+    rt.check_live_only(false);
+    tap(&mut rt, "rows/1");
+    super::wait(&mut rt, 1.5);
+    let at = |rt: &Runtime<Phantom>, cell: &str| rt.find(cell).unwrap_or_else(|| panic!("no {cell}"));
+    let views = rt.state.screen.locals.views();
+    for (list, rows, column) in [("rows", [2, 3], "name"), ("files/viewport/rows", [0, 1], "path")] {
+        let cells = rows.map(|row| format!("{list}/{row}/{row}/{column}"));
+        let rest = cells.each_ref().map(|cell| at(&rt, cell).0);
+        for on in [0, 1, 0] {
+            let (x, y) = at(&rt, &cells[on]);
+            rt.pointer_move(x, y);
+            super::wait(&mut rt, 0.6);
+            let stepped = [0, 1].map(|i| at(&rt, &cells[i]).0 - rest[i]);
+            assert_eq!(stepped.map(f32::round), [0, 1].map(|i| if i == on { 8.0 } else { 0.0 }), "{list}: row {on} alone steps in");
+        }
+        rt.pointer_leave();
+        super::wait(&mut rt, 0.6);
+    }
+    assert_eq!(rt.state.screen.locals.views(), views, "views built");
+    assert_eq!(rt.retained_stats().last_fallback, None, "the toggles are drawn alone");
+}
+
 /// In Phantom's look the pointer going from row to row, in the list and in Files, builds no view: Rune paints the row's
 /// light, and only the toggles of the two rows are drawn again (#1433).
 #[test]

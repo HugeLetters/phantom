@@ -337,6 +337,9 @@ segment's Tab stop, a list's cursor), so the core's own key and focus are off.
   a part and turns any of it off; the style then puts `wiring.on_select()`, `on_open()` or
   `on_menu()` where it wants them, or leaves the flag false. With `hover` off no view is built for the pointer: Phantom's
   rows, whose hover Rune paints, are so, and a torrent's toggle, which hears its row's pointer, is drawn again alone.
+- `wiring.moves_on_hover(change)` has the pointer move what the style keeps on springs (`Ui::moves`, under the highlight's
+  key), with no view built (#1768). `hovered` stays true to the pointer in a view built for anything else, so the style
+  sets its springs from it there and by `change` in between. Content told the flags (`build_with`) still has a view built.
 - A list's selection stays the list's: a click, ⌘ and ⇧ with a click, a double-click, the keys
   (arrows, ⌘A, Return) are rune-kit's table's own and live on the list, not on a row; a row's
   wiring is its menu and its flags.
@@ -429,8 +432,9 @@ engine before their first frame (`style::add_fonts`), headless runs too, so no w
 with none sets its text in the faces Rune and the system have.
 
 **Springs without the view.** A highlight's springs are stepped by the window's poll (`Ui::moves`), and
-what they move is drawn at paint or laid out again by Rune, so a hover builds the view once and not for
-each of its frames (100 torrents: 21.0 → 3.5 ms a frame). A padding can't be laid out that way, so a row
+what they move is drawn at paint or laid out again by Rune, so no view is built for the frames of a hover
+(100 torrents: 21.0 → 3.5 ms a frame), nor for its start where the style says `moves_on_hover`: Phantom Thieves'
+rows, tabs and segments do. What may be set off so is drawn live at rest too. A padding can't be laid out that way, so a row
 that steps is an element of its own, its place, with the content between two spacers whose widths move.
 The price: three more elements for each row, and the tables tell each row's place in the list themselves,
 as the list would number the outer element.

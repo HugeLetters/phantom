@@ -38,7 +38,7 @@ use rune::{El, Live, Shape as Drawing, canvas_with, el};
 
 use super::palette::Palette;
 use super::segments::plate;
-use super::shapes::{Zigzag, activation_seed, blade, clip_convex, key_seed, living, moved, noise, tilt};
+use super::shapes::{Zigzag, activation_seed, blade, clip_convex, key_seed, living, moved, noise, nth_seed, tilt};
 use kit::{Glide, Ground, HighlightData, HighlightWiring, Moves, Shape, Spring, Ui};
 
 /// The spec's springs: hover, selecting with an overshoot (the slam), deselecting quickly.
@@ -77,14 +77,12 @@ pub(super) const MENU_BLEED: f32 = 34.0;
 /// How far a tab's slab reaches past its label, each side.
 pub(super) const TAB_REACH: f32 = 8.0;
 
-/// How many times it was chosen, and hovered, and whether it was last frame: each one lands its
-/// shape afresh, and a count repeats it.
+/// How many times it was chosen, and whether it was last frame: each one lands its shape afresh, and a count
+/// repeats it. How many times it was hovered is [`Springs`]' to count.
 #[derive(Default)]
 struct Activations {
     choices: u32,
     chosen: bool,
-    hovers: u32,
-    hovered: bool,
 }
 
 /// How far row `i` steps right: one of five levels, never the level of the row above or one next
@@ -130,7 +128,8 @@ impl Reach {
 struct Cut {
     shape: Shape,
     band_seed: u32,
-    hover_seed: u32,
+    /// Its hovers' own number ([`nth_seed`]).
+    hover_key: u32,
     focus_seed: u32,
     reach: Reach,
     /// How far in from the box's left edge the hover's zigzag starts: its round end keeps off the list's edge where the
@@ -140,7 +139,7 @@ struct Cut {
     plate: Option<usize>,
 }
 
-/// What it's doing, as the view last saw it: what the springs go toward.
+/// What it's doing, as the view or the pointer last said: what the springs go toward.
 #[derive(Clone, Copy, Default)]
 struct Doing {
     chosen: bool,
@@ -161,6 +160,7 @@ struct Doing {
 #[derive(Clone)]
 struct Springs {
     doing: Doing,
+    hovers: u32,
     hovered: Glide,
     chosen: Glide,
     focused: Glide,
@@ -180,6 +180,8 @@ struct Shown {
     /// How strong the band and its sliver are: less than 1 only at the end of drawing back ([`fades`]).
     strength: f32,
     hover: f32,
+    /// Which of its hovers that is.
+    hovers: u32,
     focus: f32,
 }
 
@@ -188,6 +190,7 @@ impl Default for Springs {
         let g = Glide::default;
         Springs {
             doing: Doing::default(),
+            hovers: 0,
             hovered: g(),
             chosen: g(),
             focused: g(),
@@ -201,6 +204,15 @@ impl Default for Springs {
     }
 }
 
+impl Springs {
+    fn go(&mut self, doing: Doing) {
+        if doing.hovered && !self.doing.hovered {
+            self.hovers += 1;
+        }
+        self.doing = doing;
+    }
+}
+
 impl Moves for Springs {
     fn step(&mut self, now: f64) -> bool {
         let d = self.doing;
@@ -208,6 +220,7 @@ impl Moves for Springs {
         let go = |g: &mut Glide, target: f32, spring: Spring| if d.still { g.land(target, now) } else { g.toward(target, spring, now) };
         self.at = Shown {
             hover: go(&mut self.hovered, amount(d.hovered), HOVER).clamp(0.0, 1.0),
+            hovers: self.hovers,
             band: go(&mut self.chosen, amount(d.chosen), if d.chosen { SELECT } else { DESELECT }),
             focus: go(&mut self.focused, amount(d.focused), FOCUS).clamp(0.0, 1.0),
             strength: 1.0,
@@ -266,7 +279,7 @@ fn draw(pal: Palette, c: Cut, a: Shown, t: f32, w: f32, h: f32) -> Drawing {
             if a.hover > 0.001 {
                 // A red shard points at the row or the item, and a zigzag runs under it, fading with
                 // the hover.
-                d = d.fill(shard(h, c.hover_seed), pal.primary_on_black.alpha(a.hover));
+                d = d.fill(shard(h, nth_seed(c.hover_key, a.hovers)), pal.primary_on_black.alpha(a.hover));
                 d = Zigzag { x0: c.wave, x1: w, y: h - 4.0, pitch: 8.0, amp: 3.0 }.draw(d, 2.2, pal.primary_on_black.alpha(a.hover));
             }
         }
@@ -393,18 +406,16 @@ pub fn highlight(pal: Palette, ui: &Ui, h: &HighlightData, content: El, wiring: 
     // What's chosen: the selected one. A segment whose group slides an indicator leaves its
     // selection to the indicator.
     let chosen = f.selected && !(h.slides && !h.indicator);
-    let hovered = f.hovered && !chosen && !f.off && !h.indicator;
-    let (band_seed, hover_seed) = {
+    // Whether the pointer shows on it.
+    let hovers = !chosen && !f.off && !h.indicator;
+    let band_seed = {
         let memory = ui.local::<Activations>(&format!("{key}\u{0}thieves-highlight"));
         let mut m = memory.borrow_mut();
         if chosen && !m.chosen {
             m.choices += 1;
         }
-        if hovered && !m.hovered {
-            m.hovers += 1;
-        }
-        (m.chosen, m.hovered) = (chosen, hovered);
-        (activation_seed(&format!("{key}/band"), m.choices), activation_seed(&format!("{key}/hover"), m.hovers))
+        m.chosen = chosen;
+        activation_seed(&format!("{key}/band"), m.choices)
     };
     let in_list = matches!(h.shape, Shape::Row | Shape::Item);
     // The rows of a list step right as the game's lists do, and in on the hover. A grid's stay in their columns.
@@ -412,14 +423,15 @@ pub fn highlight(pal: Palette, ui: &Ui, h: &HighlightData, content: El, wiring: 
     let index = h.index.unwrap_or(0);
     let doing = Doing {
         chosen,
-        hovered,
+        hovered: f.hovered && hovers,
         focused: f.focused && !h.indicator,
         still: ui.reduced_motion(),
         tilt: if in_list { tilt(band_seed, 0.0032, 0.0096) } else { 0.0 },
         step: steps.then(|| step(index)),
         end_room: h.end_room,
     };
-    let springs = ui.moves::<Springs>(key, |s| s.doing = doing);
+    let springs = ui.moves::<Springs>(key, |s| s.go(doing));
+    wiring.moves_on_hover(move |s: &mut Springs, over| s.go(Doing { hovered: over && hovers, ..s.doing }));
     // A row in a list that gives it room past its edges: its content's first and last `bleed`
     // points are that room, and the drawing is about the box inside them.
     let side = if h.shape == Shape::Row { h.bleed.max(0.0) } else { 0.0 };
@@ -436,7 +448,7 @@ pub fn highlight(pal: Palette, ui: &Ui, h: &HighlightData, content: El, wiring: 
     let cut = Cut {
         shape: h.shape,
         band_seed,
-        hover_seed,
+        hover_key: key_seed(&format!("{key}/hover")),
         focus_seed: key_seed(key),
         reach,
         wave: if h.shape == Shape::Row && past(EDGE) > 0.0 { EDGE } else { 0.0 },
@@ -445,12 +457,13 @@ pub fn highlight(pal: Palette, ui: &Ui, h: &HighlightData, content: El, wiring: 
 
     // On a tab, from a little under the bar's top: the tab is as tall as the bar.
     let top = if h.shape == Shape::Tab && cut.plate.is_none() { 4.0 } else { 0.0 };
-    // While it's on its way, it's drawn from its springs as it's painted, and the view isn't built again
-    // for it; nor for the band's sliver, which moves for as long as the band shows, but stands still while
+    // While it's on its way, or the pointer may set it off, it's drawn from its springs as it's painted, and the view isn't
+    // built again for it; nor for the band's sliver, which moves for as long as the band shows, but stands still while
     // the window reduces motion or saves power, and in a menu, which is open for a moment. At rest it's a plain drawing, which costs nothing to keep.
     let on_its_way = springs.borrow().on_its_way();
     let sliver_moves = in_list && !ui.still() && !reach.past();
-    let drawing = if on_its_way || (sliver_moves && springs.borrow().at.band > 0.001) {
+    let moves = on_its_way || (hovers && !h.lit_by_focus);
+    let drawing = if moves || (sliver_moves && springs.borrow().at.band > 0.001) {
         let (now, then) = (springs.clone(), springs.clone());
         let next = move |_| if sliver_moves && then.borrow().at.band > 0.001 { 0.0 } else { f64::INFINITY };
         ui.canvas_on_clock(next, move |[w, h], t, _| draw(pal, cut, now.borrow().at, if sliver_moves { t as f32 } else { 0.0 }, w, h))
@@ -475,7 +488,7 @@ pub fn highlight(pal: Palette, ui: &Ui, h: &HighlightData, content: El, wiring: 
         Shape::Row if steps => {
             let end = |room: &Live<f32>| {
                 let end = el().instant_changes();
-                if on_its_way { end.live_width(room) } else { end.w(room.get()) }
+                if moves { end.live_width(room) } else { end.w(room.get()) }
             };
             // A row with no such room (a dialog's list) gives way at its right end, so what's there stays put.
             let lead = if floats { LEAD } else { 0.0 };
