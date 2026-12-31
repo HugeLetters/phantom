@@ -104,7 +104,7 @@ fn ring_shape(w: f32, h: f32, wide: f32, color: Color) -> Shape {
 }
 
 /// Its shadow, none of it under the pane, where it would darken the glass.
-fn shadow(w: f32, h: f32) -> Shape {
+pub(super) fn shadow(w: f32, h: f32) -> Shape {
     let card = rounded(w, h, CORNER);
     let path = Path::new().polygon(moved(&inflate(&card, 1.0), 3.0, 6.0)).polygon(inflate(&card, 1.5));
     Shape::new().fill_path_with(&path, FillRule::EvenOdd, Color::BLACK.alpha(0.6))
@@ -125,7 +125,7 @@ fn corner() -> [El; 2] {
 
 /// A crescent `r` in radius as one outline, `grown` all round: horn to horn along the outside and back along the inside.
 /// `turn` 0 opens it to the right.
-fn crescent([cx, cy]: [f32; 2], r: f32, turn: f32, grown: f32) -> Path {
+pub(super) fn crescent([cx, cy]: [f32; 2], r: f32, turn: f32, grown: f32) -> Path {
     const STEPS: usize = 40;
     let (outer, inner, gap) = (r + grown, (0.8 * r - grown).max(0.01), 0.4 * r);
     let horn = (outer * outer - inner * inner + gap * gap) / (2.0 * gap);
@@ -142,7 +142,7 @@ fn crescent([cx, cy]: [f32; 2], r: f32, turn: f32, grown: f32) -> Path {
 }
 
 /// The glass, its dust of stars twinkling in it, fainter behind the words.
-fn glass(ui: &Ui, seed: u32) -> El {
+pub(super) fn glass(ui: &Ui, seed: u32) -> El {
     let dust = |halo: bool| {
         swaying(
             ui,

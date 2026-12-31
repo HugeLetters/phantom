@@ -156,7 +156,7 @@ fn sheet(b: Look, t: f64, [w, h]: [f32; 2]) -> Outline {
 }
 
 /// A rim `width` thick along `frame`, in pieces that each fill as drawn and meet along its corners.
-fn rim(frame: &[[f32; 2]], width: f32) -> Vec<Outline> {
+pub(super) fn rim(frame: &[[f32; 2]], width: f32) -> Vec<Outline> {
     let [out, within] = [inflate(frame, width / 2.0), inflate(frame, -width / 2.0)];
     // A quarter of a point into the next, so no seam shows.
     let past = |a: [f32; 2], b: [f32; 2]| {

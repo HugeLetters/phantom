@@ -13,6 +13,7 @@
 mod backdrop;
 mod button;
 mod column_title;
+mod dialog;
 mod field;
 mod flag;
 mod fonts;
@@ -81,6 +82,7 @@ impl Style for Jose {
                 field: Rc::new(move |ui, d, editor, wiring| field::field(ui, d, editor, wiring, &fields)),
                 mark: Rc::new(move |ui, d| mark::mark(ui, d, &marks)),
                 progress_bar: Rc::new(progress::bar),
+                surface: dialog::slot(&was.surface),
                 column_title: Rc::new(column_title::column_title),
                 segments: tabs::slot(&was.segments),
                 text: text::block(&was.text),

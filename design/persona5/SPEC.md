@@ -839,6 +839,19 @@ The torrent's name in black on cut lemon paper, the highlights' yellow (the user
 little askew and the words level. A long name is cut in its middle, the paper as wide as what shows. Renaming
 puts the name on the field's tape instead.
 
+### Dialog
+
+Every dialog the app opens is one of the shop's signs (`design-pass-desk/jose-r2`, a). Settings' sheets aren't drawn yet.
+
+- **Sign:** the menus' glass, with the same numbers, in a cream rim with a lemon glow. The window behind is dimmed by 45%.
+- **Moon:** a gold crescent over the sign, which hangs from it on two cords, a star at each end of them. In a low window the moon
+  shrinks, and then it's gone.
+- **Title:** black on a lemon sheet that cuts through the rim on a slant, over a peach one; the rim is black where the lemon is
+  behind it. A name the question starts with is on a small line of its own over the rest; a long name is cut in its middle.
+- **Coming and going:** it swings on its moon as it's hung, and drops and fades as it goes.
+- **While open:** the two sheets wave slowly and the stars bob, each at its own pace. The words and buttons stay still.
+- **Reduce Motion:** it's there at once and nothing on it moves.
+
 ### Footer
 
 - **Flag:** a cream frosted flag (`#fff6c8`, 78%) with a gentle sway.

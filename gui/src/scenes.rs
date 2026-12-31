@@ -85,6 +85,27 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.magnet = rune::TextEdit::new(NOBODY);
         in_jose_too(s, "lost");
     }),
+    // Its dialogs (#1324), each of the app's.
+    ("jose-clash", |s| in_jose_too(s, "clash")),
+    ("jose-clashes", |s| in_jose_too(s, "clashes")),
+    ("jose-clash-many", |s| in_jose_too(s, "clash-many")),
+    ("jose-clash-another", |s| in_jose_too(s, "clash-another")),
+    ("jose-clash-name-taken", |s| in_jose_too(s, "clash-name-taken")),
+    ("jose-clash-long-path", |s| in_jose_too(s, "clash-long-path")),
+    ("jose-resume-asks", |s| in_jose_too(s, "resume-asks")),
+    ("jose-resume-asks-many", |s| in_jose_too(s, "resume-asks-many")),
+    ("jose-open-many", |s| in_jose_too(s, "open-many")),
+    ("jose-place-folders", |s| in_jose_too(s, "place-folders")),
+    ("jose-clash-files", |s| in_jose_too(s, "clash-files")),
+    ("jose-place-clash-many", |s| in_jose_too(s, "place-clash-many")),
+    ("jose-folders-d", |s| in_jose_too(s, "folders-d")),
+    // As the dialog's approved picture has it: Ubuntu moved into a folder that has it.
+    ("jose-ubuntu-films", |s| {
+        s.service = Box::new(moves().holding_all(format!("{ARCHIVE}/Films")));
+        s.table.select("4");
+        in_jose(&s.looks);
+        model::moving::start(s, vec![1], archive("/Films"));
+    }),
     // Phantom Thieves' rows coming and going (#1512), by name, so that one added lands among the others.
     ("thieves-rows", |s| {
         let mib = MIB;
@@ -1917,6 +1938,11 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
             let settings = style::setting::Values::defaults(style.settings());
             s.looks.borrow_mut().set(theme::Appearance::Dark, style::ThemeHalf { style, settings });
         }
+        model::settings::themes::edit_active(s);
+    }),
+    ("jose-settings-theme", |s| {
+        settings_scene(s, Tab::Appearance, demo_settings(false));
+        in_jose(&s.looks);
         model::settings::themes::edit_active(s);
     }),
     ("thieves-settings-p3-picker", |s| {
