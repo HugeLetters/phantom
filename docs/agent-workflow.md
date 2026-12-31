@@ -90,7 +90,7 @@
       once and you rely on CI. It never replaces CI.
    2. *PR CI* (`.github/workflows/ci.yml`, GitHub-hosted runners only): Lint (fmt, clippy
       `-D warnings`), Linux tests, macOS tests (with `appkit` and `open_events`), Windows (a real
-      MSVC `cargo check`, and the platform-free crates' tests). GitHub's macOS
+      MSVC `cargo check`, the platform-free crates' tests, and the service's where the PR can affect it). GitHub's macOS
       runners are often short (a quarter of runs get none). An engine-model case goes
       by its cause, not as a case: one that matches a cause in
       [#773](https://github.com/HugeLetters/phantom/issues/773) gets one line there (commit, seed,

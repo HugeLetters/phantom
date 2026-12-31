@@ -73,7 +73,7 @@ async fn files_absent_as_its_destination_is_back_are_missing_files_and_nothing_m
     let cases = STARTED.into_iter().flat_map(|s| [(s, false, vec![1]), (s, true, vec![1]), (s, false, vec![0, 2])]);
     side_by_side(4, cases, |(started, paused, absent)| async move {
         let case = format!("{started:?}, paused {paused}, absent {absent:?}");
-        let temp = temp();
+        let temp = temp_taken_out();
         let dir = temp.path();
         let engine = engine(dir).await;
         let id = add(&engine, &dir.join("downloads"), complete_torrent(dir).await, false).await.unwrap().id;
@@ -113,7 +113,7 @@ async fn files_absent_as_its_destination_is_back_are_missing_files_and_nothing_m
 async fn resume_downloads_the_absent_file_and_checks_the_rest_in_full() {
     side_by_side(3, STARTED, |started| async move {
         let case = format!("{started:?}");
-        let temp = temp();
+        let temp = temp_taken_out();
         let dir = temp.path();
         let (_seeder, torrent) = peered(dir).await;
         let engine = engine(dir).await;
@@ -148,7 +148,7 @@ async fn a_torrent_that_had_nothing_goes_on_when_its_destination_is_back() {
     let cases = STARTED.into_iter().flat_map(|s| [(s, false), (s, true)]);
     side_by_side(4, cases, |(started, paused)| async move {
         let case = format!("{started:?}, paused {paused}");
-        let temp = temp();
+        let temp = temp_taken_out();
         let dir = temp.path();
         let engine = engine(dir).await;
         let id = add(&engine, &dir.join("downloads"), multi_file_torrent(&["a.bin", "b.bin"]), paused).await.unwrap().id;
@@ -180,7 +180,7 @@ async fn a_file_made_with_nothing_had_and_deleted_is_missing_files_with_its_dest
 /// Still fetching its info, nothing of its files is known: it doesn't matter where its drive is.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_torrent_fetching_its_info_is_not_missing_files_when_its_destination_is_back() {
-    let temp = temp();
+    let temp = temp_taken_out();
     let dir = temp.path();
     let engine = engine(dir).await;
     let downloads = dir.join("downloads");
@@ -201,7 +201,7 @@ async fn an_absent_file_set_off_or_moved_to_the_trash_isnt_missing_when_its_dest
     let cases = STARTED.into_iter().flat_map(|s| [(s, false), (s, true)]);
     side_by_side(4, cases, |(started, trashed)| async move {
         let case = format!("{started:?}, trashed {trashed}");
-        let temp = temp();
+        let temp = temp_taken_out();
         let dir = temp.path();
         let engine = engine(dir).await;
         let id = add(&engine, &dir.join("downloads"), complete_torrent(dir).await, false).await.unwrap().id;
@@ -232,7 +232,7 @@ async fn an_absent_file_set_off_or_moved_to_the_trash_isnt_missing_when_its_dest
 /// can't be read, and the pieces it resumed with stay; back, it resumes from them and seeds (#890).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_start_after_the_destination_went_waits_for_it_and_checks_nothing() {
-    let temp = temp();
+    let temp = temp_taken_out();
     let dir = temp.path();
     let engine = engine(dir).await;
     let id = add(&engine, &dir.join("downloads"), complete_torrent(dir).await, false).await.unwrap().id;
@@ -289,7 +289,7 @@ async fn a_file_missing_before_its_destination_went_stays_missing_until_it_is_pu
     let cases = STARTED.into_iter().flat_map(|s| [(s, false), (s, true)]);
     side_by_side(4, cases, |(started, put_back)| async move {
         let case = format!("{started:?}, put back {put_back}");
-        let temp = temp();
+        let temp = temp_taken_out();
         let dir = temp.path();
         let engine = engine(dir).await;
         let id = add(&engine, &dir.join("downloads"), complete_torrent(dir).await, false).await.unwrap().id;
@@ -351,7 +351,7 @@ async fn info_arrived(engine: &Engine, id: u64) {
 async fn a_torrent_never_seen_on_its_destination_downloads_when_the_drive_is_first_back() {
     side_by_side(2, [false, true], |magnet| async move {
         let case = format!("magnet {magnet}");
-        let temp = temp();
+        let temp = temp_taken_out();
         let dir = temp.path();
         let (_seeder, torrent, hash, port) = peer_only(dir).await;
         let engine = engine(dir).await;
@@ -379,7 +379,7 @@ async fn a_torrent_never_seen_on_its_destination_downloads_when_the_drive_is_fir
 /// The drive pulled right after the add: nothing had of its files, and none made.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_torrent_whose_drive_is_pulled_right_after_the_add_goes_on_when_it_is_back() {
-    let temp = temp();
+    let temp = temp_taken_out();
     let dir = temp.path();
     let (_seeder, torrent, _, _) = peer_only(dir).await;
     let engine = engine(dir).await;
@@ -403,7 +403,7 @@ async fn an_absent_zero_length_file_is_judged_alike_with_the_drive_there_and_as_
     side_by_side(2, [false, true], |away| {
         let seen = seen.clone();
         async move {
-            let temp = temp();
+            let temp = temp_taken_out();
             let dir = temp.path();
             let pack = dir.join("downloads/pack");
             std::fs::create_dir_all(&pack).unwrap();
@@ -435,7 +435,7 @@ async fn an_absent_zero_length_file_is_judged_alike_with_the_drive_there_and_as_
 /// back: Missing files, as for any torrent.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_unchecked_torrent_with_a_file_absent_as_its_destination_is_back_is_missing_files() {
-    let temp = temp();
+    let temp = temp_taken_out();
     let dir = temp.path();
     let gate = Arc::new(super::super::files::Gate::default());
     let _opens = Opens(gate.clone());
@@ -463,7 +463,7 @@ async fn an_unchecked_torrent_with_a_file_absent_as_its_destination_is_back_is_m
 /// A check under way as the drive goes, and a file absent when it's back: Missing files.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_check_interrupted_by_the_drive_leaving_with_a_file_absent_as_it_is_back_is_missing_files() {
-    let temp = temp();
+    let temp = temp_taken_out();
     let dir = temp.path();
     let gate = Arc::new(super::super::files::Gate::default());
     let _opens = Opens(gate.clone());
@@ -490,7 +490,7 @@ async fn a_check_interrupted_by_the_drive_leaving_with_a_file_absent_as_it_is_ba
 /// unavailable; a file absent when the drive is back: Missing files, and nothing makes it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_move_interrupted_by_the_drive_leaving_with_a_file_absent_as_it_is_back_is_missing_files() {
-    let temp = temp();
+    let temp = temp_taken_out();
     let dir = temp.path();
     let (here, away, elsewhere) = (dir.join("downloads"), dir.join("away"), dir.join("elsewhere"));
     std::fs::create_dir_all(elsewhere.join("pack")).unwrap();

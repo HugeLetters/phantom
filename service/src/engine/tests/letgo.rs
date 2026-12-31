@@ -386,7 +386,7 @@ enum Ends {
 async fn a_check_whose_result_is_unread_holds_a_let_go_and_nothing_else() {
     use Ends::*;
     side_by_side(4, [Read, Untold, Pause, Check, TrashFiles, Remove, DriveGone, Quit], |ends| async move {
-        let dir = temp();
+        let dir = temp_taken_out();
         let engine = engine(dir.path()).await;
         let source = valid_pack(dir.path()).await;
         engine.inspect(|a| a.hooks.noting_held = true).await;

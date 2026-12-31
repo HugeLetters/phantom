@@ -458,6 +458,8 @@ impl Sut {
         let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
         let dir = tempfile::tempdir().unwrap();
         for k in 0..PACKS {
+            crate::platform::removable(&destination(dir.path(), k));
+            crate::platform::removable(&elsewhere(dir.path(), k));
             std::fs::create_dir_all(destination(dir.path(), k)).unwrap();
             std::fs::create_dir_all(elsewhere(dir.path(), k)).unwrap();
         }

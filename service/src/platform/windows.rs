@@ -74,6 +74,14 @@ pub fn make_private(_folder: &Path) -> io::Result<()> {
     Err(unsupported("a folder only this user may reach"))
 }
 
+/// Fills `bits` from the system's random source.
+pub fn random(bits: &mut [u8]) -> io::Result<()> {
+    use windows_sys::Win32::Security::Cryptography::{BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom};
+    // SAFETY: no algorithm of its own, as the flag asks, and a buffer as long as told.
+    let status = unsafe { BCryptGenRandom(std::ptr::null_mut(), bits.as_mut_ptr(), bits.len() as u32, BCRYPT_USE_SYSTEM_PREFERRED_RNG) };
+    if status < 0 { Err(io::Error::other(format!("no random bits: status {status:#x}"))) } else { Ok(()) }
+}
+
 pub fn rotate_stderr(_log: &Path, _cap: u64) -> io::Result<bool> {
     Err(unsupported("rotating the log"))
 }

@@ -1109,7 +1109,7 @@ mod set_tests {
         prop_oneof![
             any::<bool>().prop_map(|on| Setting::KeepAwake(Some(on))),
             Just(Setting::DefaultDestination(None)),
-            Just(Setting::DefaultDestination(Some(proto::AbsolutePath::new("/no/such/folder").unwrap()))),
+            Just(Setting::DefaultDestination(Some(proto::platform::test_path("/no/such/folder")))),
             (direction, proptest::option::of(prop_oneof![Just(SpeedLimit::MIN), Just(SpeedLimit::MAX)]))
                 .prop_map(|(direction, limit)| Setting::SpeedLimit { direction, limit: limit.map(|b| SpeedLimit::new(b).unwrap()) }),
             proptest::option::of(prop_oneof![Just(1), Just(proto::Ratio::MAX_HUNDREDTHS)])

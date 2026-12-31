@@ -579,7 +579,7 @@ mod tests {
         assert_eq!(read(&files[2]).unwrap(), [2; 8], "the same size and time: the same file");
         files[1].let_go();
         // Written in place, its size changed: as after a restart, it isn't taken for itself.
-        std::fs::OpenOptions::new().append(true).open(dir.path("1")).unwrap().set_len(9).unwrap();
+        std::fs::OpenOptions::new().write(true).open(dir.path("1")).unwrap().set_len(9).unwrap();
         assert!(not_it(&files[1].open().unwrap_err()));
     }
 

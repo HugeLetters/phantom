@@ -4012,7 +4012,7 @@ mod uncounted_tests {
         )]);
         let error = Phase::Error { failure: Broke::Librqbit { detail: "drive gone".into() } };
         let away = Phase::DestinationUnavailable {
-            reason: proto::Unavailable::FolderMissing { path: AbsolutePath::new("/away").unwrap() },
+            reason: proto::Unavailable::FolderMissing { path: proto::platform::test_path("/away") },
             files: Default::default(),
             gone: Default::default(),
         };
@@ -4035,7 +4035,24 @@ mod classify_tests {
 
     use super::*;
 
-    const ENOSPC: &str = "No space left on device (os error 28)";
+    /// What each system says: Windows' words are in the person's language, so only its codes are told by.
+    const SHAPES: &[&str] = if cfg!(windows) {
+        &[
+            "There is not enough space on the disk. (os error 112)",
+            "(os error 112)",
+            "Недостаточно места на диске. (os error 112)",
+            "(os error 39)",
+        ]
+    } else {
+        &[
+            "No space left on device (os error 28)",
+            "no space left on device",
+            "NO SPACE LEFT ON DEVICE",
+            "(os error 28)",
+            "Disk quota exceeded (os error 122)",
+            "disk quota exceeded",
+        ]
+    };
 
     proptest! {
         /// ENOSPC in any shape librqbit words it (bare, after a path or a context, in a chain,
@@ -4044,7 +4061,7 @@ mod classify_tests {
         fn enospc_in_any_shape_is_disk_full(
             before in "[a-zA-Z0-9 /._-]{0,30}",
             after in "[a-zA-Z0-9 /._-]{0,30}",
-            shape in prop::sample::select(vec![ENOSPC, "no space left on device", "NO SPACE LEFT ON DEVICE", "(os error 28)", "Disk quota exceeded (os error 122)", "disk quota exceeded"]),
+            shape in prop::sample::select(SHAPES),
             glue in prop::sample::select(vec![": ", " - ", "\ncaused by: "]),
         ) {
             prop_assert_eq!(broke(&format!("{before}{glue}{shape}{glue}{after}")), Broke::DiskFull);
@@ -4053,7 +4070,7 @@ mod classify_tests {
 
         /// Any other error, including other OS errors, stays librqbit's text.
         #[test]
-        fn any_other_error_is_librqbit_s(text in "[a-zA-Z0-9 /._:()-]{0,60}", code in (0u32..400).prop_filter("not ENOSPC", |c| *c != 28)) {
+        fn any_other_error_is_librqbit_s(text in "[a-zA-Z0-9 /._:()-]{0,60}", code in (0u32..400).prop_filter("not a full disk", |c| ![28, 39, 112, 1295].contains(c))) {
             for detail in [text.clone(), format!("{text}: Permission denied (os error {code})")] {
                 let lower = detail.to_lowercase();
                 prop_assume!(!lower.contains("no space left") && !lower.contains("quota exceeded") && !lower.contains("os error 28)"));

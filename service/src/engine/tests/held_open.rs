@@ -335,7 +335,7 @@ async fn a_file_gone_between_slices_is_missing() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_destination_that_goes_between_slices_is_waited_for() {
     side_by_side(2, [false, true], |silent| async move {
-        let dir = temp();
+        let dir = temp_taken_out();
         let BetweenSlices { engine, id, elsewhere, gate, .. } = between_slices(dir.path(), TorrentCommand::Check).await;
         let downloads = dir.path().join("downloads");
         let before = super::moving::bytes_in(&downloads);
@@ -366,7 +366,7 @@ async fn a_destination_that_goes_between_slices_is_waited_for() {
 /// first on, checked, and none is written over.
 #[tokio::test(flavor = "multi_thread")]
 async fn another_folder_put_at_the_destination_between_slices_is_looked_at_anew() {
-    let dir = temp();
+    let dir = temp_taken_out();
     let BetweenSlices { engine, id, gate, .. } = between_slices(dir.path(), TorrentCommand::Remove).await;
     let downloads = dir.path().join("downloads");
     let before = super::moving::bytes_in(&downloads);

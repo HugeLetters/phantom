@@ -366,6 +366,7 @@ mod tests {
 
     /// The real machine's: loopback is among its interfaces, and isn't a tunnel.
     #[test]
+    #[cfg_attr(windows, ignore = "the network's addresses aren't asked for on Windows yet")]
     fn the_interfaces_list_loopback() {
         let loopback = Interface { ip: Ipv4Addr::LOCALHOST.into(), tunnel: false };
         assert!(platform::interfaces().contains(&loopback));

@@ -271,6 +271,13 @@ fn temp() -> TempDir {
     dir
 }
 
+/// [`temp`] for a test that takes its `downloads`, `drive`, `one` or `two` away as a drive taken out goes, files in it open or not.
+fn temp_taken_out() -> TempDir {
+    let dir = temp();
+    ["downloads", "drive", "one", "two"].iter().for_each(|folder| crate::platform::removable(&dir.path().join(folder)));
+    dir
+}
+
 async fn find(engine: &Engine, id: u64) -> TorrentInfo {
     engine.listing().await.into_iter().find(|t| t.id == id).unwrap_or_else(|| panic!("no torrent {id}"))
 }
@@ -713,7 +720,7 @@ async fn a_delete_the_trash_would_copy_across_drives_keeps_the_files_as_with_no_
 /// comes back.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_partial_delete_outlasts_its_drive_going_and_a_restart_meanwhile() {
-    let dir = temp();
+    let dir = temp_taken_out();
     let downloads = dir.path().join("downloads");
     let away = dir.path().join("away");
     let refusing = Arc::new(Mutex::new(Vec::new()));
@@ -1740,10 +1747,11 @@ async fn a_torrent_lists_its_files_and_where_they_are() {
     let engine = engine(dir.path()).await;
     let added = add(&engine, &dir.path().join("downloads"), multi_file_torrent(&["a.bin", "b.bin", "extras/c.bin"]), false).await.unwrap();
     let details = engine.details(added.id).await.unwrap();
-    let files: Vec<_> = details.files.iter().map(|f| (f.index, f.path.to_str().unwrap(), f.size_bytes, f.priority)).collect();
+    let files: Vec<_> = details.files.iter().map(|f| (f.index, slashed(&f.path), f.size_bytes, f.priority)).collect();
     assert_eq!(
         files,
         [(0, "a.bin", 16384, Priority::Normal), (1, "b.bin", 16384, Priority::Normal), (2, "extras/c.bin", 16384, Priority::Normal),]
+            .map(|(i, path, len, priority)| (i, path.to_owned(), len, priority))
     );
     assert_eq!(details.location, dir.path().join("downloads/pack"), "a torrent of several files has a folder");
     let t = find(&engine, added.id).await;
@@ -2182,7 +2190,7 @@ async fn a_check_cancelled_puts_the_torrent_back_with_what_it_had() {
 /// calls it Initializing all along, which mustn't keep its files from being size-checked.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_torrent_not_checked_whose_destination_comes_back_is_checked() {
-    let dir = temp();
+    let dir = temp_taken_out();
     let gate = Arc::new(super::files::Gate::default());
     let _opens = Opens(gate.clone());
     let engine = engine_gated(dir.path(), &gate).await;
@@ -2354,10 +2362,18 @@ fn file(dir: &Path, name: &str) -> PathBuf {
     dir.join("downloads/pack").join(name)
 }
 
+/// How the system says a file may not be opened or written.
+const DENIED: &str = if cfg!(windows) { "ccess is denied" } else { "ermission denied" };
+
+/// `path` with `/` between its parts, whatever the system writes there.
+fn slashed(path: &Path) -> String {
+    path.iter().map(|part| part.to_string_lossy()).collect::<Vec<_>>().join("/")
+}
+
 /// Each file's (path, progress, missing), by path.
 async fn files_on(engine: &Engine, id: u64) -> Vec<(String, Option<u64>, bool)> {
     let details = engine.details(id).await.unwrap();
-    let mut files: Vec<_> = details.files.iter().map(|f| (f.path.to_string_lossy().into_owned(), f.progress_bytes, f.missing)).collect();
+    let mut files: Vec<_> = details.files.iter().map(|f| (slashed(&f.path), f.progress_bytes, f.missing)).collect();
     files.sort();
     files
 }
@@ -2519,7 +2535,7 @@ async fn setting_the_missing_file_off_of_a_paused_torrent_leaves_it_paused() {
 /// file is not what's saved or decided from.
 #[tokio::test(flavor = "multi_thread")]
 async fn another_file_put_where_one_was_missing_across_a_stop_while_its_destination_was_gone_isnt_downloaded_over() {
-    let dir = temp();
+    let dir = temp_taken_out();
     let (here, away) = (dir.path().join("downloads"), dir.path().join("away"));
     let id = {
         let engine = engine(dir.path()).await;
@@ -2825,6 +2841,7 @@ async fn after_a_restart_a_missing_file_isnt_made_again_and_counts_once_put_back
 /// `dir/elsewhere`, made: a destination other than the download dir.
 fn elsewhere(dir: &Path) -> PathBuf {
     let folder = dir.join("elsewhere");
+    crate::platform::removable(&folder);
     std::fs::create_dir_all(&folder).unwrap();
     folder
 }
@@ -3202,9 +3219,7 @@ async fn a_torrent_bigger_than_its_disk_is_warned_of_then_fails_when_the_disk_is
     engine.stop().await;
 }
 
-/// A .torrent file of one file, `name`, of `len` bytes in 1 MiB pieces, that no one seeds. For the
-/// disk images' tests, macOS only.
-#[cfg(target_os = "macos")]
+/// A .torrent file of one file, `name`, of `len` bytes in 1 MiB pieces, that no one seeds.
 fn torrent_file_of(name: &str, len: u64) -> AddSource {
     let pieces = len.div_ceil(1 << 20) as usize;
     let mut info = format!("d6:lengthi{len}e4:name{}:{name}12:piece lengthi1048576e6:pieces{}:", name.len(), 20 * pieces).into_bytes();
@@ -3323,6 +3338,7 @@ async fn a_download_on_exfat_or_fat_is_still_the_torrents_after_a_check() {
 /// a folder left at `/Volumes/<name>` of a drive that's gone is the same, but making one needs
 /// root): its torrent is Destination unavailable, so it counts on no disk (#127).
 #[tokio::test(flavor = "multi_thread")]
+#[cfg_attr(windows, ignore = "Windows says nothing of the disk of a folder Phantom may not open")]
 async fn a_torrent_whose_destination_is_unavailable_counts_on_no_disk_though_statfs_reaches_it() {
     let dir = temp();
     let folder = dir.path().join("films");
@@ -3399,7 +3415,7 @@ async fn a_stalled_disk_shows_its_free_space_unknown_and_never_holds_up_the_engi
         Engine::start_with(config, add_into, super::files::Factory::default(), super::Probes { disks: probe, ..super::Probes::real() })
             .await
             .unwrap();
-    let id = add_to(&engine, torrent_file("a.bin"), false, &folder).await.unwrap().id;
+    let id = add_to(&engine, torrent_file_of("a.bin", 1 << 20), false, &folder).await.unwrap().id;
     assert!(eventually(10, || matches!(free_for(&engine, id), Some(Some(_)))).await, "its free space, read");
 
     stalling.set(true);
@@ -4489,7 +4505,7 @@ async fn an_undo_that_cant_add_its_torrent_again_says_what_went_wrong() {
     crate::platform::set_mode(file(dir.path(), "a.bin"), 0o000).unwrap();
     let (_, why) = cant_undo(engine.undo().await);
     let proto::CantUndo::AddFailed { detail } = why else { panic!("{why:?}") };
-    assert!(!detail.contains('{') && detail.contains("ermission denied"), "{detail}");
+    assert!(!detail.contains('{') && detail.contains(DENIED), "{detail}");
     engine.stop().await;
 }
 
@@ -4638,7 +4654,7 @@ async fn two_undos_at_once_of_a_failed_delete_deleted_again_bring_it_all_back() 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_older_undo_of_a_failed_delete_brings_back_what_a_refused_newer_one_didnt() {
     for case in ["refused", "emptied"] {
-        let dir = temp();
+        let dir = temp_taken_out();
         let refusing = Arc::new(Mutex::new(Vec::new()));
         let engine = engine_with(dir.path(), SIZE_CHECK_EVERY, refusing.clone(), Default::default()).await;
         let downloads = dir.path().join("downloads");
@@ -5024,7 +5040,7 @@ async fn undo_after_some_files_left_the_trash_goes_ahead_with_the_folder_that_is
 #[tokio::test(flavor = "multi_thread")]
 async fn undo_while_the_destination_is_away_is_refused_and_dropped() {
     for delete in [false, true] {
-        let dir = temp();
+        let dir = temp_taken_out();
         let engine = engine(dir.path()).await;
         let downloads = dir.path().join("downloads");
         let id = add(&engine, &downloads, complete_torrent(dir.path()).await, false).await.unwrap().id;
@@ -5841,7 +5857,7 @@ async fn a_move_to_trash_right_after_an_undo_can_be_undone() {
 /// and never goes on the stack, so ⌘Z still takes the step before it.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_action_refused_on_a_busy_torrent_never_goes_on_the_stack() {
-    let dir = temp();
+    let dir = temp_taken_out();
     let (engine, gate, id) = gated_pack(dir.path()).await;
     let _opens = OpensTrash(gate.clone());
     let downloads = dir.path().join("downloads");

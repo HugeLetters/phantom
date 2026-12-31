@@ -95,7 +95,7 @@ async fn stays(engine: &Engine, id: u64, theirs: &[u8], says: &str) {
 /// a.bin is cut `when` its torrent is added back by `way`. Then the torrent is renamed, and the engine starts again.
 async fn cut(way: Way, when: When, own_end: bool) {
     let says = format!("{way:?}, {when:?}, bytes of their own: {own_end}");
-    let dir = temp();
+    let dir = temp_taken_out();
     let dir = dir.path();
     let reads = Opens(Arc::default());
     let (_seeder, mut engine, id, a) = seeding(dir, &reads).await;
@@ -237,7 +237,7 @@ ways! {
 /// Replace is still the way out: the person's file goes to the Trash whole, and the torrent downloads its own.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_cut_file_replaced_goes_to_the_trash_and_the_torrent_seeds() {
-    let dir = temp();
+    let dir = temp_taken_out();
     let dir = dir.path();
     let reads = Opens(Arc::default());
     let (_seeder, engine, id, a) = seeding(dir, &reads).await;
@@ -258,7 +258,7 @@ async fn a_cut_file_replaced_goes_to_the_trash_and_the_torrent_seeds() {
 /// samples it), or, `checked`, once librqbit's check is over and nothing of it is noted yet.
 async fn cut_then_ended(crash: bool, moves: bool, when: When, checked: bool) {
     let says = format!("a crash: {crash}, moves: {moves}, {when:?}, ended once it's checked: {checked}");
-    let dir = temp();
+    let dir = temp_taken_out();
     let dir = dir.path();
     let reads = Opens(Arc::default());
     let (_seeder, engine, id, a) = seeding(dir, &reads).await;
@@ -353,7 +353,7 @@ enum Unasked {
 /// don't match) or during it. The next start knows what was had of it.
 async fn ended_as_its_checked(crash: bool, by: Unasked, before: bool) {
     let says = format!("a crash: {crash}, checked by {by:?}, cut before: {before}");
-    let dir = temp();
+    let dir = temp_taken_out();
     let dir = dir.path();
     let reads = Opens(Arc::default());
     let (_seeder, engine, id, a) = seeding(dir, &reads).await;
@@ -431,7 +431,7 @@ ended_as_its_checked! {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_file_missing_before_a_check_that_a_crash_or_a_quit_cuts_short_is_still_missing() {
     side_by_side(2, [true, false], |crash| async move {
-        let dir = temp();
+        let dir = temp_taken_out();
         let dir = dir.path();
         let reads = Opens(Arc::default());
         let (_seeder, engine, id, _) = seeding(dir, &reads).await;

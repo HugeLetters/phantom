@@ -501,7 +501,7 @@ struct How {
 
 /// What the drive watch may tell of a folder, whatever is there.
 fn told() -> impl Strategy<Value = (usize, usize, Option<Unavailable>)> {
-    let folder = || AbsolutePath::new("/told/of").unwrap();
+    let folder = || proto::platform::test_path("/told/of");
     let why = vec![
         Unavailable::FolderMissing { path: folder() },
         Unavailable::CantOpen { path: folder() },
@@ -3266,7 +3266,7 @@ fn before_delete(p: &Pack) -> Pack {
 
 /// Why the pack's destination can't be reached while it's unavailable, with the case's dir as `/`.
 fn folder_missing(pack: usize) -> Unavailable {
-    Unavailable::FolderMissing { path: AbsolutePath::new(destination(Path::new("/"), pack)).unwrap() }
+    Unavailable::FolderMissing { path: AbsolutePath::new(destination(&proto::platform::test_path("/"), pack)).unwrap() }
 }
 
 /// What the pack's .torrent calls it.
@@ -3300,6 +3300,19 @@ struct View {
     staged: [bool; PACKS],
     /// What's at each pack's files' other paths in its folder (#358).
     aside: [[OnDisk; FILES]; PACKS],
+}
+
+impl View {
+    /// As far as this system's drives tell: on NTFS a file with a byte written takes 64 KiB at least, more than a file
+    /// here is long, so one of zeros takes all its room whether they were written or not.
+    fn told(mut self) -> Self {
+        if cfg!(windows) {
+            self.needs.clear();
+            let all = [&mut self.disk, &mut self.away, &mut self.aside];
+            all.into_iter().flatten().flatten().filter(|on| **on == OnDisk::Zeros).for_each(|on| *on = OnDisk::Sparse);
+        }
+        self
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -4142,9 +4155,11 @@ impl ReferenceStateMachine for EngineModel {
                     && model.clone().trash_files(*id, files) == Answer::Ok
             }
             // The folder whole, of the torrent's files alone, onto nothing at the other place, while nothing
-            // reads it (a check held) and nothing of it is in the Trash or on the stack.
+            // reads it (a check held) and nothing of it is in the Trash or on the stack. Never on Windows, which
+            // renames no folder with a file open in it (docs/platform-parity.md).
             Step::Relocate { pack } => {
-                !model.unavailable[*pack]
+                !cfg!(windows)
+                    && !model.unavailable[*pack]
                     && !model.held
                     && !model.checks_held
                     && model.folder[*pack]
@@ -5276,7 +5291,7 @@ impl Sut {
                     Some(k) => self.rel(k, f, !self.placed[k][f]),
                     None => Path::new("S").join(NAMES[f]),
                 };
-                (f, proto::FilePath::new(path.to_string_lossy()).unwrap())
+                (f, proto::FilePath::of(&path).unwrap())
             })
             .collect();
         TorrentCommand::PlaceFiles { to, clash: None }
@@ -5579,7 +5594,7 @@ impl Sut {
                 // its own, as in the model.
                 let status = match t.status {
                     Status::DestinationUnavailable { reason: Unavailable::FolderMissing { path } } => {
-                        let path = Path::new("/").join(path.strip_prefix(self.dir.path()).unwrap_or(&path));
+                        let path = proto::platform::test_path("/").join(path.strip_prefix(self.dir.path()).unwrap_or(&path));
                         let path = PathBuf::from(path.to_string_lossy().replace("/elsewhere", "/destination"));
                         let path = AbsolutePath::new(path).unwrap();
                         Status::DestinationUnavailable { reason: Unavailable::FolderMissing { path } }
@@ -5721,8 +5736,8 @@ impl Sut {
             };
         loop {
             self.land_all();
-            let seen = self.view();
-            let want = model.view();
+            let seen = self.view().told();
+            let want = model.view().told();
             if seen == want && !resuming() {
                 self.published_is_current();
                 return;
@@ -5798,6 +5813,8 @@ impl StateMachineTest for EngineModel {
         std::fs::create_dir_all(dir.path().join("downloads")).unwrap();
         let sources: Vec<Vec<u8>> = (0..PACKS)
             .map(|k| {
+                crate::platform::removable(&destination(dir.path(), k));
+                crate::platform::removable(&elsewhere(dir.path(), k));
                 let folder = pack_dir(dir.path(), k);
                 std::fs::create_dir_all(&folder).unwrap();
                 std::fs::create_dir_all(elsewhere(dir.path(), k)).unwrap();
@@ -6694,6 +6711,7 @@ fn a_resume_after_the_persons_file_taken_at_a_move_went_downloads_without_a_chec
 /// librqbit to write, which gives it its length, before the check it starts. Cancelling that check
 /// leaves the file at its length (#773 `9d8a0bbf`).
 #[test]
+#[cfg_attr(windows, ignore = "a folder with an open file in it can't be renamed on Windows (docs/platform-parity.md)")]
 fn an_empty_file_granted_at_a_resume_keeps_its_length_after_a_cancelled_check() {
     use Step::*;
     replay(&[
@@ -6733,6 +6751,7 @@ fn an_empty_file_put_since_the_check_read_its_path_keeps_no_length_after_a_cance
 /// finds it the torrent's and downloads into it (rule 2: an empty file is safe to download into), not a
 /// blank file of the person's (#1273, #773 `7d9fb1c1`).
 #[test]
+#[cfg_attr(windows, ignore = "a folder with an open file in it can't be renamed on Windows (docs/platform-parity.md)")]
 fn an_empty_file_with_no_note_granted_at_a_resume_is_downloaded_into() {
     use Step::*;
     replay(&[
@@ -7099,6 +7118,7 @@ fn a_file_put_back_then_set_off_and_normal_at_once_is_read_while_off() {
 /// Relocate came before: unread, it was the person's file at the target, a clash. Here every read lands
 /// before the step ends (`Sut::land_all`), as for a Normal (#773 `c02e4df0`).
 #[test]
+#[cfg_attr(windows, ignore = "a folder with an open file in it can't be renamed on Windows (docs/platform-parity.md)")]
 fn an_off_file_put_back_is_read_before_its_folder_moves() {
     use Step::*;
     replay(&[
@@ -7186,6 +7206,7 @@ fn a_move_or_an_undone_remove_checks_again_a_file_edited_in_place() {
 /// own, zeros to download into (rule 2). The model gave them other numbers once the step ended, and its
 /// notes named none: Files don't match.
 #[test]
+#[cfg_attr(windows, ignore = "a folder with an open file in it can't be renamed on Windows (docs/platform-parity.md)")]
 fn files_a_resume_makes_while_its_check_is_held_are_its_own() {
     use Step::*;
     replay(&[
@@ -9658,6 +9679,7 @@ fn an_off_file_put_back_by_hand_then_a_held_delete_undone_and_the_file_set_norma
 /// to B missing file 0; the folder is moved back to A in Finder and the torrent moved there: files 1
 /// and 2 are as noted, so it's Missing files for file 0 alone.
 #[test]
+#[cfg_attr(windows, ignore = "a folder with an open file in it can't be renamed on Windows (docs/platform-parity.md)")]
 fn files_as_noted_at_a_moves_new_place_after_a_cancelled_check_arent_missing() {
     use Step::*;
     replay(&[
@@ -9672,6 +9694,7 @@ fn files_as_noted_at_a_moves_new_place_after_a_cancelled_check_arent_missing() {
 /// Off and takes it. The torrent, let run by it (its only file that didn't match is Off), doesn't start
 /// (its files aren't made) till that file is let go of, once the Move to Trash ends.
 #[test]
+#[cfg_attr(windows, ignore = "a folder with an open file in it can't be renamed on Windows (docs/platform-parity.md)")]
 fn a_torrent_waits_to_start_till_a_held_move_to_trash_lets_go_of_its_file() {
     use Step::*;
     replay(&[
@@ -9688,6 +9711,7 @@ fn a_torrent_waits_to_start_till_a_held_move_to_trash_lets_go_of_its_file() {
 /// #773 `be22d24f`, as above with ⌘Z while the Move to Trash is held: it ends first, as a step on its
 /// torrent's lane (its file let go of, the torrent started, rule 6), then the undo puts the file back.
 #[test]
+#[cfg_attr(windows, ignore = "a folder with an open file in it can't be renamed on Windows (docs/platform-parity.md)")]
 fn a_move_to_trash_undone_while_held_ends_before_its_undo() {
     use Step::*;
     replay(&[
@@ -9844,6 +9868,7 @@ fn a_clash_answered_use_existing_or_replace() {
 /// #517 with a file deleted before: the folder moved in Finder, then the torrent moved there, misses
 /// only the file that's gone.
 #[test]
+#[cfg_attr(windows, ignore = "a folder with an open file in it can't be renamed on Windows (docs/platform-parity.md)")]
 fn a_folder_moved_in_finder_with_a_file_gone_then_the_torrent_moved_there_misses_only_that_file() {
     use Step::*;
     replay(&[Add { pack: Some(0), paused: false }, DeleteFile { pack: 0, file: 0 }, Burst(vec![Relocate { pack: 0 }, Move(0)])]);
@@ -9853,6 +9878,7 @@ fn a_folder_moved_in_finder_with_a_file_gone_then_the_torrent_moved_there_misses
 /// Finder, then moved there again, the file made is used as it is, the same file its note names, and
 /// it goes on downloading (rule 10's compare; CI's long run, cc f6ff2e35).
 #[test]
+#[cfg_attr(windows, ignore = "a folder with an open file in it can't be renamed on Windows (docs/platform-parity.md)")]
 fn a_file_deleted_checked_moved_relocated_and_moved_again() {
     use Step::*;
     replay(&[
@@ -9963,6 +9989,7 @@ fn a_replace_move_the_trash_refusing_the_persons_file_at_the_new_place_is_refuse
 /// #861, from Long runs (cc 1b53e61a): the folder moved in Finder, the torrent added paused at the old
 /// place, then moved to the folder with Replace.
 #[test]
+#[cfg_attr(windows, ignore = "a folder with an open file in it can't be renamed on Windows (docs/platform-parity.md)")]
 fn a_folder_moved_in_finder_the_torrent_added_paused_then_moved_there_with_replace() {
     use Step::*;
     replay(&[
@@ -10068,6 +10095,7 @@ fn a_mismatch_forgotten_by_a_start_while_away_is_found_again_by_the_next_check()
 /// gets it again (rules 3 and 10, #795). One edited first, which a Check found isn't the torrent's, is
 /// the person's: the torrent downloads its own (#1070).
 #[test]
+#[cfg_attr(windows, ignore = "a folder with an open file in it can't be renamed on Windows (docs/platform-parity.md)")]
 fn a_deleted_file_after_a_relocate_move_and_two_crashes_stays_missing_unless_it_was_the_persons() {
     use Step::*;
     let rest = [DeleteFile { pack: 1, file: 1 }, Kill, Burst(vec![Relocate { pack: 1 }, Move(0)]), Kill];
@@ -10209,6 +10237,7 @@ fn a_delete_takes_the_stub_of_an_off_file_edited_and_leaves_the_file() {
 /// moved away by hand too, as the stub isn't in it. The model had nothing for such a Delete to take, so
 /// with the trash held it expected an answer at once, while the engine's Delete waited at the gate.
 #[test]
+#[cfg_attr(windows, ignore = "a folder with an open file in it can't be renamed on Windows (docs/platform-parity.md)")]
 fn a_delete_takes_the_stub_of_a_torrent_whose_folder_was_moved_away() {
     use Step::*;
     let stubbed = [
@@ -10315,6 +10344,7 @@ fn a_remove_deletes_a_stub_and_its_undo_checks_what_it_held() {
 /// it when a size check saw its other files still there and the let-go's own look, just after, found the
 /// Off file gone; it looks at them again now. Here the folder moves at each look of a tick (#1097).
 #[test]
+#[cfg_attr(windows, ignore = "a folder with an open file in it can't be renamed on Windows (docs/platform-parity.md)")]
 fn an_off_file_gone_with_its_folder_is_missing_files_not_let_go() {
     use Step::*;
     for at in 0..LOOKS {
@@ -11038,6 +11068,7 @@ fn a_file_not_its_own_set_off_and_normal_while_away_still_doesnt_match() {
 /// #1123 (`cc 09997be7…`): a file missing as a Check began, set Off while the Check is held. Cancelled, the
 /// torrent is as it was (rule 5), but a file set Off isn't missing (rule 6). The model still had it so.
 #[test]
+#[cfg_attr(windows, ignore = "a folder with an open file in it can't be renamed on Windows (docs/platform-parity.md)")]
 fn a_missing_file_set_off_during_a_check_isnt_missing_once_its_cancelled() {
     use Step::*;
     let cancelled = [HoldChecks, Check(0), SetPriority { id: 0, file: 0, priority: Priority::Off }, CancelCheck(0)];
@@ -11150,6 +11181,7 @@ fn a_gone_file_it_had_is_missing_after_a_delete_cut_short_that_moved_nothing() {
 /// leaves the torrent listed (rule 10). The killed engine's trashing thread went on once the gate gave
 /// way, tidied that folder away, and the start had nothing left to move: the Delete looked finished.
 #[test]
+#[cfg_attr(windows, ignore = "a folder with an open file in it can't be renamed on Windows (docs/platform-parity.md)")]
 fn a_delete_held_at_the_trash_and_killed_leaves_its_folder_to_the_start() {
     use Step::*;
     replay(&[

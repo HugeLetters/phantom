@@ -190,6 +190,10 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - id: scope
+        uses: ./.github/actions/ci-scope
       - uses: ./.github/actions/rust-toolchain
       - uses: Swatinem/rust-cache@v2
         with:
@@ -208,19 +212,15 @@ jobs:
       # paths are written with `proto::platform::test_path`: `/x/a` alone isn't absolute on Windows.
       - name: Tests of the platform-free crates
         run: cargo nextest run --no-fail-fast -p proto -p machine -p lifecycle -p undo -p settings_changes -p cases
+      # The service's own tests are long: only a PR that can affect it runs them (scripts/ci-scope.sh).
       - name: Drives of other kinds, for the tests
+        if: steps.scope.outputs.scope == 'all'
         run: scripts/windows-test-drives.ps1
-      # What the service does with files on Windows, and the engine's tests that pass there. The others wait for the
-      # Recycle Bin, or for what docs/platform-parity.md, "Windows gaps", lists: add a group once it passes whole.
-      - name: The service's file tests
-        run: cargo nextest run -p service -E "$FILE_TESTS"
-        shell: bash
-        env:
-          FILE_TESTS: >-
-            test(/^platform::/)
-            + test(=engine::notes::tests::a_file_put_where_another_just_was_is_still_itself)
-            + test(/^engine::(bitv|drive_watch|drives|folders|look|parts|places|probes|reuse|slots)::/)
-            + test(/^engine::tests::(links|pausing|places|resume_changed|seeding_limits|unmounted)::/)
+      # All of the service's. What Windows can't do, or can't yet, is ignored test by test, with why
+      # (`cfg_attr(windows, ignore = …)`). Eight at a time: with more, a slow disk fails those that count seconds.
+      - name: The service's tests
+        if: steps.scope.outputs.scope == 'all'
+        run: cargo nextest run --no-fail-fast -p service -j 8
 
   # Two jobs side by side: one after the other they were the slowest check by far.
   long-part:

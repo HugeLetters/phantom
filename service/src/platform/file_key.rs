@@ -5,7 +5,7 @@
 //! | Drive | The key | Told again once closed |
 //! |---|---|---|
 //! | One whose file numbers last while it's mounted, and that keeps when each file was made | its drive, inode and that time: no other file has all three, a later one at the same inode neither | yes |
-//! | Windows' NTFS, whose file numbers no later file is given | its drive and number: the time a file was made may be another's there | yes |
+//! | Windows' NTFS, whose file numbers count each reuse of their slot (in 16 bits) | its drive and number: the time a file was made may be another's there | yes |
 //! | Any other (Linux's FAT and exFAT, which number files anew as it loads them, network and unknown ones; one without a time made) | its size and modified time, as a restart compares them (rule 10) | no: another of the same size and time (`cp -p`, or a copy within FAT's 2 s tick) is taken for it |
 
 use std::path::Path;
@@ -54,16 +54,14 @@ impl Keys {
     pub fn key(&self, meta: &Metadata) -> FileKey {
         // A time at or before 1970 isn't a real one (file systems without it report zero).
         let birth = meta.created().ok().filter(|b| *b > UNIX_EPOCH);
-        if self.lasting && (birth.is_some() || NEVER_GIVEN_AGAIN) {
+        // Windows tells no time made (`fs.rs`), and its number alone does.
+        if self.lasting && (birth.is_some() || cfg!(windows)) {
             FileKey::Made { dev: meta.dev(), ino: meta.ino(), birth }
         } else {
             FileKey::Stamp { len: meta.len(), modified: meta.modified().ok() }
         }
     }
 }
-
-/// Whether a number that lasts is never another file's, even once its own is deleted: NTFS counts how often each was used.
-const NEVER_GIVEN_AGAIN: bool = cfg!(windows);
 
 /// Whether a file system of kind `kind` (`fs_kind`) keeps a file's number while it's mounted, closed or not.
 /// macOS does on every one, FAT and exFAT too once a file has a byte (#1119); Linux makes up FAT's and exFAT's
@@ -78,7 +76,8 @@ fn lasting_numbers(kind: Option<&str>) -> bool {
     matches!(kind, Some("ext4" | "btrfs" | "xfs" | "tmpfs" | "hfs"))
 }
 
-/// NTFS's file number counts how often its slot was used: a file has it for good, and no other after it.
+/// NTFS's file number counts how often its slot was used: a file has it for good, and one after it only once that count,
+/// of 16 bits, comes round.
 #[cfg(windows)]
 fn lasting_numbers(kind: Option<&str>) -> bool {
     kind == Some("ntfs")

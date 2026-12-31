@@ -186,7 +186,7 @@ mod tests {
 
     /// Destinations, spread over three disks.
     fn destination(i: usize) -> AbsolutePath {
-        AbsolutePath::new(format!("/d{i}")).unwrap()
+        proto::platform::test_path(format!("/d{i}"))
     }
 
     fn disks(free: [u64; 3], on: [usize; 5]) -> BTreeMap<AbsolutePath, Known> {
@@ -195,7 +195,7 @@ mod tests {
                 let d = on[i];
                 (
                     destination(i),
-                    Known { mount: AbsolutePath::new(format!("/m{d}")).unwrap(), name: format!("Disk {d}"), free_bytes: Some(free[d]) },
+                    Known { mount: proto::platform::test_path(format!("/m{d}")), name: format!("Disk {d}"), free_bytes: Some(free[d]) },
                 )
             })
             .collect()
@@ -227,7 +227,7 @@ mod tests {
             #[expect(clippy::needless_range_loop, reason = "disk is a number too: a mount's name and a key of on")]
             for disk in 0..3 {
                 let total: u64 = needs.iter().filter(|(d, _)| on[*d] == disk).map(|(_, b)| b).sum();
-                let mount = AbsolutePath::new(format!("/m{disk}")).unwrap();
+                let mount = proto::platform::test_path(format!("/m{disk}"));
                 let volume = volumes.iter().find(|v| v.mount == mount);
                 prop_assert_eq!(volume.is_some(), total > 0, "a volume exactly for a disk that's needed");
                 if let Some(volume) = volume {

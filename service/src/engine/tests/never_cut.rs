@@ -29,7 +29,7 @@ fn longer(own: &[u8]) -> Vec<u8> {
 }
 
 async fn longer_file(way: Way) {
-    let dir = temp();
+    let dir = temp_taken_out();
     let dir = dir.path();
     let (here, away) = (dir.join("downloads"), dir.join("away"));
     let source = complete_torrent(dir).await;
@@ -158,7 +158,7 @@ const STARTED: [Started; 3] = [Started::No, Started::AwayAsItStopped, Started::A
 
 /// Its destination comes back with `b.bin` as `put`.
 async fn back_with(put: &[u8], started: Started) -> (tempfile::TempDir, Engine, u64, u32) {
-    let temp = temp();
+    let temp = temp_taken_out();
     let source = complete_torrent(temp.path()).await;
     let (engine, id, added) = source_back_with(temp.path(), source, put, started).await;
     (temp, engine, id, added)
@@ -228,7 +228,7 @@ async fn a_file_cut_off_as_its_drive_went_doesnt_match_and_replace_keeps_what_ma
     let cases = STARTED.into_iter().flat_map(|started| [false, true].map(|paused| (started, paused)));
     side_by_side(WIDTH, cases, |(started, paused)| async move {
         let case = format!("{started:?}, paused {paused}");
-        let temp = temp();
+        let temp = temp_taken_out();
         let dir = temp.path();
         let (seeded, pack) = (dir.join("seed/pack"), dir.join("downloads/pack"));
         std::fs::create_dir_all(&seeded).unwrap();
@@ -263,7 +263,7 @@ async fn a_file_cut_off_as_its_drive_went_doesnt_match_and_replace_keeps_what_ma
 /// be downloaded into until the size check after it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_longer_file_set_normal_isnt_given_to_librqbit_while_it_runs() {
-    let dir = temp();
+    let dir = temp_taken_out();
     let dir = dir.path();
     let engine = engine(dir).await;
     let id = add(&engine, &dir.join("downloads"), complete_torrent(dir).await, false).await.unwrap().id;
@@ -315,7 +315,7 @@ async fn the_rest_of_a_returned_torrent_is_checked_in_full_once_the_file_is_set_
 /// size check after it: it would download into that file.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_check_of_a_torrent_with_a_longer_file_ends_without_starting_it() {
-    let dir = temp();
+    let dir = temp_taken_out();
     let dir = dir.path();
     let engine = engine(dir).await;
     let id = add(&engine, &dir.join("downloads"), complete_torrent(dir).await, false).await.unwrap().id;

@@ -39,7 +39,7 @@ async fn asked(engine: &Engine, id: u64) -> (u64, usize) {
 /// A drive that goes, and comes back, shows on its torrent and in Settings with no size check due.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_drive_that_goes_and_comes_back_shows_between_size_checks() {
-    let dir = temp();
+    let dir = temp_taken_out();
     let downloads = dir.path().join("downloads");
     let engine = watched_alone(dir.path()).await;
     let id = seeding(&engine, dir.path(), &downloads).await;
@@ -82,7 +82,7 @@ async fn only_news_of_something_else_than_the_list_says_asks_for_a_look() {
 /// once the drive is there, a file of the person's put there meanwhile untouched (rule 10).
 #[tokio::test(flavor = "multi_thread")]
 async fn news_that_a_drive_is_back_starts_nothing_by_itself() {
-    let dir = temp();
+    let dir = temp_taken_out();
     let downloads = dir.path().join("downloads");
     let engine = watched_alone(dir.path()).await;
     let id = seeding(&engine, dir.path(), &downloads).await;

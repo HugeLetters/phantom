@@ -6,9 +6,8 @@ use std::os::windows::ffi::OsStrExt;
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Component, Path, Prefix};
 
-use windows_sys::Win32::Foundation::GENERIC_WRITE;
 use windows_sys::Win32::Storage::FileSystem::{
-    FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, MOVEFILE_WRITE_THROUGH, MoveFileExW,
+    FILE_APPEND_DATA, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, MOVEFILE_WRITE_THROUGH, MoveFileExW,
 };
 
 /// `path` for a call of Windows', as long as it likes: read as std reads it (`std::path::absolute`), then written `\\?\`,
@@ -66,8 +65,9 @@ pub fn put(from: &Path, to: &Path) -> io::Result<()> {
 /// NTFS writes what's made, renamed and deleted to its log, in order, and a crash keeps a beginning of that order: so
 /// nothing is ever half there, and what's lost is only the latest. This asks for the log to be on the drive now. Windows
 /// documents that for files and volumes, not for folders: that NTFS does it for a folder too isn't proven here (no test
-/// cuts the power). Without it, what a crash could lose is the last seconds of renames, never a file's bytes, each
-/// flushed on its own first.
+/// cuts the power). Without it, what a crash could lose is the last seconds of renames. Within one drive that loses no
+/// file's bytes, each flushed on its own first. For a Move between two drives that's unproven: Microsoft documents
+/// flushing for files and volumes, not for a folder's entries.
 pub fn sync_dir(dir: &Path) -> io::Result<()> {
     flush(dir, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
 }
@@ -78,7 +78,9 @@ pub fn sync_own_dir(dir: &Path) -> io::Result<()> {
 }
 
 fn flush(dir: &Path, flags: u32) -> io::Result<()> {
-    let dir = OpenOptions::new().access_mode(GENERIC_WRITE).custom_flags(flags).open(dir)?;
+    // A flush needs write or append access (`NtFlushBuffersFileEx`). Append, on a folder the right to make one in it, is
+    // all the top of `C:` gives a plain user.
+    let dir = OpenOptions::new().access_mode(FILE_APPEND_DATA).custom_flags(flags).open(dir)?;
     if !dir.metadata()?.is_dir() {
         return Err(io::ErrorKind::NotADirectory.into());
     }

@@ -61,7 +61,7 @@ async fn the_undo_of_a_rename_outlasts_a_restart_whatever_the_old_name() {
 
 /// The names of what's in `folder`, by path.
 fn paths_in(folder: &Path) -> Vec<String> {
-    bytes_in(folder).into_keys().map(|p| p.to_string_lossy().into_owned()).collect()
+    bytes_in(folder).into_keys().map(|p| slashed(&p)).collect()
 }
 
 /// A folder of one file, at its top or deeper, or with padding after it, through every command: files already
@@ -199,6 +199,10 @@ async fn a_folder_with_no_place_of_its_own_is_refused() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_folder_named_oddly_is_renamed_and_deleted_alone() {
     side_by_side(4, odd::KEPT, |(name, files, folder)| async move {
+        // Windows drops the dots a name ends in: no file can be called so, and the torrent is refused as it's added.
+        if cfg!(windows) && files.iter().any(|(path, ..)| *path == "...") {
+            return;
+        }
         let what = format!("{name:?} {files:?}");
         let dir = temp();
         let downloads = persons(dir.path());

@@ -60,7 +60,8 @@ mod tests {
     fn a_name_is_the_path_it_comes_to() {
         for (name, path) in [("a", "a"), ("./a", "a"), ("a/.", "a"), ("a/", "a"), ("AC//DC", "AC/DC"), ("a/./b", "a/b"), (" ", " ")] {
             // As strings: paths compare part by part.
-            assert_eq!(Inside::new(name).unwrap().as_path().to_str(), Some(path), "{name}");
+            let path: PathBuf = path.split('/').collect();
+            assert_eq!(Inside::new(name).unwrap().as_path().as_os_str(), path.as_os_str(), "{name}");
         }
         for name in ["", ".", "./.", "./"] {
             assert_eq!(Inside::new(name), Err(Outside::Nameless), "{name}");
@@ -82,7 +83,7 @@ mod tests {
                     let at = Path::new("/d").join(inside.as_path());
                     prop_assert!(at.starts_with("/d") && at.components().count() == 2 + names);
                     prop_assert!(at.components().all(|c| c != Component::ParentDir));
-                    prop_assert_eq!(at.to_str().unwrap().split('/').count(), 2 + names, "each part once, nothing between");
+                    prop_assert_eq!(at.to_str().unwrap().split(std::path::is_separator).count(), 2 + names, "each part once, nothing between");
                 }
                 Err(Outside::Nameless) => prop_assert_eq!(names, 0),
                 Err(Outside::LeadsOut(_)) => prop_assert!(parts.contains(&"..") || name.starts_with('/')),

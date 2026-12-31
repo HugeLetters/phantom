@@ -18,9 +18,7 @@
 mod range;
 
 use std::collections::HashMap;
-use std::io::Read;
 use std::net::{Ipv4Addr, SocketAddr};
-use std::path::Path;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::task::{Context, Poll, ready};
@@ -327,7 +325,7 @@ impl hyper::body::Body for Body {
 /// 128 bits from the system's random source, in hex.
 fn random() -> std::io::Result<String> {
     let mut bits = [0; 16];
-    std::fs::File::open(Path::new("/dev/urandom"))?.read_exact(&mut bits)?;
+    crate::platform::random(&mut bits)?;
     Ok(bits.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 

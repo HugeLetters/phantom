@@ -47,7 +47,7 @@ async fn set_layout(dir: &Path, id: u64, layout: BTreeMap<usize, &str>) {
 
 /// Each file's path as listed, sorted.
 async fn listed(engine: &Engine, id: u64) -> Vec<String> {
-    let mut paths: Vec<String> = engine.details(id).await.unwrap().files.iter().map(|f| f.path.to_string_lossy().into_owned()).collect();
+    let mut paths: Vec<String> = engine.details(id).await.unwrap().files.iter().map(|f| slashed(&f.path)).collect();
     paths.sort();
     paths
 }
@@ -397,6 +397,7 @@ async fn an_emptied_folder_with_litter_stays_and_an_older_places_undo_places_bac
 /// Rule 9: placed back at its info's path, which can be one a file isn't placed at (a `:` in it), a file
 /// that would meet another of the torrent's is refused, naming that path; nothing moves.
 #[tokio::test(flavor = "multi_thread")]
+#[cfg_attr(windows, ignore = "no file can be called `a:b.bin` on Windows")]
 async fn an_undo_to_an_infos_path_no_file_is_placed_at_is_refused_with_that_path_and_nothing_moves() {
     let dir = temp();
     let dir = dir.path();

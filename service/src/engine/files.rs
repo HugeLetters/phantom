@@ -1230,9 +1230,10 @@ mod tests {
         std::fs::write(&file, b"").unwrap();
         assert_eq!(unavailable(&file), Some(Unavailable::NotAFolder { path: file.clone() }));
 
+        let name = if cfg!(windows) { "Q:" } else { "Phantom test drive that isn't there" }.to_owned();
         let drives = if cfg!(target_os = "macos") { "/Volumes" } else { "/run/media/me" };
-        let drive = &abs(&Path::new(drives).join("Phantom test drive that isn't there/Torrents"));
-        let name = "Phantom test drive that isn't there".to_owned();
+        let at = if cfg!(windows) { format!(r"{name}\Torrents") } else { format!("{drives}/{name}/Torrents") };
+        let drive = &abs(Path::new(&at));
         assert_eq!(unavailable(drive), Some(Unavailable::DriveNotConnected { name }));
         assert!(!drive.parent().unwrap().exists(), "and nothing was made");
         // macOS only: its internal disk is linked at `/Volumes/Macintosh HD`.

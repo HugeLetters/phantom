@@ -505,7 +505,7 @@ async fn an_edit_of_a_file_set_off_isnt_noted_by_a_look_begun_before_it() {
 /// doesn't note it before its pieces are checked again.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_edit_while_the_folder_is_away_isnt_noted_by_the_look_that_finds_it_back() {
-    let dir = temp();
+    let dir = temp_taken_out();
     let half = half_with(dir.path(), Some(Duration::from_secs(3600))).await;
     let (engine, id) = (&half.engine, half.id);
     let c = index_of(engine, id, "c.bin").await;

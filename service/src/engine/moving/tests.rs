@@ -633,6 +633,7 @@ fn use_existing_with_the_persons_file_gone_by_the_end_keeps_the_torrents_own_cop
 /// path (here: its folder there made read-only as the last file lands): the copy stays in the old
 /// destination, told as a warning; what's at the new path then is the size check's (ADR 0014).
 #[test]
+#[cfg_attr(windows, ignore = "a folder that may not be written can't be flushed on Windows: the move goes back")]
 fn use_existing_whose_own_copy_cant_take_the_free_path_leaves_it_where_it_was() {
     for renames in [false, true] {
         let dir = tempfile::tempdir().unwrap();
@@ -1043,6 +1044,7 @@ fn read_again(plan: &Plan) -> Plan {
 /// #1157: a crash cut short a Move on one drive, which has another number once it's plugged in again (as
 /// the plan has it here): its files go back, or take their places.
 #[test]
+#[cfg_attr(windows, ignore = "a drive keeps its number on Windows, the serial it was formatted with")]
 fn a_move_on_a_drive_renumbered_since_goes_back_or_ends() {
     for placed in [false, true] {
         let dir = tempfile::tempdir().unwrap();
@@ -1076,6 +1078,7 @@ fn a_move_on_a_drive_renumbered_since_goes_back_or_ends() {
 /// #1157: the drive renumbered before a Move's files are staged: one blocked from its place sends back those
 /// that had theirs, and none to the Trash.
 #[test]
+#[cfg_attr(windows, ignore = "a drive keeps its number on Windows, the serial it was formatted with")]
 fn a_move_blocked_on_a_drive_renumbered_since_its_plan_goes_back() {
     let dir = tempfile::tempdir().unwrap();
     let (mut plan, trash, trash_dir) = set_up(dir.path(), None, None, true);
@@ -1430,10 +1433,11 @@ fn a_copy_has_room_by_the_figure_the_system_shows() {
 #[test]
 fn a_rename_across_a_volumes_edge_names_the_folder_the_volume_is_at() {
     let crosses = fs::failed(Why::OtherDrive);
-    let root = Path::new("/d/pack");
-    let device = |path: &Path| Some(if path.starts_with("/d/pack/S1") { 2 } else { 1 });
-    let named = |e: &std::io::Error, at: &str| other_volume(e, root, Path::new(at), &device);
-    let s1 = NotMoved::OtherVolume { path: AbsolutePath::new("/d/pack/S1").unwrap() };
+    let at = |path: &str| proto::platform::test_path(path).to_path_buf();
+    let root = &at("/d/pack");
+    let device = |path: &Path| Some(if path.starts_with(at("/d/pack/S1")) { 2 } else { 1 });
+    let named = |e: &std::io::Error, path: &str| other_volume(e, root, &at(path), &device);
+    let s1 = NotMoved::OtherVolume { path: proto::platform::test_path("/d/pack/S1") };
     assert_eq!(named(&crosses, "/d/pack/S1/x/a.bin"), Some(s1));
     assert_eq!(named(&crosses, "/d/pack/S2/a.bin"), None);
     assert_eq!(named(&std::io::ErrorKind::PermissionDenied.into(), "/d/pack/S1/a.bin"), None);

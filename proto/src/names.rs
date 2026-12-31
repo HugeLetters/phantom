@@ -43,7 +43,8 @@ impl FileName {
         if name.trim().is_empty() {
             return Err(NameProblem::Empty);
         }
-        if name.contains('/') {
+        // Windows' `\\` too, there: a name with one would be a path.
+        if name.contains(std::path::is_separator) {
             return Err(NameProblem::Slash);
         }
         if name.contains(':') {
@@ -126,6 +127,11 @@ impl FilePath {
             FileName::new(part)?;
         }
         Ok(Self(path))
+    }
+
+    /// `path` as this system writes it: the same, with `/` between its parts.
+    pub fn of(path: &Path) -> Result<Self, NameProblem> {
+        Self::new(path.iter().map(|part| part.to_string_lossy()).collect::<Vec<_>>().join("/"))
     }
 
     /// Its parts, first to last.

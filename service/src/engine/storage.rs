@@ -1057,7 +1057,8 @@ impl TorrentStorage for Files {
 ///
 /// A file is known by its inode number, and ext4 (GitHub's Linux runners) gives a freed number to
 /// the next file it makes: a file the engine opened later would count as this one (#861). So each
-/// count holds a handle of its own, which keeps the number taken, and no count includes those.
+/// count holds a handle of its own, which keeps the number taken, and no count includes those. Windows gives no number
+/// again, and renames no folder with a file held open in it: none is held there.
 #[cfg(test)]
 pub(super) fn open_on(path: &Path) -> impl Fn() -> usize + use<> {
     use std::sync::Mutex;
@@ -1078,6 +1079,7 @@ pub(super) fn open_on(path: &Path) -> impl Fn() -> usize + use<> {
     COUNTS.lock().unwrap().push(handle_number(&own.0));
     let meta = fs::opened(&own.0).unwrap();
     let is = (meta.dev(), meta.ino());
+    let own = (!cfg!(windows)).then_some(own);
     move || {
         let _keeps_the_number = &own;
         let counts = COUNTS.lock().unwrap();
@@ -1384,6 +1386,7 @@ mod tests {
     /// A read that fails other than at the file's end marks the file unreadable; one of its neighbours
     /// that reads isn't.
     #[test]
+    #[cfg_attr(windows, ignore = "no folder opens as a file on Windows, to fail as it's read")]
     fn a_failed_read_marks_the_file_unreadable() {
         let dir = tempfile::tempdir().unwrap();
         let (readable, unreadable) = (dir.path().join("a.bin"), dir.path().join("folder"));

@@ -136,6 +136,15 @@ pub fn make_private(folder: &Path) -> io::Result<()> {
     fs::set_permissions(folder, Permissions::from_mode(0o700))
 }
 
+/// Fills `bits` from the system's random source.
+pub fn random(bits: &mut [u8]) -> io::Result<()> {
+    io::Read::read_exact(&mut fs::File::open("/dev/urandom")?, bits)
+}
+
+/// Lets a test take the folder `at` away, as a drive taken out goes, while files in it are open: any folder can be renamed.
+#[cfg(test)]
+pub fn removable(_at: &Path) {}
+
 /// Ends the process at once with `code`: no destructors, no `atexit` handlers, no flushing, any of
 /// which could wait on what the thread that's stuck holds. What's logged is already out: the log
 /// goes to stderr, which nothing buffers.
@@ -220,6 +229,12 @@ fn rotate_if_full(log: &Path, cap: u64, fd: BorrowedFd<'_>) -> io::Result<bool> 
 #[cfg(test)]
 pub fn set_mode(path: impl AsRef<Path>, mode: u32) -> io::Result<()> {
     fs::set_permissions(path, Permissions::from_mode(mode))
+}
+
+/// Makes `link` a symbolic link to `to`, a file, a folder or nothing.
+#[cfg(test)]
+pub fn symlink(to: impl AsRef<Path>, link: impl AsRef<Path>) -> io::Result<()> {
+    std::os::unix::fs::symlink(to, link)
 }
 
 /// What tells `file`'s handle from the process's others, in [`open_handles`].

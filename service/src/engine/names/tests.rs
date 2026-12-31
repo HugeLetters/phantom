@@ -3,7 +3,6 @@ use proptest::prelude::*;
 use super::super::store::{FileOf, Info};
 use super::*;
 use lifecycle::Wants;
-use proto::AbsolutePath;
 
 /// A drive that says what it's told to.
 #[derive(Debug, Clone)]
@@ -45,7 +44,8 @@ fn name() -> impl Strategy<Value = String> {
     prop_oneof![
         4 => "[aAbB]{1,2}(\\.txt)?",
         1 => "[aA] \\([23]\\)(\\.txt)?",
-        1 => "[aя?:]{1,4}\\.",
+        // `a:` starts another drive's path on Windows: refused as it's added, never fitted.
+        1 => if cfg!(windows) { "[aя?]{1,4}\\." } else { "[aя?:]{1,4}\\." },
         2 => "[aAяЯ]{12,30}(\\.txt)?",
     ]
 }
@@ -53,7 +53,7 @@ fn name() -> impl Strategy<Value = String> {
 /// A torrent called `name`: the file itself, or the folder its files are in.
 fn record(name: &str, is_file: bool, files: Vec<PathBuf>) -> Record {
     let files = files.into_iter().map(|path| FileOf { path, len: 1, padding: false, pieces: 0..1 }).collect();
-    let mut record = Record::new("00".repeat(20), 1, None, AbsolutePath::new("/d").unwrap(), Vec::new(), Wants::Stop);
+    let mut record = Record::new("00".repeat(20), 1, None, proto::platform::test_path("/d"), Vec::new(), Wants::Stop);
     record.info = Some(Info { bytes: [].into(), is_file, files, piece_length: 1, name: Some(name.to_owned()) });
     record
 }
@@ -93,7 +93,7 @@ proptest! {
     fn every_file_fits_and_what_fits_never_moves(before in torrent(), drive in drive()) {
         let mut after = before.clone();
         let told = fit(&mut after, &BTreeSet::new(), &drive);
-        let own = after.own_folder().map(|f| f.strip_prefix("/d").unwrap().to_owned()).unwrap_or_default();
+        let own = after.own_folder().map(|f| f.strip_prefix(&*proto::platform::test_path("/d")).unwrap().to_owned()).unwrap_or_default();
         let (was, now) = (paths(&before), paths(&after));
         for (i, path) in now.iter().enumerate() {
             prop_assert!(drive.takes(&own.join(path)), "{path:?}");

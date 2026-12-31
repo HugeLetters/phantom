@@ -160,7 +160,7 @@ mod tests {
             .prop_map(|(listen_port, upnp, folder, keep_awake, speed_limits, seeding)| Settings {
                 listen_port,
                 upnp,
-                default_destination: folder.map(|f| AbsolutePath::new(f).unwrap()),
+                default_destination: folder.map(proto::platform::test_path),
                 keep_awake,
                 speed_limits,
                 seeding,
@@ -209,16 +209,17 @@ mod tests {
   "seed_ratio": 150,
   "seed_time": 90
 }"#;
+        let written = written.replace("/Volumes/Media", &proto::platform::test_path("/Volumes/Media").to_string_lossy());
         let settings = Settings {
             listen_port: Some(ListenPort::Pinned(NonZeroU16::new(51413).unwrap())),
             upnp: false,
-            default_destination: Some(AbsolutePath::new("/Volumes/Media").unwrap()),
+            default_destination: Some(proto::platform::test_path("/Volumes/Media")),
             keep_awake: true,
             speed_limits: SpeedLimits { download: Some(SpeedLimit::new(1048576).unwrap()), upload: None },
             seeding: SeedingLimits { ratio: Some(Ratio::new(150).unwrap()), time: Some(SeedTime::new(90).unwrap()) },
         };
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(path(dir.path()), written).unwrap();
+        std::fs::write(path(dir.path()), &written).unwrap();
         assert_eq!(load(dir.path()).unwrap(), Decoded { value: settings.clone(), reset: vec![] });
         let other = tempfile::tempdir().unwrap();
         save(&settings, other.path()).unwrap();

@@ -88,12 +88,12 @@ impl Snapshot {
 #[cfg(test)]
 mod tests {
     use proptest::prelude::*;
-    use proto::{AbsolutePath, Status, TorrentInfo, Unavailable};
+    use proto::{Status, TorrentInfo, Unavailable};
 
     use super::*;
 
     fn status() -> impl Strategy<Value = Status> {
-        let reason = Unavailable::FolderMissing { path: AbsolutePath::new("/x").unwrap() };
+        let reason = Unavailable::FolderMissing { path: proto::platform::test_path("/x") };
         proptest::sample::select(vec![
             Status::FetchingInfo,
             Status::Checking,

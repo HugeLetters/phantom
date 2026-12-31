@@ -16,6 +16,12 @@ use super::fs::{MetadataExt, opened};
 /// which Unix gets by closing the way through it.
 pub fn set_mode(path: impl AsRef<Path>, mode: u32) -> io::Result<()> {
     let path = path.as_ref();
+    let me = format!(r"{}\{}", std::env::var("USERDOMAIN").unwrap(), std::env::var("USERNAME").unwrap());
+    let icacls = |args: &[&str]| {
+        let done = Command::new("icacls").arg(path).args(args).output()?;
+        if done.status.success() { Ok(()) } else { Err(io::Error::other(format!("{done:?}"))) }
+    };
+    icacls(&["/remove:d", &me])?;
     let mut now = std::fs::symlink_metadata(path)?;
     let (reads, writes) = (mode & 0o400 != 0, mode & 0o200 != 0);
     if now.is_file() {
@@ -24,18 +30,32 @@ pub fn set_mode(path: impl AsRef<Path>, mode: u32) -> io::Result<()> {
         std::fs::set_permissions(path, permissions)?;
         now = std::fs::symlink_metadata(path)?;
     }
-    let me = format!(r"{}\{}", std::env::var("USERDOMAIN").unwrap(), std::env::var("USERNAME").unwrap());
-    let icacls = |args: &[&str]| {
-        let done = Command::new("icacls").arg(path).args(args).output()?;
-        if done.status.success() { Ok(()) } else { Err(io::Error::other(format!("{done:?}"))) }
-    };
-    icacls(&["/remove:d", &me])?;
     match (reads, writes) {
         (false, _) if now.is_dir() => icacls(&["/deny", &format!("{me}:(OI)(CI)(RX,W)")]),
         (false, _) => icacls(&["/deny", &format!("{me}:(RX,W)")]),
         (true, false) if now.is_dir() => icacls(&["/deny", &format!("{me}:(WD,AD,DC)")]),
         _ => Ok(()),
     }
+}
+
+/// Makes `link` a symbolic link to `to`, a file, a folder or nothing: Windows has one for files and one for folders.
+pub fn symlink(to: impl AsRef<Path>, link: impl AsRef<Path>) -> io::Result<()> {
+    match to.as_ref().is_dir() {
+        true => std::os::windows::fs::symlink_dir(to, link),
+        false => std::os::windows::fs::symlink_file(to, link),
+    }
+}
+
+/// Lets a test take the folder `at` away, as a drive taken out goes, while files in it are open. Windows renames no folder
+/// with an open file in it, so `at` is made a link to a folder beside it, and the link is renamed. Nothing where `at`, or
+/// what it led to before, is there already.
+pub fn removable(at: &Path) {
+    let on = at.with_extension("drive");
+    if on.exists() || std::fs::symlink_metadata(at).is_ok() {
+        return;
+    }
+    std::fs::create_dir_all(&on).unwrap();
+    std::os::windows::fs::symlink_dir(&on, at).unwrap();
 }
 
 /// What tells `file`'s handle from the process's others, in [`open_handles`].
