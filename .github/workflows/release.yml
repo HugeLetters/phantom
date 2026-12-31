@@ -6,6 +6,7 @@ name: Release
 on:
   push:
     tags: ['v*']
+    branches: [releases] # TEMPORARY: to try the workflow before it's on master
   workflow_dispatch:
 
 concurrency:
