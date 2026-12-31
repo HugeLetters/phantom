@@ -63,6 +63,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn rune_takes_the_shaders() {
+        for last in [include_str!("scene.wgsl"), include_str!("helper.wgsl")] {
+            crate::style::tests::rune_takes(&source(last));
+        }
+    }
+
+    #[test]
     fn no_name_is_given_twice_in_the_shaders() {
         for last in [include_str!("scene.wgsl"), include_str!("helper.wgsl")] {
             crate::style::tests::no_name_is_given_twice(&source(last));

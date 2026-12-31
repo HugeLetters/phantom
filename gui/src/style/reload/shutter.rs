@@ -311,6 +311,11 @@ mod tests {
         crate::style::tests::every_loop_ends(include_str!("shutter.wgsl"), 3, 16);
     }
 
+    #[test]
+    fn rune_takes_the_shader() {
+        crate::style::tests::rune_takes(include_str!("shutter.wgsl"));
+    }
+
     /// Four stripes for a short word, eight for a long name, as long as the text.
     #[test]
     fn a_wider_text_has_more_stripes_and_they_are_as_long_as_it() {

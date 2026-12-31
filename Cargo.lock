@@ -1459,6 +1459,7 @@ dependencies = [
  "proto",
  "rune",
  "rune-kit",
+ "rune-wgsl",
  "serde",
  "serde_json",
  "settings_changes",
