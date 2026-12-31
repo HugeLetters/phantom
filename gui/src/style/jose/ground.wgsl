@@ -2,7 +2,7 @@
 // shader (the nebulae and the light round the small stars), and the bright stars' halos.
 //
 // params, as floats: 0 how far through its loop it is, 0 to 1; 1 how many times smaller it's shaded than it shows; 2 and 3 how
-// large the window is, in points; from 4 the clouds' fifteen balls, each its middle and its size.
+// large the night is, in points; from 4 the clouds' fifteen balls, each its middle and its size.
 
 fn bands(p: vec2<f32>) -> vec3<f32> {
     let at = (p.y / window.y + 0.2 + 0.05 * (p.x / window.x * 0.8 + 0.1)) / 0.2;

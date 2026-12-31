@@ -13,14 +13,15 @@ use crate::style::jose::JOSE;
 /// Seconds once through its loop.
 const LOOP: f32 = 697.142_9;
 
-/// How far through its loop the heap is, by its light, which goes from side to side: the night is as far, or up to a fifth of a
+/// How far through its loop the heap is, by its light: the night is as far, or up to a fifth of a
 /// second less. Both are shaded three times smaller than they show.
 fn drawn<S: 'static>(rt: &Runtime<S>) -> f32 {
-    let wide = (rt.viewport().0 / 3.0).ceil() + 2.0;
-    let shaders = rt.element_shaders();
-    // The night's is told how high it is, the heap's isn't as high as the window.
-    let all: Vec<f32> = shaders.iter().filter(|s| s.logical_size[0] >= wide && s.params[0][1] == 3.0).map(|s| s.params[0][0]).collect();
-    let &[night, at] = &all[..] else { panic!("a night and a heap: {all:?}") };
+    // The night is 1,440 points wide in any window.
+    let wide = [1440.0, rt.viewport().0].map(|wide| (wide / 3.0_f32).ceil() + 2.0);
+    let all: Vec<(f32, f32)> =
+        rt.element_shaders().iter().filter(|s| s.params[0][1] == 3.0).map(|s| (s.logical_size[0], s.params[0][0])).collect();
+    let &[(night_wide, night), (heap_wide, at)] = &all[..] else { panic!("a night and a heap: {all:?}") };
+    assert_eq!([night_wide, heap_wide], wide);
     assert!((-0.01..0.21).contains(&((at - night) * LOOP)), "the night at {night}, the heap at {at}");
     at
 }
@@ -103,6 +104,6 @@ fn comets_and_the_heap_show() {
     };
     let moon = color(1.0, 389.0);
     assert!(moon[0] > 200 && moon[0] > moon[2] + 100, "the moon: {moon:?}");
-    let comet = (80..=94).map(|y| color(270.0, y as f32)).max_by_key(|c| c[1]).expect("a color");
-    assert!(comet[1] > 90 && comet[1] > comet[0] + 30, "the comet: {comet:?}");
+    let comet = (205..=220).map(|y| color(515.0, y as f32)).max_by_key(|c| c[1]).expect("a color");
+    assert!(comet[1] > 90 && comet[1] > comet[2] + 20, "the comet: {comet:?}");
 }

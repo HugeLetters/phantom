@@ -14,8 +14,8 @@
 //! Two parts of the night are pictures worked out once ([`super::nebula`]), which its shader is laid over as over any element's
 //! content. Rune keeps no picture of a shader that's given a texture itself, and would shade it again on every frame.
 //!
-//! The approved sketch is 960 by 600. In another window its stars, moons and heap are as large and as dense, so a resize uncovers
-//! more of them; the bands, the nebulae and the comets' arcs grow with it.
+//! The night, all but the heap, has [one size](FULL): a window shows its top right part, so a resize uncovers more of it and
+//! stretches nothing. The heap lies along the window's own foot, as dense and as large in any.
 //!
 //! Where nothing can run a shader (a machine without a graphics chip), the window is plain navy with the nebulae and the heap on
 //! it.
@@ -43,7 +43,9 @@ const LOOP: f64 = 4.0 * 3660.0 / 21.0;
 const PICTURE: f64 = 1.0 / 30.0;
 /// How far through the loop a window's first picture is, and the still one: the picture that was approved.
 const START: f32 = (1.5 / LOOP) as f32;
-/// How far a nebula picture reaches past the window, to drift in.
+/// How large the night is, in points: a full-screen window's size (the user, 2026-12-31).
+const FULL: [f32; 2] = [1440.0, 904.0];
+/// How far a nebula picture reaches past the night, to drift in.
 const PAST: f32 = 60.0;
 /// How often one nebula gives way to the other and comes back, in a loop: every 174 seconds.
 const CHANGES: f32 = 4.0;
@@ -111,11 +113,19 @@ fn round_at(at: f32, rate: f32) -> f32 {
     (at * (rate * LOOP as f32 / TAU).round()).fract() * TAU
 }
 
-/// The clouds in a window of `size` points, `at` in the loop: five, each a ball with two smaller ones circling it, and each ball
-/// as its middle and its size. `ground.wgsl` has their colors.
-fn clouds(at: f32, [w, h]: [f32; 2]) -> [[f32; 3]; 15] {
+/// How many times larger than it is a window of `size` points shows the night, both ways alike, and how far from the window's left
+/// the night begins. Its top right corner is the window's: that's where the nebulae are. A window it doesn't cover shows it larger.
+fn shown([w, h]: [f32; 2]) -> (f32, f32) {
+    let larger = (w / FULL[0]).max(h / FULL[1]).max(1.0);
+    (larger, w - FULL[0] * larger)
+}
+
+/// The clouds, `at` in the loop: five, each a ball with two smaller ones circling it, and each ball as its middle and its size.
+/// `ground.wgsl` has their colors.
+fn clouds(at: f32) -> [[f32; 3]; 15] {
     const CLOUDS: [(u32, [f32; 3]); 5] =
         [(0, [0.78, 0.2, 170.0]), (2, [0.9, 0.55, 140.0]), (4, [0.25, 0.3, 130.0]), (5, [0.68, 0.82, 120.0]), (6, [0.97, 0.3, 110.0])];
+    let [w, h] = FULL;
     let grown = (w * h / (960.0 * 600.0)).sqrt();
     std::array::from_fn(|n| {
         let (k, [x, y, r]) = CLOUDS[n / 3];
@@ -133,30 +143,33 @@ fn clouds(at: f32, [w, h]: [f32; 2]) -> [[f32; 3]; 15] {
     })
 }
 
-/// What `shader` makes of `over` in a box of `size` points, [`COARSE`] times smaller and before it's enlarged. It's shaded a pixel
-/// past every side (`place` in `shared.wgsl`): enlarged, a picture's own edge fades out.
-fn soft(over: impl IntoIterator<Item = El>, shader: ElementShader, size: [f32; 2]) -> El {
+/// What `shader` makes of what's in `held`, in a box of `size` points, [`COARSE`] times smaller and before it's enlarged. It's
+/// shaded a pixel past every side (`place` in `shared.wgsl`): enlarged, a picture's own edge fades out.
+fn soft(held: El, shader: ElementShader, size: [f32; 2]) -> El {
     let [w, h] = size.map(|side| (side / COARSE).ceil() + 2.0);
-    let shaded = el().size(w, h).clip_rounded(0.0).children(over).shader(shader);
+    let shaded = held.size(w, h).shader(shader);
     el().absolute(0.0, 0.0).size(w, h).origin(0.0, 0.0).instant_changes().child(shaded)
 }
 
-/// What [`soft`] gave, as large as it's to show.
-fn enlarged(soft: El) -> El {
+/// What [`soft`] gave, as large as it's to show or `larger` still, from `left`.
+fn enlarged(soft: El, larger: f32, left: f32) -> El {
+    let by = COARSE * larger;
     // Scaled alike both ways it would be drawn as large as it shows, and not enlarged.
-    el().absolute(-COARSE, -COARSE).origin(0.0, 0.0).instant_changes().child(soft).scale_xy(COARSE, COARSE * 1.0002)
+    el().absolute(left - by, -by).origin(0.0, 0.0).instant_changes().child(soft).scale_xy(by, by * 1.0002)
 }
 
-/// What's soft in the night, in a window of `size` points. Rune keeps its picture for as long as nothing in it changes.
+/// What's soft in the night, in a window of `size` points. Rune keeps its picture for as long as nothing in it changes: it's
+/// one for a window of any size.
 fn ground(at: f32, size: [f32; 2], pictures: &Pictures) -> El {
-    let all = ShaderUniforms::new().f32(at).f32(COARSE).vec2(size);
-    let all = clouds(at, size).into_iter().flatten().fold(all, ShaderUniforms::f32);
-    let under = under(at, size, pictures).map(|(picture, [x, y, w, h])| {
+    let all = ShaderUniforms::new().f32(at).f32(COARSE).vec2(FULL);
+    let all = clouds(at).into_iter().flatten().fold(all, ShaderUniforms::f32);
+    let under = under(at, pictures).map(|(picture, [x, y, w, h])| {
         // No opacity on it, which would have it drawn on a sheet of its own.
         let place = [x / COARSE + 1.0, y / COARSE + 1.0, w / COARSE, h / COARSE];
         el().absolute(0.0, 0.0).w_full().h_full().pixels_wrap(&picture, place, PixelsWrap::Repeat)
     });
-    enlarged(soft(under, ElementShader::new(&*GROUND).uniforms(all), size).cache())
+    let (larger, left) = shown(size);
+    enlarged(soft(el().clip_rounded(0.0).children(under), ElementShader::new(&*GROUND).uniforms(all), FULL).cache(), larger, left)
 }
 
 /// A disc `r` points in radius.
@@ -165,33 +178,34 @@ fn disc(shape: Shape, [x, y]: [f32; 2], r: f32, color: Color) -> Shape {
     shape.segment([x - 0.005, y], [x + 0.005, y], 2.0 * r, LineCap::Round, color)
 }
 
-/// Light that fades from `strong` in the middle to nothing `reach` points out, half way as `half` says.
-fn fading(shape: Shape, [x, y]: [f32; 2], reach: f32, [strong, half]: [f32; 2]) -> Shape {
-    let stops = [(0.0, Color::WHITE.alpha(strong)), (0.5, Color::WHITE.alpha(strong * half)), (1.0, Color::WHITE.alpha(0.0))];
+/// Light that fades to nothing `reach` points out, as strong on the way there as `stops` say: from where, and how strong. Rune
+/// draws as many things as there are stops.
+fn fading(shape: Shape, [x, y]: [f32; 2], reach: f32, stops: &[(f32, f32)]) -> Shape {
+    let stops: Vec<_> = stops.iter().chain(&[(1.0, 0.0)]).map(|&(at, strong)| (at, Color::WHITE.alpha(strong))).collect();
     shape.rect_gradient([x - reach, y - reach, 2.0 * reach, 2.0 * reach], ShapeGradient::radial([x, y], reach, stops))
 }
 
-/// A star `r` points in radius: a softened disc with a sharp point in it.
-fn star_with_point(shape: Shape, place: [f32; 2], r: f32, [soft, sharp]: [f32; 2]) -> Shape {
+/// A star `r` points in radius, shown `larger`: a softened disc with a sharp point in it.
+fn star_with_point(shape: Shape, place: [f32; 2], larger: f32, r: f32, [soft, sharp]: [f32; 2]) -> Shape {
     /// How far the disc is blurred, twice squared.
     const BLUR: f32 = 2.0 * 1.5 * 1.5;
     let strong = soft * (1.0 - (-r * r / BLUR).exp());
-    let shape = fading(shape, place, 1.9 * (BLUR + 0.5 * r * r).sqrt(), [strong, 0.42]);
-    disc(shape, place, r * 0.45, Color::WHITE.alpha(sharp))
+    let shape = fading(shape, place, 1.9 * (BLUR + 0.5 * r * r).sqrt() * larger, &[(0.0, strong), (0.5, 0.42 * strong)]);
+    disc(shape, place, r * 0.45 * larger, Color::WHITE.alpha(sharp))
 }
 
 /// A star too small for its point and the light round it to be told apart: as bright in its middle as the two, and as much light in all.
-fn small_star(shape: Shape, place: [f32; 2], r: f32, strong: f32) -> Shape {
+fn small_star(shape: Shape, place: [f32; 2], larger: f32, r: f32, strong: f32) -> Shape {
     let halo = 1.5625 * r * r;
     let soft = 0.25 * strong * (1.0 - (-halo / 1.28).exp());
     let light = strong * (0.78 * r).powi(2) + soft * (1.28 + 0.5 * halo);
     let most = (strong + soft).min(1.0);
-    fading(shape, place, (3.0 * light / most).sqrt(), [most, 0.5])
+    fading(shape, place, (3.0 * light / most).sqrt() * larger, &[(0.0, most)])
 }
 
 /// The night's stars, `at` in the loop: two layers of small ones over each other, one to a cell (`nebula.rs` has the light round
 /// them), and the few bright ones, whose halos `ground.wgsl` has.
-fn stars(at: f32, [w, h]: [f32; 2]) -> Shape {
+fn stars(at: f32, size: [f32; 2]) -> Shape {
     /// The bright ones' cells.
     const BRIGHT: f32 = 110.0;
     /// How far a star reaches.
@@ -200,44 +214,55 @@ fn stars(at: f32, [w, h]: [f32; 2]) -> Shape {
         let bright = 0.3 + 0.7 * noise(n * 7 + 15).powi(3);
         (bright, (0.65 + 0.35 * (round_at(at, 0.3 + 0.7 * noise(n * 3 + 3)) + (n % 1000) as f32 * 1.7).sin()) * bright)
     };
+    // The part of the night that shows.
+    let (larger, left) = shown(size);
+    let first = -left / larger;
+    let [w, h] = size.map(|side| side / larger);
     let cells = |cell: f32| {
         let across = move |from: f32, to: f32| (from / cell).floor() as i32 - 1..=(to / cell).ceil() as i32;
-        across(0.0, h).flat_map(move |y| across(0.0, w).map(move |x| [x, y]))
+        across(0.0, h).flat_map(move |y| across(first, first + w).map(move |x| [x, y]))
     };
-    let shows = |[x, y]: [f32; 2]| x > -REACH && y > -REACH && x < w + REACH && y < h + REACH;
+    // Where a star is in the window, if it shows.
+    let placed = |[x, y]: [f32; 2]| {
+        let x = x - first;
+        (x > -REACH && y > -REACH && x < w + REACH && y < h + REACH).then_some([x * larger, y * larger])
+    };
     let mut shape = Shape::new();
     let [wide, high] = CELLS.map(|n| n as i32);
     for layer in 0..2 {
         for [x, y] in cells(CELL) {
             let n = (layer * wide * high + y.rem_euclid(high) * wide + x.rem_euclid(wide)) as u32;
             let past = layer as f32 * SECOND;
-            let place = [(x as f32 + noise(n * 3 + 1)) * CELL + past, (y as f32 + noise(n * 3 + 2)) * CELL + past];
-            if !shows(place) {
+            let Some(place) = placed([(x as f32 + noise(n * 3 + 1)) * CELL + past, (y as f32 + noise(n * 3 + 2)) * CELL + past]) else {
                 continue;
-            }
+            };
             let (bright, twinkle) = twinkling(n);
             let size = ((0.5 + 2.2 * noise(n * 7 + 11).powi(3)) * (0.6 + 0.4 * bright)).max(0.9);
             let strong = 0.25 + 0.75 * twinkle;
             let r = size * (0.6 + 0.25 * twinkle);
-            shape = if r > 1.2 { star_with_point(shape, place, r, [0.8 * strong, strong]) } else { small_star(shape, place, r, strong) };
+            shape = if r > 1.2 {
+                star_with_point(shape, place, larger, r, [0.8 * strong, strong])
+            } else {
+                small_star(shape, place, larger, r, strong)
+            };
         }
     }
     for [x, y] in cells(BRIGHT) {
         let n = (y + 64) as u32 * 977 + (x + 64) as u32 + 50000;
-        let place = [(x as f32 + noise(n * 3 + 1)) * BRIGHT, (y as f32 + noise(n * 3 + 2)) * BRIGHT];
-        if shows(place) {
-            shape = star_with_point(shape, place, 2.0 + 0.4 * twinkling(n).1, [1.0, 1.0]);
+        if let Some(place) = placed([(x as f32 + noise(n * 3 + 1)) * BRIGHT, (y as f32 + noise(n * 3 + 2)) * BRIGHT]) {
+            shape = star_with_point(shape, place, larger, 2.0 + 0.4 * twinkling(n).1, [1.0, 1.0]);
         }
     }
     shape
 }
+
 /// The light round the heap and the glints, in a strip along the foot as high as they reach.
 fn glow(at: f32, [w, h]: [f32; 2]) -> El {
     // What's half in at a side is part of a pile that goes on rising there. `glow.wgsl` has the same numbers.
     let side = 1.0 + 170.0 / w;
     let high = (90.0 + (80.0 + 190.0 * side * side) * (h / 600.0).min(1.0)).ceil().min(h);
     let all = ShaderUniforms::new().f32(at).f32(COARSE).vec2([w, h]).f32(h - high);
-    let light = enlarged(soft([], ElementShader::new(&*GLOW).uniforms(all), [w, high]));
+    let light = enlarged(soft(el(), ElementShader::new(&*GLOW).uniforms(all), [w, high]), 1.0, 0.0);
     el().absolute(0.0, h - high).size(w, high).instant_changes().child(light)
 }
 
@@ -371,7 +396,8 @@ fn glints(at: f32, size: [f32; 2]) -> Shape {
             .fold(shape, |shape, [a, b]| shape.fill(vec![[x - a, y], [x, y - b], [x + a, y], [x, y + b]], Color::WHITE.alpha(0.9 * flash)))
     })
 }
-/// The comets in a window of `size` points: six arcs about one middle, below its foot. Each is drawn in short pieces: Rune
+
+/// The comets in a window of `size` points: six arcs about one middle, below the night's foot. Each is drawn in short pieces: Rune
 /// shades the whole box round a line, and a comet's would be half the window.
 fn comets(at: f32, [w, h]: [f32; 2]) -> Shape {
     /// How long one is, in radians, and in how many pieces.
@@ -380,8 +406,10 @@ fn comets(at: f32, [w, h]: [f32; 2]) -> Shape {
     /// How far its glow reaches either side of it, and how far apart the spots are that make it.
     const GLOW: f32 = 18.0;
     const APART: f32 = 9.0;
-    let grown = h / 600.0;
-    let middle = [w * 0.1, h + 360.0 * grown];
+    let (larger, left) = shown([w, h]);
+    let [full_w, full_h] = FULL.map(|side| side * larger);
+    let (grown, glow) = (full_h / 600.0, GLOW * larger);
+    let middle = [left + full_w * 0.1, full_h + 360.0 * grown];
     let mut shape = Shape::new();
     for k in 0..6u32 {
         let n = k * 7;
@@ -400,9 +428,9 @@ fn comets(at: f32, [w, h]: [f32; 2]) -> Shape {
             let along = spot as f32 / spots as f32;
             let [x, y] = on(along);
             let strong = 0.093 * along.powf(1.5);
-            if strong > 0.002 && x > -GLOW && x < w + GLOW && y > -GLOW && y < h + GLOW {
-                let fades = ShapeGradient::radial([x, y], GLOW, [(0.0, color.alpha(strong)), (1.0, color.alpha(0.0))]);
-                shape = shape.rect_gradient([x - GLOW, y - GLOW, 2.0 * GLOW, 2.0 * GLOW], fades);
+            if strong > 0.002 && x > -glow && x < w + glow && y > -glow && y < h + glow {
+                let fades = ShapeGradient::radial([x, y], glow, [(0.0, color.alpha(strong)), (1.0, color.alpha(0.0))]);
+                shape = shape.rect_gradient([x - glow, y - glow, 2.0 * glow, 2.0 * glow], fades);
             }
         }
         for piece in 0..PIECES {
@@ -415,7 +443,7 @@ fn comets(at: f32, [w, h]: [f32; 2]) -> Shape {
             }
             let wide = (0.5 * (from + to)).powf(1.5);
             // Thinner than a point, it's fainter instead.
-            let line = 2.4 * wide;
+            let line = 2.4 * wide * larger;
             shape = shape.segment(a, b, line.max(0.5), LineCap::Butt, color.alpha((line / 0.5).min(1.0)));
         }
     }
@@ -423,7 +451,8 @@ fn comets(at: f32, [w, h]: [f32; 2]) -> Shape {
 }
 
 /// The pictures under the shader, each with where in the window it lies, over and over.
-fn under(at: f32, [w, h]: [f32; 2], pictures: &Pictures) -> [(Pixels, [f32; 4]); 2] {
+fn under(at: f32, pictures: &Pictures) -> [(Pixels, [f32; 4]); 2] {
+    let [w, h] = FULL;
     let turned = 0.5 - 0.5 * ((at * CHANGES).fract() * TAU).cos();
     let x = round_at(at, 0.05).sin() * PAST * 0.8 - PAST;
     let y = round_at(at, 0.035).cos() * PAST * 0.5 - PAST;
@@ -445,6 +474,7 @@ mod tests {
             crate::style::tests::no_name_is_given_twice(&format!("{shared}{own}"));
         }
     }
+
     /// The two know nothing of each other's numbers.
     #[test]
     fn the_shader_goes_round_as_long_as_the_window_does() {
@@ -455,10 +485,23 @@ mod tests {
     /// The end of the loop is its start: nothing jumps there.
     #[test]
     fn the_loop_has_no_seam() {
-        let size = [960.0, 600.0];
-        let (from, to) = (clouds(0.0, size), clouds(0.999_999_9, size));
+        let (from, to) = (clouds(0.0), clouds(0.999_999_9));
         for (a, b) in from.into_iter().flatten().zip(to.into_iter().flatten()) {
             assert!((a - b).abs() < 0.1, "{a} and {b}");
+        }
+    }
+
+    /// It never stretches: one number makes it larger both ways, and only in a window larger than it.
+    #[test]
+    fn the_night_is_one_size_and_covers_every_window_from_its_top_right() {
+        for size in
+            [[640.0, 320.0], [620.0, 900.0], [960.0, 600.0], [1440.0, 500.0], FULL, [1728.0, 1080.0], [3000.0, 700.0], [700.0, 2000.0]]
+        {
+            let (larger, left) = shown(size);
+            let night = FULL.map(|side| side * larger);
+            assert!(left <= 0.0 && night[1] >= size[1] - 0.01, "{size:?}: {night:?} from {left}");
+            assert!((left + night[0] - size[0]).abs() < 0.01, "{size:?}");
+            assert_eq!(larger > 1.0, size[0] > FULL[0] || size[1] > FULL[1], "{size:?}");
         }
     }
 }
