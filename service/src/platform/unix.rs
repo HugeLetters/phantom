@@ -28,6 +28,11 @@ pub fn sync_dir(dir: &Path) -> io::Result<()> {
     d.sync_all()
 }
 
+/// Flushes the entries of `dir`, a folder of Phantom's own data, which the person may have made a link to another: through it.
+pub fn sync_own_dir(dir: &Path) -> io::Result<()> {
+    fs::File::open(dir)?.sync_all()
+}
+
 /// Whether a socket can be at `path`: a Unix socket's address holds about a hundred bytes (104 on a
 /// Mac, 108 on Linux), `bind` says only "path must be shorter than SUN_LEN" otherwise, which a
 /// person who sees "the service didn't start" can't act on (#1157).

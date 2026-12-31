@@ -43,6 +43,10 @@ pub fn rename_excl(from: &Path, to: &Path) -> io::Result<()> {
     if NO_EXCLUSIVE_RENAME.load(std::sync::atomic::Ordering::SeqCst) {
         return Err(io::Error::from_raw_os_error(windows_sys::Win32::Foundation::ERROR_NOT_SUPPORTED as i32));
     }
+    rename(from, to)
+}
+
+fn rename(from: &Path, to: &Path) -> io::Result<()> {
     let (from, to) = (wide(from)?, wide(to)?);
     // SAFETY: two paths that end in a zero and live through the call.
     match unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), MOVEFILE_WRITE_THROUGH) } {
@@ -52,9 +56,9 @@ pub fn rename_excl(from: &Path, to: &Path) -> io::Result<()> {
 }
 
 /// Moves the file or folder `from` to `to`, on the same drive, never over anything at `to`: every drive Phantom
-/// takes here can ([`rename_excl`]).
+/// takes here can, even as a test has [`rename_excl`] fail.
 pub fn put(from: &Path, to: &Path) -> io::Result<()> {
-    rename_excl(from, to)
+    rename(from, to)
 }
 
 /// Flushes `dir`'s entries to the drive (`FlushFileBuffers` on the folder), as `fsync` of it does on Unix.
@@ -65,7 +69,15 @@ pub fn put(from: &Path, to: &Path) -> io::Result<()> {
 /// cuts the power). Without it, what a crash could lose is the last seconds of renames, never a file's bytes, each
 /// flushed on its own first.
 pub fn sync_dir(dir: &Path) -> io::Result<()> {
-    let flags = FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT;
+    flush(dir, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+}
+
+/// [`sync_dir`] of a folder of Phantom's own data, which the person may have made a link to another: through it.
+pub fn sync_own_dir(dir: &Path) -> io::Result<()> {
+    flush(dir, FILE_FLAG_BACKUP_SEMANTICS)
+}
+
+fn flush(dir: &Path, flags: u32) -> io::Result<()> {
     let dir = OpenOptions::new().access_mode(GENERIC_WRITE).custom_flags(flags).open(dir)?;
     if !dir.metadata()?.is_dir() {
         return Err(io::ErrorKind::NotADirectory.into());
