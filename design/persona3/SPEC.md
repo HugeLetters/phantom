@@ -113,6 +113,9 @@ only in the window in front.
   the water. It moves in 20 small steps a second; with Fast and Slow in about 7, which can
   be seen, as a drawn picture's are.
 - **Dark Hour:** a green moon over still water, with stars, thin clouds, and black feathers on the wind. 15 pictures a second.
+- **While something else moves** (a dialog or the pane comes or goes, the list scrolls), it draws at most about 7 pictures a
+  second, so that fewer of those frames are late, and goes back to its own pace 0.3 s after. It never stands or jumps: only its steps
+  are coarser.
 - **Under the list** the same picture is held under a limit of light (by day, over one), so text reads anywhere on it. In Full Moon
   the dark begins at a waterline that waves just under the toolbar.
 - Without a graphics chip the window is one plain dark color.

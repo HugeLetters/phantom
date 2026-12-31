@@ -15,10 +15,10 @@
 use std::rc::Rc;
 use std::sync::LazyLock;
 
-use rune::{El, ShaderSpec, ShaderUniforms, el};
+use rune::{El, ShaderSpec, ShaderUniforms};
 
 use super::palette::{self, Look, Palette};
-use super::scenery::{LOOP, SHADING, behind, drawn, moment_at, size};
+use super::scenery::{LOOP, SHADING, behind, drawn, moment_at, size, turning};
 use kit::Ui;
 
 /// Seconds from one picture to the next.
@@ -39,7 +39,7 @@ fn source() -> String {
 /// The scenery of the window keyed `key`, with the veil if a list lies on it.
 pub fn dark_hour(ui: &Ui, key: &str, list: bool, pal: &Rc<Palette>) -> El {
     let (reduced, pal, size) = (ui.reduced_motion(), pal.clone(), size(ui));
-    behind(ui.turning(&format!("{key}\u{0}dark hour"), el(), [LOOP, PICTURE], move |at, _| {
+    behind(turning(ui, &format!("{key}\u{0}dark hour"), [LOOP, PICTURE], move |at| {
         let at = moment_at(START, reduced, at);
         let yes = |is| f32::from(u8::from(is));
         drawn(size, &SHADER, |part| {
