@@ -361,6 +361,56 @@ fn a_tooltip_that_lists_keys_draws_each_on_a_chip() {
     assert_eq!((keys(&rt), chips(&rt)[1..].concat()), (vec![hint.len()], hint.concat()));
 }
 
+/// A look whose keys are wider than the letters Rune sized the box for has its slip as wide as they need, about the same
+/// middle and inside the window.
+#[test]
+fn a_slip_grows_to_hold_keys_wider_than_their_letters() {
+    const WIDER: f32 = 60.0;
+    struct WideKeys;
+    impl AppStyle for WideKeys {}
+
+    impl Style for WideKeys {
+        fn id(&self) -> &'static str {
+            "wide-keys"
+        }
+        fn name(&self) -> &'static str {
+            "Wide keys"
+        }
+        fn settings(&self) -> &'static [crate::style::setting::Setting] {
+            THIEVES.settings()
+        }
+        fn build(&self, settings: &crate::style::setting::Values, parent: crate::style::Parent) -> crate::style::Built {
+            let mut built = THIEVES.build(settings, parent);
+            let [draws, measures] = [built.blocks.text.clone(), built.blocks.text.clone()];
+            built.blocks.text.draw = std::rc::Rc::new(move |ui, d, shown| {
+                let el = (draws.draw)(ui, d, shown);
+                if d.role == crate::ui::Role::Key { el.pr(WIDER) } else { el }
+            });
+            built.blocks.text.measure = std::rc::Rc::new(move |ui, d, shown, wrap| {
+                let (w, h) = (measures.measure)(ui, d, shown, wrap);
+                if d.role == crate::ui::Role::Key { (w + WIDER, h) } else { (w, h) }
+            });
+            built
+        }
+    }
+    static WIDE: WideKeys = WideKeys;
+    for size in [(960.0, 600.0), (640.0, 320.0)] {
+        let service = MemoryService::new().with_torrents(vec![super::torrent(0, "A torrent")]);
+        let mut rt = super::wired::in_style_with(&WIDE, service);
+        rt.set_viewport(size, 1.0);
+        rt.key(crate::shortcuts::keys(crate::commands::InApp::Palette)[0].event());
+        super::settle(&mut rt);
+        rest(&mut rt, "search-icon");
+        let tip = rt.help_tooltip().expect("Rune's").1;
+        let elements = rt.elements();
+        let [x, _, w, _] = elements.iter().find(|e| e.key.as_deref() == Some("hover-tip-content")).expect("the slip").target;
+        assert!(w > tip[2] + 1.0, "wider than Rune's: {w} of {} at {size:?}", tip[2]);
+        assert!(x >= 0.0 && x + w <= size.0, "in the window: {x} + {w} at {size:?}");
+        for keys in elements.iter().filter(|e| e.key.as_deref() == Some("keys")) {
+            assert!(keys.target[0] + keys.target[2] <= x + w, "the keys are in it: {:?} at {size:?}", keys.target);
+        }
+    }
+}
 /// The keys the palette's tooltip names, on every platform.
 const KEYS: [&str; 6] = ["Return", "Esc", "⇧", "⌘", "Shift", "Ctrl"];
 

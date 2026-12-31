@@ -60,6 +60,10 @@ impl Moves for Shakes {
 /// The field's slot, over its `parent`'s.
 pub fn field(ui: &Ui, d: &FieldData, editor: Editor, wiring: &FieldWiring, parent: &Field) -> El {
     let in_row = on_flag(ui);
+    // The command palette's search row.
+    if ui.ground() == Ground::Slip {
+        return super::finder::field(ui, d, editor);
+    }
     // Rename's field over the details title is the one field on a panel that's the shop's.
     if !in_row && ui.ground() != Ground::Main && d.key != "rename-field" {
         return parent(ui, d, editor, wiring);

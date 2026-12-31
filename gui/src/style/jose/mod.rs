@@ -3,8 +3,9 @@
 //!
 //! It goes in part by part. What's here is the sky behind its windows ([`sky`]) with what lies on it ([`backdrop`]), its letters ([`text`]),
 //! its lists' rows ([`flag`]), titles ([`column_title`]), bars ([`progress`]) and speeds ([`plate`]), its buttons ([`button`]), the link field
-//! ([`field`]), a panel's tabs ([`tabs`]), its marks ([`mark`]) and its icons ([`icons`]); every other block, and every case these don't
-//! draw, is still its parent's, in these colors. It draws dark in Light and in Dark, and has no settings yet.
+//! ([`field`]), a panel's tabs ([`tabs`]), its marks ([`mark`]), its icons ([`icons`]), its menus ([`menu`]), the command palette
+//! ([`finder`]), its tooltips ([`tip`]) and the notices' popover and color picker ([`popover`]); every other block, and every case
+//! these don't draw, is still its parent's, in these colors. It draws dark in Light and in Dark, and has no settings yet.
 //!
 //! Only debug builds have it, until the user takes it: a build people install doesn't list it. Tests meet it only through
 //! `style::begun`.
@@ -12,10 +13,13 @@
 mod backdrop;
 mod button;
 mod column_title;
+mod comet;
 mod destructive;
 mod dialog;
 mod field;
+mod finder;
 mod flag;
+mod floats;
 mod fonts;
 mod icons;
 mod mark;
@@ -23,6 +27,7 @@ mod menu;
 mod nebula;
 mod palette;
 mod plate;
+mod popover;
 mod progress;
 mod shapes;
 mod sky;
@@ -30,6 +35,7 @@ mod stars;
 mod sway;
 mod tabs;
 mod text;
+mod tip;
 mod title;
 
 use std::rc::Rc;
@@ -69,8 +75,10 @@ impl Style for Jose {
         let colors = Colors::of(&tokens);
         let tape = palette::on_tape(tokens.clone());
         // What floats is set in the shop's face where it's the kit's to set: a menu's items.
-        let mut raised = tokens.clone();
-        raised.ty.ui_compact = fonts::face(14.0).lh(raised.ty.ui_compact.line_height);
+        let raised = floats::raised(Tokens { colors: colors.clone(), kit: tokens.clone() });
+        // What one types on in the command palette: its magnifier is navy.
+        let mut slip = tokens.clone();
+        slip.c.icon_base = rune::Color::srgb(finder::SEARCH_INK);
         // Each draws the cases its parent leaves it, and hands it the rest.
         let was = parent.blocks.clone();
         let floats = was.backdrop.draw.clone();
@@ -81,7 +89,7 @@ impl Style for Jose {
             blocks: Blocks {
                 button: Rc::new(move |ui, b, wiring| button::button(ui, b, wiring, &buttons)),
                 highlight: Rc::new(move |ui, d, content, wiring| match d.shape {
-                    // A menu's rows, which the focus lights; the palette's items are the parent's.
+                    // A menu's rows, which the focus lights.
                     Shape::Item if d.lit_by_focus => menu::highlight(ui, d, content, wiring),
                     _ => flag::highlight(ui, d, content, wiring, &highlights),
                 }),
@@ -100,15 +108,20 @@ impl Style for Jose {
                     exit: Some(menu::CLOSES),
                     // A menu's viewport reaches past its pane for the flag: the stock bar would lie out there too.
                     scroll_thumb: Some(menu::THUMB),
+                    draws_tips: true,
                     ..was.backdrop
                 },
                 ..parent.blocks
             },
             grounds: Grounds {
                 // The lists' flag is lemon; what's chosen anywhere else is the parent's.
-                chosen: Rc::new(|ui| (ui.ground() == Ground::Panel).then(|| rune::Color::srgb(palette::INK))),
+                chosen: Rc::new(|ui| {
+                    let flagged = ui.ground() == Ground::Panel || ui.ground() == Ground::Raised && ui.within().sole;
+                    flagged.then(|| rune::Color::srgb(palette::INK))
+                }),
                 foot: Some(Tokens { colors: Colors::of(&tape), kit: tape }),
-                raised: Some(Tokens { colors: Colors::of(&raised), kit: raised }),
+                raised: Some(raised),
+                slip: Some(Tokens { colors: Colors::of(&slip), kit: slip }),
                 ..parent.grounds
             },
             spacing: Spacing {
@@ -124,9 +137,10 @@ impl Style for Jose {
                 menu_pad: menu::PAD,
                 menu_rule: menu::RULE,
                 menu_bleed: menu::BLEED,
+                tail: popover::TAIL,
                 pane_ends: 10.0,
                 foot_ends: 20.0,
-                ..parent.spacing
+                ..finder::room(&parent.spacing)
             },
             ..parent
         }

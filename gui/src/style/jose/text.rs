@@ -8,6 +8,7 @@ use rune::{Color, El, TextStyle, row, text};
 
 use kit::{Cut, Figures, Ground, Plain, Role, TextData, TextSize, TextSlot, Tone, Ui, signed_size};
 
+use super::floats;
 use super::fonts::{face, figures};
 use super::menu;
 use super::palette::{BLOOD, INK, LEMON, NAVY, SMOKE, UNKNOWN};
@@ -27,21 +28,39 @@ pub fn block(parent: &TextSlot) -> TextSlot {
         draw: Rc::new(move |ui, d, shown| match () {
             () if on_menu(ui, d) => menu::keys(shown),
             () if title::titles_a_panel(ui, d) => title::title(draw(ui, d, shown, &draws)),
+            () if on_tip(ui, d) => menu::keys_on(shown, Color::srgb(TIP_KEY)),
+            () if floats::sets(ui) => floats::draw(ui, d, shown, floats::plain(ui, d, (draws.plain)(ui, d).font.line_height)),
             () if ours(ui, d) => draw(ui, d, shown, &draws),
             () => (draws.draw)(ui, d, shown),
         }),
         measure: Rc::new(move |ui, d, shown, wrap| match () {
-            () if on_menu(ui, d) => menu::keys_size(shown),
+            () if on_menu(ui, d) || on_tip(ui, d) => menu::keys_size(shown),
+            () if floats::sets(ui) => {
+                let font = floats::plain(ui, d, (measures.plain)(ui, d).font.line_height).font;
+                if d.role == Role::Value { signed_size(shown, font, wrap) } else { rune::text::measure(shown, &[], font, wrap) }
+            }
             () if ours(ui, d) => measure(ui, d, shown, wrap, &measures),
             () => (measures.measure)(ui, d, shown, wrap),
         }),
-        plain: Rc::new(move |ui, d| if ours(ui, d) { plain(ui, d, &sets) } else { (sets.plain)(ui, d) }),
+        plain: Rc::new(move |ui, d| match () {
+            () if floats::sets(ui) => floats::plain(ui, d, (sets.plain)(ui, d).font.line_height),
+            () if ours(ui, d) => plain(ui, d, &sets),
+            () => (sets.plain)(ui, d),
+        }),
     }
 }
 
-/// Whether it's a menu item's shortcut: of the keys on what floats, only a menu's is given a line's height.
+/// Whether it's a shortcut set as a menu's: a menu item's, the only one given a line's height, or a row's of the palette.
 fn on_menu(ui: &Ui, d: &TextData) -> bool {
-    d.role == Role::Key && d.line.is_some() && matches!(ui.ground(), Ground::Raised | Ground::Chosen)
+    d.role == Role::Key && (d.line.is_some() || super::finder::is_open(ui)) && matches!(ui.ground(), Ground::Raised | Ground::Chosen)
+}
+
+/// The plate of a key on a tooltip.
+const TIP_KEY: u32 = 0x1c3a8e;
+
+/// Whether it's a key a tooltip lists.
+fn on_tip(ui: &Ui, d: &TextData) -> bool {
+    d.role == Role::Key && ui.ground() == Ground::Slip
 }
 
 /// Whether what `ui` draws is on a chosen row's lemon flag ([`super::flag`]): its ink says so.
@@ -61,6 +80,8 @@ fn ours(ui: &Ui, d: &TextData) -> bool {
 fn font(ui: &Ui, d: &TextData, parent: &TextSlot) -> TextStyle {
     let was = (parent.plain)(ui, d).font;
     let font = match d.role {
+        // The command palette's chosen row, set as its others. A list's row has neither role.
+        Role::Text | Role::Detail if on_flag(ui) && super::finder::is_open(ui) => floats::plain(ui, d, was.line_height).font,
         Role::Title if ui.ground() == Ground::Panel => face(17.5),
         Role::Name => face(14.0 * LIST),
         Role::Status | Role::Column => face(12.5 * LIST),

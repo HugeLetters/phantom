@@ -153,6 +153,7 @@ pub fn highlight(ui: &Ui, d: &HighlightData, content: El, wiring: &HighlightWiri
         (Shape::Row, Some(index)) if ui.ground() == Ground::Panel => index,
         // As the tabs' line leaves it: over the bar's foot, where that lies ([`super::tabs`]).
         (Shape::Tab, _) => return wiring.attach(rune::col().h_full().justify_end().pb(super::tabs::UNDER).child(content)),
+        _ if super::finder::is_row(ui, d) => return super::finder::highlight(ui, d, content, wiring, parent),
         _ => return parent(ui, d, content, wiring),
     };
     let f = d.flags;

@@ -24,6 +24,7 @@ mod jose_dialog;
 mod jose_icons;
 mod jose_list;
 mod jose_menu;
+mod jose_palette;
 mod jose_sky;
 mod layers;
 mod lights;

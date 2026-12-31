@@ -8,6 +8,7 @@ use super::menu;
 use super::palette::{LEMON_GLOW, NIGHT, PALE_LEMON, SMOKE, TAPE};
 use super::shapes::{Outline, glow, jagged, moved, wave};
 use super::sky::sky;
+use super::{finder, floats, popover, tip};
 use kit::backdrop::DrawBackdrop;
 use kit::{BackdropData, Backing, Float, Ground, PanelPlace, Ui};
 
@@ -42,9 +43,14 @@ pub fn backdrop(ui: &Ui, d: &BackdropData, el: El, floats: &DrawBackdrop) -> El 
         Backing::Header => el.child(behind(canvas_with(|size, _| column_title::strip(size)))),
         Backing::Rule if ui.ground() == Ground::Raised => menu::rule(el),
         Backing::Float(Float::Menu { sub, .. }) => menu::pane(ui, d, el, sub),
+        // A tooltip. A note that says why something isn't allowed is the parent's.
+        Backing::Float(Float::Tip) if d.key.starts_with("hover-tip") || !floats::refuses(&el) => tip::tip(ui, d, el),
+        Backing::Float(Float::Popover { tail }) => popover::popover(ui, d, el, tail),
+        Backing::Float(Float::Palette) => finder::panel(ui, d, el),
+        Backing::Search => finder::search(ui, el),
         // What else floats is the parent's, which has no exit of its own: it fades out here.
         Backing::Float(_) if d.gone > 0.0 => floats(ui, d, el).opacity(1.0 - d.gone),
-        Backing::Rule | Backing::Search | Backing::Float(_) => floats(ui, d, el),
+        Backing::Rule | Backing::Float(_) => floats(ui, d, el),
     }
 }
 

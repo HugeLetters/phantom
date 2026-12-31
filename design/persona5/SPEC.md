@@ -876,3 +876,28 @@ Every dialog the app opens is one of the shop's signs (`design-pass-desk/jose-r2
 - **Flag:** a cream frosted flag (`#fff6c8`, 78%) with a gentle sway.
 - **Moon:** the connection state: full when connected, half when something is off, waxing from new to full over 2.5 s while connecting and dropping
   straight to new (0.52 s) when the connection drops.
+
+### Tooltips
+
+- **Plate:** near black, slanted, so that the words read over the night, a moon or the lemon row.
+- **Comet:** a lemon trail with a thin cyan one beside it flies under the words, turns up round the plate's end and stops as a
+  star. The star swells a little as it arrives, settles, and rests.
+- **The same way everywhere:** left to right. The star rests close to the plate's end, so it stays in the window at the right edge.
+- **Keys:** each on a small plate, as in a menu, a lighter blue here.
+- **Leaving:** the whole tooltip fades. With Reduce Motion it's there at once, the star at its end.
+
+### Notices' popover and color picker
+
+- **Plate:** a menu's glass and thin rim, with smoke behind the words.
+- **Comet:** the rim itself. It leaves the notice as the popover's tail, runs up the left side and along the top, wide enough
+  to cover the edge and corners, and stops at the top right corner as a star that swells once and rests. The color picker has
+  no tail: its comet starts at the bottom left.
+
+### Command palette
+
+- **Panel:** a menu's glass, rim and glow, with smoke thick behind the words and thinner to the right. It comes as a menu does.
+- **Search:** a strip of torn tape in cream, a lemon line under what's typed.
+- **Headings:** hand-set capitals on torn lemon labels. A long torrent's name is set straight and cut in the middle.
+- **Chosen row:** the list's lemon flag, reaching past the glass's sides.
+- **Stars:** the shop's floating stars (`stars.rs`, a dialog's too) over its top right and heaped on its bottom right corner,
+  drifting each at its own pace, and a crescent hangs on its side. With Reduce Motion they stand still.
