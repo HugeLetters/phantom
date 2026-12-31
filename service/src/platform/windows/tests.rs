@@ -38,7 +38,7 @@ fn a_file_made_where_one_was_deleted_never_has_its_number() {
         std::fs::write(&at, b"a").unwrap();
         let there = fs::metadata(&at).unwrap();
         assert!(seen.insert(there.ino()), "the {n}th has a number one before it had");
-        born.insert(there.created().unwrap());
+        born.insert(std::fs::metadata(&at).unwrap().created().unwrap());
         std::fs::remove_file(&at).unwrap();
     }
     assert_eq!(born.len(), 1, "one creation time for all");

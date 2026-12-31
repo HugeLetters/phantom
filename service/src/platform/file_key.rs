@@ -5,6 +5,7 @@
 //! | Drive | The key | Told again once closed |
 //! |---|---|---|
 //! | One whose file numbers last while it's mounted, and that keeps when each file was made | its drive, inode and that time: no other file has all three, a later one at the same inode neither | yes |
+//! | Windows' NTFS, whose file numbers no later file is given | its drive and number: the time a file was made may be another's there | yes |
 //! | Any other (Linux's FAT and exFAT, which number files anew as it loads them, network and unknown ones; one without a time made) | its size and modified time, as a restart compares them (rule 10) | no: another of the same size and time (`cp -p`, or a copy within FAT's 2 s tick) is taken for it |
 
 use std::path::Path;
@@ -15,7 +16,7 @@ use super::fs::{Metadata, MetadataExt};
 /// A file's key on its drive, as [`Keys::key`] says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FileKey {
-    Made { dev: u64, ino: u64, birth: SystemTime },
+    Made { dev: u64, ino: u64, birth: Option<SystemTime> },
     Stamp { len: u64, modified: Option<SystemTime> },
 }
 
@@ -53,12 +54,16 @@ impl Keys {
     pub fn key(&self, meta: &Metadata) -> FileKey {
         // A time at or before 1970 isn't a real one (file systems without it report zero).
         let birth = meta.created().ok().filter(|b| *b > UNIX_EPOCH);
-        match birth {
-            Some(birth) if self.lasting => FileKey::Made { dev: meta.dev(), ino: meta.ino(), birth },
-            Some(_) | None => FileKey::Stamp { len: meta.len(), modified: meta.modified().ok() },
+        if self.lasting && (birth.is_some() || NEVER_GIVEN_AGAIN) {
+            FileKey::Made { dev: meta.dev(), ino: meta.ino(), birth }
+        } else {
+            FileKey::Stamp { len: meta.len(), modified: meta.modified().ok() }
         }
     }
 }
+
+/// Whether a number that lasts is never another file's, even once its own is deleted: NTFS counts how often each was used.
+const NEVER_GIVEN_AGAIN: bool = cfg!(windows);
 
 /// Whether a file system of kind `kind` (`fs_kind`) keeps a file's number while it's mounted, closed or not.
 /// macOS does on every one, FAT and exFAT too once a file has a byte (#1119); Linux makes up FAT's and exFAT's
