@@ -24,7 +24,7 @@ use rune::{BlendMode, Color, El, Shape, Transition, canvas_with, el};
 
 use super::circles::{Hole, farthest, rims};
 use super::palette::{Look, Palette};
-use super::scenery::{AS_ONE, HIDDEN, filling};
+use super::scenery::{AS_ONE, HIDDEN, Pace, filling};
 use super::shades::Plunge;
 use super::text::{EDGE, SLANT};
 use super::tris::{Quill, Tris, chance, noise};
@@ -98,17 +98,25 @@ pub fn list_drawn(ui: &Ui, list: El) -> El {
     list.child(ui.local::<Foot>(FOOT).borrow().list.of(filling(el()).inert().a11y_hidden()))
 }
 
-/// `row`, a table's keyed `key`, kept as it's drawn while there's no pane.
+/// `row`, a table's keyed `key`, kept as it's drawn while there's no pane. As it's scrolled, the scenery is told.
 pub fn row_kept(ui: &Ui, key: &str, row: El) -> El {
+    let pace = Pace::of(ui);
     let foot = ui.local::<Foot>(FOOT);
     let mut foot = foot.borrow_mut();
     if !foot.there && !ui.reduced_motion() {
         let place = ui.local::<Place>(key).borrow().clone();
         // What's kept is a picture, which doesn't say where the row is.
         foot.rows.push((place.clone(), row.clone()));
-        return place.of(row);
+        return row.on_layout_any_exact(move |at, tx| {
+            place.0.set(Some(at));
+            pace.moves(tx.clock());
+            tx.live_only();
+        });
     }
-    row
+    row.on_layout_any_exact(move |_, tx| {
+        pace.moves(tx.clock());
+        tx.live_only();
+    })
 }
 
 impl Foot {
@@ -195,12 +203,13 @@ fn opening(ui: &Ui, key: &str, el: El, pal: &Rc<Palette>) -> El {
     // The view is built once more, by reading its clock, when the layers over the text have nothing more to draw, and once
     // when it's all over.
     let tell = {
-        let (at, ui) = (at.clone(), ui.clone());
+        let (at, ui, pace) = (at.clone(), ui.clone(), Pace::of(ui));
         let (whole, over) = (opening.whole.clone(), opening.over.clone());
         move || {
             if open.strong_count() == 0 {
                 return;
             }
+            pace.moves(ui.clocks()[0]);
             let k = drawing(at());
             let is_new = |done: &Cell<bool>, is: bool| is && !done.replace(true);
             if is_new(&whole, k.is_none_or(|k| k >= FRONTS)) | is_new(&over, k.is_none()) {

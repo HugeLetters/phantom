@@ -21,10 +21,10 @@ mod afloat;
 use std::rc::Rc;
 use std::sync::LazyLock;
 
-use rune::{El, ShaderSpec, ShaderUniforms, el};
+use rune::{El, ShaderSpec, ShaderUniforms};
 
 use super::palette::{self, Look, Palette};
-use super::scenery::{LOOP, SHADING, behind, drawn, moment_at, size};
+use super::scenery::{LOOP, SHADING, behind, drawn, moment_at, size, turning};
 use kit::Ui;
 
 /// How far through the loop a window's first picture is, and the still one: the picture that was approved.
@@ -75,7 +75,7 @@ pub fn full_moon(ui: &Ui, key: &str, list: bool, pal: &Rc<Palette>, water: Water
     let (reduced, pal, size) = (ui.reduced_motion(), pal.clone(), size(ui));
     // The still picture is the same whatever the water does when it moves.
     let quick = water == Water::Fast && !reduced;
-    behind(ui.turning(&format!("{key}\u{0}full moon"), el(), [LOOP, water.picture()], move |at, _| {
+    behind(turning(ui, &format!("{key}\u{0}full moon"), [LOOP, water.picture()], move |at| {
         let at = moment_at(START, reduced, at);
         let yes = |is| f32::from(u8::from(is));
         drawn(size, &SHADER, |part| {
