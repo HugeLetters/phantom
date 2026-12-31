@@ -9,7 +9,7 @@ use super::{FRAME, app, settle, torrent, wait};
 use crate::model::Phantom;
 use crate::notice::Notice;
 use crate::service::MemoryService;
-use crate::style::reload::{BOTH, DARK_HOUR, FULL_MOON};
+use crate::style::reload::{BOTH, DARK_HOUR, FULL_MOON, SEED};
 use crate::style::setting::{Setting, Values};
 use crate::style::{AppStyle, Built, Style};
 
@@ -83,6 +83,8 @@ fn a_small_float_leaves_exactly_as_runes_fade_has_it() {
 }
 
 pub(super) fn window(style: &'static dyn AppStyle) -> Runtime<Phantom> {
+    // Two are compared, and a row's menu opens the details pane too.
+    SEED.set(Some(7));
     let mut rt = app(MemoryService::new().with_torrents(vec![torrent(1, "A")]));
     in_style(&mut rt, style);
     settle(&mut rt);

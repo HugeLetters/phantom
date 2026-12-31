@@ -12,7 +12,6 @@
 //! the modal opens; whoever draws first waits for them, if they aren't done by then.
 
 use std::cell::{Cell, RefCell};
-use std::hash::{BuildHasher, Hasher, RandomState};
 use std::rc::Rc;
 use std::thread::JoinHandle;
 
@@ -22,6 +21,7 @@ use super::flock::{self, Flock};
 use super::foam::{self, Place, Pose, smooth};
 use super::palette::{Look, Palette};
 use super::scenery::{AS_ONE, HIDDEN, Pace, filling};
+use super::tris;
 use super::water::{Drawn, Moment, SHADE, Water};
 use kit::{Moves, Ui};
 
@@ -360,7 +360,7 @@ impl Opening {
             tx.read_elements_erased(move |_, all, tx| {
                 if matches!(*art.borrow(), Art::None) {
                     let room = room(&frame, all, &panel, &title);
-                    let seed = RandomState::new().build_hasher().finish() as u32;
+                    let seed = tris::seed();
                     *art.borrow_mut() = Art::Foam(Made::new("phantom-foam", move || Water::new(seed, room)), None);
                 }
                 tx.live_only();

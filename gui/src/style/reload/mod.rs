@@ -69,6 +69,8 @@ use palette::{Look, Palette};
 /// How far the title bar reaches past the name over the details.
 #[cfg(test)]
 pub use text::PAST as TITLE_PAST;
+#[cfg(test)]
+pub use tris::tests::SEED;
 
 /// What a text or a bar lies on, as this style draws a row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

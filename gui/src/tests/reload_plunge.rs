@@ -7,7 +7,7 @@ use super::{FRAME, app_in, on_screen, settle, tap, wait, with_an_album};
 use crate::model::Phantom;
 use crate::model::layout::PaneTab;
 use crate::style::ThemeHalf;
-use crate::style::reload::{DARK_HOUR, FULL_MOON, Reload};
+use crate::style::reload::{DARK_HOUR, FULL_MOON, Reload, SEED};
 use crate::style::theme::Appearance;
 
 /// Each style, with the color of its strip and one that only its splash has: foam, and the gust's edge.
@@ -21,7 +21,9 @@ fn window(look: &'static Reload) -> Runtime<Phantom> {
     rt
 }
 
+/// Every splash from here on is one and the same.
 fn in_look(rt: &mut Runtime<Phantom>, look: &'static Reload) {
+    SEED.set(Some(7));
     rt.update(|s, _| s.looks.borrow_mut().set(Appearance::Dark, ThemeHalf::defaults(look)));
 }
 
@@ -78,6 +80,22 @@ fn it_splashes_each_time_it_opens_and_not_for_another_torrent() {
         settle(&mut rt);
         opened(&mut rt, "rows/0");
         assert!(splashes(&mut rt, splash), "{look}: it opens again");
+    }
+}
+
+/// Its own picture each time, but for one that's given a seed.
+#[test]
+fn each_opening_has_a_splash_of_its_own() {
+    for (look, ..) in LOOKS {
+        let splash = |seed: Option<u32>| {
+            let mut rt = window(look);
+            SEED.set(seed);
+            opened(&mut rt, "rows/0");
+            rt.frame(FRAME);
+            rt.capture_subtree_pixels("kit-root").expect("the window draws on the CPU").rgba().to_vec()
+        };
+        assert!(splash(None) != splash(None), "{look}");
+        assert!(splash(Some(7)) == splash(Some(7)), "{look}");
     }
 }
 

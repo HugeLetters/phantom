@@ -165,7 +165,7 @@ only in the window in front.
   Renaming happens over it, in the style's field.
 - **It opens** with a splash, 0.53 s in all: 8 drawings, 15 a second. In Full Moon a wave comes from the left and reaches out over
   the list; in Dark Hour a gust of small black feathers with a flat green light behind it. The list's rows stay until the splash
-  covers them.
+  covers them. The foam and the feathers are new each time; how far the front has come, and when, is always the same.
 - **Then** the title bar slides in (0.26 s, its edge a little later), and the bright strip shoots out from under its end.
 - It's played each time the pane opens, not for another torrent in an open pane, and not as the window opens.
 - **It closes** in place, eaten away by two circles in 0.33 s while the bar and the strip pull back. A press meanwhile goes to the

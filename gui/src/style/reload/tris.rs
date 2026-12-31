@@ -3,6 +3,7 @@
 //! ([`super::opening`]) are both made of these.
 
 use std::f32::consts::{PI, TAU};
+use std::hash::{BuildHasher, Hasher, RandomState};
 
 /// One layer: triangles, three points each. Rune goes over each of them on every frame, so what can't be seen isn't here.
 #[derive(Default)]
@@ -235,6 +236,15 @@ pub fn round(r: f32, seed: i64, wild: f32) -> Vec<[f32; 2]> {
     })
 }
 
+/// What one opening's splash, foam or feathers come from: another each time.
+pub fn seed() -> u32 {
+    #[cfg(test)]
+    if let Some(seed) = tests::SEED.get() {
+        return seed;
+    }
+    RandomState::new().build_hasher().finish() as u32
+}
+
 /// A number from 0 to 1, always the same for the same two: the mockup's, so what's drawn is what was approved.
 pub fn chance(a: i64, b: i64) -> f32 {
     hash(a * 7919 + 13, b * 104_729 + 7)
@@ -253,4 +263,14 @@ pub fn noise(x: f32, y: f32) -> f32 {
     let (a, b, i, j) = (ease(x - i), ease(y - j), i as i64, j as i64);
     let [p, r, s, t] = [hash(i, j), hash(i + 1, j), hash(i, j + 1), hash(i + 1, j + 1)];
     p + (r - p) * a + (s - p) * b + (p - r - s + t) * a * b
+}
+
+#[cfg(test)]
+pub mod tests {
+    use std::cell::Cell;
+
+    thread_local! {
+        /// The seed of every opening in this test, for one that compares pictures.
+        pub static SEED: Cell<Option<u32>> = const { Cell::new(None) };
+    }
 }
