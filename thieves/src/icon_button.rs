@@ -52,18 +52,29 @@ pub(super) const RIM_SMALL: f32 = 1.5;
 /// The button's slot for a button whose content is `glyph`.
 pub(super) fn draw(pal: Palette, ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, glyph: Icon) -> El {
     let quiet = matches!(b.emphasis, Emphasis::Quiet { .. });
-    let Geometry { layout: [bw, bh], face: [w, h], k, icon: size } = Geometry::of(b, quiet);
-    let on_red = ui.ground() == Ground::Chosen;
+    let Geometry { layout: [bw, bh], face: [w, h], .. } = Geometry::of(b, quiet);
+    let origin = [(bw - w) / 2.0, (bh - h) / 2.0];
+    // A quiet one at rest takes the pointer over its box in the layout, as Phantom's does: the
+    // slab's leaned box would reach under a neighbour, and nothing of the slab shows yet.
+    let rest = Leaned { x: -origin[0], y: -origin[1], w: bw, h: bh, angle: 0.0 };
+    let cover = area(b.key, [w, h], quiet.then_some([bw, bh]));
+    let hit = if quiet { rest } else { cover };
+    let part = button::wired(ui, b, wiring, [hit, cover], [w, h], move |s, b, a, seed| slab(pal, s.ui, b, glyph, a, seed));
+    el().size(bw, bh).child(part.pin(Some(origin[0] + hit.x), Some(origin[1] + hit.y), None, None))
+}
 
-    let (amounts, seed) = button::amounts(ui, b);
+/// The slab, as much of it as there is, and the icon on it.
+fn slab(pal: Palette, ui: &Ui, b: &ButtonData, glyph: Icon, amounts: Amounts, seed: u32) -> El {
+    let quiet = matches!(b.emphasis, Emphasis::Quiet { .. });
+    let Geometry { face: [w, h], k, icon: size, .. } = Geometry::of(b, quiet);
+    let on_red = ui.ground() == Ground::Chosen;
     let Amounts { hov, prs, dis, foc, .. } = amounts;
     let e = hov.max(0.0);
     let m = e.min(1.0);
     // How much of the slab is there: a loud one's always.
     let there = if quiet { e.max(foc.clamp(0.0, 1.0)).max(prs).clamp(0.0, 1.05) } else { 1.0 };
 
-    let origin = [(bw - w) / 2.0, (bh - h) / 2.0];
-    let (idle, cover) = area(b.key, [w, h], quiet.then_some([bw, bh]));
+    let idle = rests(b.key, [w, h], quiet);
 
     // The slab at the hover's time.
     let slab = move |t: f32| {
@@ -120,28 +131,23 @@ pub(super) fn draw(pal: Palette, ui: &Ui, b: &ButtonData, wiring: &ButtonWiring,
         strike = strike.line([-1.0, h * 0.94], [w + 1.0, h * 0.06], width, LineCap::Butt, color.alpha(dis));
     }
 
-    let picture = el().size(w, h).child(behind).child(face).child(art(ink)).child(button::layer(strike, w, h));
-    // A quiet one at rest takes the pointer over its box in the layout, as Phantom's does: the
-    // slab's leaned box would reach under a neighbour, and nothing of the slab shows yet.
-    let rest = Leaned { x: -origin[0], y: -origin[1], w: bw, h: bh, angle: 0.0 };
-    let hit = if quiet { rest } else { cover };
-    let past = if e > 0.001 { cover } else { hit };
-    let part = button::wired(ui, b, wiring, amounts, seed, [hit, past], [w, h], picture);
-    el().size(bw, bh).child(part.pin(Some(origin[0] + hit.x), Some(origin[1] + hit.y), None, None))
+    el().size(w, h).child(behind).child(face).child(art(ink)).child(button::layer(strike, w, h))
 }
 
-/// The slab's idle shape in its `w` × `h` box, the text button's cut and lean, and the smallest
-/// leaned box holding the slab, its rim and, for a quiet one, all of the layout box in the middle of
+/// The slab's idle shape in its `w` × `h` box, the text button's cut and lean.
+fn rests(key: &str, [w, h]: [f32; 2], quiet: bool) -> Vec<[f32; 2]> {
+    loose(w, h, h * if quiet { 0.34 } else { 0.5 }, key_seed(key))
+}
+
+/// The smallest leaned box holding the slab, its rim and, for a quiet one, all of the layout box in the middle of
 /// it: what takes the pointer while the slab is out.
-fn area(key: &str, [w, h]: [f32; 2], layout: Option<[f32; 2]>) -> (Vec<[f32; 2]>, Leaned) {
-    let idle = loose(w, h, h * if layout.is_some() { 0.34 } else { 0.5 }, key_seed(key));
-    let mut covered = inflate(&idle, RIM);
+fn area(key: &str, [w, h]: [f32; 2], layout: Option<[f32; 2]>) -> Leaned {
+    let mut covered = inflate(&rests(key, [w, h], layout.is_some()), RIM);
     if let Some([bw, bh]) = layout {
         let [x, y] = [(w - bw) / 2.0, (h - bh) / 2.0];
         covered.extend([[x, y], [x + bw, y], [x + bw, y + bh], [x, y + bh]]);
     }
-    let hit = cover(&covered);
-    (idle, hit)
+    cover(&covered)
 }
 
 /// `pts` scaled by `by` about `c`.
@@ -161,7 +167,7 @@ mod tests {
             [([24.0, 24.0], [32.0, 26.0]), ([28.0, 20.0], [24.0, 20.0]), ([22.0, 18.0], [24.0, 20.0]), ([19.2, 26.0], [24.0, 20.0])]
         {
             for i in 0..200 {
-                let (_, hit) = area(&format!("toggle-button-{i}"), face, Some(layout));
+                let hit = area(&format!("toggle-button-{i}"), face, Some(layout));
                 let [x, y] = [(face[0] - layout[0]) / 2.0, (face[1] - layout[1]) / 2.0];
                 for corner in [[x, y], [x + layout[0], y], [x + layout[0], y + layout[1]], [x, y + layout[1]]] {
                     // Pulled in by a hundredth, past the rounding on the edge itself.

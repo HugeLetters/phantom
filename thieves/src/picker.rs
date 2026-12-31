@@ -7,6 +7,7 @@ use rune::{Color, El, Shape, canvas, el};
 use super::button;
 use super::palette::Palette;
 use super::shapes::{clip_convex, inflate, moved, turned};
+use super::sprung::sprung;
 use kit::{PickerData, PickerField, Ui};
 
 type Pts = Vec<[f32; 2]>;
@@ -14,12 +15,16 @@ type Pts = Vec<[f32; 2]>;
 pub fn picker(pal: Palette, ui: &Ui, d: &PickerData, field: El) -> El {
     let ((w, h), (x, y)) = (d.size, d.at);
     let to = f32::from(u8::from(d.focused));
-    let focused = if ui.reduced_motion() { to } else { ui.spring(d.key, "focus", to, button::FOCUS) };
     let marks = match d.field {
         PickerField::Square => sight(pal, [x, y], (w, h)),
         PickerField::Bar => shards(pal, y, w),
     };
-    el().size(w, h).child(frame(pal, d.field, (w, h), focused)).child(field.no_focus_ring()).child(layer(marks, w, h))
+    let part = d.field;
+    let framed = sprung(ui, d.key, el().size(w, h).pin(Some(0.0), Some(0.0), None, None), move |s| {
+        let focused = if s.ui.reduced_motion() { to } else { s.spring("focus", to, button::FOCUS) };
+        frame(pal, part, (w, h), focused)
+    });
+    el().size(w, h).child(framed).child(field.no_focus_ring()).child(layer(marks, w, h))
 }
 
 fn layer(s: Shape, w: f32, h: f32) -> El {

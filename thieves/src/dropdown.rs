@@ -10,11 +10,13 @@
 use rune::{Color, El, LineCap, Shape, canvas_with, el, row, text};
 
 use super::button::{
-    Amounts, RIM, amounts, copies, copy_colors, drifting, idle, kicked, living_face, pose, press_colors, rest_colors, wiped,
+    Amounts, Kept, RIM, SWELL, amounts, amounts_by, copies, copy_colors, drifting, kicked, living_face, pose, press_colors, rest_colors,
+    rests, wiped,
 };
 use super::icons::chevron_parts;
 use super::palette::Palette;
 use super::shapes::{inflate, moved, tilt};
+use super::sprung::{Springs, sprung};
 use super::text::figures;
 use kit::wiring::Attach;
 use kit::{ButtonData, ButtonWiring, Emphasis, Ui};
@@ -33,7 +35,25 @@ const SIZE: f32 = 14.0;
 pub(super) fn draw(pal: Palette, ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, open: bool) -> El {
     let font = figures(SIZE);
     let w = (rune::text::measure(b.label, &[], font, None).0 + 2.0 * SIDE + GAP + CHEVRON[0]).ceil();
-    let (a, seed) = amounts(ui, b);
+    let whole = |e: El| e.pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
+    let kept = Kept::of(b);
+    let picture = sprung(ui, b.key, whole(el()), move |s| drawn(pal, s, &kept.data(), w, open));
+    let (landed, seed) = amounts_by(ui, b, |_, to, _| to);
+    let (scale, turn) = landed.pose(SWELL, seed);
+    let reach = whole(el()).scale(scale).rotate(turn * sway(w)).instant_changes().child(wiring.reach(whole(el())));
+    let part = el().w(w).h(H).min_w(0.0).shrink().child(picture).child(reach);
+    wiring.attach_with(part, Attach { key: false, ..Attach::ALL }).key(wiring.key().to_owned())
+}
+
+/// How much of a button's turn one `w` wide takes.
+fn sway(w: f32) -> f32 {
+    (110.0 / w).min(1.0)
+}
+
+/// The slab `w` wide, or as wide as there's room for, in its pose, with the value and the chevron on it.
+fn drawn(pal: Palette, s: &Springs, b: &ButtonData, w: f32, open: bool) -> El {
+    let (ui, font) = (s.ui, figures(SIZE));
+    let (a, seed) = amounts(s, b);
     let Amounts { hov, prs, dis, foc, at_once } = a;
     let e = hov.clamp(0.0, 1.0);
     let key = b.key.to_owned();
@@ -41,7 +61,7 @@ pub(super) fn draw(pal: Palette, ui: &Ui, b: &ButtonData, wiring: &ButtonWiring,
 
     // The face, the living one as the hover comes in.
     let faced = move |[w, h]: [f32; 2], t: f32| {
-        let slab = idle(&key, w, h).0;
+        let slab = rests(&key, w, h);
         let face = living_face(&slab, [w, h], 1.0, a, t, seed);
         (slab, face)
     };
@@ -80,20 +100,17 @@ pub(super) fn draw(pal: Palette, ui: &Ui, b: &ButtonData, wiring: &ButtonWiring,
 
     // The pose, a button's: swollen and tilted as the hover comes in, a little swollen while
     // focused; pressed it shrinks and tilts less, but open it keeps its size.
-    let sway = (110.0 / w).min(1.0);
-    let mut scale = 1.0 + 0.064 * hov.max(0.0) + 0.03 * foc * (1.0 - e);
-    let mut turn = tilt(seed, 0.032, 0.088) * hov.max(0.0);
-    let reach_pose = (scale, turn * sway);
+    let (mut scale, mut turn) = a.pose(SWELL, seed);
     let small = if open { 1.0 } else { 0.95 };
     scale += (small - scale) * prs;
     turn += (tilt(seed, 0.02, 0.05) - turn) * prs;
-    turn *= sway;
+    turn *= sway(w);
     if !at_once {
-        (scale, turn) = kicked(ui, b.key, scale, turn);
+        (scale, turn) = kicked(s, scale, turn);
     }
 
     let whole = |e: El| e.pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
-    let picture = whole(el())
+    whole(el())
         .transform_matrix(pose(scale, turn))
         .pixel_snap(false)
         .child(whole(behind))
@@ -101,10 +118,6 @@ pub(super) fn draw(pal: Palette, ui: &Ui, b: &ButtonData, wiring: &ButtonWiring,
         .child(words)
         .child(arrow)
         .child(whole(strike))
-        .inert();
-    let reach = whole(el()).scale(reach_pose.0).rotate(reach_pose.1).instant_changes().child(wiring.reach(whole(el())));
-    let part = el().w(w).h(H).min_w(0.0).shrink().child(picture).child(reach);
-    wiring.attach_with(part, Attach { key: false, ..Attach::ALL }).key(wiring.key().to_owned())
 }
 
 /// The icons' chevron, torn in two, pointing down, or up while the list is open.
