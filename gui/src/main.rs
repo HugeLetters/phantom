@@ -203,10 +203,11 @@ fn settings_placed(s: &mut SettingsWindow, _: rune::WindowPlacement, _: &mut Tx)
     model::settings::follow_screen(s)
 }
 
-/// Wide color on (#470): a color past sRGB is drawn as Display P3 shows it, on a screen that can.
-/// Blending stays in encoded sRGB, so every translucent color looks as it did.
-fn wide<S: 'static>(app: App<S>) -> App<S> {
-    app.wide_color(true).wide_color_blend(rune::WideColorBlend::Srgb)
+/// What every window of the app is set up with. Tab reaches every control, with macOS's Keyboard
+/// navigation off too. Wide color is on (#470): a color past sRGB is drawn as Display P3 shows it,
+/// on a screen that can; blending stays in encoded sRGB, so every translucent color looks as it did.
+fn every_window<S: 'static>(app: App<S>) -> App<S> {
+    app.tab_visits_controls(true).wide_color(true).wide_color_blend(rune::WideColorBlend::Srgb)
 }
 
 /// Settings' keys: ⌘W closes it (a theme's sheet first), as Escape does (its page's own, see `views::settings`); ⌘, raises
@@ -409,7 +410,7 @@ fn main() {
     // Before anything reads `gui.json`; the notice shows once the window does.
     let reset = if !headless { settings::repair(&proto::files::data_dir().join("gui.json")) } else { Ok(vec![]) };
     // The toolbar is in the band (#33), framed as the OS frames it (`platform::band`).
-    let main_app = platform::band::os().install(wide(App::new(spec())), style::phantom::spacing().toolbar);
+    let main_app = platform::band::os().install(every_window(App::new(spec())), style::phantom::spacing().toolbar);
     let mut app = main_app
         .standard_menus()
         .keep_running()
@@ -431,7 +432,7 @@ fn main() {
     // The window itself, once it's made: which screen it's on, for the color picker.
     let settings_native: Rc<RefCell<Option<rune::WindowHandle>>> = Rc::default();
     let native = settings_native.clone();
-    let settings_app = wide(App::new(spec))
+    let settings_app = every_window(App::new(spec))
         .titlebar(ui::titlebar(ui::HEADER, 1.0))
         .on_close(settings_on_close)
         .on_focus(settings_on_focus)

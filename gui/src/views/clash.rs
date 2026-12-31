@@ -68,7 +68,7 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
         let title = display::moving::clash_title(&display::moving::clash_new_name(&what, &clash.to), clash.at, clash.of);
         let asks = Asks { key: "clash", title: &title, name: Some(&what), kind: Some(ModalKind::Question), window };
         let content = |ui: &Ui| {
-            let go = ui.button("clash-move", go).primary().tab_stop().on_press_tx(submit_name).build();
+            let go = ui.button("clash-move", go).primary().on_press_tx(submit_name).build();
             // The torrent's own name is one torrent's: the box is hidden meanwhile.
             let above = if clash.other.is_some() { None } else { over_buttons(ui) };
             let body = col().key("clash-body").w_full().gap(ui.spacing().s5).child(name_field(ui, naming)).children(list(clash, ui, asks));
@@ -177,7 +177,6 @@ fn paths(clash: &Clash, ui: &Ui, asks: Asks) -> El {
             .accessible(&display::app::reveal_file(&name))
             .muted()
             .small()
-            .tab_stop()
             .on_press(move |s: &mut Phantom| reveal(s, i))
             .on_part(move |part| part.on_key(move |s: &mut Phantom, ev: &KeyEvent, _: &mut Tx| return_does(ev, || reveal(s, i))))
             .explained(display::app::reveal(), move |s: &mut Phantom, resting| explain(s, &tip, resting))

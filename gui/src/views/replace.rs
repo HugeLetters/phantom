@@ -86,7 +86,6 @@ fn path(ask: &Ask, ui: &Ui, window: Option<(f32, f32)>) -> El {
         .accessible(&display::app::reveal_file(&name))
         .muted()
         .small()
-        .tab_stop()
         .on_press(reveal)
         .on_part(|part| part.on_key(|s: &mut Phantom, ev: &KeyEvent, _: &mut Tx| return_does(ev, || reveal(s))))
         .explained(display::app::reveal(), |s: &mut Phantom, resting| explain(s, "replace-reveal", resting))

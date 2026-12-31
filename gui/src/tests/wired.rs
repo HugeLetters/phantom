@@ -1600,7 +1600,7 @@ fn two_words_view(s: &TwoWords, cx: &mut rune::Cx<TwoWords>) -> El {
     let ui = s.ui.in_window(&s.locals);
     ui.motion(cx);
     let drawn = match s.words {
-        None => ui.toggle("two", "Go", s.first, crate::ui::ToggleKind::Switch).tab_stop().disabled(s.off).on_toggle(|s: &mut TwoWords| {
+        None => ui.toggle("two", "Go", s.first, crate::ui::ToggleKind::Switch).disabled(s.off).on_toggle(|s: &mut TwoWords| {
             s.first = !s.first;
             s.picks += 1;
         }),

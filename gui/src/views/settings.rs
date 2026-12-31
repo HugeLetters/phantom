@@ -780,9 +780,7 @@ fn style_control(
             )
         }
         (Kind::Toggle { .. }, Value::Toggle(on)) => {
-            ui.sheet_switch(control_key, setting.label, on, focus, move |s: &mut SettingsWindow| {
-                set_style(s, side, key, Value::Toggle(!on))
-            })
+            ui.switch(control_key, setting.label, on, focus, move |s: &mut SettingsWindow| set_style(s, side, key, Value::Toggle(!on)))
         }
         (Kind::Color { follows }, Value::Color(set)) => {
             let Some(rgb) = set.or_else(|| half.resolved.color(key)) else { return el() };
@@ -812,7 +810,6 @@ fn style_control(
                     let button = ui
                         .button(format!("{control_key}-follow"), &follow_label(setting, of))
                         .disabled(set.is_none())
-                        .tab_stop()
                         .on_press(move |s: &mut SettingsWindow| follow_color(s, side, key))
                         .build();
                     // On a wide-color screen only: which space the hex is in.
@@ -1017,7 +1014,7 @@ pub(super) fn restore_defaults_button(
     layer: &mut Vec<El>,
 ) -> El {
     let (light, dark) = (Side::Only(Appearance::Light), Side::Only(Appearance::Dark));
-    let button = ui.button(key, display::app::restore_defaults()).tab_stop();
+    let button = ui.button(key, display::app::restore_defaults());
     if !apart {
         return button.disabled(!restorable(Side::Both)).on_press(move |s: &mut SettingsWindow| restore(s, Side::Both)).build();
     }

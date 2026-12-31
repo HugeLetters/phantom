@@ -160,13 +160,11 @@ fn swatch(s: &SettingsWindow, open: &Customize, setting: Row, side: Side, ui: &U
         let original_button = ui
             .button(format!("{control}-original"), "Original")
             .disabled(tints.iter().all(|&t| t == Tint::Original))
-            .tab_stop()
             .on_press(original)
             .build();
         let follow_button = ui
             .button(format!("{control}-follow"), "Follow theme")
             .disabled(tints.iter().all(|&t| t == Tint::Follow) || !followable)
-            .tab_stop()
             .on_press(follow);
         let follow_button = unfollowing.into_iter().fold(follow_button, |button, half| button.help(not_followed(half))).build();
         let buttons = row().gap(ui.spacing().s3).child(original_button).child(follow_button);

@@ -129,7 +129,7 @@ impl SegmentsWiring {
                 }
             }));
         }
-        super::tab_stop(super::heard::part(segment))
+        super::heard::part(segment)
     }
 
     /// `built`, segment `i` as it's placed in the row: the chosen one is first in the Tab order
@@ -318,7 +318,6 @@ impl Segments<'_> {
                     when_disabled: None,
                     takes_focus: true,
                     first_focus,
-                    tab_stop: true,
                     default: false,
                     on_part: None,
                 };

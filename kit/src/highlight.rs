@@ -459,7 +459,6 @@ impl<'u> HighlightBuilder<'u> {
             when_disabled: None,
             takes_focus: true,
             first_focus: false,
-            tab_stop: false,
             default: false,
             on_part: None,
         };

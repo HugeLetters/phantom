@@ -118,7 +118,7 @@ fn notices(s: &Phantom, newest: &crate::notice::Notice, ui: &Ui, window: f32, li
     // VoiceOver reads a new one out once it's done speaking, and the focus stays put.
     let words = words.key("notice-text").live_region(rune::LiveRegion::Polite);
     let sp = ui.spacing();
-    let line = notices_button(s, ui, "notice").tab_stop().on_press(crate::overlay::press_notices).build_in_label(|button| {
+    let line = notices_button(s, ui, "notice").on_press(crate::overlay::press_notices).build_in_label(|button| {
         let row = row().gap(sp.s3).center_y().h(sp.status_line).px(sp.s3).min_w(0.0).shrink();
         row.children(mark).child(words).child(button)
     });
@@ -158,7 +158,7 @@ fn notices(s: &Phantom, newest: &crate::notice::Notice, ui: &Ui, window: f32, li
 
 /// A notice's ×, ‹ or ›: an icon alone, small and muted. `label` is what VoiceOver reads.
 fn glyph<'a>(ui: &'a Ui, key: &str, icon: Icon, label: &str) -> Button<'a> {
-    ui.button(key, "").icon(icon).accessible(label).muted().small().tab_stop()
+    ui.button(key, "").icon(icon).accessible(label).muted().small()
 }
 
 /// The popover's head and body for the notice shown, `at` of `total` (newest first, from 0). The
@@ -184,7 +184,6 @@ fn popover_of(s: &Phantom, ui: &Ui, entry: &Entry, at: usize, total: usize, room
             .button("notice-dismiss-all", client::display::app::dismiss_all())
             .small()
             .borderless()
-            .tab_stop()
             .on_press(|s: &mut Phantom| s.bar.dismiss_all());
         let pager = row()
             .key("notices-head")
@@ -236,7 +235,7 @@ fn buttons(s: &Phantom, ui: &Ui, actions: &[NoticeAction], id: crate::bar::machi
             }
             let note = off.clone();
             let hint = action.hint.as_ref().and_then(|hint| hint(s));
-            let button = ui.button("notice-action", &action.title).small().hint(hint).tab_stop();
+            let button = ui.button("notice-action", &action.title).small().hint(hint);
             let button = if i == 0 { button.primary() } else { button };
             let button = button
                 .disabled(off.is_some())

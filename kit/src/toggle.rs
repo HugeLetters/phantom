@@ -33,7 +33,6 @@ pub struct Toggle<'a> {
     /// The same flip as written, for a kit component ([`ToggleWiring::on_toggle`]).
     kit: Option<Handler>,
     first_focus: bool,
-    tab_stop: bool,
     disabled: bool,
 }
 
@@ -64,7 +63,6 @@ impl Ui {
             toggle: None,
             kit: None,
             first_focus: false,
-            tab_stop: false,
             disabled: false,
         }
     }
@@ -94,13 +92,6 @@ impl Toggle<'_> {
         self
     }
 
-    /// Tab reaches it with Full Keyboard Access off ([`super::tab_stop`]): for a sheet's controls,
-    /// which all are Tab stops.
-    pub fn tab_stop(mut self) -> Self {
-        self.tab_stop = true;
-        self
-    }
-
     /// The toggle as the look's style draws it, with Phantom's behaviour attached: to the part the
     /// slot picked, or to all it drew.
     pub fn build(self) -> El {
@@ -113,7 +104,6 @@ impl Toggle<'_> {
             when_disabled: None,
             takes_focus: true,
             first_focus: self.first_focus,
-            tab_stop: self.tab_stop,
             default: false,
             on_part: None,
         };

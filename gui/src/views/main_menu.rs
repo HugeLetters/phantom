@@ -43,7 +43,6 @@ pub fn button(s: &Phantom, ui: &Ui, overlays: &mut Vec<El>) -> El {
         .icon(Icon::Menu)
         .accessible(client::display::app::main_menu())
         .muted()
-        .tab_stop()
         .on_press(|s: &mut Phantom| toggle(s))
         .build();
     let entries = drawn(s);
