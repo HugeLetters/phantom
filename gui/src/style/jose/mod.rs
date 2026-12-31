@@ -12,6 +12,7 @@
 //! `style::begun`.
 
 mod backdrop;
+pub mod board;
 mod body;
 mod button;
 mod chip;
@@ -69,7 +70,8 @@ impl Style for Jose {
     }
 
     fn settings(&self) -> &'static [Setting] {
-        &[]
+        // A stand-in's, for pictures of the editor with every control in it.
+        if std::env::var_os("PHANTOM_JOSE_STANDIN").is_some() { Style::settings(&super::phantom::PHANTOM) } else { &[] }
     }
 
     fn build(&self, _: &Values, parent: Parent) -> Built {

@@ -178,6 +178,9 @@ fn floor_width(rect: [f32; 4]) -> i32 {
 }
 
 fn settings(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, appearance: Appearance, folder_room: Option<f32>) -> El {
+    if let Some(board) = crate::style::jose::board::asked() {
+        return crate::style::jose::board::board(ui, &board);
+    }
     let page = match (sheet.tab, &sheet.service) {
         (Tab::Appearance, _) => col()
             .w_full()
