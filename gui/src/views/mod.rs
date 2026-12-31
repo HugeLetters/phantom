@@ -230,7 +230,7 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
         add_file: cx.layout_size("add-file").map_or(84.0, |[w, _]| w),
         menu: cx.layout_size(main_menu::BUTTON).map_or(32.0, |[w, _]| w),
         edge: sp.s6,
-        gap: sp.s3,
+        gap: sp.toolbar_gap,
     };
     let menu = ends.menu.then(|| main_menu::button(s, ui, &mut overlays));
     let toolbar = toolbar::toolbar(s, ui, band, menu, &mut overlays);
@@ -242,8 +242,8 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
     let totals = status_top + (status_line - cx.layout_with("totals", |[.., h]| h).unwrap_or(status_line)) / 2.0;
     let room = totals - (sp.tail + 4.0) - top - sp.s1;
     let status = ui.panel("status-bar", PanelPlace::Foot, false, |ui| {
-        let bar = status_bar::status_bar(s, ui, width, room, &mut overlays);
-        row().key("status-panel").w_full().px(sp.margin).pt(status_room[0]).pb(status_room[1]).child(bar)
+        let bar = status_bar::status_bar(s, ui, width - 2.0 * sp.foot_ends, room, &mut overlays);
+        row().key("status-panel").w_full().px(sp.margin + sp.foot_ends).pt(status_room[0]).pb(status_room[1]).child(bar)
     });
     // What a style draws past their boxes: a button's over a panel's, a panel's over the status bar's.
     let page =

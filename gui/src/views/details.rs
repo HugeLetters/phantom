@@ -99,7 +99,7 @@ fn pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
     // The header's text runs from the pane's inset (its side padding) to its edge, further in where
     // the style's field frame needs it for Rename.
     let reach = reach(ui);
-    let room = shape.width - 2.0 * ui.spacing().s5 - reach.lead;
+    let room = shape.width - 2.0 * inset(ui) - reach.lead;
 
     // The name, shortened in the middle to what the right side leaves; its hover is the whole of
     // it where it was cut, and after a Rename the original name under it, with no label (#331). rune's tooltip is one plain
@@ -177,8 +177,7 @@ fn pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
                 row().w_full().h(LINE).center_y().child(where_(path_room)).children(reason.into_iter().flat_map(|(_, r)| [gap(), r]));
             let under = (reach.under > 0.0).then(|| el().h(reach.under));
             let header = col().key("details-header").instant_changes().w_full();
-            let header =
-                if reach.lead > 0.0 { header.pl(ui.spacing().s5 + reach.lead).pr(ui.spacing().s5) } else { header.px(ui.spacing().s5) };
+            let header = if reach.lead > 0.0 { header.pl(inset(ui) + reach.lead).pr(inset(ui)) } else { header.px(inset(ui)) };
             header.pt(ui.spacing().s4 + reach.over).pb(ui.spacing().s3).child(first).children(under).child(second)
         }
         // One line: name · size · where, the tabs at its right; the problem it has on hover.
@@ -333,11 +332,16 @@ struct Reach {
     under: f32,
 }
 
+/// How far in from the pane's sides its words start and end.
+fn inset(ui: &Ui) -> f32 {
+    ui.spacing().s5 + ui.spacing().pane_ends
+}
+
 fn reach(ui: &Ui) -> Reach {
     let sp = ui.spacing();
     let m = sp.field_margin;
     Reach {
-        lead: (sp.field_text + m.left - sp.s5).max(0.0),
+        lead: (sp.field_text + m.left - inset(ui)).max(0.0),
         over: (BOX_OUT + m.top - sp.s4).max(0.0),
         under: if m.bottom > 0.0 { BOX_OUT + m.bottom } else { 0.0 },
     }
@@ -397,7 +401,7 @@ fn info(ui: &Ui, t: &TorrentInfo) -> El {
         .key("info")
         .w_full()
         .scroll(ScrollSpec { stick_bottom: false })
-        .child(col().w_full().px(ui.spacing().s5).py(INFO_PAD).children(lines));
+        .child(col().w_full().px(inset(ui)).py(INFO_PAD).children(lines));
     ui.stays_scrolled(info, "info")
 }
 
@@ -453,7 +457,8 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
                 sort_files(details, column, dir);
             }
         },
-    );
+    )
+    .lead(ui.spacing().pane_ends);
     let table = ui.table(s, &s.pane.files, table, columns, titles).chain_on_focus_change(|s: &mut Phantom, on, tx: &mut Tx| {
         s.screen.files_focus = ListFocus::new(on, tx.focus_visible());
         let row = s.pane.files.cursor().map(str::to_owned).or_else(|| files(s).first().map(|f| f.index.to_string()));
@@ -504,9 +509,10 @@ fn file_cell(ui: &Ui, s: &Phantom, i: usize, column: &str, settable: bool) -> El
     let f = &files(s)[i];
     let index = f.index;
     let cui = ui.off(f.priority == Priority::Off);
+    let lead = ui.spacing().pane_ends;
     match column {
         "path" if s.placing.rename.as_ref().is_some_and(|r| r.index == index && Some(r.id) == pane_id(s)) => {
-            cui.cell(file_rename_field(s, &cui), Align::Start)
+            cui.cell(row().w_full().min_w(0.0).pl(lead).child(file_rename_field(s, &cui)), Align::Start)
         }
         "path" => {
             // As `paths::path` shows a path, in the list's own font: cut to the column (as laid out
@@ -514,14 +520,14 @@ fn file_cell(ui: &Ui, s: &Phantom, i: usize, column: &str, settable: bool) -> El
             // file's original path under it (#358, Q8).
             let path = paths::path_of(&cui, "file-path", &f.path).in_cell().whole(on_disk_at(s, f));
             let path = match s.pane.files.laid_out_width("path") {
-                Some(column) => path.room(cui.cell_room(column)),
+                Some(column) => path.room(cui.cell_room(column) - lead),
                 None => path,
             };
             let path = match &f.original {
                 Some(original) => path.note(display::moving::original_path(&original.to_string_lossy())),
                 None => path,
             };
-            cui.cell(path.build(), Align::Start)
+            cui.cell(row().w_full().min_w(0.0).pl(lead).child(path.build()), Align::Start)
         }
         // Just "Too big", which the column holds; the whole reason on hover.
         "progress" if f.too_big.is_some() => {

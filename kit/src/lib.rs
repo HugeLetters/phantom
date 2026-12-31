@@ -18,6 +18,7 @@ pub mod divider;
 mod empty;
 mod exit;
 mod float;
+mod follow;
 mod ground;
 mod heard;
 pub mod highlight;
@@ -68,9 +69,8 @@ pub use color_picker::{FIELD_HEIGHT, Pick, Picker, PickerData, PickerField, Popu
 pub use dialog::{Asks, DialogButtons};
 pub use divider::DividerData;
 pub use float::Float;
-#[cfg(feature = "harness")]
-pub use ground::inked;
-pub use ground::{Ground, Grounds, Tokens, marked};
+pub use follow::Follow;
+pub use ground::{Ground, Grounds, Tokens, inked, marked};
 pub use highlight::{HighlightAttach, HighlightBuilder, HighlightData, HighlightFlags, HighlightWiring, Shape};
 pub use hover_tip::KeyLine;
 pub use icon::Icon;
@@ -239,9 +239,10 @@ impl Ui {
     }
 
     /// A panel on the window for its main content, keyed `key`, as wide as its parent: `content` is built
-    /// for [`Ground::Panel`]. It clips what's in it, unless that `bleeds`, drawing past the panel's edges.
+    /// for [`Ground::Panel`], the one at the window's foot in the look's inks there ([`Grounds::foot`]). It clips what's in it,
+    /// unless that `bleeds`, drawing past the panel's edges.
     pub fn panel(&self, key: &str, place: PanelPlace, bleeds: bool, content: impl FnOnce(&Ui) -> El) -> El {
-        let ui = self.on(Ground::Panel);
+        let ui = if place == PanelPlace::Foot { self.at_foot() } else { self.on(Ground::Panel).into_owned() };
         let panel = col().key(key).w_full().child(content(&ui));
         ground::marked(ui.backdrop(key, Backing::Panel(place), bleeds, panel), Ground::Panel)
     }

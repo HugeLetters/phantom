@@ -95,6 +95,7 @@ pub struct Titles<S> {
     sort: OnSort<S>,
     movable: Option<OnMove<S>>,
     edge: Option<OnEdge>,
+    lead: f32,
 }
 
 impl<S: 'static> Titles<S> {
@@ -105,7 +106,7 @@ impl<S: 'static> Titles<S> {
         state: impl Fn(&mut S) -> &mut TableState + 'static,
         sort: impl Fn(&mut S, &str, SortDir, &mut Tx) + 'static,
     ) -> Self {
-        Titles { key, state: Rc::new(state), sort: Rc::new(sort), movable: None, edge: None }
+        Titles { key, state: Rc::new(state), sort: Rc::new(sort), movable: None, edge: None, lead: 0.0 }
     }
 
     /// A drag of a title moves its column.
@@ -120,8 +121,14 @@ impl<S: 'static> Titles<S> {
         self
     }
 
-    /// `column`'s title in `ui`'s look, `start` points from the table's left end: what the table's header cell holds.
-    fn title(&self, ui: &Ui, state: &TableState, column: &TableColumn, start: f32) -> El {
+    /// The first column's title starts this much further in, as the screen has its cells.
+    pub fn lead(mut self, lead: f32) -> Self {
+        self.lead = lead;
+        self
+    }
+
+    /// `column`'s title in `ui`'s look, `lead` further in than its column, which is `start` points from the table's left end: what the table's header cell holds.
+    fn title(&self, ui: &Ui, state: &TableState, column: &TableColumn, start: f32, lead: f32) -> El {
         let (id, pad) = (column.id().to_owned(), ui.spacing.cell_pad);
         let key = format!("{}\u{0}{id}\u{0}title", self.key);
         let pointer = ui.local::<Pointer>(&key);
@@ -135,7 +142,7 @@ impl<S: 'static> Titles<S> {
         let place = if end { place.justify_end() } else { place };
         // The table leaves its own mark's room free, past which the title's place goes on.
         let past = pad + if sorted.is_some() { Ui::SORT_MARK } else { 0.0 };
-        let place = place.pin(Some(EDGE - pad), Some(0.0), Some(EDGE - past), Some(0.0));
+        let place = place.pin(Some(EDGE - pad + lead), Some(0.0), Some(EDGE - past), Some(0.0));
 
         let (over, held, locals) = (pointer.clone(), pointer.clone(), ui.locals.clone());
         let place = place.on_hover_change_any(move |inside, tx| {
@@ -160,7 +167,7 @@ impl<S: 'static> Titles<S> {
             place = place.on_drag(move |s: &mut S, d: &mut Drag, _: &mut Tx| {
                 let mut p = drag.borrow_mut();
                 match d.phase {
-                    Phase::Down => d.data = start + EDGE + d.x,
+                    Phase::Down => d.data = start + EDGE + lead + d.x,
                     Phase::Move if p.dragged || d.dx.abs() > DRAG_SLOP => {
                         p.dragged = true;
                         to(s, &by, ColumnMove::To(d.data + d.dx));
@@ -180,8 +187,8 @@ impl<S: 'static> Titles<S> {
             end,
             sorted,
             dragged,
-            start: start + EDGE,
-            width: ui.drawn_width(state, column) - 2.0 * EDGE,
+            start: start + EDGE + lead,
+            width: ui.drawn_width(state, column) - 2.0 * EDGE - lead,
             pad: pad - EDGE,
             pointer,
         };
@@ -280,13 +287,13 @@ impl Ui {
         columns: impl IntoIterator<Item = TableColumn>,
         titles: Titles<S>,
     ) -> El {
-        let mut start = 0.0;
+        let (mut start, mut lead) = (0.0, titles.lead);
         // Over the header, as wide as it: half of an edge lies on the next column's title, which would take its press. Not in
         // the header and raised out of it, as Rune then draws a rounded panel round the table in a pass more for each.
         let mut edges = row().key("edges").pin(Some(0.0), Some(0.0), Some(0.0), None).h(self.spacing.table_header);
         for column in self.with_ends(columns) {
             if !column.title().is_empty() {
-                table = table.header_el(column.id(), titles.title(self, state, &column, start));
+                table = table.header_el(column.id(), titles.title(self, state, &column, start, std::mem::take(&mut lead)));
             }
             edges = edges.child(titles.edge_of(&column));
             start += self.drawn_width(state, &column);
