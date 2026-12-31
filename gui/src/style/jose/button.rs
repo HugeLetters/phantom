@@ -11,6 +11,7 @@ use kit::blocks::Button;
 use kit::{After, ButtonData, ButtonWiring, Emphasis, Ground, Icon, Size, Spring, Ui};
 
 use super::backdrop::behind;
+use super::destructive;
 use super::fonts::face;
 use super::palette::{CREAM, INK, LEMON, SMOKE};
 use super::shapes::{Outline, clipped, inflate, moved, noise, rounded, seed_of, soft, turned, wave};
@@ -39,23 +40,31 @@ pub fn button(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, parent: &Button) -
         Size::Small => SMALL,
         _ => return parent(ui, b, wiring),
     };
-    let plain = b.opens.is_none() && b.picture.is_none() && b.icon.is_none() && b.asks.is_none() && !b.label.is_empty();
+    let plain = b.opens.is_none() && b.picture.is_none() && b.icon.is_none() && !b.label.is_empty();
+    // One that asks first is as wide as the wider of its words; with something after them it's the parent's to size.
+    let plain = plain && (b.asks.is_none() || b.after.is_none());
     match b.emphasis {
         Emphasis::Primary if plain => board(ui, b, sizes, true),
-        Emphasis::Secondary if plain => board(ui, b, sizes, false),
+        Emphasis::Secondary if plain => {
+            if b.asks.is_some() {
+                destructive::unlit(ui, b.key);
+            }
+            board(ui, b, sizes, false)
+        }
+        Emphasis::Destructive if plain => destructive::falling_star(ui, b, sizes, on_dialog(ui), seed_of(b.key)),
         _ => parent(ui, b, wiring),
     }
 }
 
 /// How far each state has come: under the pointer, a touch past 1 as it comes in, held and off.
 #[derive(Clone, Copy)]
-struct Amounts {
-    over: f32,
-    held: f32,
-    off: f32,
+pub(super) struct Amounts {
+    pub(super) over: f32,
+    pub(super) held: f32,
+    pub(super) off: f32,
 }
 
-fn amounts(ui: &Ui, b: &ButtonData) -> Amounts {
+pub(super) fn amounts(ui: &Ui, b: &ButtonData) -> Amounts {
     let f = b.flags;
     let go = |name, on: bool, spring| {
         let to = f32::from(u8::from(on));
@@ -69,12 +78,22 @@ fn amounts(ui: &Ui, b: &ButtonData) -> Amounts {
     }
 }
 
+/// On a dialog, as dark as the glass, a board's glass is lighter.
+fn on_dialog(ui: &Ui) -> bool {
+    matches!(ui.ground(), Ground::Secondary | Ground::Raised)
+}
+
+/// How wide the word of `b` is set at `size`: of one that asks first, the wider of its two, so asking never resizes it.
+pub(super) fn word_width(b: &ButtonData, size: f32) -> f32 {
+    let words = [Some(b.label), b.asks.map(|asks| asks.other)].into_iter().flatten();
+    words.map(|word| rune::text::advance(word, face(size))).fold(0.0, f32::max).ceil()
+}
+
 /// `leads`: it's the one with a rim.
 fn board(ui: &Ui, b: &ButtonData, [h, pad, size]: [f32; 3], leads: bool) -> El {
     let (a, seed) = (amounts(ui, b), seed_of(b.key));
     let k = a.over.min(1.0);
-    // On a dialog, as dark as the glass, the glass is lighter.
-    let dialog = matches!(ui.ground(), Ground::Secondary | Ground::Raised);
+    let dialog = on_dialog(ui);
     let look = Look { over: a.over, leads, dialog, seed };
     let drawing = swaying(ui, move || k > 0.003, move |size, t, shape| drawn(look, t, size, shape));
     let ink = Color::srgb(CREAM).mix(Color::srgb(INK), k);
@@ -93,6 +112,7 @@ fn board(ui: &Ui, b: &ButtonData, [h, pad, size]: [f32; 3], leads: bool) -> El {
     let askew = if noise(seed) < 0.5 { askew } else { -askew };
     let content = content.offset(0.0, lift).scale(scale).rotate(askew).opacity(1.0 - 0.55 * a.off).instant_changes();
     // What moves is inside; what takes the pointer stays.
+    let content = if b.asks.is_some() && !b.fill { content.w(word_width(b, size) + 2.0 * pad) } else { content };
     let button = el().radius(4.0).focus_ring(2.0, 2.5, ui.tokens().c.border_focus).child(content);
     if b.fill { button.w_full() } else { button }
 }

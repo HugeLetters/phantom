@@ -768,7 +768,11 @@ has none.
     the rim turns black where it crosses the sheet, the label goes black, and the board lifts and
     swells to 106%.
   - **Press:** the board shrinks to 94% and presses in.
-  - **Disabled:** the board, primary or secondary, at 40%.
+  - **Destructive:** a falling star. At rest a secondary board with a small red comet burning under the word. Pointed at, the
+    button is the comet, on fire, the word black; held down, the fire is orange. One that asks first is a plain board until it's
+    pressed, and catches fire from that comet as it starts asking. The word keeps its place, and the flames stay within the gap
+    to the button's neighbor. Its comet and flames move on the sky's beat, and stand still under Reduce Motion.
+- **Disabled:** the board, primary or secondary, at 40%.
 - **The field focused:** a lemon glow and a lemon edge. **Refused:** it shakes, with no red on it: the note under it says why. **Off:** at 45%.
 - No logo: today's toolbar has no room for one.
 

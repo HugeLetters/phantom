@@ -13,6 +13,7 @@
 mod backdrop;
 mod button;
 mod column_title;
+mod destructive;
 mod dialog;
 mod field;
 mod flag;
