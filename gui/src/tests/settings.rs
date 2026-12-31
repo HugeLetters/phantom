@@ -2645,7 +2645,7 @@ fn check_themes(rt: &Runtime<SettingsWindow>, m: &Model, els: &[ElementInfo]) {
                 (Some(half), true) => format!("{name}'s {} is the current theme's {} already", half.label(), half.label()),
             };
             assert_eq!(label(&chip), Some(says), "{chip}");
-            assert_eq!(rt.find(&format!("{chip}/#0/in-use")).is_some(), in_use, "{chip} is outlined while it's in use");
+            assert_eq!(rt.find(&format!("{chip}/#0/in-use")).is_some(), in_use, "{chip} has its check while it's in use");
             // Each chip is drawn as its look: ◐ as the two side by side.
             match half {
                 Some(half) => {
@@ -4490,7 +4490,7 @@ fn in_every_style_a_click_goes_through_the_names_refusal() {
     }
 }
 
-/// A chip's in-use outline reaches [`crate::ui::CHIP_REACH`] beyond it: neighbouring chips' outlines
+/// A chip's ring or check reaches [`crate::ui::CHIP_REACH`] beyond it at most: neighbouring chips'
 /// never touch, even on a theme whose three chips are all in use, in the themes' rows and in the
 /// App icon's tiles, at any zoom.
 #[test]

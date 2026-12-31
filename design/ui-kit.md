@@ -93,7 +93,7 @@ Phantom's drawing is the file of the part's name in `style/phantom/` (a text fie
 | Color popup | `kit/src/color_picker.rs`; its square and bar: slot `Blocks::picker` | sliders, hex field |
 | Hex / OKLCH switch | `kit/src/color_picker.rs` `space_switch`: slot `Blocks::segments`, small | Phantom Thieves: its switch |
 | Path (default folder) | `views/paths.rs` | folder or drive glyph |
-| Look Preset rows, half chips | `kit/src/sheet.rs` `theme_row`, `kit/src/chip.rs` `half_chip`: the Button with a `picture` | in use (`selected`): Phantom outlines it in the accent |
+| Look Preset rows, half chips | `kit/src/sheet.rs` `theme_row`, `kit/src/chip.rs` `half_chip`: the Button with a `picture` | in use (`selected`): Phantom puts a check in its corner |
 | Editor sheet, App icon sheet | `kit/src/sheet.rs` `over_sheet` | the Surface's panel, the window's scrim |
 | Halves (Light / Dark columns) | `kit/src/sheet.rs` `halves_*`, `half_heading` | |
 | Join / Split | `kit/src/sheet.rs` `join_toggle` (small button) | |
@@ -301,8 +301,8 @@ one screen doesn't reach the others.
 | Segmented choices | `kit/src/segments.rs`, rune-kit `SegmentedControl` | an indicator; `hover` + `pressed_over_hover` |
 | Details tabs | `gui/src/style/phantom/segments.rs` | accent underline |
 
-"In use" is outlined two ways: `border_focus` on a look chip (`kit/src/chip.rs`), `bg_accent` on a
-swatch (`kit/src/color_picker.rs:105`).
+"In use" on a look chip and "set by hand" on a swatch are one check in the corner (`gui/src/style/phantom/chip.rs`): a ring
+means the keyboard's focus alone (#1503).
 
 ### Focus: seven ways
 
