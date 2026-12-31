@@ -155,7 +155,7 @@ pub fn column_title(ui: &Ui, d: &TitleData, place: El) -> El {
     let lifted = if d.end { lifted.justify_end() } else { lifted };
     let lifted = lifted
         .child(behind(canvas_with(move |size, _| slip(size, seed))))
-        .child(by_hand(&d.title.to_uppercase(), font, ink))
+        .child(by_hand(&d.title.to_uppercase(), font, ink, false))
         .children(mark());
     let lifted = lifted.pin(Some(0.0), Some(0.0), None, None).instant_changes().live_offset(&now.offset).live_opacity(&now.shown);
     place.child(lifted.inert().raise())

@@ -3,7 +3,7 @@
 //! the rim is black where the sheet is behind it. A press sinks it.
 //!
 //! A row's own button is its icon, bare on the row. One that takes something away is [`super::destructive`]'s, and a dropdown
-//! [`super::dropdown`]'s. Every other kind (one with a picture, a word in a line) is the parent's until its own design is in, with the
+//! [`super::dropdown`]'s, a chip [`super::chip`]'s. Every other kind (a word in a line) is the parent's until its own design is in, with the
 //! parent's focus ring.
 
 use rune::{Color, El, Shape, el, icon, row, text};
@@ -13,6 +13,7 @@ use kit::wiring::Flags;
 use kit::{After, ButtonData, ButtonWiring, Emphasis, Ground, Icon, Size, Spring, Ui};
 
 use super::backdrop::behind;
+use super::chip::chip;
 use super::destructive;
 use super::dropdown::dropdown;
 use super::focus::{self, Comet};
@@ -48,6 +49,9 @@ pub fn button(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, parent: &Button) -
     }
     if let Some(open) = b.opens {
         return dropdown(ui, b, open);
+    }
+    if let (Some(picture), Size::Regular) = (b.picture, b.size) {
+        return chip(ui, b, picture);
     }
     let sizes = match b.size {
         Size::Regular => REGULAR,

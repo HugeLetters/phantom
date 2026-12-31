@@ -1,0 +1,38 @@
+//! A color's swatch: a full moon of that color, flat and whole, in a cream ring. One set by hand has a lemon star at its edge. Under the pointer
+//! its ring is lemon and halos, as it is while its picker is open. An App icon's picture is the parent's.
+
+use rune::{Color, El, LineCap, Shape, canvas_with, el};
+
+use kit::picture::Picture;
+use kit::wiring::Flags;
+use kit::{PictureData, Pictured, Ui};
+
+use super::backdrop::behind;
+use super::button::amounts;
+use super::chip::badged;
+use super::palette::{CREAM, LEMON, LEMON_GLOW, SMOKE};
+use super::shapes::{circle, halo};
+
+/// The color's own radius.
+const MOON: f32 = 9.4;
+/// Its box, square.
+const SIDE: f32 = 22.0;
+
+pub fn picture(ui: &Ui, d: &PictureData, parent: &Picture) -> El {
+    let Pictured::Color(swatch) = d.shows else { return parent(ui, d) };
+    let a = amounts(ui, d.key, Flags { hovered: d.active, pressed: d.pressed, ..Flags::default() });
+    let (side, color) = (d.side.unwrap_or(SIDE), swatch.color);
+    let over = if d.open { 1.0 } else { a.over.min(1.0) };
+    let drawing = canvas_with(move |[w, h], _| {
+        let [x, y] = [w / 2.0, h / 2.0];
+        let shape = halo(Shape::new(), &circle(x, y, MOON + 2.2), 6.0, Color::srgb(LEMON_GLOW), 0.75 * over);
+        let ring = Color::srgb(CREAM).mix(Color::srgb(LEMON), over);
+        let shape = shape.fill(circle(x, y, MOON + 2.9), Color::srgb(SMOKE)).fill(circle(x, y, MOON), color);
+        shape.stroke_with(circle(x, y, MOON + 1.7), true, 1.6, LineCap::Round, ring)
+    });
+    let swollen = 1.0 + 0.1 * a.over;
+    let content = el().size(side, side).child(behind(drawing));
+    let content = el().size(side, side).child(badged(content, f32::from(u8::from(swatch.by_hand))));
+    let content = content.scale(swollen + (0.92 - swollen) * a.held).instant_changes();
+    el().size(side, side).radius(side / 2.0).focus_ring(2.0, 4.0, ui.tokens().c.border_focus).child(content)
+}

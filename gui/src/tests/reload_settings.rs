@@ -214,7 +214,14 @@ fn a_pickers_field_has_the_controls_outline() {
         let white = ui.tokens().c.border_focus;
         let draw = |focused: bool| {
             let field = move |ui: &Ui| {
-                let data = PickerData { key: "square", field: PickerField::Square, size: (60.0, 40.0), at: (30.0, 20.0), focused };
+                let data = PickerData {
+                    key: "square",
+                    field: PickerField::Square,
+                    size: (60.0, 40.0),
+                    at: (30.0, 20.0),
+                    color: rune::Color::WHITE,
+                    focused,
+                };
                 (ui.blocks().picker)(ui, &data, el().size(60.0, 40.0).fill(theirs()[0]))
             };
             Pixels::of(&mut window(&ui, field))
@@ -234,7 +241,14 @@ fn a_pickers_bar_has_a_triangle_pointing_at_it() {
         let white = ui.tokens().c.border_focus;
         for y in [0.0, 13.0, 40.0] {
             let field = move |ui: &Ui| {
-                let data = PickerData { key: "bar", field: PickerField::Bar, size: (16.0, 40.0), at: (8.0, y), focused: false };
+                let data = PickerData {
+                    key: "bar",
+                    field: PickerField::Bar,
+                    size: (16.0, 40.0),
+                    at: (8.0, y),
+                    color: rune::Color::WHITE,
+                    focused: false,
+                };
                 (ui.blocks().picker)(ui, &data, el().size(16.0, 40.0).fill(theirs()[0]))
             };
             let pixels = Pixels::of(&mut window(&ui, field));
