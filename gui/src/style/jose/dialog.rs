@@ -5,8 +5,7 @@
 
 use std::rc::Rc;
 
-use rune::{Color, El, FillRule, LineCap, Path, Shape, TextStyle, Transition, canvas_with, col, el, row, text};
-use rune_kit::{ControlSize, IconButton, IconButtonVariant};
+use rune::{Color, El, FillRule, LineCap, Path, Shape, TextStyle, Transition, canvas_with, col, el, icon, row, text};
 
 use kit::{Level, Room, ScrimData, Surface, SurfaceData, SurfaceParts, SurfaceWiring, Ui, shorten_middle};
 
@@ -41,10 +40,12 @@ const BUTTONS: f32 = 30.0;
 /// The × button's side, and how far in from the sign's top right corner.
 const DISMISS: f32 = 20.0;
 const DISMISS_AT: [f32; 2] = [20.0, 17.0];
+/// How big its glyph is.
+const CROSS: f32 = 14.0;
 /// How long it swings as it comes, and takes to leave.
 const COMES: f32 = 0.9;
 const CLOSES: f32 = 0.15;
-const SCRIM: f32 = 0.45;
+const DIM: f32 = 0.45;
 
 /// The Surface's slot: dialogs are the shop's, sheets the `parent`'s.
 pub fn slot(parent: &Surface) -> Surface {
@@ -71,7 +72,7 @@ pub fn slot(parent: &Surface) -> Surface {
 }
 
 fn scrim(data: &ScrimData) -> El {
-    el().fill(Color::srgb(SMOKE).alpha(SCRIM)).opacity(1.0 - data.gone).instant_changes()
+    el().fill(Color::srgb(SMOKE).alpha(DIM)).opacity(1.0 - data.gone).instant_changes()
 }
 
 /// How the sign is laid out in a window, before its body's height is known.
@@ -214,7 +215,8 @@ fn dialog(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiri
     };
     let k = ui.tokens();
     let close = wiring.close(|_| {
-        IconButton::new(k.glyph.close).variant(IconButtonVariant::Ghost).control_size(ControlSize::Regular).build(k).size(DISMISS, DISMISS)
+        let cross = icon(k.glyph.close, CROSS).color(k.c.text_base);
+        el().size(DISMISS, DISMISS).radius(k.radius.sm).center().hover(k.c.hover).focus_ring(2.0, 1.0, k.c.border_focus).child(cross)
     });
     let title = f.title.draw().key(format!("{key}-title")).pin(Some(WORDS), Some(f.top), None, None);
     let w = f.w;
@@ -232,6 +234,8 @@ fn dialog(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiri
         .child(behind(back))
         .child(behind(pane))
         .child(behind(sheets))
+        // Before the choices, as it's read.
+        .children(close.map(|x| x.pin(None, Some(DISMISS_AT[1]), Some(DISMISS_AT[0]), None)))
         .child(el().w_full().h(f.head()))
         .child(el().h(f.gap))
         .child(body)
@@ -239,8 +243,7 @@ fn dialog(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiri
         .child(row().w_full().px(PAD).child(parts.buttons))
         .child(el().h(f.foot))
         .child(behind(stars).paint_order(1))
-        .child(title)
-        .children(close.map(|x| x.pin(None, Some(DISMISS_AT[1]), Some(DISMISS_AT[0]), None)));
+        .child(title);
     let moon = {
         let hung = swaying(ui, || true, move |size, t, shape| hung(age, size, t, shape));
         // It gives way first where the window is low.
