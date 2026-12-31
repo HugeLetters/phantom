@@ -496,7 +496,7 @@ fn replace_in_a_clash_dialog_says_where_the_file_goes() {
 #[test]
 fn a_sentence_has_its_paths_as_pieces_and_whole_is_the_clis_words() {
     const LONG: &str = "/Users/me/Downloads/Some/very/long/folder/Album";
-    let long = at(LONG);
+    let (long, whole) = (at(LONG), shown(LONG));
     let used = TorrentRefusal::UsedBy { other: proto::Named { id: 2, name: "Beta".into() }, path: long.clone() };
     let kept = [KeptWhy::Interrupted, KeptWhy::Interrupted].map(|why| Kept { path: long.clone(), why });
     let not_moved_ = TorrentRefusal::NotMoved { name: "Alpha".into(), why: NotMoved::Taken { path: long.clone() } };
@@ -513,9 +513,9 @@ fn a_sentence_has_its_paths_as_pieces_and_whole_is_the_clis_words() {
         ),
     ];
     for (sentence, words, paths) in said {
-        assert_eq!(sentence, words.replace('@', LONG).as_str());
+        assert_eq!(sentence, words.replace('@', &whole).as_str());
         let pieces = sentence.pieces();
-        assert_eq!(pieces.iter().filter(|p| **p == Piece::Path(std::path::Path::new(LONG))).count(), paths, "{pieces:?}");
+        assert_eq!(pieces.iter().filter(|p| **p == Piece::Path(std::path::Path::new(&whole))).count(), paths, "{pieces:?}");
     }
 }
 

@@ -511,7 +511,7 @@ fn into_folder(details: &Details, folder: &str, files: &[usize]) -> Result<BTree
 fn renamed_file(details: &Details, index: usize, name: String) -> Result<BTreeMap<usize, FilePath>> {
     let name = FileName::new(name).map_err(|p| anyhow::anyhow!("{}", display::name_problem(p)))?;
     let path = listed_file(details, index)?.path.with_file_name(name.as_str());
-    Ok([(index, folder_path(&path.to_string_lossy())?)].into())
+    Ok([(index, FilePath::of(&path).map_err(|p| anyhow::anyhow!("{}", display::name_problem(p)))?)].into())
 }
 
 fn listed_file(details: &Details, index: usize) -> Result<&proto::File> {
