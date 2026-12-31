@@ -430,8 +430,15 @@ Thieves: tabs are Highlights, on plates on the window; a choice of two is its sw
 painted, through `ui.canvas_on_clock`, so the view isn't built for it: the sliver is. Reading
 `ui.clock()` in a block builds the view on every frame, so it's for motion that ends. A background's loop, which
 answers nobody and tells of no torrent, is drawn by `ui.turning`: a few pictures a second, only in the window
-that's in front, and none while the style saves power (Phantom Thieves' stars). Each picture is drawn alone, with no
-view built, and is kept until the next, so a frame drawn for something else only copies it.
+that's in front, and none while the style saves power (Phantom Thieves' stars). It hands out how far round the loop is as an
+`Amount` (`kit/src/amount.rs`), which a drawing either binds to or reads:
+
+- **Bound** (`at.live(…)`), a shader's number follows it, and a picture builds nothing. The stars and both Persona 3
+  sceneries are bound.
+- **Read** (`at.get()`), what's drawn is built again for each picture, alone, with no view built. That's for a drawing whose
+  shapes or elements are others in each: Jose's sky and the flag at its foot, and Phantom Thieves' warning star.
+
+Each picture is kept until the next, so a frame drawn for something else only copies it.
 
 **Saving power** (#1439). `ui.still()` says when what never stops stands still: under Reduce Motion, and while the
 style saves power (`Built::power_saving`, against what `gui/src/platform/power.rs` hears from the system). A drawing

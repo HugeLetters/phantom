@@ -88,7 +88,8 @@ pub fn sky(ui: &Ui, key: &str) -> El {
     let size: [f32; 2] = ui.window_size().map_or([960.0, 600.0], Into::into);
     let stars_then = RefCell::new((-1.0, Shape::new()));
     behind(ui.turning(&format!("{key}\u{0}sky"), el(), [LOOP, PICTURE], move |at, _| {
-        let at = if still { START } else { (START + at).fract() };
+        // Its shapes and the heap's things are others in each picture, so it's built for each.
+        let at = if still { START } else { (START + at.get()).fract() };
         // The night is as it was at the last of its own pictures.
         let steps = (LOOP / NIGHT) as f32;
         let then = (at * steps).floor() / steps;

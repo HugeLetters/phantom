@@ -127,7 +127,8 @@ fn foot(ui: &Ui) -> El {
     const LOOP: f64 = 40.0 * std::f64::consts::TAU / 1.3;
     const PICTURE: f64 = 1.0 / 30.0;
     behind(ui.turning("foot-flag", el(), [LOOP, PICTURE], |at, _| {
-        let t = f64::from(at) * LOOP;
+        // Its outline is another in each picture.
+        let t = f64::from(at.get()) * LOOP;
         let drawn = canvas_with(move |[w, h], _| {
             let flag = moved(&flag(t, w - 2.0 * FLAG_IN), FLAG_IN, (h - FLAG) / 2.0 - 1.0);
             glow(Shape::new(), &flag, 6.0, Color::srgb(TAPE), 0.2).fill_gradient(flag, flat(Color::srgb(TAPE).alpha(0.88)))
