@@ -130,6 +130,8 @@ enum Route {
     /// Not shown as Missing files with that file there, so not a choice of it.
     Resume,
     Priority,
+    /// This very file, set Normal again after Off: by hand, or by an Undo.
+    NormalAgain,
     Move,
     Rename,
     Remove,
@@ -188,6 +190,7 @@ const ROUTES: &[Route] = &[
     Route::Check,
     Route::Resume,
     Route::Priority,
+    Route::NormalAgain,
     Route::Move,
     Route::Rename,
     Route::Remove,
@@ -212,7 +215,7 @@ const KNOWN_OPEN: &[Open] = &[
     ),
     known(
         &[CutEdit],
-        &[Route::Check, Route::Priority, Route::Add],
+        &[Route::Check, Route::NormalAgain, Route::Add],
         "rule 2: the person's Check, a file set Normal again and an add read a piece past the file's end as not downloaded yet",
     ),
 ];
@@ -1086,7 +1089,10 @@ impl World {
         }
         let home = self.dir().canonicalize().unwrap();
         for t in &mut self.theirs {
-            t.routes = BTreeSet::from([Route::Running]);
+            // Checked, or set Normal again, in a paused torrent, it's written over once that runs (rule 2).
+            let waits = status == Some(Status::Paused) && !self.off.contains(&t.file);
+            t.routes.retain(|route| waits && matches!(route, Route::Check | Route::NormalAgain));
+            t.routes.insert(Route::Running);
             t.off = self.off.contains(&t.file);
             t.gone_meanwhile = false;
             if t.relocated
@@ -1453,6 +1459,7 @@ impl World {
         self.judge("what came before");
         let before: Vec<_> = self.theirs.iter().map(|t| (t.ino, t.allow, t.routes.clone())).collect();
         let recent = self.recent.clone();
+        let was_off = self.off.clone();
         if (!self.absent.is_empty() || self.renamed) && !matches!(what, Do::Pause) {
             self.disturb(format!("{what:?} with files taken away"));
         }
@@ -1644,7 +1651,8 @@ impl World {
             _ => {}
         }
         let answered = std::mem::take(&mut self.answered);
-        let answered = if answer.is_ok() { answered } else { Vec::new() };
+        let went = answer.is_ok();
+        let answered = if went { answered } else { Vec::new() };
         match (what, answer) {
             (Do::Add, Ok(Some(id))) => self.id = Some(id),
             // Pause, Resume and Replace set what's wanted: a Replace answered Ok runs the torrent (#914).
@@ -1678,6 +1686,10 @@ impl World {
         }
         let _ = by(|| async { self.status().await != Some(Status::FetchingInfo) }).await;
         self.refresh().await;
+        if went {
+            let again = |t: &&mut Theirs| was_off.contains(&t.file) && !self.off.contains(&t.file);
+            self.theirs.iter_mut().filter(again).for_each(|t| t.routes.extend([Route::NormalAgain]));
+        }
         // What the Move or Rename carried is still what the engine had, a copy on another drive too.
         if let Some(id) = moved {
             let left = self.left_by_move(id).await;
@@ -3149,4 +3161,36 @@ async fn a_persons_one_piece_file_put_where_one_was_missing_isnt_written_after_a
         Step::Settle,
     ];
     strictly(std::iter::repeat_n(Case { alone: false, start: Start::Whole, peer: false, paused: false, before: None, steps }, WIDTH)).await;
+}
+
+/// #1867, found by this test: what rule 2 says of a cut file set Normal again after Off, by hand or with ⌘Z, a Move to
+/// Trash's too, which set it Off. It's written over, now or once its paused torrent runs, as after a Check, and that's
+/// excused. A cut file beside one set Normal again isn't.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cut_file_is_written_over_only_as_its_set_normal_again() {
+    let (cut, settle, undo) = (Step::By(By::Put { file: 0, kind: CutEdit }), Step::Settle, Step::Do(Do::Undo));
+    let (off, normal) = (|file| Step::Do(Do::Off { file }), |file| Step::Do(Do::Normal { file }));
+    let resume = Step::Do(Do::Resume);
+    let trash = Step::Do(Do::TrashFile { file: 0 });
+    let set_again = [
+        // As it was found.
+        (false, vec![cut, settle, off(0), resume, Step::PeerOpens, settle, undo, Step::AddOdd { which: 27, moved: Some(true) }]),
+        (false, vec![off(0), settle, cut, settle, normal(0), settle]),
+        (false, vec![cut, settle, trash, settle, undo, settle]),
+        (true, vec![cut, settle, off(0), settle, undo, settle, resume, settle]),
+    ];
+    let beside = [vec![off(B), settle, cut, settle, normal(B), settle], vec![off(B), settle, cut, settle, undo, settle]];
+    let case = |alone, paused, steps| Case { alone, start: Start::Whole, peer: true, paused, before: None, steps };
+    let checked = (case(true, true, vec![cut, settle, Step::Do(Do::Check), settle, resume, settle]), true);
+    let set_again = set_again.map(|(paused, steps)| (case(true, paused, steps), true));
+    let beside = beside.map(|steps| (case(false, false, steps), false));
+    let peers = Arc::new(Peers::start().await);
+    super::side_by_side(WIDTH, set_again.into_iter().chain([checked]).chain(beside), move |(case, written)| {
+        let peers = peers.clone();
+        async move {
+            let power = fails(&peers, &case, false).await.unwrap_or_else(|why| panic!("{why}\ncase: {case:?}"));
+            assert_eq!(!power.known.is_empty(), written, "written over, and excused\ncase: {case:?}");
+        }
+    })
+    .await;
 }
