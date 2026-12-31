@@ -4,13 +4,21 @@ use std::path::Path;
 
 /// How one drive takes names: which of them are one name there. By default, as one that tells the least
 /// apart: two names it takes for two are two on every drive.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Names {
     tells_cases: bool,
     /// Windows' names only, as FAT and exFAT are held to on Linux.
     windows: bool,
     /// The largest file it holds, if it has a limit short of any file's (FAT32's 4 GiB).
     largest_file: Option<u64>,
+}
+
+impl Default for Names {
+    /// On Windows its rules are every drive's, one that hasn't answered too: a name it reads as a path (`C:x`) or a device
+    /// (`NUL`) leads elsewhere.
+    fn default() -> Self {
+        Self { tells_cases: false, windows: cfg!(windows), largest_file: None }
+    }
 }
 
 /// How two spellings of one name differ.
@@ -37,7 +45,8 @@ impl Names {
     /// say so only as a file is made.
     pub fn has_characters_for(&self, name: &str) -> bool {
         let refused = |c: char| c.is_control() || "\"*:<>?\\|".contains(c);
-        !self.windows || !(name.contains(refused) || name.ends_with('.') || name.encode_utf16().count() > 255)
+        let taken = || cfg!(windows) && windows_reads_otherwise(name);
+        !self.windows || !(name.contains(refused) || name.ends_with('.') || name.encode_utf16().count() > 255 || taken())
     }
 
     /// The largest file it holds, if it has a limit short of any file's.
@@ -70,6 +79,15 @@ impl proto::layout::Spelling for Names {
     fn composed(&self, name: &str) -> String {
         super::composed(name)
     }
+}
+
+/// Whether Windows itself, not a drive, takes `name` for something else: a device (`NUL`, `com1.txt`), or the name without
+/// the space it ends in. Other systems keep such names on the same drive as they are.
+fn windows_reads_otherwise(name: &str) -> bool {
+    let base = name.split('.').next().unwrap_or(name).trim_end_matches(' ').to_uppercase();
+    let numbered =
+        |port: &str| base.strip_prefix(port).is_some_and(|n| n.chars().count() == 1 && n.contains(|c| "123456789¹²³".contains(c)));
+    name.ends_with(' ') || ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"].contains(&base.as_str()) || numbered("COM") || numbered("LPT")
 }
 
 /// Whether the drive has a place for a name as long as each part of `path`, asked of it: it's looked up, so nothing
@@ -106,11 +124,12 @@ pub(super) fn cases_by_looking(folder: &Path) -> Option<bool> {
     inside.or_else(|| above.into_iter().find_map(asked))
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
     /// Asked with nothing in the folder, and by looking too: as a file written there says.
+    #[cfg(unix)]
     #[test]
     fn a_drive_says_whether_it_tells_cases_apart() {
         let dir = tempfile::tempdir().unwrap();

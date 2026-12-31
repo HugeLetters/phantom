@@ -78,7 +78,6 @@ mod tests {
 
     /// A folder made by hand is listed, every level down, with what's in it; a symlink to a folder,
     /// a file and a hidden folder aren't, nor anything in them.
-    #[cfg(unix)]
     #[test]
     fn real_folders_are_listed_and_symlinks_arent() {
         let dir = tempfile::tempdir().unwrap();
@@ -89,7 +88,7 @@ mod tests {
         std::fs::create_dir_all(elsewhere.join("inside")).unwrap();
         std::fs::write(own.join("haha/mine.nfo"), b"x").unwrap();
         std::fs::write(own.join("a.mkv"), b"x").unwrap();
-        std::os::unix::fs::symlink(&elsewhere, own.join("link")).unwrap();
+        crate::platform::symlink(&elsewhere, own.join("link")).unwrap();
         let found = on_disk(&own);
         assert_eq!(paths(&found), ["haha", "haha/deep"]);
         assert_eq!(found[0].items, 2, "deep and mine.nfo");

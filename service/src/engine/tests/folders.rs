@@ -5,7 +5,6 @@ use super::*;
 
 /// A folder made by hand inside the torrent's folder is listed, with what's in it, and a symlink to
 /// a folder elsewhere isn't. Refused as a Place is for a torrent not in the list.
-#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_folder_made_by_hand_is_listed_and_a_symlink_isnt() {
     let dir = temp();
@@ -16,7 +15,7 @@ async fn a_folder_made_by_hand_is_listed_and_a_symlink_isnt() {
     std::fs::create_dir(pack.join("haha")).unwrap();
     std::fs::write(pack.join("haha/mine.nfo"), b"mine").unwrap();
     std::fs::create_dir(dir.path().join("elsewhere")).unwrap();
-    std::os::unix::fs::symlink(dir.path().join("elsewhere"), pack.join("link")).unwrap();
+    crate::platform::symlink(dir.path().join("elsewhere"), pack.join("link")).unwrap();
 
     let found = engine.folders(id).await.unwrap();
     let haha = found.iter().find(|f| f.path.as_str() == "haha").expect("haha is listed");

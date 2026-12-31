@@ -257,7 +257,6 @@ enum Keeps {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_file_that_isnt_as_phantom_left_it_isnt_written_into() {
-    use std::os::unix::fs::PermissionsExt;
     side_by_side(4, [Keeps::Edited, Keeps::Linked, Keeps::ReadOnly, Keeps::EditedLate], |keeps| async move {
         let dir = temp();
         let gate = Arc::new(Gate::default());
@@ -271,7 +270,7 @@ async fn a_file_that_isnt_as_phantom_left_it_isnt_written_into() {
         match keeps {
             Keeps::Edited => mine(),
             Keeps::Linked => std::fs::hard_link(&t.path, dir.path().join("another")).unwrap(),
-            Keeps::ReadOnly => std::fs::set_permissions(&t.path, std::fs::Permissions::from_mode(0o444)).unwrap(),
+            Keeps::ReadOnly => crate::platform::set_mode(&t.path, 0o444).unwrap(),
             Keeps::EditedLate => {}
         }
         let before = t.on_disk();
@@ -308,7 +307,7 @@ async fn a_file_that_isnt_as_phantom_left_it_isnt_written_into() {
                 assert!(matches!(t.status().await, Status::Error { .. }), "{:?}", t.status().await);
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
-            std::fs::set_permissions(&t.path, std::fs::Permissions::from_mode(0o644)).unwrap();
+            crate::platform::set_mode(&t.path, 0o644).unwrap();
             t.done_once_whole("may be written into again").await;
         }
         t.engine.stop().await;

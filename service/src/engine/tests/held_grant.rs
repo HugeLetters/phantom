@@ -785,7 +785,6 @@ enum Ends {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_grant_that_ends_without_letting_its_torrent_run_leaves_no_file_open() {
     use Ends::*;
-    use std::os::unix::fs::PermissionsExt;
     let all = [Paused, TakenOut, Removed, Stopped, Silent, Another, Folder, CantBeMade, Busy, Gone];
     side_by_side(4, all, |ends| async move {
         let dir = temp();
@@ -807,7 +806,7 @@ async fn a_grant_that_ends_without_letting_its_torrent_run_leaves_no_file_open()
             Silent => {}
             Another => std::fs::write(pack.join("f2"), mine()).unwrap(),
             Folder => std::fs::create_dir(pack.join("f2")).unwrap(),
-            CantBeMade => std::fs::set_permissions(&pack, std::fs::Permissions::from_mode(0o555)).unwrap(),
+            CantBeMade => crate::platform::set_mode(&pack, 0o555).unwrap(),
             Busy => {
                 let (storage, hash) =
                     engine.inspect(move |a| (a.factory.storage().clone(), a.torrents[&id].record.info_hash.clone())).await;
@@ -839,7 +838,7 @@ async fn a_grant_that_ends_without_letting_its_torrent_run_leaves_no_file_open()
             let started = engine.inspect(move |a| a.torrents.get(&id).map_or(0, |t| t.started)).await;
             assert_eq!(started, 0, "{ends:?}: it never ran");
         }
-        std::fs::set_permissions(&pack, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::platform::set_mode(&pack, 0o755).unwrap();
         drop(free);
         engine.stop().await;
         assert!(eventually(15, || open() == 0).await, "{ends:?}: open once it stopped");
@@ -1398,8 +1397,7 @@ impl Stepped {
                 self.patience.as_ref().unwrap().answers(true);
             }
             StopsAt::Refused => {
-                use std::os::unix::fs::PermissionsExt;
-                let writable = |mode| std::fs::set_permissions(&self.f1, std::fs::Permissions::from_mode(mode)).unwrap();
+                let writable = |mode| crate::platform::set_mode(&self.f1, mode).unwrap();
                 writable(0o444);
                 self.lets_go().await;
                 until(&self.engine, self.id, |s| matches!(s, Status::Error { .. })).await;
@@ -1715,7 +1713,7 @@ async fn an_edit_of_a_short_file_is_found_by_the_resume_that_lengthens_it() {
         };
         let short = paused_at(3 << 16).await;
         if edited {
-            use std::os::unix::fs::FileExt;
+            use crate::platform::fs::FileExt;
             std::fs::File::options().write(true).open(&path).unwrap().write_all_at(&[9; 64], 0).unwrap();
         }
         let longer = paused_at(6 << 16).await;

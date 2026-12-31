@@ -2,7 +2,7 @@
 //! one that doesn't answer (#835) until it ends; whatever moves, deletes or trashes the torrent's files
 //! waits for it first, off the actor.
 
-use std::os::unix::fs::MetadataExt as _;
+use crate::platform::fs::MetadataExt as _;
 use std::time::Instant;
 
 use proto::{Action, FileName, FilePath, Unavailable};
@@ -385,7 +385,7 @@ async fn an_undo_of_a_move_to_trash_waits_for_a_stuck_write_into_the_new_copy() 
     let (a, film) = (index_of(&d.engine, d.film, "a.bin").await, d.downloads.join("film"));
     d.command(TorrentCommand::Resume).await.unwrap();
     wait_for(&d.engine, d.film, Status::Seeding).await;
-    let old = std::fs::metadata(film.join("a.bin")).unwrap().ino();
+    let old = crate::platform::fs::metadata(film.join("a.bin")).unwrap().ino();
     d.command(TorrentCommand::TrashFiles { files: vec![a] }).await.unwrap();
     d.gate.hold(true);
     d.command(TorrentCommand::SetPriority { files: vec![a], priority: Priority::Normal }).await.unwrap();
@@ -396,11 +396,11 @@ async fn an_undo_of_a_move_to_trash_waits_for_a_stuck_write_into_the_new_copy() 
     let undone = tokio::spawn(d.engine.undo_later());
     d.waits().await;
     assert_eq!(paths(dir.path()), before, "nothing moved");
-    assert_ne!(std::fs::metadata(film.join("a.bin")).unwrap().ino(), old);
+    assert_ne!(crate::platform::fs::metadata(film.join("a.bin")).unwrap().ino(), old);
     d.answers();
     let undone = tokio::time::timeout(STATUS_WITHIN, undone).await.expect("it ends").unwrap().unwrap();
     assert!(undone.stayed.is_empty(), "{:?}", undone.stayed);
-    assert_eq!(std::fs::metadata(film.join("a.bin")).unwrap().ino(), old, "the old one's back");
+    assert_eq!(crate::platform::fs::metadata(film.join("a.bin")).unwrap().ino(), old, "the old one's back");
     assert_eq!(bytes_in(&dir.path().join("trash")).len(), 1, "the new one's in the Trash");
     d.back().await;
     d.downloads_whole(&d.engine, &film, ["a.bin", "b.bin"]).await;

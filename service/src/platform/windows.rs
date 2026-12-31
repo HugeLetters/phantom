@@ -1,5 +1,7 @@
-//! Windows: nothing works yet. Each stands in for what `unix.rs`, `macos.rs` or `linux.rs` do, so
-//! the service type-checks there, and fails as unsupported (docs/platform-parity.md, "Windows gaps").
+//! Windows. What the engine does with files is real: which file one is, opening, reading and writing it (`fs`), renames
+//! and flushed folders (`moves`), drives and what they hold (`volume`). The rest, below, stands in for what
+//! `unix.rs`, `macos.rs` or `linux.rs` do, and fails as unsupported: the service doesn't run there yet
+//! (docs/platform-parity.md, "Windows gaps").
 
 use std::convert::Infallible;
 use std::io;
@@ -8,7 +10,20 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use proto::KeptWhy;
 
-use super::{Drive, Figures, Hold, Interface};
+use super::{Hold, Interface};
+
+pub mod fs;
+mod moves;
+#[cfg(test)]
+mod testing;
+#[cfg(test)]
+mod tests;
+mod volume;
+
+pub use moves::*;
+#[cfg(test)]
+pub use testing::*;
+pub use volume::*;
 
 fn unsupported(what: &str) -> io::Error {
     io::Error::new(io::ErrorKind::Unsupported, format!("unsupported on Windows: {what}"))
@@ -27,19 +42,6 @@ pub fn release(assertion: Assertion) -> Result<()> {
     match assertion.0 {}
 }
 
-pub(super) fn figures(_folder: &Path, _fresh: super::Fresh) -> Option<Figures> {
-    None
-}
-
-/// No drive is told from another.
-pub fn drive_at(_path: &Path) -> Option<PathBuf> {
-    None
-}
-
-pub fn drive(_path: &Path) -> Option<Drive> {
-    None
-}
-
 /// Told of none.
 pub(super) struct MountEvents(Infallible);
 
@@ -53,14 +55,6 @@ impl MountEvents {
     }
 }
 
-pub fn fs_kind(_path: &Path) -> Option<String> {
-    None
-}
-
-pub fn tick(_path: &Path) -> std::time::Duration {
-    std::time::Duration::from_secs(2)
-}
-
 pub const FOLDED_EVENTS: bool = false;
 
 pub const LOCAL_NETWORK_PRIVACY: bool = false;
@@ -71,38 +65,7 @@ pub fn trash(_path: &Path) -> Result<Option<PathBuf>, KeptWhy> {
 
 pub fn untrashed(_in_trash: &Path) {}
 
-/// The tests' drive with no exclusive rename (`unix.rs`): every rename is one here.
-#[cfg(test)]
-pub static NO_EXCLUSIVE_RENAME: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-pub fn rename_excl(_from: &Path, _to: &Path) -> io::Result<()> {
-    Err(unsupported("a rename that never replaces"))
-}
-
-pub fn put(_from: &Path, _to: &Path) -> io::Result<()> {
-    Err(unsupported("a move that never replaces"))
-}
-
-pub fn sync_dir(_dir: &Path) -> io::Result<()> {
-    Err(unsupported("flushing a folder"))
-}
-
-pub(super) fn cases(_folder: &Path) -> Option<bool> {
-    None
-}
-
-pub(super) fn largest_file(_folder: &Path) -> Option<u64> {
-    None
-}
-
-pub(super) fn windows_names(_folder: &Path) -> bool {
-    true
-}
-
-pub fn takes_length(_path: &Path) -> bool {
-    true
-}
-
+/// `name` as it is: NTFS tells Unicode's forms apart.
 pub(super) fn composed(name: &str) -> String {
     name.to_owned()
 }
@@ -202,120 +165,6 @@ pub mod socket {
 
         fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
             match self.0 {}
-        }
-    }
-}
-
-/// `fs.rs`: nothing can be told of a file, nor any read or written at an offset.
-pub mod fs {
-    use std::convert::Infallible;
-    use std::fs::{File, OpenOptions};
-    use std::io;
-    use std::path::Path;
-
-    use super::unsupported;
-
-    pub use super::super::Why;
-
-    /// What's known of a file. The real one holds what `GetFileInformationByHandle` says beside
-    /// std's, which doesn't say which file it is.
-    pub struct Metadata(Infallible);
-
-    impl std::ops::Deref for Metadata {
-        type Target = std::fs::Metadata;
-
-        fn deref(&self) -> &std::fs::Metadata {
-            match self.0 {}
-        }
-    }
-
-    pub fn metadata(_path: impl AsRef<Path>) -> io::Result<Metadata> {
-        Err(unsupported("which file is at a path"))
-    }
-
-    pub fn symlink_metadata(_path: impl AsRef<Path>) -> io::Result<Metadata> {
-        Err(unsupported("which file is at a path"))
-    }
-
-    pub fn opened(_file: &File) -> io::Result<Metadata> {
-        Err(unsupported("which file is open"))
-    }
-
-    /// The same as std's for Unix, of what the engine uses.
-    pub trait MetadataExt {
-        fn dev(&self) -> u64;
-        fn ino(&self) -> u64;
-        fn nlink(&self) -> u64;
-        fn blocks(&self) -> u64;
-        fn mtime(&self) -> i64;
-        fn mtime_nsec(&self) -> i64;
-    }
-
-    impl MetadataExt for Metadata {
-        fn dev(&self) -> u64 {
-            match self.0 {}
-        }
-
-        fn ino(&self) -> u64 {
-            match self.0 {}
-        }
-
-        fn nlink(&self) -> u64 {
-            match self.0 {}
-        }
-
-        fn blocks(&self) -> u64 {
-            match self.0 {}
-        }
-
-        fn mtime(&self) -> i64 {
-            match self.0 {}
-        }
-
-        fn mtime_nsec(&self) -> i64 {
-            match self.0 {}
-        }
-    }
-
-    /// The same as std's for Unix, of what the engine uses. std's for Windows (`seek_read`,
-    /// `seek_write`) move the file's cursor.
-    pub trait FileExt {
-        fn read_at(&self, _buf: &mut [u8], _offset: u64) -> io::Result<usize> {
-            Err(unsupported("reading at an offset"))
-        }
-
-        fn read_exact_at(&self, _buf: &mut [u8], _offset: u64) -> io::Result<()> {
-            Err(unsupported("reading at an offset"))
-        }
-
-        fn write_all_at(&self, _buf: &[u8], _offset: u64) -> io::Result<()> {
-            Err(unsupported("writing at an offset"))
-        }
-    }
-
-    impl FileExt for File {}
-
-    pub trait OpenOptionsExt {
-        fn open_no_follow(&mut self, _path: &Path) -> io::Result<File> {
-            Err(unsupported("opening a file that isn't a link"))
-        }
-    }
-
-    impl OpenOptionsExt for OpenOptions {}
-
-    pub fn open_again(_path: &Path, _writes: bool) -> io::Result<File> {
-        Err(unsupported("opening a file again"))
-    }
-
-    /// Of the kinds std tells; a link's isn't one yet.
-    pub fn why(e: &io::Error) -> Option<Why> {
-        match e.kind() {
-            io::ErrorKind::AlreadyExists => Some(Why::Taken),
-            io::ErrorKind::StorageFull => Some(Why::Full),
-            io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem => Some(Why::Denied),
-            io::ErrorKind::CrossesDevices => Some(Why::OtherDrive),
-            io::ErrorKind::Unsupported => Some(Why::CantDo),
-            _ => None,
         }
     }
 }

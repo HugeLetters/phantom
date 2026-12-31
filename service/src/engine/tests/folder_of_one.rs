@@ -498,7 +498,7 @@ async fn the_persons_empty_folders_stay() {
         for folder in [&downloads, &elsewhere, &empty, &dir.path().join("outside")] {
             std::fs::create_dir_all(folder).unwrap();
         }
-        std::os::unix::fs::symlink(dir.path().join("outside"), downloads.join("link")).unwrap();
+        crate::platform::symlink(dir.path().join("outside"), downloads.join("link")).unwrap();
         let paused = way == "delete of a paused one";
         if !paused {
             for (n, (path, len, _)) in files.iter().enumerate().filter(|(_, (.., padding))| !padding) {

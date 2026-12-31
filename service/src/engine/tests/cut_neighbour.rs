@@ -3,7 +3,7 @@
 //! match* too (rule 2), and Replace names it and sends it to the Trash whole. A real peer has all of it, so what Phantom
 //! takes for its own is filled again.
 
-use std::os::unix::fs::FileExt;
+use crate::platform::fs::FileExt;
 
 use super::checks::bytes;
 use super::*;

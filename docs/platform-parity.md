@@ -96,15 +96,31 @@ Fix the first (put it behind `platform` or add the `cfg`); list the second in th
 **The check catches only what fails to compile.** Code that compiles but is wrong on Windows (a
 path, an environment variable, a shell) is listed by hand, in the second table.
 
-The service type-checks whole (#597): what differs on Windows is stand-ins in
-`service/src/platform/windows.rs`, which fail as unsupported, and `main` refuses before any of them
-is reached. Its unit tests aren't compiled there: most start an engine.
+The service's **file operations are real** (#597, `service/src/platform/windows/`): which file is which, opening
+never through a link, reads and writes at an offset, renames that never replace, flushing, drives and free space.
+CI's Windows job runs their tests and the engine's that pass there, on NTFS and on small FAT32, exFAT and ReFS
+drives it makes (`scripts/windows-test-drives.ps1`). The rest of its `platform` is stand-ins in `windows.rs`,
+which fail as unsupported, and `main` refuses before any of them is reached.
+
+### What Windows does otherwise with files
+
+| What | Phantom | Shown by |
+|---|---|---|
+| Only NTFS numbers its files for good in 64 bits. FAT and exFAT give no number; ReFS (a Dev Drive too) gives 128 bits | A torrent can't go on such a drive: every look at a file there fails as something the drive can't do | `a_drive_that_doesnt_number_its_files_for_good_is_refused` |
+| A folder with an open file anywhere in it can't be renamed or moved, by anyone | Accepted for now: a running torrent's folder can't be renamed in Explorer until it's paused or its files are let go of | `a_folder_with_an_open_file_in_it_cant_be_renamed` |
+| A file open to write is refused to a program that lets no other write (many do; Windows itself, to run one) | None: a downloading file may not open in such a program. A file Phantom only reads can | `a_file_open_to_write_is_refused_to_a_program_that_lets_no_other_write` |
+| A program may hold a file so that no other can rename or delete it (most players do) | A Move or Rename then fails for that file, and says why | `a_program_that_shares_less_is_the_one_refused` |
+| A file deleted by a program that deletes the old way keeps its name till Phantom lets go of it, and nothing can be opened or made there | It's "Access is denied", not a missing file, until then | `a_file_deleted_the_old_way_holds_its_name_until_its_let_go_of` |
+| NTFS gives a file made or put where another just was that one's creation time | Never relied on: the number alone tells files apart, and no later file is given it | `a_file_made_where_one_was_deleted_never_has_its_number`, `a_file_put_where_another_just_was_is_still_itself` |
+| Times are stamped from a clock of 1 to 16 ms | Taken as exact, as Linux's is (#1157): a file rewritten at the same size within that of its note is taken for the noted one | `two_writes_within_a_step_of_the_clock_have_one_time` |
+| A longer file takes all its room at once, and a write far into it waits for zeros before it | Files are marked sparse as they're lengthened, and stay so | `a_hole_takes_no_room` |
+| Whether a folder's flush reaches the drive isn't promised by Microsoft | Asked for all the same, and each rename is written through. After a power cut a new or renamed file may be under its old name or gone: the next start's check finds that | not testable |
 
 ### Fails to compile (found by the check)
 
 | Gap | Where | Stand-in on Windows |
 |---|---|---|
-| The service: every function of its `platform` is a stand-in (its socket, being asked to quit, which file is at a path, reading and writing at an offset, opening never through a link, a rename that never replaces, flushing a folder, the Recycle Bin, free space, which drive a path is on, keeping awake, the log's cap). What each real one needs is listed on [#597](https://github.com/HugeLetters/phantom/issues/597) | `service/src/platform/windows.rs`; `service/tests/*.rs` (`#![cfg(unix)]`) and the unit tests (`main.rs`) aren't compiled | `main` fails with "unsupported on Windows" |
+| The rest of the service's `platform`: its socket, being asked to quit, the Recycle Bin, word of drives that come and go, keeping awake, the log's cap, a private data folder, the network's addresses. What each real one needs is listed on [#597](https://github.com/HugeLetters/phantom/issues/597) | `service/src/platform/windows.rs`; `service/tests/*.rs` (`#![cfg(unix)]`) aren't compiled, and the unit tests that need these fail | `main` fails with "unsupported on Windows" |
 | The client's connection: a Unix socket to the service, and starting the service in its own process group | `client/src/platform` (`Stream`, `service`) | `Stream::connect` fails with `Unsupported`, as its reads and writes would; the process isn't detached |
 | Telling a service of another build that won't go to quit: the socket's peer (`SO_PEERCRED`, `LOCAL_PEERPID`), its executable, and a SIGTERM | `client/src/platform` (`Target`) | a Terminate fails with "unsupported on Windows: telling the service to quit", so the connection is Stuck, saying so |
 | The main window's band: Rune's `App::titlebar` draws Windows' caption buttons at the right and keeps Aero Snap, so the adapter will be `Linux`'s with the buttons always at the right. `Windows` in the band seam has `unimplemented!` for `install` and `buttons` (its `menu` says yes: no menu bar there either) | `gui/src/platform/band.rs`, `Windows` (`WINDOWS GAP`, `grep -rn "WINDOWS GAP" gui/src`) | it type-checks, but `main` refuses ("unsupported on Windows: the main window's band"), before the app is built, so the stubs are never reached |
@@ -118,3 +134,4 @@ is reached. Its unit tests aren't compiled there: most start an engine.
 |---|---|
 | Opening and revealing run macOS's `open`; a video streamed to a player has none (`platform::player::Windows`: no default app, so Open is a plain Open) (`file_manager`, the Linux arm, is `cfg`-gated: its `file://` URIs are built byte-wise through `std::os::unix`) | `gui/src/platform/mod.rs`, `SystemDesktop::show`, `open_args` |
 | The restart after an update runs `/bin/sh` | `gui/src/platform/mod.rs`, `relaunch_command` |
+| A stream's secret link reads `/dev/urandom` | `service/src/streaming.rs` |

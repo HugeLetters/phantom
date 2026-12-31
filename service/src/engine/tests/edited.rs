@@ -9,7 +9,7 @@ use super::*;
 
 /// The file at `path` edited in place: its second piece other bytes.
 fn edit(path: &Path) {
-    use std::os::unix::fs::FileExt;
+    use crate::platform::fs::FileExt;
     std::fs::OpenOptions::new().write(true).open(path).unwrap().write_all_at(&[0xee; PIECE], PIECE as u64).unwrap();
 }
 
@@ -138,7 +138,7 @@ async fn checked_again(dir: &Path, gate: &Arc<super::super::files::Gate>, edit: 
 
 /// The file at `path` written again with the bytes it has: edited in place, and still the torrent's.
 fn written_again(path: &Path) {
-    use std::os::unix::fs::FileExt;
+    use crate::platform::fs::FileExt;
     let bytes = std::fs::read(path).unwrap();
     std::fs::OpenOptions::new().write(true).open(path).unwrap().write_all_at(&bytes, 0).unwrap();
 }

@@ -1525,6 +1525,7 @@ mod stop_tests {
     /// While the service stops, a hello is answered with how far the stop has got, as it rises,
     /// so a client that asked for the stop can tell one that goes on from one that's stuck (#625);
     /// any other request is refused as stopping.
+    #[cfg(unix)] // no socket on Windows yet
     #[tokio::test]
     async fn a_hello_while_stopping_is_answered_with_how_far_the_stop_has_got() {
         let dir = tempfile::tempdir().unwrap();
@@ -1554,6 +1555,7 @@ mod stop_tests {
         serving.await.unwrap().unwrap();
     }
 
+    #[cfg(unix)]
     async fn send_request(writer: &mut socket::WriteHalf, request: &Request) {
         let mut line = serde_json::to_vec(request).unwrap();
         line.push(b'\n');

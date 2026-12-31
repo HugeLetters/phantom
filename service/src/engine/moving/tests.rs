@@ -293,7 +293,7 @@ cases::proptest! {
                     Some(Appears::Link) if meta(to.join(new_path(1)).parent().unwrap()).is_none() => {
                         let sub = to.join(new_path(1)).parent().unwrap().to_owned();
                         std::fs::create_dir_all(sub.parent().unwrap()).unwrap();
-                        std::os::unix::fs::symlink(&elsewhere, sub).unwrap();
+                        crate::platform::symlink(&elsewhere, sub).unwrap();
                         blocks = plan.items[1].staged.is_some() || clears(1);
                     }
                     Some(Appears::Link) | None => {}
@@ -383,7 +383,7 @@ fn nothing_moves_through_a_link_on_the_way() {
     for d in [&from, &to, &elsewhere] {
         std::fs::create_dir_all(d).unwrap();
     }
-    std::os::unix::fs::symlink(&elsewhere, to.join("t")).unwrap();
+    crate::platform::symlink(&elsewhere, to.join("t")).unwrap();
     assert_eq!(plan(&from, &to, None, "h", &files(), &BTreeSet::new(), None, true), Err(Refused::NotAFolder(to.join("t"))));
 }
 
@@ -395,7 +395,7 @@ fn a_folder_is_told_by_what_it_is_not_by_its_spelling() {
     let downloads = dir.path().join("downloads");
     std::fs::create_dir_all(downloads.join("t/sub")).unwrap();
     std::fs::create_dir_all(dir.path().join("x")).unwrap();
-    std::os::unix::fs::symlink(&downloads, dir.path().join("alias")).unwrap();
+    crate::platform::symlink(&downloads, dir.path().join("alias")).unwrap();
     let ignores_case = dir.path().join("DOWNLOADS").exists();
     let mut spellings = vec![dir.path().join("alias"), dir.path().join("x/../downloads"), downloads.clone()];
     if ignores_case {
@@ -634,7 +634,6 @@ fn use_existing_with_the_persons_file_gone_by_the_end_keeps_the_torrents_own_cop
 /// destination, told as a warning; what's at the new path then is the size check's (ADR 0014).
 #[test]
 fn use_existing_whose_own_copy_cant_take_the_free_path_leaves_it_where_it_was() {
-    use std::os::unix::fs::PermissionsExt;
     for renames in [false, true] {
         let dir = tempfile::tempdir().unwrap();
         let (mut plan, trash, _) = set_up(dir.path(), Some(Clash::UseExisting), Some(b"theirs"), renames);
@@ -644,12 +643,12 @@ fn use_existing_whose_own_copy_cant_take_the_free_path_leaves_it_where_it_was() 
         let locked = |at: &Path| {
             if at == last {
                 std::fs::remove_file(folder.join("a.bin")).unwrap();
-                std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o555)).unwrap();
+                crate::platform::set_mode(&folder, 0o555).unwrap();
             }
             true
         };
         let warnings = finish(&plan, &trash, &locked);
-        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::platform::set_mode(&folder, 0o755).unwrap();
         assert!(warnings.as_ref().is_ok_and(|w| w.len() == 1), "renames {renames}: {warnings:?}");
         assert_eq!(std::fs::read(plan.from.join("t/a.bin")).unwrap(), bytes(0), "renames {renames}: its own copy, where it was");
     }
@@ -790,8 +789,8 @@ fn a_drive_with_no_exclusive_rename_lands_by_copy_and_ends_in_one_destination() 
     NO_EXCLUSIVE_RENAME.store(true, Ordering::SeqCst);
     assert!(excl_unsupported(&rename_excl(Path::new("p"), Path::new("q")).unwrap_err()), "the fake answers as this system does");
     NO_EXCLUSIVE_RENAME.store(false, Ordering::SeqCst);
-    assert!(!excl_unsupported(&std::io::Error::from_raw_os_error(libc::EXDEV)));
-    assert!(!excl_unsupported(&std::io::Error::from_raw_os_error(libc::EEXIST)));
+    assert!(!excl_unsupported(&fs::failed(Why::OtherDrive)));
+    assert!(!excl_unsupported(&fs::failed(Why::Taken)));
 
     let dir = tempfile::tempdir().unwrap();
     let (plan, trash) = staged_on_exfat(dir.path(), None);
@@ -822,7 +821,7 @@ fn a_landing_by_copy_never_overwrites_what_is_at_the_new_path() {
     let item = plan.items.iter().find(|i| i.index == 0).unwrap();
     let e = land_by_copy(&plan, item, &plan.staged(item), &plan.arrival(item), &trash).unwrap_err();
     NO_EXCLUSIVE_RENAME.store(false, Ordering::SeqCst);
-    assert_eq!(e.raw_os_error(), Some(libc::EEXIST));
+    assert_eq!(fs::why(&e), Some(Why::Taken));
     assert!(matches!(not_moved(&e, &plan.to, &plan.arrival(item)), NotMoved::Taken { .. }));
     assert_eq!(std::fs::read(plan.to.join("t/a.bin")).unwrap(), b"mine");
     assert!(!landing_note(&plan, item).exists(), "nothing of Phantom's was made, so nothing is noted");
@@ -1375,7 +1374,7 @@ fn a_file_saved_over_a_copy_under_way_isnt_told_as_the_copy() {
     std::fs::write(&from, bytes(0)).unwrap();
     let told = std::cell::RefCell::new(Vec::new());
     let made = |dst: &std::fs::File| {
-        told.borrow_mut().push(Identity::of(&dst.metadata()?));
+        told.borrow_mut().push(Identity::of(&fs::opened(dst)?));
         Ok(())
     };
     let swap = || {
@@ -1430,7 +1429,7 @@ fn a_copy_has_room_by_the_figure_the_system_shows() {
 /// volume. No folder there being one, or another failure, it isn't about a volume.
 #[test]
 fn a_rename_across_a_volumes_edge_names_the_folder_the_volume_is_at() {
-    let crosses = std::io::Error::from_raw_os_error(libc::EXDEV);
+    let crosses = fs::failed(Why::OtherDrive);
     let root = Path::new("/d/pack");
     let device = |path: &Path| Some(if path.starts_with("/d/pack/S1") { 2 } else { 1 });
     let named = |e: &std::io::Error, at: &str| other_volume(e, root, Path::new(at), &device);

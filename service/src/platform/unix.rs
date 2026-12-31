@@ -28,6 +28,11 @@ pub fn sync_dir(dir: &Path) -> io::Result<()> {
     d.sync_all()
 }
 
+/// Flushes the entries of `dir`, a folder of Phantom's own data, which the person may have made a link to another: through it.
+pub fn sync_own_dir(dir: &Path) -> io::Result<()> {
+    fs::File::open(dir)?.sync_all()
+}
+
 /// Whether a socket can be at `path`: a Unix socket's address holds about a hundred bytes (104 on a
 /// Mac, 108 on Linux), `bind` says only "path must be shorter than SUN_LEN" otherwise, which a
 /// person who sees "the service didn't start" can't act on (#1157).
@@ -209,6 +214,34 @@ fn rotate_if_full(log: &Path, cap: u64, fd: BorrowedFd<'_>) -> io::Result<bool> 
         return Err(io::Error::last_os_error());
     }
     Ok(true)
+}
+
+/// Gives what's at `path` the permissions `mode`.
+#[cfg(test)]
+pub fn set_mode(path: impl AsRef<Path>, mode: u32) -> io::Result<()> {
+    fs::set_permissions(path, Permissions::from_mode(mode))
+}
+
+/// What tells `file`'s handle from the process's others, in [`open_handles`].
+#[cfg(test)]
+pub fn handle_number(file: &fs::File) -> usize {
+    file.as_raw_fd() as usize
+}
+
+/// Every handle this process has open, and the drive and number of the file each is of.
+#[cfg(test)]
+pub fn open_handles() -> Vec<(usize, (u64, u64))> {
+    // SAFETY: takes nothing.
+    let max = unsafe { libc::getdtablesize() };
+    let of = |fd| {
+        // SAFETY: `fstat` only writes into `stat`, and fails on a number that isn't open.
+        let (told, stat) = unsafe {
+            let mut stat: libc::stat = std::mem::zeroed();
+            (libc::fstat(fd, &mut stat), stat)
+        };
+        (told == 0).then_some((fd as usize, (stat.st_dev as _, stat.st_ino as _)))
+    };
+    (0..max).filter_map(of).collect()
 }
 
 #[cfg(test)]

@@ -995,7 +995,7 @@ impl Drop for Handle {
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::FileExt;
+    use crate::platform::fs::FileExt;
     use std::sync::mpsc;
 
     use super::super::storage::open_on;
@@ -1571,11 +1571,10 @@ mod tests {
     /// #1157: a file Phantom may read but not write: whole, it's granted and stays read only; else it can't be.
     #[test]
     fn a_grant_of_a_file_that_may_only_be_read_lets_a_whole_one_be() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = Dir::new();
         let slots = Arc::new(Slots::new(Parts::new(Some(dir.path("parts"))), Arc::default()));
         let handle = closed(&dir, &slots);
-        std::fs::set_permissions(dir.path("a"), std::fs::Permissions::from_mode(0o444)).unwrap();
+        crate::platform::set_mode(dir.path("a"), 0o444).unwrap();
         grant(&slots, 0, &want(&dir, 8, true)).unwrap();
         assert!(!write(&handle, 0, 1), "read only");
         let shared_not_had = || Want { whole: false, ..want(&dir, 8, true) };
@@ -1584,7 +1583,7 @@ mod tests {
         }
         slots.parts().keep(0, 2, &[&[3; 2]], 100).unwrap();
         assert!(matches!(grant(&slots, 0, &want(&dir, 8, true)), Err(Refused::Failed(_))), "not all of it is in the file");
-        std::fs::set_permissions(dir.path("a"), std::fs::Permissions::from_mode(0o644)).unwrap();
+        crate::platform::set_mode(dir.path("a"), 0o644).unwrap();
         grant(&slots, 0, &want(&dir, 8, true)).unwrap();
         assert!(write(&handle, 0, 1), "once it may be written");
     }
@@ -1613,7 +1612,7 @@ mod tests {
         let linked = |d: &Dir| std::fs::hard_link(d.path("a"), d.path("other")).unwrap();
         assert_eq!(refused(&linked, 0, false), (Err(Refused::Theirs), Some(vec![0; 8])), "a hard link, incomplete");
         assert_eq!(refused(&linked, 0, true), (Ok(()), Some(vec![0; 8])), "complete: read only, not refused");
-        let link = |d: &Dir| std::os::unix::fs::symlink(d.path("a"), d.path("b")).unwrap();
+        let link = |d: &Dir| crate::platform::symlink(d.path("a"), d.path("b")).unwrap();
         assert_eq!(refused(&link, 1, false).0, Err(Refused::NotItsOwn), "a link where none was");
     }
 

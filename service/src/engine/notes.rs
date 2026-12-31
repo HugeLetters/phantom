@@ -305,6 +305,22 @@ mod tests {
         Identity { dev: 1, ino, birth: birth.map(|s| UNIX_EPOCH + std::time::Duration::from_secs(s)) }
     }
 
+    /// As Replace does: NTFS gives a file the time made of the one just gone from its new path.
+    #[test]
+    fn a_file_put_where_another_just_was_is_still_itself() {
+        let dir = tempfile::tempdir().unwrap();
+        let [ours, theirs, aside] = ["ours", "theirs", "aside"].map(|name| dir.path().join(name));
+        std::fs::write(&theirs, b"theirs").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        std::fs::write(&ours, b"ours").unwrap();
+        let (is, was) = (Identity::at(&ours).unwrap(), Identity::at(&theirs).unwrap());
+        crate::platform::rename_excl(&theirs, &aside).unwrap();
+        crate::platform::rename_excl(&ours, &theirs).unwrap();
+        let there = Identity::at(&theirs).unwrap();
+        assert!(there == is && there.is(&is), "{there:?}, before {is:?}");
+        assert!(!there.is(&was) && Identity::at(&aside).unwrap().is(&was));
+    }
+
     #[test]
     fn a_file_is_the_same_by_its_inode_and_birth_on_any_disk_number() {
         let a = id(5, Some(10));

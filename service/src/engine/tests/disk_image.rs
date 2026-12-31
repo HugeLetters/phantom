@@ -155,9 +155,9 @@ impl SmallDisk {
     /// Unplugs it, other drives taking its number, and plugs it in again under another one. None where the
     /// test is to be skipped.
     pub fn renumber(&mut self) -> Option<()> {
-        use std::os::unix::fs::MetadataExt;
+        use crate::platform::fs::MetadataExt;
         let mount = self.mount.clone();
-        let number = || std::fs::metadata(&mount).unwrap().dev();
+        let number = || crate::platform::fs::metadata(&mount).unwrap().dev();
         let was = number();
         for _ in 0..10 {
             let other = self.unplug().and_then(|()| hdiutil(&["attach", "-nomount", "ram://2048"]));

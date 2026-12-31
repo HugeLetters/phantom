@@ -189,7 +189,7 @@ async fn a_move_into_its_own_folder_spelled_another_way_moves_nothing_and_says_s
     let id = add(&engine, &downloads, complete_torrent(dir.path()).await, false).await.unwrap().id;
     wait_for(&engine, id, Status::Seeding).await;
     let before = bytes_in(&downloads);
-    std::os::unix::fs::symlink(&downloads, dir.path().join("alias")).unwrap();
+    crate::platform::symlink(&downloads, dir.path().join("alias")).unwrap();
     std::fs::create_dir_all(dir.path().join("x")).unwrap();
     let mut spellings = vec![dir.path().join("alias"), dir.path().join("x/../downloads"), downloads.clone()];
     if dir.path().join("DOWNLOADS").exists() {
@@ -603,7 +603,7 @@ async fn a_noted_file_edited_in_place_is_carried_and_checked_there_to_files_dont
 /// every new path, so nothing is copied, nothing is checked, and it seeds on.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_folder_moved_in_finder_then_the_torrent_moved_there_moves_nothing_and_seeds_unchecked() {
-    use std::os::unix::fs::MetadataExt;
+    use crate::platform::fs::MetadataExt;
     let pieces = 3 * PER_FILE;
     let dir = temp();
     let reads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -614,7 +614,7 @@ async fn a_folder_moved_in_finder_then_the_torrent_moved_there_moves_nothing_and
     std::fs::create_dir_all(&elsewhere).unwrap();
     std::fs::rename(dir.path().join("downloads/pack"), elsewhere.join("pack")).unwrap();
     wait_for(&engine, id, Status::MissingFiles).await;
-    let inodes = |dir: &Path| ["a.bin", "b.bin", "c.bin"].map(|n| std::fs::metadata(dir.join(n)).unwrap().ino());
+    let inodes = |dir: &Path| ["a.bin", "b.bin", "c.bin"].map(|n| crate::platform::fs::metadata(dir.join(n)).unwrap().ino());
     let before = inodes(&elsewhere.join("pack"));
     reads.store(0, Ordering::SeqCst);
 
@@ -1820,7 +1820,7 @@ async fn an_edit_made_while_a_move_copies_is_never_erased() {
     held_at_the_gate(&gate).await;
     for name in ["a.bin", "b.bin", "c.bin"] {
         let file = std::fs::File::options().write(true).open(file(dir.path(), name)).unwrap();
-        std::os::unix::fs::FileExt::write_all_at(&file, &[0xee; 100], 50).unwrap();
+        crate::platform::fs::FileExt::write_all_at(&file, &[0xee; 100], 50).unwrap();
     }
     let edited = bytes_in(&dir.path().join("downloads/pack"));
     super::super::trash::hold(&gate, false);

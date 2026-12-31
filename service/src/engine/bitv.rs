@@ -177,7 +177,7 @@ mod tests {
     /// place with the same bits, as a stopped session's flusher does late (#765), is the same.
     #[test]
     fn a_pieces_file_renamed_in_is_another_and_one_written_in_place_the_same() {
-        use std::os::unix::fs::FileExt;
+        use crate::platform::fs::FileExt;
         let dir = tempfile::tempdir().unwrap();
         let at = dir.path().join("x.bitv");
         std::fs::write(&at, [0xff]).unwrap();
@@ -196,15 +196,15 @@ mod tests {
     /// birth time, as the one held keeps its inode.
     #[test]
     fn a_pieces_file_dropped_and_written_anew_is_another() {
-        use std::os::unix::fs::MetadataExt;
+        use crate::platform::fs::MetadataExt;
         let dir = tempfile::tempdir().unwrap();
         let at = dir.path().join("x.bitv");
         std::fs::write(&at, [0xff]).unwrap();
         let was = Saved::at(&at).unwrap();
-        let ino = std::fs::metadata(&at).unwrap().ino();
+        let ino = crate::platform::fs::metadata(&at).unwrap().ino();
         std::fs::remove_file(&at).unwrap();
         std::fs::write(&at, [0xff]).unwrap();
-        assert_ne!(std::fs::metadata(&at).unwrap().ino(), ino, "the inode held isn't given again");
+        assert_ne!(crate::platform::fs::metadata(&at).unwrap().ino(), ino, "the inode held isn't given again");
         assert!(!was.is_at(&at));
         std::fs::remove_file(&at).unwrap();
         assert!(!was.is_at(&at), "none there");

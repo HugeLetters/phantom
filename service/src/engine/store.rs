@@ -1348,7 +1348,7 @@ fn keep_rows(database: &Path, rows: &[(String, String, Option<Vec<u8>>)]) -> Res
         match std::fs::hard_link(&temp, &kept) {
             Ok(()) => {
                 let _ = std::fs::remove_file(&temp);
-                std::fs::File::open(dir).and_then(|d| d.sync_all())?;
+                crate::platform::sync_own_dir(dir)?;
                 return Ok(kept);
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
@@ -2117,12 +2117,10 @@ mod tests {
         holder.join().unwrap();
         assert_eq!(load(dir.path()).records, vec![kept.clone()], "once it's free");
 
-        use std::os::unix::fs::PermissionsExt;
         let path = dir.path().join(FILE);
-        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+        crate::platform::set_mode(&path, 0o000).unwrap();
         let unreachable = Store::load(dir.path(), &dir.path().join("session"));
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+        crate::platform::set_mode(&path, 0o644).unwrap();
         assert!(unreachable.is_err(), "unreachable");
         assert!(!names(dir.path()).iter().any(|n| n.starts_with("records.invalid")), "{:?}", names(dir.path()));
         assert_eq!(load(dir.path()).records, vec![kept], "once it's readable");

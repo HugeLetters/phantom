@@ -1,6 +1,6 @@
 //! The few things the service asks of the OS that differ between macOS and Linux. Each is a thin function; what's done
-//! with its answer stays in the module that asks. Windows only type-checks: `windows.rs` stands in
-//! for each, and fails as unsupported (docs/platform-parity.md, "Windows gaps").
+//! with its answer stays in the module that asks. On Windows what's asked of files is real, below the tables, and
+//! `windows.rs` stands in for the rest, which fails as unsupported (docs/platform-parity.md, "Windows gaps").
 //!
 //! | What | macOS | Linux |
 //! |---|---|---|
@@ -38,12 +38,27 @@
 //! | [`put`]: a move within a drive that never replaces (`engine/trash.rs`, an undo's put back) | [`rename_excl`], else a file by hard link, a folder renamed where nothing is |
 //! | [`exit_now`]: the process ended at once (`run.rs`, a stuck stop) | `_exit` |
 //!
+//! What Windows does with files (`windows/`); each says why there:
+//!
+//! | What | How |
+//! |---|---|
+//! | [`fs`]: which file is which | the volume's serial number and `FILE_ID_INFO`'s id, asked of a handle; a drive with none that fits 64 bits (FAT, exFAT, ReFS) is refused |
+//! | [`fs`]: opening one never through a link | `FILE_FLAG_OPEN_REPARSE_POINT`, then the reparse tag; shared to read, write and delete |
+//! | [`rename_excl`], [`put`] | `MoveFileExW`, to replace and copy nothing, written through |
+//! | [`sync_dir`] | `FlushFileBuffers` on the folder |
+//! | [`disk`], [`drive_at`], [`drive`] | the volume the folder's files are on; the drive's letter or share in the path |
+//! | [`fs_kind`], [`tick`], `largest_file` | `GetVolumeInformationW`; none for NTFS, else 2 s; FAT's |
+//! | `cases` | the folder's own flag (`FileCaseSensitiveInfo`) |
+//! | `windows_names`, `composed` | every drive; as it is |
+//!
 //! An [`Assertion`] (from `prevent_idle_sleep`) is let go by `release` only, on both: one dropped
 //! is held until the process ends. Which [`Hold`] to ask for, and what to do when it's refused, is
 //! `awake`'s.
 
 mod file_key;
-#[cfg(any(target_os = "linux", test))]
+#[cfg(test)]
+mod file_tests;
+#[cfg(any(target_os = "linux", all(test, unix)))]
 pub mod freedesktop;
 #[cfg(unix)]
 pub mod fs;
@@ -256,6 +271,21 @@ pub fn fake_disk(under: &std::path::Path, statfs_free: u64, important_free: Opti
     fake::add(under, Figures { mount: under.to_path_buf(), statfs_free, important_free, name: None });
 }
 
+/// Makes `link` a symbolic link to `to`, a file, a folder or nothing.
+#[cfg(all(test, unix))]
+pub fn symlink(to: impl AsRef<std::path::Path>, link: impl AsRef<std::path::Path>) -> std::io::Result<()> {
+    std::os::unix::fs::symlink(to, link)
+}
+
+/// Makes `link` a symbolic link to `to`, a file, a folder or nothing: Windows has one for files and one for folders.
+#[cfg(all(test, windows))]
+pub fn symlink(to: impl AsRef<std::path::Path>, link: impl AsRef<std::path::Path>) -> std::io::Result<()> {
+    match to.as_ref().is_dir() {
+        true => std::os::windows::fs::symlink_dir(to, link),
+        false => std::os::windows::fs::symlink_file(to, link),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use proptest::prelude::*;
@@ -269,7 +299,8 @@ mod tests {
         /// name, else by its mount's last part.
         #[test]
         fn the_systems_figure_is_used_and_statfs_is_the_fallback(important in proptest::option::of(any::<u64>()), statfs in any::<u64>(), name in proptest::option::of("[A-Za-z ]{0,8}")) {
-            let disk = Disk::from(Figures { mount: "/Volumes/Backup".into(), statfs_free: statfs, important_free: important, name: name.clone() }).unwrap();
+            let mount = if cfg!(windows) { r"C:\Backup" } else { "/Volumes/Backup" };
+            let disk = Disk::from(Figures { mount: mount.into(), statfs_free: statfs, important_free: important, name: name.clone() }).unwrap();
             prop_assert_eq!(disk.free_bytes, match important {
                 Some(f) if f >= statfs => f,
                 _ => statfs,
@@ -283,8 +314,9 @@ mod tests {
 
     #[test]
     fn the_root_with_no_name_is_called_by_its_mount() {
-        let root = Figures { mount: "/".into(), statfs_free: 0, important_free: None, name: None };
-        assert_eq!(Disk::from(root).unwrap().name, "/");
+        let mount = if cfg!(windows) { r"C:\" } else { "/" };
+        let root = Figures { mount: mount.into(), statfs_free: 0, important_free: None, name: None };
+        assert_eq!(Disk::from(root).unwrap().name, mount);
     }
 
     /// The system itself, which can't be generated: a temp folder is on a disk whose mount is on that

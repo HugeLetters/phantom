@@ -208,6 +208,19 @@ jobs:
       # paths are written with `proto::platform::test_path`: `/x/a` alone isn't absolute on Windows.
       - name: Tests of the platform-free crates
         run: cargo nextest run --no-fail-fast -p proto -p machine -p lifecycle -p undo -p settings_changes -p cases
+      - name: Drives of other kinds, for the tests
+        run: scripts/windows-test-drives.ps1
+      # What the service does with files on Windows, and the engine's tests that pass there. The others wait for the
+      # Recycle Bin, or for what docs/platform-parity.md, "Windows gaps", lists: add a group once it passes whole.
+      - name: The service's file tests
+        run: cargo nextest run -p service -E "$FILE_TESTS"
+        shell: bash
+        env:
+          FILE_TESTS: >-
+            test(/^platform::/)
+            + test(=engine::notes::tests::a_file_put_where_another_just_was_is_still_itself)
+            + test(/^engine::(bitv|drive_watch|drives|folders|look|parts|places|probes|reuse|slots)::/)
+            + test(/^engine::tests::(links|pausing|places|resume_changed|seeding_limits|unmounted)::/)
 
   # Two jobs side by side: one after the other they were the slowest check by far.
   long-part:

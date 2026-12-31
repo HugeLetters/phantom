@@ -10,7 +10,7 @@ const PIECE: usize = 16384;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_file_changed_in_place_while_out_is_checked_in_full_at_the_start_and_stops_at_files_dont_match() {
-    use std::os::unix::fs::FileExt;
+    use crate::platform::fs::FileExt;
     let dir = temp();
     let dir = dir.path();
     let pack = dir.join("seed/pack");

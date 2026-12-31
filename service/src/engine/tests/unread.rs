@@ -1,8 +1,6 @@
 //! #1656: a file Phantom can't look at (its folder locked, a read error) isn't gone. The files here are in `pack/sub`,
 //! whose permissions are taken away.
 
-use std::os::unix::fs::PermissionsExt;
-
 use super::checks::bytes;
 use super::deny::{refusal_of, trashed};
 use super::moving::move_to;
@@ -15,14 +13,14 @@ struct Locked(PathBuf);
 
 impl Locked {
     fn new(folder: &Path) -> Self {
-        std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o000)).unwrap();
+        crate::platform::set_mode(folder, 0o000).unwrap();
         Self(folder.to_owned())
     }
 }
 
 impl Drop for Locked {
     fn drop(&mut self) {
-        let _ = std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(0o755));
+        let _ = crate::platform::set_mode(&self.0, 0o755);
     }
 }
 

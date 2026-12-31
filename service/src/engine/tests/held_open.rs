@@ -294,7 +294,7 @@ async fn between_slices_no_file_is_open_and_only_the_torrents_own_commands_wait(
 /// next start checks it, if the check that follows didn't. The edit stays.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_file_edited_between_slices_is_checked() {
-    use std::os::unix::fs::FileExt;
+    use crate::platform::fs::FileExt;
     side_by_side(2, [TorrentCommand::Check, TorrentCommand::Remove], |by| async move {
         let dir = temp();
         let BetweenSlices { engine: first_run, id, gate, files: [first, _], .. } = between_slices(dir.path(), by.clone()).await;

@@ -1,10 +1,8 @@
 //! The service: runs the engine and serves `proto` requests on a Unix socket (see [`run`]).
 //!
-//! It runs on macOS and Linux. On Windows it only type-checks: `platform` there is stand-ins, so
-//! `main` refuses to start (docs/platform-parity.md, "Windows gaps"), and its unit tests, most of
-//! which start an engine, aren't compiled.
+//! It runs on macOS and Linux. On Windows `platform` does what the engine asks of files, and stands in for the
+//! rest, so `main` refuses to start (docs/platform-parity.md, "Windows gaps").
 
-#![cfg(not(all(test, windows)))]
 // Tests stand for the person, who removes folders as they like (clippy.toml).
 #![cfg_attr(test, allow(clippy::disallowed_methods))]
 
