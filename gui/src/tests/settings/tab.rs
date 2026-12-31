@@ -1,7 +1,7 @@
 //! Tab in Settings and its sheets with Full Keyboard Access off, as macOS has it by default
 //! (`tests::tab::whole_round`).
 
-use super::super::tab::{pixels, whole_round};
+use super::super::tab::{crop, whole_round};
 use super::*;
 use crate::style::theme::Appearance;
 use crate::style::{ThemeHalf, begun, find};
@@ -109,24 +109,25 @@ fn every_stop_of_the_appearance_page_shows_that_it_has_the_focus() {
         for half in [Appearance::Light, Appearance::Dark] {
             d.main.state.looks.borrow_mut().set(half, ThemeHalf::defaults(style));
         }
+        // Tall enough that nothing scrolls, so each stop is where it was at rest.
+        d.settings.set_viewport((600.0, 1100.0), 2.0);
+        d.settings.update(|_, tx| tx.blur());
         d.settle();
+        let rest = d.settings.capture_subtree_pixels("kit-root").expect("the window draws on the CPU");
         let mut seen: Vec<String> = Vec::new();
         loop {
             d.settings.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
             d.settle();
             let focused = d.settings.elements().into_iter().find(|e| e.focused && !e.exiting).expect("Tab keeps the focus");
-            let (rect, path) = (focused.rect, focused.path);
-            if seen.contains(&path) {
+            if seen.contains(&focused.path) {
                 break;
             }
-            seen.push(path.clone());
-            let shown = pixels(&mut d.settings, "kit-root", rect);
-            d.settings.update(|_, tx| tx.blur());
-            d.settle();
-            let at_rest = pixels(&mut d.settings, "kit-root", rect);
-            assert!(shown != at_rest, "{}: {path} shows no focus", style.id());
-            d.settings.update(move |_, tx| tx.focus(path.clone(), true));
-            d.settle();
+            let now = d.settings.capture_subtree_pixels("kit-root").expect("the window draws on the CPU");
+            let [x, y, w, h] = focused.rect;
+            assert!(y + h <= 1100.0, "{}: {} is below the window", style.id(), focused.path);
+            let shown = crop(now.size(), &now.rgba(), [x, y, w, h]);
+            assert!(shown != crop(rest.size(), &rest.rgba(), [x, y, w, h]), "{}: {} shows no focus", style.id(), focused.path);
+            seen.push(focused.path);
         }
         assert!(seen.len() > 20, "{}: {seen:#?}", style.id());
     }

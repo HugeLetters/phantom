@@ -225,15 +225,18 @@ fn tab_reaches_every_control_of_the_main_window_and_its_dialogs() {
 }
 
 /// The window's pixels inside `rect` (points) and a margin for a ring round it.
-pub(super) fn pixels<S: 'static>(rt: &mut Runtime<S>, root: &str, [x, y, w, h]: [f32; 4]) -> Vec<u8> {
-    let image = rt.capture_subtree_pixels(root).expect("the window draws on the CPU");
-    let (width, height) = image.size();
-    let (width, height, bytes) = (width as usize, height as usize, image.rgba());
+pub(super) fn crop((width, height): (u32, u32), bytes: &[u8], [x, y, w, h]: [f32; 4]) -> Vec<u8> {
+    let (width, height) = (width as usize, height as usize);
     let px = |v: f32, most: usize| ((v.max(0.0) * 2.0) as usize).min(most);
     let (left, right) = (px(x - 6.0, width), px(x + w + 6.0, width));
     (px(y - 6.0, height)..px(y + h + 6.0, height))
         .flat_map(|row| bytes[(row * width + left) * 4..(row * width + right) * 4].to_vec())
         .collect()
+}
+
+fn pixels(rt: &mut Runtime<Phantom>, rect: [f32; 4]) -> Vec<u8> {
+    let image = rt.capture_subtree_pixels("app").expect("the window draws on the CPU");
+    crop(image.size(), &image.rgba(), rect)
 }
 
 /// Each stop draws otherwise with the focus on it than with none, in every style and Appearance.
@@ -254,11 +257,11 @@ fn every_stop_shows_that_it_has_the_focus() {
                 let at = tab(&mut rt, false);
                 let focused = rt.elements().into_iter().find(|e| e.focused && !e.exiting).expect("Tab keeps the focus");
                 let rect = focused.rect;
-                let shown = pixels(&mut rt, "app", rect);
+                let shown = pixels(&mut rt, rect);
                 let path = focused.path.clone();
                 rt.update(|_, tx| tx.blur());
                 settle(&mut rt);
-                let at_rest = pixels(&mut rt, "app", rect);
+                let at_rest = pixels(&mut rt, rect);
                 assert!(shown != at_rest, "{} (selected: {selected}): {at} shows no focus", style.id());
                 rt.update(move |_, tx| tx.focus(path.clone(), true));
                 settle(&mut rt);
