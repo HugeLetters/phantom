@@ -14,7 +14,7 @@ use super::backdrop::behind;
 use super::button::rim;
 use super::fonts::face;
 use super::menu::{crescent, glass, shadow};
-use super::palette::{CREAM, INK, LEMON, LEMON_GLOW, SMOKE};
+use super::palette::{CREAM, INK, LEMON_GLOW, SMOKE};
 use super::shapes::{Outline, clipped, glow, inflate, noise, rounded, soft, star, wave};
 use super::stars::{MOON as MOONLIT, bob, foot, gold_star, over, pop, snap};
 use super::sway::swaying;
