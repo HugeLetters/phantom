@@ -28,12 +28,14 @@ pub fn fitted(s: &Phantom, ui: &Ui, width: f32) -> Fitted {
     layout::fit(width - layout::TOGGLE, s.prefs.order(), s.prefs.hidden(), s.prefs.width(Column::Name).is_none(), |c| dragged(s, ui, c))
 }
 
-/// How wide Status is as its longest current word.
+/// How wide Status is as its longest current word, or as "Unchecked", the longest a quick check shows: one
+/// moves no column.
 fn longest_status(s: &Phantom, ui: &Ui) -> f32 {
+    let least = ui.cell_width(display::status(&Status::Unchecked)).max(ui.header_width(Column::Status.title()));
     s.torrents
         .iter()
         .map(|t| ui.cell_width(status_word(s, t)) + if space::short_on_space(s, t.id).is_some() { SPACE_ICON } else { 0.0 })
-        .fold(ui.header_width(Column::Status.title()), f32::max)
+        .fold(least, f32::max)
         .ceil()
 }
 

@@ -1953,3 +1953,20 @@ fn infos_long_values_are_cut_in_the_middle_and_whole_on_hover() {
         }
     }
 }
+
+/// A check that passes in a moment moves no column: Status has room for "Unchecked" and "Checking" from the start (#1819).
+#[test]
+fn a_check_changes_no_columns_width() {
+    for style in super::wired::every_style() {
+        let ui = Look::build(&ThemeHalf::defaults(style)).ui;
+        let widths = |status: Status, had: u64| {
+            let rt = app(MemoryService::new().with_torrents(vec![crate::scenes::t(1, "Album", status, had, 100, 0, 0, 0)]));
+            crate::views::table::fitted(&rt.state, &ui, 1200.0)
+        };
+        let done = widths(Status::Done { reached: None }, 100);
+        for status in [Status::Seeding, Status::Paused, Status::Unchecked, Status::Checking] {
+            assert_eq!(widths(status.clone(), 100), done, "{}: {status:?}", style.id());
+        }
+        assert_ne!(widths(Status::Downloading, 10), done, "{}: a longer one still shows whole", style.id());
+    }
+}

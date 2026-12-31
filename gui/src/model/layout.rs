@@ -8,7 +8,7 @@
 //! Name is a column like any other: it can be moved and hidden. Until a width is dragged it takes
 //! the width the others leave, at least [`NAME_MIN`]; once its edge is dragged, or another column's
 //! (which fixes Name where it was), its width is a width like the others', and the room the
-//! columns leave stays empty at the list's right end. Status is as wide as its longest current word. A column either fits whole or isn't drawn: no column is ever cut, and the list
+//! columns leave stays empty at the list's right end. Status is as wide as its longest current word, or "Unchecked". A column either fits whole or isn't drawn: no column is ever cut, and the list
 //! never scrolls sideways (only the one column left may be cut, in a window too narrow for it). The
 //! room at the right end is empty until the next hidden column fits whole; no width changes to make
 //! room but the one being dragged.
