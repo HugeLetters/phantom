@@ -59,7 +59,7 @@ pub fn invalid_copy(path: &Path) -> PathBuf {
 /// start. A Mach-O executable (macOS) has the UUID its linker gave the code (`LC_UUID`), which a
 /// signature leaves alone: the app's copy, signed again as it's packaged, is the same build as
 /// the one `cargo build` made. An ELF executable (Linux) has the build id its linker wrote
-/// (`.note.gnu.build-id`, which `service/build.rs` asks for): both are read from the headers, a
+/// (`.note.gnu.build-id`, which `service/build.rs` asks for), a Windows one the id of its debug info: all are read from the headers, a
 /// few KB, not the file (#746: hashing a service of hundreds of MB took seconds on a busy
 /// machine, longer than a client waits for it to start). Anything else is known by a hash of its
 /// bytes, a fat (universal) binary too, whose header lists one Mach-O per architecture rather
@@ -75,6 +75,9 @@ pub fn exe_id(exe: &Path) -> std::io::Result<String> {
     }
     file.rewind()?;
     if let Some(id) = elf_build_id(&mut file, len) {
+        return Ok(hex(&id));
+    }
+    if let Some(id) = pe_debug_id(&mut file, len) {
         return Ok(hex(&id));
     }
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -124,25 +127,11 @@ fn macho_uuid(file: &mut impl std::io::Read, len: u64) -> Option<[u8; 16]> {
 /// The GNU build id (`NT_GNU_BUILD_ID`) of a 64-bit little-endian ELF file (x86-64 and ARM64
 /// Linux), found in its `PT_NOTE` segments; `None` for any other file, or one without it. Reads
 /// the program headers and the notes only, each no larger than 64 KB. `len` is the file's length.
-fn elf_build_id(file: &mut (impl std::io::Read + std::io::Seek), len: u64) -> Option<Vec<u8>> {
-    use std::io::SeekFrom;
+fn elf_build_id(file: &mut dyn ReadSeek, len: u64) -> Option<Vec<u8>> {
     const PT_NOTE: u32 = 4;
     const NT_GNU_BUILD_ID: u32 = 3;
-    const CAP: u64 = 1 << 16;
-    let u16_at = |b: &[u8], at: usize| b.get(at..at + 2).map(|w| u16::from_le_bytes(w.try_into().expect("2 bytes")));
-    let u32_at = |b: &[u8], at: usize| b.get(at..at + 4).map(|w| u32::from_le_bytes(w.try_into().expect("4 bytes")));
     let u64_at = |b: &[u8], at: usize| b.get(at..at + 8).map(|w| u64::from_le_bytes(w.try_into().expect("8 bytes")));
-    // Reads `size` bytes at `at`, if the file has them and they're few.
-    let read = |file: &mut dyn ReadSeek, at: u64, size: u64| -> Option<Vec<u8>> {
-        if size > CAP || at.checked_add(size)? > len {
-            return None;
-        }
-        let mut bytes = vec![0; size as usize];
-        file.seek(SeekFrom::Start(at)).ok()?;
-        file.read_exact(&mut bytes).ok()?;
-        Some(bytes)
-    };
-    let header = read(file, 0, 64)?;
+    let header = bytes_at(file, len, 0, 64)?;
     // ELF magic, 64-bit (class 2), little-endian (data 1).
     if header[..4] != *b"\x7fELF" || header[4] != 2 || header[5] != 1 {
         return None;
@@ -151,13 +140,13 @@ fn elf_build_id(file: &mut (impl std::io::Read + std::io::Seek), len: u64) -> Op
     if entry < 56 {
         return None;
     }
-    let headers = read(file, table, entry * count)?;
+    let headers = bytes_at(file, len, table, entry * count)?;
     for n in 0..count as usize {
         let at = n * entry as usize;
         if u32_at(&headers, at)? != PT_NOTE {
             continue;
         }
-        let notes = read(file, u64_at(&headers, at + 8)?, u64_at(&headers, at + 32)?)?;
+        let notes = bytes_at(file, len, u64_at(&headers, at + 8)?, u64_at(&headers, at + 32)?)?;
         let mut at = 0;
         while at + 12 <= notes.len() {
             let (name_len, desc_len, kind) = (u32_at(&notes, at)? as usize, u32_at(&notes, at + 4)? as usize, u32_at(&notes, at + 8)?);
@@ -171,6 +160,62 @@ fn elf_build_id(file: &mut (impl std::io::Read + std::io::Seek), len: u64) -> Op
         }
     }
     None
+}
+
+/// The id the linker gave a 64-bit Windows executable (x86-64 and ARM64): of its debug directory's CodeView entry, the GUID
+/// of the debug info made with it, new at every link, and its age, which counts the links that kept the GUID. `None` for any
+/// other file, or one without it. Reads the headers and that entry only, each no larger than 64 KB. `len` is the file's length.
+fn pe_debug_id(file: &mut dyn ReadSeek, len: u64) -> Option<Vec<u8>> {
+    const PE32_PLUS: u16 = 0x20b;
+    /// The debug directory's place among the optional header's, 8 bytes each after its first 112.
+    const DEBUG: usize = 112 + 6 * 8;
+    const CODEVIEW: u32 = 2;
+    let dos = bytes_at(file, len, 0, 64)?;
+    if dos[..2] != *b"MZ" {
+        return None;
+    }
+    let pe = u64::from(u32_at(&dos, 60)?);
+    let coff = bytes_at(file, len, pe, 24)?;
+    if coff[..4] != *b"PE\0\0" {
+        return None;
+    }
+    let (sections, optional) = (usize::from(u16_at(&coff, 6)?), u64::from(u16_at(&coff, 20)?));
+    let header = bytes_at(file, len, pe + 24, optional)?;
+    if u16_at(&header, 0)? != PE32_PLUS {
+        return None;
+    }
+    let (loaded_at, size) = (u32_at(&header, DEBUG)?, u32_at(&header, DEBUG + 4)?);
+    // Where that is in the file: in the section loaded around it.
+    let table = bytes_at(file, len, pe + 24 + optional, sections as u64 * 40)?;
+    let entries = table.chunks(40).find_map(|section| {
+        let (from, size, at) = (u32_at(section, 12)?, u32_at(section, 16)?, u32_at(section, 20)?);
+        let into = loaded_at.checked_sub(from).filter(|into| *into < size)?;
+        Some(u64::from(at) + u64::from(into))
+    })?;
+    let entries = bytes_at(file, len, entries, u64::from(size))?;
+    let codeview = entries.chunks(28).find(|entry| u32_at(entry, 12) == Some(CODEVIEW))?;
+    let id = bytes_at(file, len, u64::from(u32_at(codeview, 24)?), 24)?;
+    (id[..4] == *b"RSDS").then(|| id[4..].to_vec())
+}
+
+fn u16_at(bytes: &[u8], at: usize) -> Option<u16> {
+    bytes.get(at..at + 2).map(|w| u16::from_le_bytes(w.try_into().expect("2 bytes")))
+}
+
+fn u32_at(bytes: &[u8], at: usize) -> Option<u32> {
+    bytes.get(at..at + 4).map(|w| u32::from_le_bytes(w.try_into().expect("4 bytes")))
+}
+
+/// The `size` bytes at `at` of a file `len` long, if it has them and they're few.
+fn bytes_at(file: &mut dyn ReadSeek, len: u64, at: u64, size: u64) -> Option<Vec<u8>> {
+    const CAP: u64 = 1 << 16;
+    if size > CAP || at.checked_add(size)? > len {
+        return None;
+    }
+    let mut bytes = vec![0; size as usize];
+    file.seek(io::SeekFrom::Start(at)).ok()?;
+    file.read_exact(&mut bytes).ok()?;
+    Some(bytes)
 }
 
 trait ReadSeek: std::io::Read + std::io::Seek {}
@@ -323,6 +368,77 @@ mod tests {
         assert_ne!(built, other, "another build id is another build");
         let without = elf(None, 100);
         assert_ne!(write("none", without.clone()), write("none, other bytes", [without, vec![1]].concat()), "without one, by its bytes");
+    }
+
+    /// A 64-bit Windows executable of `code` bytes after its headers, with one section and a debug directory in it: a CodeView
+    /// entry of `id` if given, after another entry.
+    fn pe(id: Option<&[u8; 20]>, code: usize) -> Vec<u8> {
+        const HEADERS: usize = 0x200;
+        const LOADED_AT: u32 = 0x1000;
+        let mut file = vec![0; HEADERS];
+        let mut put = |at: usize, bytes: &[u8]| file[at..at + bytes.len()].copy_from_slice(bytes);
+        put(0, b"MZ");
+        put(60, &0x80u32.to_le_bytes());
+        put(0x80, b"PE\0\0");
+        put(0x80 + 6, &1u16.to_le_bytes());
+        put(0x80 + 20, &240u16.to_le_bytes());
+        let header = 0x80 + 24;
+        put(header, &0x20bu16.to_le_bytes());
+        put(header + 112 + 48, &(LOADED_AT + 8).to_le_bytes());
+        put(header + 112 + 52, &(2 * 28u32).to_le_bytes());
+        for (at, word) in [(8, 0x200), (12, LOADED_AT), (16, 0x200), (20, HEADERS as u32)] {
+            put(header + 240 + at, &u32::to_le_bytes(word));
+        }
+        let mut section = vec![0; 0x200];
+        let mut put = |at: usize, bytes: &[u8]| section[at..at + bytes.len()].copy_from_slice(bytes);
+        put(8 + 12, &12u32.to_le_bytes());
+        if let Some(id) = id {
+            put(8 + 28 + 12, &2u32.to_le_bytes());
+            put(8 + 28 + 24, &(HEADERS as u32 + 0x100).to_le_bytes());
+            put(0x100, b"RSDS");
+            put(0x104, id);
+        }
+        file.extend(section);
+        file.extend(std::iter::repeat_n(0xab, code));
+        file
+    }
+
+    /// The linker's id names the build: the same in a copy signed since, another at another link.
+    #[test]
+    fn a_windows_executable_is_known_by_its_debug_id_not_its_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |name: &str, bytes: Vec<u8>| {
+            std::fs::write(dir.path().join(name), bytes).unwrap();
+            exe_id(&dir.path().join(name)).unwrap()
+        };
+        let built = write("built", pe(Some(&[0x5a; 20]), 100));
+        assert_eq!(built, "5a".repeat(20));
+        assert_eq!(built, write("signed", pe(Some(&[0x5a; 20]), 300)));
+        assert_ne!(built, write("other", pe(Some(&[0x5b; 20]), 100)));
+        let without = pe(None, 100);
+        assert_ne!(write("none", without.clone()), write("none, other bytes", [without, vec![1]].concat()), "without one, by its bytes");
+    }
+
+    #[test]
+    fn a_debug_id_is_read_from_the_headers_not_the_whole_file() {
+        let file = pe(Some(&[9; 20]), 8 << 20);
+        let len = file.len() as u64;
+        let mut reader = Counting(std::io::Cursor::new(file), 0);
+        assert_eq!(pe_debug_id(&mut reader, len), Some(vec![9; 20]));
+        assert!(reader.1 < 1024, "read {} bytes of {len}", reader.1);
+    }
+
+    #[test]
+    fn a_damaged_windows_executable_has_no_id_and_no_panic() {
+        let whole = pe(Some(&[9; 20]), 0);
+        for cut in 0..whole.len() {
+            let _ = pe_debug_id(&mut std::io::Cursor::new(&whole[..cut]), cut as u64);
+        }
+        for at in 0..whole.len() {
+            let mut bent = whole.clone();
+            bent[at] = 0xff;
+            let _ = pe_debug_id(&mut std::io::Cursor::new(&bent), bent.len() as u64);
+        }
     }
 
     /// A reader that counts the bytes it hands out.

@@ -14,6 +14,8 @@ serde_json.workspace = true
 # Windows' known folders: the home, Downloads and local data folders.
 [target.'cfg(windows)'.dependencies]
 directories = "6"
+# What only this user may touch (`platform/windows/own.rs`). The version tokio and the service build.
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security_Authorization", "Win32_System_Threading"] }
 
 [dev-dependencies]
 proptest = "1.12"

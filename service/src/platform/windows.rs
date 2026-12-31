@@ -1,5 +1,6 @@
 //! Windows. What the engine does with files is real: which file one is, opening, reading and writing it (`fs`), renames
-//! and flushed folders (`moves`), drives and what they hold (`volume`). The rest, below, stands in for what
+//! and flushed folders (`moves`), drives and what they hold (`volume`). So are the log's cap (`log`), being asked to quit
+//! (`quit`), keeping awake (`power`) and the private data folder. The rest, below, stands in for what
 //! `unix.rs`, `macos.rs` or `linux.rs` do, and fails as unsupported: the service doesn't run there yet
 //! (docs/platform-parity.md, "Windows gaps").
 
@@ -9,37 +10,34 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use proto::KeptWhy;
+use proto::platform::own::Descriptor;
+use windows_sys::Win32::Security::Authorization::{SE_FILE_OBJECT, SetNamedSecurityInfoW};
+use windows_sys::Win32::Security::{DACL_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION};
+use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
 
-use super::{Hold, Interface};
+use super::Interface;
 
 pub mod fs;
+mod log;
 mod moves;
+mod power;
+mod quit;
 #[cfg(test)]
 mod testing;
 #[cfg(test)]
 mod tests;
 mod volume;
 
+pub use log::rotate_stderr;
 pub use moves::*;
+pub use power::*;
+pub use quit::Quit;
 #[cfg(test)]
 pub use testing::*;
 pub use volume::*;
 
 fn unsupported(what: &str) -> io::Error {
     io::Error::new(io::ErrorKind::Unsupported, format!("unsupported on Windows: {what}"))
-}
-
-/// None can be had.
-pub struct Assertion(Infallible);
-
-pub const HOLDS: &[Hold] = &[Hold::Sleep];
-
-pub fn prevent_idle_sleep(_name: &str, _hold: Hold) -> Result<Assertion> {
-    Err(unsupported("keeping awake").into())
-}
-
-pub fn release(assertion: Assertion) -> Result<()> {
-    match assertion.0 {}
 }
 
 /// Told of none.
@@ -70,8 +68,17 @@ pub(super) fn composed(name: &str) -> String {
     name.to_owned()
 }
 
-pub fn make_private(_folder: &Path) -> io::Result<()> {
-    Err(unsupported("a folder only this user may reach"))
+/// Lets no other user into `folder`, nor at what's in it already: here each file has its own say, which the folder's doesn't
+/// overrule. A drive that keeps no such thing (FAT) fails it.
+pub fn make_private(folder: &Path) -> io::Result<()> {
+    let (path, mine) = (wide(folder)?, Descriptor::private_folder()?);
+    let none = std::ptr::null_mut();
+    let what = DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION;
+    // SAFETY: a path that ends in a zero, and a list that lives through the call.
+    match unsafe { SetNamedSecurityInfoW(path.as_ptr(), SE_FILE_OBJECT, what, none, none, mine.list()?, std::ptr::null()) } {
+        0 => Ok(()),
+        code => Err(io::Error::from_raw_os_error(code as i32)),
+    }
 }
 
 /// Fills `bits` from the system's random source.
@@ -80,10 +87,6 @@ pub fn random(bits: &mut [u8]) -> io::Result<()> {
     // SAFETY: no algorithm of its own, as the flag asks, and a buffer as long as told.
     let status = unsafe { BCryptGenRandom(std::ptr::null_mut(), bits.as_mut_ptr(), bits.len() as u32, BCRYPT_USE_SYSTEM_PREFERRED_RNG) };
     if status < 0 { Err(io::Error::other(format!("no random bits: status {status:#x}"))) } else { Ok(()) }
-}
-
-pub fn rotate_stderr(_log: &Path, _cap: u64) -> io::Result<bool> {
-    Err(unsupported("rotating the log"))
 }
 
 pub fn interfaces() -> Vec<Interface> {
@@ -96,33 +99,26 @@ pub struct Raised {
     pub now: u64,
 }
 
+/// There's none to raise: Windows' own handles, which Rust and SQLite open files with, have no such limit.
 pub fn raise_open_files() -> io::Result<Raised> {
-    Err(unsupported("the open files limit"))
+    Ok(Raised { was: open_files_limit(), now: open_files_limit() })
 }
 
 pub fn socket_path_fits(_path: &Path) -> io::Result<()> {
     Err(unsupported("the service's socket"))
 }
 
-/// How many files the service may hold open: the C runtime's default.
+/// How many files the service holds open at most, by choice: a folder with one open in it can't be renamed.
 pub fn open_files_limit() -> u64 {
     512
 }
 
+/// Ends the process at once with `code`: `std::process::exit` runs what every library has for a process's end, any of which
+/// could wait on what the thread that's stuck holds.
 pub fn exit_now(code: i32) -> ! {
-    std::process::exit(code)
-}
-
-pub struct Quit(Infallible);
-
-impl Quit {
-    pub fn watch() -> io::Result<Self> {
-        Err(unsupported("being asked to quit"))
-    }
-
-    pub async fn asked(&mut self) -> &'static str {
-        match self.0 {}
-    }
+    // SAFETY: the process's own pseudo handle.
+    unsafe { TerminateProcess(GetCurrentProcess(), code as u32) };
+    unreachable!("the process has ended")
 }
 
 /// The service's socket: none can be bound.

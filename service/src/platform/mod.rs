@@ -51,6 +51,17 @@
 //! | `cases` | the folder's own flag (`FileCaseSensitiveInfo`) |
 //! | `windows_names`, `composed` | every drive; as it is |
 //!
+//! What else is real there:
+//!
+//! | What | How |
+//! |---|---|
+//! | [`Assertion`] | a power request, for the system alone |
+//! | [`Quit`] | a hidden window's `WM_CLOSE` and `WM_ENDSESSION`; Ctrl+C, Ctrl+Break and the terminal closed |
+//! | [`make_private`] | the folder's own list of rights, passed on to what's in it: this user, the system, its administrators |
+//! | [`rotate_stderr`] | the file renamed, a new one made stderr's handle |
+//! | [`raise_open_files`] | nothing to raise |
+//! | [`exit_now`] | `TerminateProcess` |
+//!
 //! An [`Assertion`] (from `prevent_idle_sleep`) is let go by `release` only, on both: one dropped
 //! is held until the process ends. Which [`Hold`] to ask for, and what to do when it's refused, is
 //! `awake`'s.

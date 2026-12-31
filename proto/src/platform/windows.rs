@@ -5,6 +5,8 @@ use std::path::PathBuf;
 
 use directories::{BaseDirs, UserDirs};
 
+pub mod own;
+
 /// The profile folder, `C:\Users\<name>`.
 pub(super) fn home() -> Option<PathBuf> {
     Some(BaseDirs::new()?.home_dir().to_owned())

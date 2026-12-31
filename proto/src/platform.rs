@@ -12,6 +12,9 @@ use std::path::PathBuf;
 #[cfg(windows)]
 mod windows;
 
+#[cfg(windows)]
+pub use windows::own;
+
 /// The user's home folder: `$HOME`, on Windows the profile folder.
 pub fn home() -> Option<PathBuf> {
     #[cfg(windows)]
