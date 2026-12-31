@@ -1,4 +1,4 @@
-// What both of the night's shaders use (sky.wgsl, heap.wgsl).
+// What the night's shaders use (ground.wgsl, glow.wgsl).
 
 const TAU: f32 = 6.2831853;
 const LOOP: f32 = 697.1428571428571;
@@ -40,3 +40,6 @@ fn soft_disc(d: f32, r: f32, wide: f32) -> f32 {
 }
 
 fn add(to: f32, more: f32) -> f32 { return to + (1.0 - to) * more; }
+
+// Where a pixel is of what's shaded `coarse` times smaller than it shows, a pixel past every side (`soft` in sky.rs).
+fn place(uv: vec2<f32>, coarse: f32) -> vec2<f32> { return (uv * u_rune.size - 1.0) * coarse; }
