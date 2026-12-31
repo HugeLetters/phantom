@@ -131,14 +131,13 @@ impl Nebulae {
     }
 }
 
-/// The small stars lie one to a cell, two layers of cells over each other, and all of them again past [`FIELD`]. `sky.wgsl`
-/// has the same.
-const CELL: f32 = 20.0;
-const CELLS: [u32; 2] = [96, 60];
+/// The small stars lie one to a cell, two layers of cells over each other, and all of them again past [`FIELD`].
+pub const CELL: f32 = 20.0;
+pub const CELLS: [u32; 2] = [96, 60];
 /// How many points the picture of their light covers before it's drawn again beside itself.
 pub const FIELD: [f32; 2] = [CELLS[0] as f32 * CELL, CELLS[1] as f32 * CELL];
 /// How far the second layer's cells are off the first's.
-const SECOND: f32 = 7.0;
+pub const SECOND: f32 = 7.0;
 /// Points to a pixel.
 const COARSE: f32 = 3.0;
 
@@ -181,4 +180,19 @@ pub fn light() -> Pixels {
         std::array::from_fn(|i| if i == 3 { (strong * 255.0).round() as u8 } else { (cyan[i] + (cream[i] - cyan[i]) * share) as u8 })
     };
     Pixels::from_rgba(wide as u32, high as u32, sums.into_iter().flat_map(pixel).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_nebula_is_blue_and_leaves_some_of_the_night_clear() {
+        let picture = nebula(0);
+        let pixels = picture.as_chunks::<4>().0;
+        assert!(pixels.iter().all(|[r, g, b, _]| r < g && g < b));
+        let strong = pixels.iter().filter(|p| p[3] > 128).count() * 10 / pixels.len();
+        let clear = pixels.iter().filter(|p| p[3] == 0).count() * 10 / pixels.len();
+        assert!(strong > 0 && clear > 0, "{strong} tenths strong, {clear} clear");
+    }
 }

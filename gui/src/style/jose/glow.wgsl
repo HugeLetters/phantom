@@ -1,10 +1,10 @@
-// The heap of lemon moons and stars along the foot of Jose's night (sky.rs), with the glints among them, clear between them.
+// The light round Jose's heap of moons and stars, and round the glints among them (sky.rs), clear between them.
 //
-// params, as floats: 0 how far through its loop it is, 0 to 1; 1 where the strip that's shaded begins in the window, from its top,
-// and 2 how high the window is, in points.
+// params, as floats: 0 how far through its loop it is, 0 to 1; 1 how many times smaller it's shaded than it shows; 2 and 3 how
+// large the window is, in points; 4 where the strip that's shaded begins in it, from its top.
 //
-// Where things are comes from `noise`, as in the approved sketch, so nothing is stored. Every loop in the code ends at a
-// number: a shader that never ends hangs the machine's graphics.
+// Where things are comes from `noise`, as in the approved sketch and in sky.rs, which draws the things themselves. Every loop in
+// the code ends at a number: a shader that never ends hangs the machine's graphics.
 
 // The heap: 144 things in a lane 1220 points long, one to a slot, three lanes one after the other. SEARCH either side of a
 // pixel reach it, of the small stars only NEAR.
@@ -60,15 +60,11 @@ fn pile(x: f32, least: f32, more: f32) -> f32 {
     return (least + more * side * side) * min(window.y / 600.0, 1.0);
 }
 
-// The heap here: the two things in front, and the light round them all.
-struct Heap { top: vec4<f32>, under: vec4<f32>, light: f32 }
-
-fn heap(p: vec2<f32>) -> Heap {
-    var found = Heap(vec4<f32>(0.0), vec4<f32>(0.0), 0.0);
+// The heap's light here.
+fn heap(p: vec2<f32>) -> f32 {
+    var found = 0.0;
     let side = 85.0 * sign(p.x - 0.5 * window.x);
     if (window.y - p.y > 90.0 + pile(p.x + side, 80.0, 190.0)) { return found; }
-    var top_depth = 9.0;
-    var under_depth = 9.0;
     let along = p.x + 130.0 - fract(clock * 4.0) * 3.0 * LANE;
     let sway = round_at(0.08);
     let first = i32(round(along / SLOT)) - SEARCH;
@@ -94,31 +90,14 @@ fn heap(p: vec2<f32>) -> Heap {
         let q = turned(p - vec2<f32>(x, y), round_at(0.35 * (kind - 0.5)) + noise(n + 6u) * 6.0);
         var d = 0.0;
         if (is_moon) { d = moon(q, r); } else { d = star(q, r); }
-        found.light = max(found.light, 0.62 * blurred(d - 0.06 * r, 4.0));
-        let covers = cover(d);
-        if (covers <= 0.0 || depth >= under_depth) { continue; }
-        // Its own shade of lemon, lighter the nearer it is.
-        let shade = (noise(n + 9u) - 0.5 + (0.5 - depth) * 0.6) * 0.35;
-        var c = mix(hex(0xffec1fu), hex(0xfffef0u), max(shade, 0.0));
-        c = mix(c, hex(0xffc21au), max(-shade, 0.0));
-        let one = vec4<f32>(c, covers);
-        if (depth < top_depth) {
-            // What's under a pixel the top one covers whole never shows.
-            under_depth = select(top_depth, depth, covers >= 1.0);
-            found.under = found.top;
-            found.top = one;
-            top_depth = depth;
-        } else {
-            found.under = one;
-            under_depth = depth;
-        }
+        found = max(found, 0.62 * blurred(d - 0.06 * r, 4.0));
     }
     return found;
 }
 
-// The glints here: their light, under the heap, and their points and sparkles, over it.
-fn glints(p: vec2<f32>) -> vec2<f32> {
-    var found = vec2<f32>(0.0);
+// The glints' light here.
+fn glints(p: vec2<f32>) -> f32 {
+    var found = 0.0;
     let side = 26.0 * sign(p.x - 0.5 * window.x);
     if (window.y - p.y > 58.0 + pile(p.x + side, 90.0, 200.0)) { return found; }
     let along = p.x + 130.0 - fract(clock * 4.0) * f32(GLINTS) * GLINT;
@@ -132,17 +111,7 @@ fn glints(p: vec2<f32>) -> vec2<f32> {
         if (max(q.x, q.y) > 26.0) { continue; }
         let d = length(q);
         let twinkle = 0.5 + 0.5 * sin(round_at(2.0 + 3.0 * noise(n + 3u)) + f32(n) * 0.118);
-        found.x = add(found.x, 0.9 * twinkle * soft_disc(d, 4.0 + 5.0 * twinkle, 7.0));
-        found.y = add(found.y, (0.5 + 0.5 * twinkle) * cover(d - 1.0 - 1.4 * twinkle));
-        // Every 6 to 10 seconds it flashes a sparkle of four points, for 0.8.
-        let times = round(LOOP / (6.0 + 4.0 * noise(n + 5u)));
-        let since = fract(clock * times + noise(n + 6u)) * LOOP / times;
-        if (since < 0.8) {
-            let flash = sin(TAU * 0.5 * since / 0.8);
-            let long = (5.0 + 6.0 * twinkle) * max(flash, 0.4);
-            let rays = min(q.x / long + q.y / 0.9, q.y / long + q.x / 0.9) - 1.0;
-            found.y = add(found.y, 0.9 * flash * cover(rays * 0.9));
-        }
+        found = add(found, 0.9 * twinkle * soft_disc(d, 4.0 + 5.0 * twinkle, 7.0));
     }
     return found;
 }
@@ -155,17 +124,9 @@ fn over(there: vec4<f32>, color: vec3<f32>, covers: f32) -> vec4<f32> {
 @fragment
 fn fs_main(in: RuneShaderIn) -> @location(0) vec4<f32> {
     clock = rune_param(0u);
-    fine = max(u_rune.scale, 0.01);
-    window = vec2<f32>(u_rune.size.x, rune_param(2u));
-    let p = in.uv * u_rune.size + vec2<f32>(0.0, rune_param(1u));
-
-    let white = vec3<f32>(1.0);
-    let sparks = glints(p);
-    let things = heap(p);
-    var c = over(vec4<f32>(0.0), white, sparks.x);
-    c = over(c, hex(0xefe02au), things.light);
-    c = over(c, things.under.rgb, things.under.a);
-    c = over(c, things.top.rgb, things.top.a);
-    c = over(c, white, sparks.y);
+    window = vec2<f32>(rune_param(2u), rune_param(3u));
+    let p = place(in.uv, rune_param(1u)) + vec2<f32>(0.0, rune_param(4u));
+    var c = over(vec4<f32>(0.0), vec3<f32>(1.0), glints(p));
+    c = over(c, hex(0xefe02au), heap(p));
     return rune_from_srgb(vec4<f32>(c.rgb / max(c.a, 0.0001), c.a));
 }

@@ -13,12 +13,16 @@ use crate::style::jose::JOSE;
 /// Seconds once through its loop.
 const LOOP: f32 = 697.142_9;
 
-/// How far through its loop the heap is: the night behind it is as far, or up to a fifth of a second less.
+/// How far through its loop the heap is, by its light: the night is as far, or up to a fifth of a
+/// second less. Both are shaded three times smaller than they show.
 fn drawn<S: 'static>(rt: &Runtime<S>) -> f32 {
-    let wide = rt.viewport().0;
-    let all: Vec<f32> = rt.element_shaders().iter().filter(|s| s.logical_size[0] == wide).map(|s| s.params[0][0]).collect();
-    let at = all.iter().copied().fold(0.0, f32::max);
-    assert!(all.len() > 1 && all.iter().all(|night| (at - night) * LOOP < 0.21), "one sky as wide as the window: {all:?}");
+    // The night is 1,440 points wide in any window.
+    let wide = [1440.0, rt.viewport().0].map(|wide| (wide / 3.0_f32).ceil() + 2.0);
+    let all: Vec<(f32, f32)> =
+        rt.element_shaders().iter().filter(|s| s.params[0][1] == 3.0).map(|s| (s.logical_size[0], s.params[0][0])).collect();
+    let &[(night_wide, night), (heap_wide, at)] = &all[..] else { panic!("a night and a heap: {all:?}") };
+    assert_eq!([night_wide, heap_wide], wide);
+    assert!((-0.01..0.21).contains(&((at - night) * LOOP)), "the night at {night}, the heap at {at}");
     at
 }
 
@@ -75,9 +79,10 @@ fn under_reduce_motion_it_is_the_still_picture() {
     assert_eq!(main.pass(60.0), 0, "no frame in a minute");
 }
 
-/// The still picture as it was approved, by two of its pixels: the nebula is blue, and a comet flies over the night.
+/// The still picture as it was approved, by two of its pixels: a comet flies over the night, and a lemon moon lies at the
+/// window's side. What's enlarged isn't drawn without a graphics chip, so `nebula.rs` has the nebula's color.
 #[test]
-fn the_nebula_is_blue_and_comets_show() {
+fn comets_and_the_heap_show() {
     let mut rt = app_in(MemoryService::new().paused(), true);
     // As large as the approved picture.
     rt.set_viewport((960.0, 600.0), 2.0);
@@ -97,8 +102,8 @@ fn the_nebula_is_blue_and_comets_show() {
         let sum = all.fold([0i32; 3], |sum, at| std::array::from_fn(|i| sum[i] + i32::from(pixels[at + i])));
         sum.map(|all| all / (side * side) as i32)
     };
-    let [r, _, b] = color(956.0, 299.0);
-    assert!(b - r > 60, "the nebula: {r} red, {b} blue");
-    let comet = (80..=94).map(|y| color(270.0, y as f32)).max_by_key(|c| c[1]).expect("a color");
-    assert!(comet[1] > 90 && comet[1] > comet[0] + 30, "the comet: {comet:?}");
+    let moon = color(1.0, 389.0);
+    assert!(moon[0] > 200 && moon[0] > moon[2] + 100, "the moon: {moon:?}");
+    let comet = (205..=220).map(|y| color(515.0, y as f32)).max_by_key(|c| c[1]).expect("a color");
+    assert!(comet[1] > 90 && comet[1] > comet[2] + 20, "the comet: {comet:?}");
 }

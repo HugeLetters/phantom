@@ -2,7 +2,7 @@
 
 use rune::{Color, Shape};
 
-/// A number from 0 to 1 that's always the same for a `seed`. `sky.wgsl` has the same.
+/// A number from 0 to 1 that's always the same for a `seed`. `shared.wgsl` has the same.
 pub fn noise(seed: u32) -> f32 {
     let mut x = seed.wrapping_mul(747_796_405).wrapping_add(2_891_336_453);
     x = ((x >> ((x >> 28) + 4)) ^ x).wrapping_mul(277_803_737);

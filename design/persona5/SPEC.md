@@ -727,9 +727,12 @@ window's right side, the two just meet.
   - **Nebula:** a generated texture (domain-warped fractal noise with dark dust lanes and bright
     filaments, in the sky's blues) at 55%. It cross-fades between two seeds over 90 s, over soft
     metaball clouds. A new session takes a new seed.
+- **One size** (the user, 2026-12-31: "perhaps draw a bigger texture in advance and just do a fill on bg"): the sky, stars and
+  comets are drawn as for a full-screen window, 1,440 by 904 points, and never stretched. A window shows the top right part,
+  where the nebulae are, so a resize only uncovers more. A larger window shows it larger, both ways alike.
 - **Stars:** 2,400 soft stars, most faint, twinkling slowly; a few bright ones in wide halos.
 - **Comets:** six arcs sweeping from the lower left.
-- **The heap:** 140 lemon moons and stars drifting right along the bottom at 21 pt/s.
+- **The heap:** 140 lemon moons and stars drifting right along the window's own foot at 21 pt/s, as large in any window.
   - **Placement:** evenly spaced, each in its own shade within half the spread.
   - **Glow:** a tight, faint glow.
   - **Glints:** 90 white glints twinkling among them, any of which flashes a four-point sparkle
