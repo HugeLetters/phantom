@@ -92,6 +92,17 @@ pub(crate) fn every_loop_ends(shader: &str, loops: usize, most: u32) {
     }
 }
 
+/// A shader put together from several files doesn't run if two of them give something the same name, and what it draws is
+/// missing with no more than a line in the log.
+pub(crate) fn no_name_is_given_twice(shader: &str) {
+    let mut seen = std::collections::HashSet::new();
+    for line in shader.lines() {
+        let Some(rest) = ["const ", "fn ", "struct ", "var<private> "].iter().find_map(|of| line.strip_prefix(of)) else { continue };
+        let name = rest.split(|c: char| !c.is_alphanumeric() && c != '_').next().unwrap_or_default();
+        assert!(seen.insert(name), "{name} is given twice");
+    }
+    assert!(!seen.is_empty());
+}
 /// Whether `style`'s slot is its own, or its parent's as it was handed in. A style that never asks for its parent
 /// draws every slot itself, the kit's plain drawings it takes being its choice; Phantom is the parent, and draws none
 /// of another's.

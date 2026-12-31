@@ -10,9 +10,9 @@
 
 const TAU: f32 = 6.2831853;
 const LOOP: f32 = 512.0;
-// The scene is LARGE times its drawn size in any window with room for it, so the moon is the same in all of them. In one that
+// The scene is GROWN times its drawn size in any window with room for it, so the moon is the same in all of them. In one that
 // shows less of the scene than FITS, which the moon needs round it, it's as much smaller.
-const LARGE: f32 = 1.5;
+const GROWN: f32 = 1.5;
 const FITS: vec2<f32> = vec2<f32>(384.0, 420.0);
 // The moon's middle, and its radius.
 const MOON: vec3<f32> = vec3<f32>(-192.0, 146.0, 132.0);
@@ -42,7 +42,7 @@ fn placed(uv: vec2<f32>, top: f32, high: f32) -> vec2<f32> {
 
 // Sets up the scene for the window; the pixel at `at` in units of it.
 fn set_scene(at: vec2<f32>) -> vec2<f32> {
-    unit = min(LARGE, min(window.x / FITS.x, window.y / FITS.y));
+    unit = min(GROWN, min(window.x / FITS.x, window.y / FITS.y));
     fine = unit * u_rune.scale;
     return vec2<f32>(at.x - window.x, at.y) / unit;
 }

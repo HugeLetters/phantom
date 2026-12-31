@@ -121,6 +121,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn no_name_is_given_twice_in_the_shaders() {
+        for last in [include_str!("scene.wgsl"), include_str!("helper.wgsl")] {
+            crate::style::tests::no_name_is_given_twice(&source(last));
+        }
+    }
+
+    #[test]
     fn every_loop_in_the_shaders_ends() {
         for last in [include_str!("scene.wgsl"), include_str!("helper.wgsl")] {
             crate::style::tests::every_loop_ends(&source(last), 4, 40);
