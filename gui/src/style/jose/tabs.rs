@@ -1,6 +1,7 @@
 //! A panel's tabs, Files and Info: a glowing lemon line under the one shown, a star at its end. Picking another slides the line there, stretched
 //! as a comet is on its way, the star turning. The line is the shown tab's own, drawn from where it was, so it's right whatever
-//! stands before the tabs. A choice, and a window's tabs, are the parent's.
+//! stands before the tabs. A window's tabs are the parent's, and a choice is
+//! [`super::choice`]'s.
 
 use std::rc::Rc;
 
@@ -23,12 +24,12 @@ const UP: f32 = 2.5;
 pub fn slot(parent: &SegmentsSlot) -> SegmentsSlot {
     let draw = parent.draw.clone();
     SegmentsSlot {
-        draw: Rc::new(
-            move |ui, s, lead, wiring| {
-                if s.tabs && ui.ground() == Ground::Panel { tabs(ui, s, lead, wiring) } else { draw(ui, s, lead, wiring) }
-            },
-        ),
-        width: parent.width.clone(),
+        draw: Rc::new(move |ui, s, lead, wiring| match s.tabs {
+            false => super::choice::choice(ui, s, wiring),
+            true if ui.ground() == Ground::Panel => tabs(ui, s, lead, wiring),
+            true => draw(ui, s, lead, wiring),
+        }),
+        width: Rc::new(|_, words, small| super::choice::width(words, small)),
     }
 }
 

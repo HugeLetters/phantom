@@ -102,12 +102,13 @@ fn draws_its_own(style: &'static dyn AppStyle) -> bool {
     crate::style::tests::draws_its_own(style, |blocks| &blocks.highlight)
 }
 
-/// Whether `style` draws the Highlight of `case` itself: Jose's shop has the lists' rows, the pane's tabs and the command
-/// palette's rows, and leaves the rest to Phantom's.
+/// Whether `style` draws the Highlight of `case` itself: Jose's shop has the lists' rows, the pane's tabs, a choice's segments and
+/// the command palette's rows, and leaves the rest to Phantom's.
 fn draws(style: &'static dyn AppStyle, case: Case) -> bool {
     let lists = case.1 == Ground::Panel && matches!(case.0, Shape::Row | Shape::Tab);
     let palette = case.1 == Ground::Raised && case.0 == Shape::Item;
-    draws_its_own(style) && (style.id() != "joses-shop" || lists || palette)
+    let choices = case.0 == Shape::Segment;
+    draws_its_own(style) && (style.id() != "joses-shop" || lists || palette || choices)
 }
 
 fn every_style() -> impl Iterator<Item = &'static dyn AppStyle> {
@@ -179,8 +180,8 @@ fn in_every_style_every_highlight_is_hovered_and_picked_at_its_edges_steadily() 
 fn in_every_style_a_highlight_picked_hovered_or_the_cursor_draws_otherwise_than_at_rest() {
     for style in every_style() {
         for case in CASES {
-            // The shop's tab bar draws all that a tab is doing.
-            if style.id() == "joses-shop" && case.0 == Shape::Tab {
+            // The shop's tab bar draws all that a tab is doing, and its choice all that a segment is.
+            if style.id() == "joses-shop" && matches!(case.0, Shape::Tab | Shape::Segment) {
                 continue;
             }
             let at = format!("{}: {case:?}", style.id());
