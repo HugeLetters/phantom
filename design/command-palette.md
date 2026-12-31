@@ -57,6 +57,18 @@ the same status bar wording, and Settings shows it live if it's open. If the the
 on a saved theme, a style setting from the palette still changes the current theme; the
 sheet's preview is unchanged.
 
+## Previewing a theme
+
+- A theme in Themes' choices is previewed in both windows once its row was the picked or pointed-at one for 1.5 s
+  (`PREVIEW_AFTER`). Moving on starts the wait again, and what's shown stays until it's over (#1816).
+- Opening the list previews nothing, however long its first row is highlighted: nobody picked it yet. ↑, ↓, typing or the
+  pointer moving onto a row starts the wait.
+- Return applies at once. Escape, leaving the list and closing the palette put the look back at once.
+- The pointer counts once it moves over a row: one that comes under it while it rests (the list opens there, is scrolled, or
+  another look has other rows there) starts no wait, so one theme doesn't preview the next. From then on the pointer's row goes
+  before the highlighted one. Off the list, what's shown stays until a key is pressed.
+- In another look the rows may be taller. The list stays about where it was scrolled, and the picked row whole in view if it
+  was.
 
 ## Keyboard
 

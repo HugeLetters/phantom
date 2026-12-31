@@ -202,7 +202,11 @@ fn paths(clash: &Clash, ui: &Ui, asks: Asks) -> El {
         .max_h(ui.dialog_list(asks, PATHS_BESIDE, PATHS_MIN, PATHS_MAX) + room.top + room.bottom)
         .scroll(ScrollSpec { stick_bottom: false })
         .children(lines.collect::<Vec<_>>());
-    ui.scroll_ends("clash-files", list, Sides { left: 0.0, top: -room.top, right: 0.0, bottom: -room.bottom })
+    ui.scroll_ends(
+        "clash-files",
+        ui.stays_scrolled(list, "clash-files"),
+        Sides { left: 0.0, top: -room.top, right: 0.0, bottom: -room.bottom },
+    )
 }
 
 /// A path with its Reveal button at the far end. The space between them takes back its own gap, so one

@@ -6,7 +6,7 @@
 //! one leaves as a picture ([`Ui::with_exit`]): its content as last built, where it last was, with no scrim,
 //! no modal and nothing to press.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use rune::{El, Transition, Tx, el};
@@ -107,23 +107,45 @@ pub(super) enum Close<S> {
 
 pub(super) type Dismiss<S> = Rc<dyn Fn(&mut S, &mut Tx)>;
 
-/// How far a float's list is scrolled, while the float is open.
+/// How far a box that scrolls was last scrolled, and what the look that drew it so measured it by.
 #[derive(Default)]
-struct Scrolled([f32; 2]);
+struct Scrolled<M> {
+    at: [f32; 2],
+    by: M,
+}
 
 impl Ui {
-    /// `viewport`, a box in a float that scrolls, which leaves scrolled where it was. `key`: its own, after the keys
-    /// round it that tell it from another float's. What leaves is a new element to Rune, which would show it from its
-    /// top: it's told once, before that's drawn. The last view built with the float open may never have been drawn, so
-    /// where it is isn't that view's to know.
-    pub(super) fn leaves_scrolled(&self, viewport: El, key: &str) -> El {
-        let (at, key) = (self.local::<Scrolled>(key), key.to_owned());
-        let to = at.clone();
-        viewport.chain_scroll_offset(move |now| at.borrow_mut().0 = now.offset).on_mount_any(move |tx| match to.borrow().0 {
-            // As it comes.
-            [0.0, 0.0] => tx.live_only(),
-            [x, y] => tx.scroll_to_instant(key.clone(), x, y),
-        })
+    /// `viewport`, a box that scrolls, which stays scrolled where it was when it's a new element to Rune, that would show
+    /// it from its top: every look puts its own boxes round what's in a window, so with another look all of them are new,
+    /// and so is the picture a float leaves as. `key`: its own in the window. It's kept while the view builds the box.
+    pub fn stays_scrolled(&self, viewport: El, key: &str) -> El {
+        self.stays_scrolled_by(viewport, key, (), |at, ()| at)
+    }
+
+    /// [`Ui::stays_scrolled`] for a box whose rows aren't as tall in every look: `place` is told how far it was scrolled,
+    /// and the `by` of the look it was so in, and says how far it's to be in this one.
+    pub(super) fn stays_scrolled_by<M: Copy + Default + 'static>(
+        &self,
+        viewport: El,
+        key: &str,
+        by: M,
+        place: impl Fn([f32; 2], M) -> [f32; 2] + 'static,
+    ) -> El {
+        let was = self.local::<Scrolled<M>>(&format!("{key}\u{0}scrolled"));
+        // By its key Rune finds the first of that name, which may be the picture of the one that leaves.
+        let path = Rc::new(RefCell::new(String::new()));
+        let (seen, own) = (was.clone(), path.clone());
+        viewport
+            .bind_path(move |path, _| path.clone_into(&mut own.borrow_mut()))
+            .chain_scroll_offset(move |now| *seen.borrow_mut() = Scrolled { at: now.offset, by })
+            .on_mount_any(move |tx| {
+                let was = was.borrow();
+                match place(was.at, was.by) {
+                    // As it comes.
+                    [0.0, 0.0] => tx.live_only(),
+                    [x, y] => tx.scroll_to_instant(path.borrow().clone(), x, y),
+                }
+            })
     }
 
     /// Floats what `content` builds, on the ground its kind makes and on the look's background, over what's

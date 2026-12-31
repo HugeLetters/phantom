@@ -5,7 +5,7 @@
 use rune::{Key, KeyEvent, Mods};
 
 use super::*;
-use crate::model::palette::{Group, Kind, Place, SettingRef, name_score, row_key};
+use crate::model::palette::{Group, Kind, PREVIEW_AFTER, Place, SettingRef, name_score, row_key};
 use crate::model::settings::{Side, Tab};
 use crate::style::setting::Value;
 use crate::style::theme::Appearance;
@@ -421,6 +421,7 @@ fn themes_apply_a_saved_one_with_a_preview() {
     assert_eq!(names(&d), ["Night ◐", "Night ☀", "Night ☾", "Soft ◐", "Soft ☀", "Soft ☾", "Show in Settings"]);
     assert_eq!(headings(&d), ["Themes"]);
     press(&mut d, Key::Down);
+    d.wait(PREVIEW_AFTER + 0.1);
     assert_eq!(previewed(&d), Some(Value::Choice("round")), "Night, its Light half");
     let dark = d.main.state.looks.borrow().previewed().and_then(|p| p.dark.settings.get("corners"));
     assert_eq!(dark, Some(Value::Choice("small")), "the ☀ chip leaves the Dark half");
@@ -454,7 +455,7 @@ fn the_choice_under_the_pointer_is_previewed_before_the_highlighted_one() {
     let half = |d: &Desk, a| d.main.state.looks.borrow().previewed().and_then(|p| p.get(a).settings.get("corners"));
     let row = d.main.elements().iter().find(|e| !e.exiting && e.key.as_deref() == Some(row_key(2).as_str())).expect("Night ☾").rect;
     d.main.pointer_move(row[0] + row[2] / 2.0, row[1] + row[3] / 2.0);
-    d.settle();
+    d.wait(PREVIEW_AFTER + 0.1);
     let night_dark = |d: &Desk, when: &str| {
         assert_eq!((half(d, Appearance::Light), half(d, Appearance::Dark)), (small, round), "Night ☾ {when}");
     };
@@ -464,13 +465,18 @@ fn the_choice_under_the_pointer_is_previewed_before_the_highlighted_one() {
     {
         d.key(KeyEvent { key, mods: Mods::default() });
         night_dark(&d, when);
-        d.settle();
+        d.wait(PREVIEW_AFTER + 0.1);
         night_dark(&d, "once the list is drawn");
     }
     press(&mut d, Key::Down);
+    d.wait(PREVIEW_AFTER + 0.1);
     night_dark(&d, "as the highlight moves");
     d.main.pointer_leave();
-    d.settle();
+    d.wait(PREVIEW_AFTER + 0.1);
+    night_dark(&d, "until a key is pressed");
+    press(&mut d, Key::Up);
+    press(&mut d, Key::Down);
+    d.wait(PREVIEW_AFTER + 0.1);
     assert_eq!((half(&d, Appearance::Light), half(&d, Appearance::Dark)), (round, small), "Night ☀, highlighted");
 }
 
