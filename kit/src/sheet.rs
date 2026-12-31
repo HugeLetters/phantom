@@ -101,6 +101,7 @@ impl Ui {
             .pb(self.spacing.s7)
             .scroll(ScrollSpec { stick_bottom: false })
             .child(body);
+        let body = self.stays_scrolled(body, &format!("{key}-body"));
         let page = page.key(key.clone()).role("dialog").label(title.to_owned());
         let page = match &self.blocks.page_cut {
             None => {
@@ -383,6 +384,7 @@ impl Ui {
                     watch.set(if at.max[1] > 0.5 { 1.0 } else { 0.0 });
                 })
                 .child(body);
+            let body = ui.stays_scrolled(body, &format!("{key}-body"));
             let sides = Sides { left: ui.spacing.s7, right: ui.spacing.s7, ..Sides::default() };
             let body = if cuts { ui.scroll_ends(key, body, sides) } else { body };
             let rule = ui.rule("body-rule").map(|rule| {

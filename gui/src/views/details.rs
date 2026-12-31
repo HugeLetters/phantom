@@ -393,11 +393,12 @@ fn info(ui: &Ui, t: &TorrentInfo) -> El {
         }
     });
     // Scrolls where the pane is too short for all of it.
-    col()
+    let info = col()
         .key("info")
         .w_full()
         .scroll(ScrollSpec { stick_bottom: false })
-        .child(col().w_full().px(ui.spacing().s5).py(INFO_PAD).children(lines))
+        .child(col().w_full().px(ui.spacing().s5).py(INFO_PAD).children(lines));
+    ui.stays_scrolled(info, "info")
 }
 
 /// The width of the Info tab's labels, so the texts line up.

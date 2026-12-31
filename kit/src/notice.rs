@@ -136,7 +136,7 @@ impl Ui {
             .py(RING_ROOM)
             .child(content);
         let body =
-            self.scroll_ends(key, self.leaves_scrolled(body, &scroll), Sides { left: SIDE_ROOM, right: SIDE_ROOM, ..Sides::default() });
+            self.scroll_ends(key, self.stays_scrolled(body, &scroll), Sides { left: SIDE_ROOM, right: SIDE_ROOM, ..Sides::default() });
         // Takes the focus of a button that left with its notice: in the panel, so its keys still work,
         // and pressing nothing.
         let rest = el()

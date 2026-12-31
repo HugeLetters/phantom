@@ -45,6 +45,32 @@ const SIDE: f32 = 16.0;
 /// How far below the window's top the panel is: under the toolbar, as Spotlight sits high.
 const TOP: f32 = 48.0;
 
+/// How a look lays out the palette's list: how tall a line is, and the list.
+#[derive(Clone, Copy, Default, PartialEq)]
+struct Lines {
+    row: f32,
+    height: f32,
+}
+
+impl Lines {
+    /// How far the list is scrolled in this look, `at` in one that laid it out as `was`: as many lines are over it, and line
+    /// `chosen` is whole in it, under the heading that stays at its top, if it was.
+    fn scrolled(self, at: f32, was: Lines, chosen: usize) -> f32 {
+        // It's just open, or it's laid out the same: the picture of one that leaves, too.
+        if was.row == 0.0 || was == self {
+            return at;
+        }
+        // How far it's scrolled at least and at most with the line whole in it.
+        let whole = |of: Lines| [(chosen as f32 + 1.0) * of.row - of.height, (chosen as f32 - 1.0).max(0.0) * of.row];
+        let ([least, most], to) = (whole(was), at / was.row * self.row);
+        if at < least - 0.5 || at > most + 0.5 {
+            return to;
+        }
+        let [least, most] = whole(self);
+        to.max(least).min(most)
+    }
+}
+
 /// What the palette's keys do, for the tooltip of its magnifier.
 fn key_lines() -> Vec<KeyLine> {
     let with = |mods| rune::modifier_keycaps(mods).into_iter().chain(["Return".into()]).collect();
@@ -85,7 +111,8 @@ impl Ui {
     /// The panel keyed `<key>-panel` in `layer` (which the page hands to [`Ui::root`]), at its top the
     /// field that `field` builds with the panel's own `Ui`, `rows` under it with the `at`-th highlighted,
     /// `empty` in their place when there are none. It's modal: the window under it takes nothing; Escape and a press outside
-    /// call `on_close`, a press on a row `on_pick` with its index. The rows scroll when the window
+    /// call `on_close`, a press on a row `on_pick` with its index, a row coming under the pointer or leaving
+    /// it, by itself too, `on_hover`, and the pointer moving over one `on_move`. The rows scroll when the window
     /// is too short for them; row `i` is keyed by `row_key(i)`. `choices`: the list's label while it
     /// lists one setting's choices ("Corners, 3 choices"). `cut`: said under the rows where they aren't all. It is as wide as its widest row, between
     /// [`MIN_WIDTH`] and [`MAX_WIDTH`], inside the `window` (its width, when known), left edge fixed.
@@ -104,6 +131,7 @@ impl Ui {
         row_key: impl Fn(usize) -> String,
         on_pick: impl Fn(&mut S, usize, &mut Tx) + Clone + 'static,
         on_hover: impl Fn(&mut S, usize, bool) + Clone + 'static,
+        on_move: impl Fn(&mut S, usize, &mut Tx) + Clone + 'static,
         on_close: impl Fn(&mut S, &mut Tx) + Clone + 'static,
         layer: &mut Vec<El>,
     ) {
@@ -115,9 +143,11 @@ impl Ui {
             let layer = col().absolute(0.0, 0.0).w_full().h_full().pt(TOP).pb(below).pl(left).pr(SIDE).items_start();
             // One with an exit of its own isn't faded by Rune's too.
             let layer = if ui.blocks.backdrop.exit.is_some() { layer.transition(Transition::none()) } else { layer };
-            el().absolute(0.0, 0.0).w_full().h_full().children(scrim).child(layer.child(panel))
+            // Keyed, or it would be a new element to Rune each time what leaves beside it is gone.
+            el().key("palette-place").absolute(0.0, 0.0).w_full().h_full().children(scrim).child(layer.child(panel))
         };
-        let content = |ui: &Ui| ui.palette_content(key, field, choices, rows, cut, at, empty, width, height, row_key, on_pick, on_hover);
+        let content =
+            |ui: &Ui| ui.palette_content(key, field, choices, rows, cut, at, empty, width, height, row_key, on_pick, on_hover, on_move);
         self.floats(Floating { key, kind: Float::Palette, at: At::Own(Rc::new(place)) }, Close::Dismiss(close), content, layer);
     }
     /// The panel, `width` wide: the search row, then the rows ([`PaletteParts::of`] takes them apart).
@@ -136,6 +166,7 @@ impl Ui {
         row_key: impl Fn(usize) -> String,
         on_pick: impl Fn(&mut S, usize, &mut Tx) + Clone + 'static,
         on_hover: impl Fn(&mut S, usize, bool) + Clone + 'static,
+        on_move: impl Fn(&mut S, usize, &mut Tx) + Clone + 'static,
     ) -> El {
         let room = self.spacing.palette;
         let (past, pad) = (room.search_past, room.search_pad);
@@ -183,6 +214,9 @@ impl Ui {
         let mut sections = 0;
         // Each heading's rows are a list of their own.
         let mut in_list = format!("{key}\u{0}");
+        // A heading is a line too.
+        let line = |row: usize| row + rows.iter().take(row + 1).filter(|r| r.heading.is_some()).count();
+        let chosen = line(at);
         for (i, r) in rows.into_iter().enumerate() {
             if let Some(heading) = &r.heading {
                 in_list = format!("{key}\u{0}{heading}");
@@ -192,7 +226,7 @@ impl Ui {
                 section = Some(under.child(self.palette_heading::<S>(i, heading)));
             }
             let pick = on_pick.clone();
-            let hovered = on_hover.clone();
+            let (hovered, moved) = (on_hover.clone(), on_move.clone());
             let content = |ui: &Ui| {
                 let c = &ui.k.c;
                 // On the highlight, in its ink, as everything there is.
@@ -236,8 +270,12 @@ impl Ui {
                 .room(room.rows.left.min(room.rows.right) + self.spacing.list_bleed)
                 .selected(i == at)
                 .on_select(TxHandler::new(move |s: &mut S, tx: &mut Tx| pick(s, i, tx)))
-                .on_hover(BoolHandler::new(move |s: &mut S, on: bool, _: &mut Tx| hovered(s, i, on)))
-                .build_sliding(content);
+                .on_hover(BoolHandler::new(move |s: &mut S, on: bool, tx: &mut Tx| {
+                    hovered(s, i, on);
+                    tx.live_only()
+                }))
+                .build_sliding(content)
+                .on_pointer_move_local(move |s: &mut S, _, tx| moved(s, i, tx));
             match section.take() {
                 Some(under) => section = Some(under.child(item)),
                 None => list = list.child(item),
@@ -254,8 +292,9 @@ impl Ui {
             .max_h(list_height)
             .scroll(rune::ScrollSpec { stick_bottom: false })
             .child(list);
-        let at = if cut.is_some() { "cut-list/scroll" } else { "scroll" };
-        let rows = self.leaves_scrolled(rows, &format!("{key}-panel/{at}"));
+        let lines = Lines { row: self.spacing.palette_row, height: list_height };
+        let place = move |[x, y]: [f32; 2], was| [x, lines.scrolled(y, was, chosen)];
+        let rows = self.stays_scrolled_by(rows, &format!("{key}-panel"), lines, place);
         // Under the list, not at its end, where only scrolling with the pointer would reach it.
         let rows = match cut {
             Some(cut) => {

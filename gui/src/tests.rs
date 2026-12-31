@@ -37,6 +37,7 @@ mod page_cut;
 mod palette;
 mod palette_in_settings;
 mod palette_places;
+mod palette_preview;
 mod palette_settings;
 mod palette_triggers;
 mod pane_motion;

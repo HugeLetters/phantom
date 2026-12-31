@@ -52,5 +52,6 @@ pub fn file_lines<'a>(ui: &Ui, key: &str, lines: impl Iterator<Item = FileLine<'
     let most = LINES * LINE;
     let list = col().key(key.to_owned()).max_h(ui.dialog_list(asks, BESIDE, LINE, most)).scroll(ScrollSpec { stick_bottom: false });
     // As wide as the dialog's body, and past it by the room the look draws its highlight in.
-    ui.scroll_ends(key, ui.list_room(list, 0.0).children(lines.collect::<Vec<_>>()), Sides::default())
+    let list = ui.list_room(list, 0.0).children(lines.collect::<Vec<_>>());
+    ui.scroll_ends(key, ui.stays_scrolled(list, key), Sides::default())
 }

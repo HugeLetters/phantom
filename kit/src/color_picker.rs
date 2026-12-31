@@ -292,7 +292,7 @@ impl Ui {
             if let Some(w) = window {
                 list = list.shrink().min_h(0.0).max_h((w[3] - 2.0 * WINDOW_MARGIN - fixed).max(FIELD_HEIGHT));
             }
-            body = body.child(self.leaves_scrolled(list.scroll(ScrollSpec { stick_bottom: false }), &lines_key));
+            body = body.child(self.stays_scrolled(list.scroll(ScrollSpec { stick_bottom: false }), &lines_key));
         }
         let body = body.key(format!("{key}-popup")).role("dialog").label("Color".to_owned());
         // The popup as tall as it could get, unseen: beside the swatch, top edges level if it

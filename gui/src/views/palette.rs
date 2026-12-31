@@ -19,7 +19,7 @@ pub fn overlay<H: Host>(s: &H, ui: &Ui, window: Option<(f32, f32)>, layer: &mut 
             .placeholder(if s.palette().sub.is_some() { "Choose" } else { "Type a command or a setting" })
             .on_edit(|s: &mut H| &mut s.palette_mut().query)
             .on_submit(palette::run::<H>)
-            .on_change(|s: &mut H, _: &mut Tx| palette::edited(s))
+            .on_change(|s: &mut H, tx: &mut Tx| palette::edited(s, tx))
             .on_key(on_key::<H>)
             .build()
     };
@@ -54,6 +54,7 @@ pub fn overlay<H: Host>(s: &H, ui: &Ui, window: Option<(f32, f32)>, layer: &mut 
         rows,
         cut,
         palette::highlighted(s),
+        s.palette().pointed(),
         "No command matches",
         window.map(|(w, _)| w),
         window.map(|(_, h)| h),

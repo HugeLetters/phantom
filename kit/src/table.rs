@@ -302,7 +302,11 @@ impl Ui {
         let mut k = self.k.clone();
         (k.glyph.chevron_up, k.glyph.chevron_down) = (&NO_MARK, &NO_MARK);
         k.c.hover = rune::Color::TRANSPARENT;
-        let table = table.style(style).cursor_outline(false).build(s, &k).no_focus_ring();
+        let mut table = table.style(style).cursor_outline(false).build(s, &k).no_focus_ring();
+        let parts = std::mem::take(&mut table.children).into_iter();
+        let viewport = |part: &El| part.key_ref() == Some("viewport");
+        let stays = |part: El| if viewport(&part) { self.stays_scrolled(part, &format!("{}/viewport", titles.key)) } else { part };
+        table.children = parts.map(stays).collect();
         table.child(header.paint_order(-1).inert().a11y_hidden()).children(titles.edge.is_some().then_some(edges))
     }
 

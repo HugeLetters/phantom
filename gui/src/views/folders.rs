@@ -60,7 +60,7 @@ pub fn overlay(s: &Phantom, ui: &Ui, window: Option<(f32, f32)>, layer: &mut Vec
                 RING_ROOM,
             )
             .children(rows(f, ui, folder_name, ui.dialog_room(window) - 2.0 * RING_ROOM));
-        let list = ui.scroll_ends("folders", list, Sides::default());
+        let list = ui.scroll_ends("folders", ui.stays_scrolled(list, "folders-body"), Sides::default());
         let body = col().key("folders-all").w_full().gap(4.0).child(path_bar(f, ui, ui.dialog_room(window))).child(list);
         (body, foot)
     };
