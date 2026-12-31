@@ -94,30 +94,50 @@ struct Painted {
     rev: LiveRev,
     /// When the first of those painted since it moved on draws otherwise; infinite for none.
     due: Cell<f64>,
+    /// When it last moved on, and when the window looks next whatever they say.
+    at: Cell<f64>,
+    looks: Cell<f64>,
 }
 
 impl Default for Painted {
     fn default() -> Painted {
-        Painted { rev: LiveRev::default(), due: Cell::new(f64::INFINITY) }
+        Painted { rev: LiveRev::default(), due: Cell::new(f64::INFINITY), at: Cell::new(f64::NEG_INFINITY), looks: Cell::new(0.0) }
     }
 }
 
 impl Painted {
     /// Paints them again if they're due at `now`; how long until the window polls for them again, if
-    /// it does. Painted again, they say when they're next due only after this, so it looks once more
-    /// at the next frame.
+    /// it does. Painted again, they say when they're next due only after this: it's taken to be as long as the last
+    /// time, if that's soon, and one that's due sooner wakes the window ([`Painted::sooner`]).
     fn poll(&self, now: f64) -> Option<f64> {
+        /// A frame this much early is the one meant.
+        const EARLY: f64 = 1e-3;
+        /// A longer wait could outlast what asked for it, and wake a window that sleeps.
+        const SOON: f64 = 0.1;
         let due = self.due.get();
-        if due > now {
+        if due > now + EARLY {
             return due.is_finite().then_some(due - now);
         }
+        let long = due - self.at.replace(now);
+        let wait = if (EARLY..SOON).contains(&long) { long } else { 0.0 };
+        self.looks.set(now + wait);
         self.due.set(f64::INFINITY);
         self.rev.bump();
-        Some(0.0)
+        Some(wait)
+    }
+
+    /// One that's painted is next due at `due`; whether that's before the window looks again.
+    fn sooner(&self, due: f64, now: f64) -> bool {
+        const NEAR: f64 = 1e-3;
+        if due >= self.due.get() {
+            return false;
+        }
+        self.due.set(due);
+        self.looks.get() <= now || due < self.looks.get() - NEAR
     }
 }
 
-/// The window's one timer for the next picture of what turns. Each frame between two pictures asks for the same one:
+/// The window's one timer for the next picture of what turns or is painted from its clock. Each frame between two pictures asks for the same one:
 /// timers of their own would each bring a frame.
 const NEXT_PICTURE: WakeKey = WakeKey::new(1511);
 
@@ -346,11 +366,8 @@ impl Locals {
         // What stood or ran as the last view was built doesn't any more: built again, once.
         let runs = self.0.runs();
         let switched = switched | (self.0.ran.replace(runs) != runs);
-        if let Some(wait) = self.0.turn(now, tx) {
+        if let Some(wait) = self.0.turn(now, tx).into_iter().chain(painted).reduce(f64::min) {
             tx.wake_after_key(NEXT_PICTURE, Duration::from_secs_f64(wait.max(0.0)));
-        }
-        if let Some(wait) = painted {
-            tx.wake_after(Duration::from_secs_f64(wait.max(0.0)));
         }
         let keys = tx.focus_visible();
         let light = self.0.keys.replace(keys) != keys && self.0.keys_read.get() == last && last > 0;
@@ -656,14 +673,35 @@ impl Ui {
     /// frame of the window: rectangles and text sliding sideways in a rectangular clip, all of them in
     /// sight, with nothing else on the clock. A [`Shape`], a leaning edge or a mask isn't that.
     pub fn canvas_on_clock(&self, next: impl Fn(f64) -> f64 + 'static, draw: impl Fn([f32; 2], f64, Shape) -> Shape + 'static) -> El {
+        self.canvas_due(move |_, now| next(now), draw)
+    }
+
+    /// [`Ui::canvas_on_clock`] with a picture every `picture` seconds while it `moves`, on the beat of what turns at that pace
+    /// ([`Ui::turning`]): all of them share the window's frames, also once the app was behind another.
+    pub fn canvas_on_beat(
+        &self,
+        picture: f64,
+        moves: impl Fn() -> bool + 'static,
+        draw: impl Fn([f32; 2], f64, Shape) -> Shape + 'static,
+    ) -> El {
+        /// A frame this much early is the one meant.
+        const EARLY: f64 = 1e-3;
+        let next = move |window: f64, _| {
+            let beat = ((window + EARLY) / picture).floor().mul_add(picture, picture);
+            if moves() { beat - window } else { f64::INFINITY }
+        };
+        self.canvas_due(next, draw)
+    }
+
+    /// `next` is told the window's clock and the time of endless motion, and says how long until it draws otherwise.
+    fn canvas_due(&self, next: impl Fn(f64, f64) -> f64 + 'static, draw: impl Fn([f32; 2], f64, Shape) -> Shape + 'static) -> El {
         let store = self.locals.0.clone();
         let rev = store.painted.rev.clone();
         canvas_with_live(&rev, move |size, _, shape| {
             let now = store.motion_now();
             // Painted after the frame's poll, so it asks for the frame that polls for it itself.
-            let due = store.now.get() + next(now);
-            if store.follow_front() && due < store.painted.due.get() {
-                store.painted.due.set(due);
+            let due = store.now.get() + next(store.now.get(), now);
+            if store.follow_front() && store.painted.sooner(due, store.now.get()) {
                 store.wake();
             }
             draw(size, now, shape)

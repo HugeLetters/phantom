@@ -36,6 +36,8 @@ pub struct Spacing {
     pub control: f32,
     /// The band's height, which the toolbar fills.
     pub toolbar: f32,
+    /// Between the toolbar's field and its buttons.
+    pub toolbar_gap: f32,
     /// The room between the toolbar and the list, for a style whose controls and panels draw past their boxes
     /// there. The window buttons are centred in the band, without it. Phantom's have none.
     pub under_toolbar: f32,
@@ -48,6 +50,9 @@ pub struct Spacing {
     /// alike ([`crate::Ui::table_ends`]). The column that gives way (Name, File) is that much narrower.
     /// On a dialog's list, how much less room a row's words have.
     pub row_step: f32,
+    /// How much further in the pane's words start and end, its name's, its tabs', Info's and its files', for a look whose title strip and rows
+    /// have ends of their own there. Phantom's has none.
+    pub pane_ends: f32,
     /// The status bar's notice line, a button.
     pub status_line: f32,
     /// The divider between the list and the pane, which the model lays the pane out with.
@@ -80,9 +85,13 @@ pub struct Spacing {
     /// they touch, with nothing between them, the head painted over them. It's how far they step in at the left and the
     /// right, and the room over the first and under the last. `None`: they lie as any card's.
     pub under_head: Option<Sides>,
-    /// The room over the main window's status bar, and over Settings' first heading or row, for a style whose
-    /// panels and plates draw past their boxes there. Phantom's have none.
+    /// The room over the main window's status bar, for a style whose panels and plates draw past their boxes there.
+    /// Phantom's has none.
     pub foot: f32,
+    /// The room before the status bar's words and after them, inside the window's margin, for a look whose bar has ends of
+    /// its own. Phantom's has none.
+    pub foot_ends: f32,
+    /// The room over Settings' first heading or row, for such a style too.
     pub page_top: f32,
     /// A settings line, and a cell of a line with a control for each half.
     pub setting_row: f32,
@@ -121,12 +130,14 @@ impl Spacing {
             list_bleed: 0.0,
             dialog_bleed: 0.0,
             toolbar: 40.0,
+            toolbar_gap: 6.0,
             under_toolbar: 0.0,
             row: 28.0,
             control: 28.0,
             table_header: 30.0,
             cell_pad: 10.0,
             row_step: 0.0,
+            pane_ends: 0.0,
             status_line: 20.0,
             divider: 10.0,
             tabs_gap: 18.0,
@@ -153,6 +164,7 @@ impl Spacing {
             card_rows: CardRows::Hairline,
             under_head: None,
             foot: 0.0,
+            foot_ends: 0.0,
             page_top: 0.0,
             setting_row: 36.0,
             halves_cell: 44.0,

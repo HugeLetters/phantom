@@ -57,6 +57,8 @@ pub struct Grounds {
     pub secondary: Option<Tokens>,
     pub raised: Option<Tokens>,
     pub slip: Option<Tokens>,
+    /// The window's foot, a panel of its own ([`PanelPlace::Foot`](super::PanelPlace)): `None`, as on any panel.
+    pub foot: Option<Tokens>,
     /// The ink of every text and icon on a chosen row, for a look whose highlight its own inks don't read on. The `Ui` says
     /// what ground its list is on ([`Ui::ground`]) and what the row is doing ([`Ui::within`]). `None` keeps each its own.
     pub chosen: ChosenInk,
@@ -67,7 +69,7 @@ pub type ChosenInk = Rc<dyn Fn(&Ui) -> Option<Color>>;
 
 impl Default for Grounds {
     fn default() -> Self {
-        Self { panel: None, secondary: None, raised: None, slip: None, chosen: Rc::new(|_| None) }
+        Self { panel: None, secondary: None, raised: None, slip: None, foot: None, chosen: Rc::new(|_| None) }
     }
 }
 
@@ -104,6 +106,15 @@ impl Ui {
         };
         (ui.k, ui.colors) = (tokens.kit.clone(), tokens.colors.clone());
         Cow::Owned(ui)
+    }
+
+    /// This `Ui` for the panel at the window's foot ([`Grounds::foot`]).
+    pub(super) fn at_foot(&self) -> Ui {
+        let mut ui = self.on(Ground::Panel).into_owned();
+        if let Some(foot) = &self.grounds.1.foot {
+            (ui.k, ui.colors) = (foot.kit.clone(), foot.colors.clone());
+        }
+        ui
     }
 
     /// This `Ui` for what's in a row that's `off` (a file that isn't downloaded). It's beside the ground, as

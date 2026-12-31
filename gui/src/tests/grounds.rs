@@ -70,6 +70,7 @@ impl Style for Inked {
             secondary: on(Ground::Secondary),
             raised: on(Ground::Raised),
             slip: on(Ground::Slip),
+            foot: None,
             chosen: Rc::new({
                 let keyed = self.keyed;
                 move |ui| {

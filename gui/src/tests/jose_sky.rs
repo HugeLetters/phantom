@@ -97,7 +97,7 @@ fn the_nebula_is_blue_and_comets_show() {
         let sum = all.fold([0i32; 3], |sum, at| std::array::from_fn(|i| sum[i] + i32::from(pixels[at + i])));
         sum.map(|all| all / (side * side) as i32)
     };
-    let [r, _, b] = color(949.0, 299.0);
+    let [r, _, b] = color(956.0, 299.0);
     assert!(b - r > 60, "the nebula: {r} red, {b} blue");
     let comet = (80..=94).map(|y| color(270.0, y as f32)).max_by_key(|c| c[1]).expect("a color");
     assert!(comet[1] > 90 && comet[1] > comet[0] + 30, "the comet: {comet:?}");

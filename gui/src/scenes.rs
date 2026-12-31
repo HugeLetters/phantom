@@ -40,6 +40,38 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         in_jose(&s.looks);
     }),
     ("jose-empty", |s| in_jose(&s.looks)),
+    // Every status there is, on a disk short of space; 200 rows, to scroll.
+    ("jose-statuses", |s| {
+        listed(s, all_statuses());
+        // One is moved, the next waits for it.
+        model::moving::start(s, vec![7, 8], proto::AbsolutePath::new("/Users/me/Films").expect("absolute"));
+        in_jose(&s.looks);
+    }),
+    ("jose-many", |s| {
+        s.service = Box::new(many());
+        s.table.select("3");
+        in_jose(&s.looks);
+    }),
+    ("thieves-many", |s| {
+        s.service = Box::new(many());
+        s.table.select("3");
+        in_thieves(&s.looks);
+    }),
+    // The pane's Files with one chosen, and its Info; a file being renamed; a link refused; a notice; no service.
+    ("jose-details", |s| {
+        s.service = Box::new(demo_service());
+        s.table.select("4");
+        s.pane.files.select("1");
+        in_jose(&s.looks);
+    }),
+    ("jose-info-tab", |s| in_jose_too(s, "info-tab")),
+    ("jose-file-rename", |s| in_jose_too(s, "file-in-folder-rename")),
+    ("jose-add-note", |s| in_jose_too(s, "add-note")),
+    ("jose-add-failed", |s| in_jose_too(s, "add-failed")),
+    ("jose-lost", |s| {
+        s.magnet = rune::TextEdit::new(NOBODY);
+        in_jose_too(s, "lost");
+    }),
     // Phantom Thieves' rows coming and going (#1512), by name, so that one added lands among the others.
     ("thieves-rows", |s| {
         let mib = MIB;
@@ -2994,6 +3026,13 @@ fn in_jose(looks: &crate::windows::Shared<theme::Looks>) {
     in_both_halves(looks, "joses-shop");
 }
 
+/// The main window's scene `name` in Jose's shop.
+fn in_jose_too(s: &mut Phantom, name: &str) {
+    in_jose(&s.looks);
+    let (_, set) = MAIN.iter().find(|(scene, _)| *scene == name).expect("a scene");
+    set(s);
+}
+
 fn in_both_halves(looks: &crate::windows::Shared<theme::Looks>, style: &str) {
     if let Some(style) = style::find(style) {
         for half in theme::Appearance::BOTH {
@@ -3051,6 +3090,47 @@ fn long_list() -> MemoryService {
         }
     });
     demo_service().with_torrents(more.collect())
+}
+
+/// A torrent at every status there is but those of a move, as the list draws them apart, on a disk short of space.
+fn all_statuses() -> MemoryService {
+    let (mib, gib) = (MIB, 1024 * MIB);
+    let still = |id, name, status, percent: u64, size: u64| t(id, name, status, size * percent / 100, size, 0, 0, 0);
+    let error = Status::Error { failure: proto::TorrentFailure::Librqbit { detail: "a piece is broken".into() } };
+    let away = Status::DestinationUnavailable { reason: proto::Unavailable::DriveNotConnected { name: "Archive".into() } };
+    let torrents = vec![
+        t(1, "debian-13.7.0-amd64-netinst.iso", Status::Downloading, 545 * mib, 756 * mib, 68 * mib, 0, 32),
+        t(2, "Elephants Dream (2006)", Status::Downloading, 254 * mib, 820 * mib, 4 * mib, 0, 9),
+        t(3, "Big Buck Bunny (2008)", Status::Downloading, 870 * mib, 17 * gib / 10, 20 * mib, 0, 12),
+        t(4, "ubuntu-24.04.3-desktop-amd64.iso", Status::Seeding, 6 * gib, 6 * gib, 0, 3 * mib / 2, 7),
+        still(5, "Cosmos Laundromat (2015)", Status::Done { reached: None }, 100, 19 * gib / 10),
+        still(6, "kali-linux-2026.3-installer.iso", Status::Checking, 61, 41 * gib / 10),
+        still(7, "fedora-workstation-43.iso", Status::Done { reached: None }, 100, 3 * gib),
+        still(8, "linuxmint-22.2-cinnamon.iso", Status::Done { reached: None }, 100, 29 * gib / 10),
+        still(9, "archlinux-2026.11.01-x86_64.iso", Status::Paused, 25, 12 * gib / 10),
+        t(10, "Sintel (4K)", Status::FetchingInfo, 0, 0, 0, 0, 0),
+        still(11, "tails-amd64-7.2.img", Status::WaitingForDrive, 100, 15 * gib / 10),
+        still(12, "freebsd-15.0-amd64-dvd1.iso", Status::Unchecked, 0, 46 * gib / 10),
+        still(13, "Tears of Steel (2012)", error, 30, 33 * gib / 10),
+        still(14, "Spring (2019)", Status::Paused, 0, 11 * gib / 10),
+        still(15, "Charge (2022)", away, 0, 14 * gib / 10),
+    ];
+    // Less than what's left of the three being downloaded.
+    MemoryService::new().with_torrents(torrents).with_missing(14, &[0]).with_free_space(gib).moves_take(5.0)
+}
+
+/// 200 torrents, of the statuses a long list has.
+fn many() -> MemoryService {
+    let more = (0..200).map(|id| {
+        let (name, size) = (format!("linux-distribution-{id:03}-x86_64.iso"), (300 + 13 * id) * MIB);
+        match id % 5 {
+            0 => t(id, &name, Status::Seeding, size, size, 0, 3 * MIB / 2, 7),
+            1 | 2 => t(id, &name, Status::Downloading, size * (id % 7 + 1) / 9, size, (id % 40 + 1) * MIB, 0, 12),
+            3 => t(id, &name, Status::Paused, size / 3, size, 0, 0, 0),
+            _ => t(id, &name, Status::Done { reached: None }, size, size, 0, 0, 0),
+        }
+    });
+    MemoryService::new().with_torrents(more.collect())
 }
 
 /// A list with a torrent at most statuses.

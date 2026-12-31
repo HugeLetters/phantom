@@ -20,6 +20,10 @@ fn every_style() -> impl Iterator<Item = &'static dyn AppStyle> {
     styles().iter().chain(begun()).copied()
 }
 
+fn is_jose(style: &'static dyn AppStyle) -> bool {
+    style.id() == "joses-shop"
+}
+
 fn is_thieves(style: &'static dyn AppStyle) -> bool {
     style.id() == "phantom-thieves"
 }
@@ -131,13 +135,15 @@ fn a_moving_bar_is_painted_without_building_the_view_and_a_still_one_draws_no_fr
         for (status, moves) in [(Status::Downloading, true), (Status::Seeding, true), (Status::Paused, false), (error(), false)] {
             let at = format!("{}: {status:?}", style.id());
             let twitches = is_thieves(style) && status == error();
-            let moves = moves && is_thieves(style);
+            // Every one of the shop's moves, thirty pictures a second.
+            let least = if is_jose(style) { 55 } else { 115 };
+            let moves = moves && is_thieves(style) || is_jose(style);
             let mut window = asleep(list(style, status));
             let built = builds(&window.rt);
             let frames = window.pass(2.0);
             assert_eq!(builds(&window.rt), built, "{at}: the view isn't built again");
             match (moves, twitches) {
-                (true, _) => assert!(frames >= 115, "{at}: it moves: {frames} frames"),
+                (true, _) => assert!(frames >= least, "{at}: it moves: {frames} frames"),
                 (_, true) => assert!((1..=30).contains(&frames), "{at}: only as it twitches: {frames} frames"),
                 _ => assert_eq!(frames, 0, "{at}"),
             }

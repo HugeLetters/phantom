@@ -181,6 +181,7 @@ impl Style for Thieves {
                 secondary: Some(surface::tokens(pal, on())),
                 raised: Some(float::raised(pal, on())),
                 slip: Some(float::slip(pal, on())),
+                foot: None,
                 // What sits on the red band reads in paper, as the design's selected rows and tabs do; in a
                 // dialog's list or the palette's, whose own text is paper, in white.
                 chosen: Rc::new(move |ui| {
