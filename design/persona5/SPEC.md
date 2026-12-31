@@ -833,6 +833,12 @@ A torrent's menu, a file's, the main menu, submenus and dropdown lists are one b
 - **Opening:** it grows from its top left corner with a small overshoot and fades in over 0.09 s; it leaves by a 0.12 s fade.
 - **Reduce Motion:** it's there at once, and its stars and flag stand still.
 
+### Details title
+
+The torrent's name in black on cut gold paper (`#ffdf1d`) over a second, cream sheet (`#fffbe0`), the two sheets a little askew and the words level. The colors
+are the user's to choose (the second of four pairs). A long name is cut in its middle, the paper as wide as what shows. Renaming
+puts the name on the field's tape instead.
+
 ### Footer
 
 - **Flag:** a cream frosted flag (`#fff6c8`, 78%) with a gentle sway.

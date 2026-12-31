@@ -76,6 +76,10 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         row_menu_scene(s, true);
         in_jose(&s.looks);
     }),
+    // The details title: a name too long for it, one typed over, and the same closed.
+    ("jose-long-name", |s| in_jose_too(s, "long-name")),
+    ("jose-rename", |s| in_jose_too(s, "rename")),
+    ("jose-rename-closed", |s| in_jose_too(s, "rename-closed")),
     ("jose-add-failed", |s| in_jose_too(s, "add-failed")),
     ("jose-lost", |s| {
         s.magnet = rune::TextEdit::new(NOBODY);

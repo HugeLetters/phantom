@@ -27,6 +27,7 @@ mod sky;
 mod sway;
 mod tabs;
 mod text;
+mod title;
 
 use std::rc::Rc;
 
@@ -109,6 +110,8 @@ impl Style for Jose {
                 // Where a chosen row's flag glows past its card.
                 list_bleed: 6.0,
                 row_step: flag::ROW_STEP,
+                // The room under the pane's name for its paper, and past it (and for the rename field's tape).
+                field_margin: title::MARGIN,
                 menu_pad: menu::PAD,
                 menu_rule: menu::RULE,
                 menu_bleed: menu::BLEED,

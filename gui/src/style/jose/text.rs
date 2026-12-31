@@ -13,6 +13,7 @@ use super::menu;
 use super::palette::{BLOOD, INK, LEMON, NAVY, SMOKE, UNKNOWN};
 use super::plate;
 use super::shapes::{noise, seed_of};
+use super::title;
 
 /// The sketch's list is set a twentieth smaller than its numbers say.
 const LIST: f32 = 0.95;
@@ -25,6 +26,7 @@ pub fn block(parent: &TextSlot) -> TextSlot {
     TextSlot {
         draw: Rc::new(move |ui, d, shown| match () {
             () if on_menu(ui, d) => menu::keys(shown),
+            () if title::titles_a_panel(ui, d) => title::title(draw(ui, d, shown, &draws)),
             () if ours(ui, d) => draw(ui, d, shown, &draws),
             () => (draws.draw)(ui, d, shown),
         }),
@@ -59,6 +61,7 @@ fn ours(ui: &Ui, d: &TextData) -> bool {
 fn font(ui: &Ui, d: &TextData, parent: &TextSlot) -> TextStyle {
     let was = (parent.plain)(ui, d).font;
     let font = match d.role {
+        Role::Title if ui.ground() == Ground::Panel => face(17.5),
         Role::Name => face(14.0 * LIST),
         Role::Status | Role::Column => face(12.5 * LIST),
         Role::Value if d.figures == Figures::Column => figures(13.0 * LIST),
@@ -73,6 +76,9 @@ fn font(ui: &Ui, d: &TextData, parent: &TextSlot) -> TextStyle {
 fn ink(ui: &Ui, d: &TextData) -> Color {
     let c = &ui.tokens().c;
     let off = ui.is_off() && d.tone == Tone::Normal;
+    if title::titles_a_panel(ui, d) {
+        return title::ink();
+    }
     if on_flag(ui) {
         return match d.tone {
             Tone::Error => Color::srgb(BLOOD),
@@ -118,7 +124,7 @@ fn draw(ui: &Ui, d: &TextData, shown: &str, parent: &TextSlot) -> El {
     if d.role == Role::Column {
         return by_hand(&cased(d, d.text), font, ink);
     }
-    let night = over_night(ui);
+    let night = over_night(ui) && !title::titles_a_panel(ui, d);
     let set = |t: &str| {
         let words = cased(d, t);
         let words = if d.role == Role::Value { ui.signed(&words, font, ink) } else { text(words).font(font).color(ink) };
