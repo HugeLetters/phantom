@@ -177,8 +177,8 @@ pub fn unsettled(notes: &BTreeMap<usize, Note>) -> impl Iterator<Item = usize> +
 /// The drive didn't say how `files` are as they were set Off: each whose note keeps no time keeps one no file has, so
 /// it's told as changed whatever is found there, and read (rule 6). A person may have changed it before it's seen again.
 pub fn unseen(notes: &mut BTreeMap<usize, Note>, files: &BTreeSet<usize>) {
-    // Not 1970 itself, which some drives say of every file.
-    let never = UNIX_EPOCH + Duration::from_nanos(1);
+    // Not 1970 itself, which some drives say of every file. 100 ns, the least Windows' times tell apart.
+    let never = UNIX_EPOCH + Duration::from_nanos(100);
     let untimed: BTreeSet<usize> = unsettled(notes).filter(|i| files.contains(i)).collect();
     for (_, note) in notes.iter_mut().filter(|(i, _)| untimed.contains(i)) {
         note.kept = Some(Kept { len: note.kept.map_or(0, |k| k.len), modified: Some(never) });
@@ -393,7 +393,7 @@ mod tests {
         assert!(!start_checks(&notes, &gets, &paths), "b isn't there: made as it starts");
         assert!(edited(&notes, &gets, &paths).is_empty(), "as kept");
         assert!(!refresh(&mut notes, |_| true, at, now, std::time::Duration::ZERO, &Before::new()), "as it was");
-        std::fs::OpenOptions::new().append(true).open(&paths[0]).unwrap().set_len(4).unwrap();
+        std::fs::OpenOptions::new().write(true).open(&paths[0]).unwrap().set_len(4).unwrap();
         assert!(start_checks(&notes, &gets, &paths), "written since");
         assert!(edited_only(&notes), "written since, added back but at a start: only its pieces are checked again");
         refresh(&mut notes, |_| true, at, now, std::time::Duration::ZERO, &Before::new());

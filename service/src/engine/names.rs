@@ -75,7 +75,7 @@ pub fn fit(record: &mut Record, stay: &BTreeSet<usize>, drive: &impl Drive) -> V
         let alone = path.file_name().map(PathBuf::from).unwrap_or_default();
         let placed =
             [&path, &alone].into_iter().find_map(|path| taken.place(path, drive).filter(|at| drive.takes(&Path::new(&own).join(at))));
-        let Some((placed, at)) = placed.and_then(|at| Some((FilePath::new(at.to_str()?).ok()?, at))) else { continue };
+        let Some((placed, at)) = placed.and_then(|at| Some((FilePath::of(&at).ok()?, at))) else { continue };
         taken.take(key(&at, drive));
         record.layout.insert(i, placed);
         renamed.push((path, at));

@@ -829,6 +829,7 @@ impl World {
         // As the engine names it: `/var` is a link.
         let dir = temp.path().canonicalize().unwrap();
         for folder in ["downloads", "elsewhere", "theirs", "aside"] {
+            crate::platform::removable(&dir.join(folder));
             std::fs::create_dir_all(dir.join(folder)).unwrap();
         }
         let open = Arc::new(AtomicBool::new(case.peer));

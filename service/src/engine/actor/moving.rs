@@ -651,7 +651,7 @@ impl Actor {
                     true => FilePath::new(disk_name.clone()),
                     false => match moved.layout.get(&index) {
                         Some(path) => Ok(path.clone()),
-                        None => FilePath::new(info.files[index].path.to_string_lossy()),
+                        None => FilePath::of(&info.files[index].path),
                     },
                 }
                 .map_err(|p| anyhow::anyhow!("its path: {p:?}"))?;

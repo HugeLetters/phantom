@@ -306,7 +306,7 @@ mod tests {
     /// A disk probe's report queued at every tick still settles; any other message doesn't (#1400).
     #[tokio::test]
     async fn only_a_probes_report_queued_after_a_tick_is_nothing_to_wait_for() {
-        let folder = || proto::AbsolutePath::new("/nowhere").unwrap();
+        let folder = || proto::platform::test_path("/nowhere");
         // Sent each time the actor counts what's under way: before the tick, and after it.
         let twice: &[&str] = &["FilesChanged", "FilesChanged"];
         let cases: [(Say, &[&str]); 2] = [

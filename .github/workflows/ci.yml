@@ -222,6 +222,12 @@ jobs:
             + test(/^engine::(bitv|drive_watch|drives|folders|look|parts|places|probes|reuse|slots)::/)
             + test(/^engine::tests::(links|pausing|places|resume_changed|seeding_limits|unmounted)::/)
 
+      - name: Every service test (exploring)
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 60
+        run: cargo nextest run -p service --retries 0 --no-fail-fast --status-level fail --final-status-level fail
+
   # Two jobs side by side: one after the other they were the slowest check by far.
   long-part:
     name: Long runs (${{ matrix.part }})

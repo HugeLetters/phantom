@@ -618,7 +618,7 @@ impl Info {
 impl Saved {
     /// One of a torrent that's still fetching info.
     pub fn sample() -> Self {
-        let destination = AbsolutePath::new("/x").expect("absolute");
+        let destination = proto::platform::test_path("/x");
         Record::new("00".repeat(20), 0, None, destination, Vec::new(), Wants::Stop).saved()
     }
 }
@@ -1572,7 +1572,7 @@ mod tests {
 
     /// A record of the torrent in `bytes`, with its info.
     fn record(store: &mut Store, bytes: &[u8], wants: Wants) -> Record {
-        let destination = AbsolutePath::new("/tmp/x").unwrap();
+        let destination = proto::platform::test_path("/tmp/x");
         let mut record = Record::new(hash_of(bytes), store.next_id(), Some("pack".into()), destination, vec!["http://t/a".into()], wants);
         record.info = Some(Info::parse(bytes).unwrap());
         record
@@ -1621,7 +1621,7 @@ mod tests {
             Some(Moving { plan, stash: None, placed: false, landed: false, names: None, layouts: None })
         };
         let files = vec![PathBuf::from("/x/pack/b.bin")];
-        let kept = vec![proto::Kept { path: AbsolutePath::new("/x/pack/b.bin").unwrap(), why: proto::KeptWhy::Interrupted }];
+        let kept = vec![proto::Kept { path: proto::platform::test_path("/x/pack/b.bin"), why: proto::KeptWhy::Interrupted }];
         let records = [
             RecordPhase::default(),
             RecordPhase::Whole { unchecked: true, letting_go: true, moving: moving() },
@@ -1702,7 +1702,7 @@ mod tests {
     fn a_delete_keeps_what_one_before_it_moved_and_drops_a_waiting_move() {
         let trashed = vec![Trashed { from: "/x/pack/a.bin".into(), to: Some("/trash/a.bin".into()), seen: None }];
         let stash = Some(Stash { dir: "/data/undo/aa".into(), files: Vec::new() });
-        let kept = vec![proto::Kept { path: AbsolutePath::new("/x/pack/b.bin").unwrap(), why: proto::KeptWhy::Interrupted }];
+        let kept = vec![proto::Kept { path: proto::platform::test_path("/x/pack/b.bin"), why: proto::KeptWhy::Interrupted }];
         let files = vec![PathBuf::from("/x/pack/b.bin")];
         let plan = super::super::moving::Plan {
             from: "/x".into(),
@@ -1734,7 +1734,7 @@ mod tests {
     /// from its JSON as it was written.
     #[test]
     fn the_phase_is_kept_as_one_tagged_state() {
-        let kept = vec![proto::Kept { path: AbsolutePath::new("/x/pack/b.bin").unwrap(), why: proto::KeptWhy::Interrupted }];
+        let kept = vec![proto::Kept { path: proto::platform::test_path("/x/pack/b.bin"), why: proto::KeptWhy::Interrupted }];
         let trashed = vec![Trashed { from: "/x/pack/a.bin".into(), to: Some("/trash/a.bin".into()), seen: None }];
         let cases = [
             (RecordPhase::default(), serde_json::json!({ "whole": {} })),
@@ -1768,7 +1768,7 @@ mod tests {
     fn each_phase_is_saved_and_read_back_as_it_was() {
         let trashed = || vec![Trashed { from: "/x/pack/a.bin".into(), to: Some("/trash/a.bin".into()), seen: None }];
         let stash = || Some(Stash { dir: "/data/undo/aa".into(), files: Vec::new() });
-        let kept = vec![proto::Kept { path: AbsolutePath::new("/x/pack/b.bin").unwrap(), why: proto::KeptWhy::Interrupted }];
+        let kept = vec![proto::Kept { path: proto::platform::test_path("/x/pack/b.bin"), why: proto::KeptWhy::Interrupted }];
         let phases = [
             RecordPhase::default(),
             RecordPhase::Whole { unchecked: true, letting_go: true, moving: None },
@@ -1881,7 +1881,7 @@ mod tests {
     fn a_record_without_info_goes_at_start_unless_librqbit_had_it() {
         let dir = tempfile::tempdir().unwrap();
         let Loaded { mut store, .. } = load(dir.path());
-        let destination = AbsolutePath::new("/tmp/x").unwrap();
+        let destination = proto::platform::test_path("/tmp/x");
         let fetching = Record::new("aa".into(), store.next_id(), None, destination.clone(), Vec::new(), Wants::Run);
         let bytes = torrent();
         let heard = Record::new(hash_of(&bytes), store.next_id(), Some("pack".into()), destination, Vec::new(), Wants::Run);
@@ -1911,7 +1911,7 @@ mod tests {
         std::fs::write(session.join(format!("{}.torrent", hash_of(&bytes))), &bytes).unwrap();
         let Loaded { mut store, records, .. } = load(dir.path());
         assert_eq!(records, Vec::new());
-        let destination = AbsolutePath::new("/tmp/x").unwrap();
+        let destination = proto::platform::test_path("/tmp/x");
         let again = Record::new(hash_of(&bytes), store.next_id(), None, destination, Vec::new(), Wants::Run);
         store.save([&again]).unwrap();
         assert_eq!(load(dir.path()).records, Vec::new(), "fetching info, it doesn't survive a restart");

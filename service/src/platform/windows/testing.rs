@@ -38,6 +38,18 @@ pub fn set_mode(path: impl AsRef<Path>, mode: u32) -> io::Result<()> {
     }
 }
 
+/// Lets a test take the folder `at` away, as a drive taken out goes, while files in it are open. Windows renames no folder
+/// with an open file in it, so `at` is made a link to a folder beside it, and the link is renamed. Nothing where `at`, or
+/// what it led to before, is there already.
+pub fn removable(at: &Path) {
+    let on = at.with_extension("drive");
+    if on.exists() || std::fs::symlink_metadata(at).is_ok() {
+        return;
+    }
+    std::fs::create_dir_all(&on).unwrap();
+    std::os::windows::fs::symlink_dir(&on, at).unwrap();
+}
+
 /// What tells `file`'s handle from the process's others, in [`open_handles`].
 pub fn handle_number(file: &File) -> usize {
     file.as_raw_handle() as usize

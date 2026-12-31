@@ -4012,7 +4012,7 @@ mod uncounted_tests {
         )]);
         let error = Phase::Error { failure: Broke::Librqbit { detail: "drive gone".into() } };
         let away = Phase::DestinationUnavailable {
-            reason: proto::Unavailable::FolderMissing { path: AbsolutePath::new("/away").unwrap() },
+            reason: proto::Unavailable::FolderMissing { path: proto::platform::test_path("/away") },
             files: Default::default(),
             gone: Default::default(),
         };

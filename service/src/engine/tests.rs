@@ -268,6 +268,8 @@ fn parsed(folder: &Path) -> Destination {
 fn temp() -> TempDir {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join("data")).unwrap();
+    // Those tests take away.
+    ["downloads", "elsewhere", "one", "two"].iter().for_each(|folder| crate::platform::removable(&dir.path().join(folder)));
     dir
 }
 
@@ -1740,10 +1742,11 @@ async fn a_torrent_lists_its_files_and_where_they_are() {
     let engine = engine(dir.path()).await;
     let added = add(&engine, &dir.path().join("downloads"), multi_file_torrent(&["a.bin", "b.bin", "extras/c.bin"]), false).await.unwrap();
     let details = engine.details(added.id).await.unwrap();
-    let files: Vec<_> = details.files.iter().map(|f| (f.index, f.path.to_str().unwrap(), f.size_bytes, f.priority)).collect();
+    let files: Vec<_> = details.files.iter().map(|f| (f.index, slashed(&f.path), f.size_bytes, f.priority)).collect();
     assert_eq!(
         files,
         [(0, "a.bin", 16384, Priority::Normal), (1, "b.bin", 16384, Priority::Normal), (2, "extras/c.bin", 16384, Priority::Normal),]
+            .map(|(i, path, len, priority)| (i, path.to_owned(), len, priority))
     );
     assert_eq!(details.location, dir.path().join("downloads/pack"), "a torrent of several files has a folder");
     let t = find(&engine, added.id).await;
@@ -2354,10 +2357,15 @@ fn file(dir: &Path, name: &str) -> PathBuf {
     dir.join("downloads/pack").join(name)
 }
 
+/// `path` with `/` between its parts, whatever the system writes there.
+fn slashed(path: &Path) -> String {
+    path.iter().map(|part| part.to_string_lossy()).collect::<Vec<_>>().join("/")
+}
+
 /// Each file's (path, progress, missing), by path.
 async fn files_on(engine: &Engine, id: u64) -> Vec<(String, Option<u64>, bool)> {
     let details = engine.details(id).await.unwrap();
-    let mut files: Vec<_> = details.files.iter().map(|f| (f.path.to_string_lossy().into_owned(), f.progress_bytes, f.missing)).collect();
+    let mut files: Vec<_> = details.files.iter().map(|f| (slashed(&f.path), f.progress_bytes, f.missing)).collect();
     files.sort();
     files
 }

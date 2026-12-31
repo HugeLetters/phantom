@@ -459,7 +459,7 @@ mod tests {
     }
 
     fn path() -> impl Strategy<Value = PathBuf> {
-        file_path().prop_map(|p| Path::new("/d").join(p.to_path_buf()))
+        file_path().prop_map(|p| proto::platform::test_path("/d").join(p.to_path_buf()))
     }
 
     fn absolute() -> impl Strategy<Value = proto::AbsolutePath> {
@@ -842,7 +842,7 @@ mod tests {
         let kept_stack = vec![::undo::Pressed { seq: 1, done }];
         let state =
             ::undo::State::restored(::undo::Kept { stack: kept_stack, steps: Default::default(), left: Default::default(), last: 1 });
-        let destination = proto::AbsolutePath::new("/x").unwrap();
+        let destination = proto::platform::test_path("/x");
         let mut record = Record::new("bb".into(), 1, None, destination, Vec::new(), Default::default());
         record.phase = crate::engine::store::RecordPhase::Deleting {
             files: Vec::new(),

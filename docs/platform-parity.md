@@ -134,4 +134,3 @@ which fail as unsupported, and `main` refuses before any of them is reached.
 |---|---|
 | Opening and revealing run macOS's `open`; a video streamed to a player has none (`platform::player::Windows`: no default app, so Open is a plain Open) (`file_manager`, the Linux arm, is `cfg`-gated: its `file://` URIs are built byte-wise through `std::os::unix`) | `gui/src/platform/mod.rs`, `SystemDesktop::show`, `open_args` |
 | The restart after an update runs `/bin/sh` | `gui/src/platform/mod.rs`, `relaunch_command` |
-| A stream's secret link reads `/dev/urandom` | `service/src/streaming.rs` |

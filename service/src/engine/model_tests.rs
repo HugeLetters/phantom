@@ -501,7 +501,7 @@ struct How {
 
 /// What the drive watch may tell of a folder, whatever is there.
 fn told() -> impl Strategy<Value = (usize, usize, Option<Unavailable>)> {
-    let folder = || AbsolutePath::new("/told/of").unwrap();
+    let folder = || proto::platform::test_path("/told/of");
     let why = vec![
         Unavailable::FolderMissing { path: folder() },
         Unavailable::CantOpen { path: folder() },
@@ -3266,7 +3266,7 @@ fn before_delete(p: &Pack) -> Pack {
 
 /// Why the pack's destination can't be reached while it's unavailable, with the case's dir as `/`.
 fn folder_missing(pack: usize) -> Unavailable {
-    Unavailable::FolderMissing { path: AbsolutePath::new(destination(Path::new("/"), pack)).unwrap() }
+    Unavailable::FolderMissing { path: AbsolutePath::new(destination(&proto::platform::test_path("/"), pack)).unwrap() }
 }
 
 /// What the pack's .torrent calls it.
@@ -5579,7 +5579,7 @@ impl Sut {
                 // its own, as in the model.
                 let status = match t.status {
                     Status::DestinationUnavailable { reason: Unavailable::FolderMissing { path } } => {
-                        let path = Path::new("/").join(path.strip_prefix(self.dir.path()).unwrap_or(&path));
+                        let path = proto::platform::test_path("/").join(path.strip_prefix(self.dir.path()).unwrap_or(&path));
                         let path = PathBuf::from(path.to_string_lossy().replace("/elsewhere", "/destination"));
                         let path = AbsolutePath::new(path).unwrap();
                         Status::DestinationUnavailable { reason: Unavailable::FolderMissing { path } }
@@ -5798,6 +5798,8 @@ impl StateMachineTest for EngineModel {
         std::fs::create_dir_all(dir.path().join("downloads")).unwrap();
         let sources: Vec<Vec<u8>> = (0..PACKS)
             .map(|k| {
+                crate::platform::removable(&destination(dir.path(), k));
+                crate::platform::removable(&elsewhere(dir.path(), k));
                 let folder = pack_dir(dir.path(), k);
                 std::fs::create_dir_all(&folder).unwrap();
                 std::fs::create_dir_all(elsewhere(dir.path(), k)).unwrap();

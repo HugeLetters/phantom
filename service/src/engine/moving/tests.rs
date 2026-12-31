@@ -1433,7 +1433,7 @@ fn a_rename_across_a_volumes_edge_names_the_folder_the_volume_is_at() {
     let root = Path::new("/d/pack");
     let device = |path: &Path| Some(if path.starts_with("/d/pack/S1") { 2 } else { 1 });
     let named = |e: &std::io::Error, at: &str| other_volume(e, root, Path::new(at), &device);
-    let s1 = NotMoved::OtherVolume { path: AbsolutePath::new("/d/pack/S1").unwrap() };
+    let s1 = NotMoved::OtherVolume { path: proto::platform::test_path("/d/pack/S1") };
     assert_eq!(named(&crosses, "/d/pack/S1/x/a.bin"), Some(s1));
     assert_eq!(named(&crosses, "/d/pack/S2/a.bin"), None);
     assert_eq!(named(&std::io::ErrorKind::PermissionDenied.into(), "/d/pack/S1/a.bin"), None);
