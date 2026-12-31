@@ -33,6 +33,13 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.magnet = rune::TextEdit::new(NOBODY);
         in_thieves(&s.looks);
     }),
+    // Jose's shop (#1324): the demo, and a list with nothing in it.
+    ("jose", |s| {
+        s.service = Box::new(demo_service());
+        s.table.select("0");
+        in_jose(&s.looks);
+    }),
+    ("jose-empty", |s| in_jose(&s.looks)),
     // Phantom Thieves' rows coming and going (#1512), by name, so that one added lands among the others.
     ("thieves-rows", |s| {
         let mib = MIB;
@@ -1793,6 +1800,10 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
     }),
     ("settings-network", |s| settings_scene(s, Tab::Network, demo_settings(false))),
     // General and Network in Phantom Thieves (#1012): their switches are the style's.
+    ("settings-jose", |s| {
+        in_jose(&s.looks);
+        settings_scene(s, Tab::General, demo_settings(false));
+    }),
     ("settings-thieves", |s| {
         in_thieves(&s.looks);
         settings_scene(s, Tab::General, demo_settings(false))
@@ -2975,7 +2986,16 @@ fn many_themes(own: &Theme) -> Vec<saved::SavedTheme> {
 
 /// Phantom Thieves in both halves (#1012).
 fn in_thieves(looks: &crate::windows::Shared<theme::Looks>) {
-    if let Some(style) = style::find("phantom-thieves") {
+    in_both_halves(looks, "phantom-thieves");
+}
+
+/// Jose's shop in both halves (#1324).
+fn in_jose(looks: &crate::windows::Shared<theme::Looks>) {
+    in_both_halves(looks, "joses-shop");
+}
+
+fn in_both_halves(looks: &crate::windows::Shared<theme::Looks>, style: &str) {
+    if let Some(style) = style::find(style) {
         for half in theme::Appearance::BOTH {
             let settings = style::setting::Values::defaults(style.settings());
             looks.borrow_mut().set(half, style::ThemeHalf { style, settings });
