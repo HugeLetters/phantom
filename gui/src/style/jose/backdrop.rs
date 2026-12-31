@@ -36,6 +36,8 @@ pub fn backdrop(ui: &Ui, d: &BackdropData, el: El, floats: &DrawBackdrop) -> El 
             el.child(smoke).child(rim(ui, d.key, !d.bleeds))
         }
         Backing::Panel(PanelPlace::Foot) => el.child(foot(ui)),
+        // A theme's editor's, on its sheet, is only darker: a rim in the sheet's own would be one too many.
+        Backing::Card if d.beside.is_some() || d.key.contains("-card-") => el.fill(smoke.alpha(0.6)),
         Backing::Card => el.fill(smoke.alpha(CARD)).child(rim(ui, d.key, false)),
         Backing::Row | Backing::Joined { .. } | Backing::Cut { .. } => el,
         Backing::ScrollThumb => menu::thumb(el),

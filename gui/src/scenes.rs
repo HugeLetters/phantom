@@ -1885,6 +1885,48 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
         in_jose(&s.looks);
         settings_scene(s, Tab::General, demo_settings(false));
     }),
+    ("settings-jose-network", |s| in_jose_settings(s, "settings-network")),
+    ("settings-jose-taken", |s| in_jose_settings(s, "settings-taken")),
+    ("settings-jose-refused", |s| in_jose_settings(s, "settings-refused")),
+    ("settings-jose-folder-gone", |s| in_jose_settings(s, "settings-folder-gone")),
+    ("settings-jose-hard-to-reach", |s| in_jose_settings(s, "settings-network-reach-local-network")),
+    ("settings-jose-appearance", |s| in_jose_settings(s, "settings-appearance")),
+    // Its own sheet over the page.
+    ("settings-jose-theme", |s| {
+        in_jose_settings(s, "settings-appearance");
+        model::settings::themes::edit_active(s);
+    }),
+    // Phantom in Light and Jose's shop in Dark: a list for each half.
+    ("settings-jose-theme-dark", |s| {
+        settings_scene(s, Tab::Appearance, demo_settings(false));
+        if let Some(style) = style::find("joses-shop") {
+            let settings = style::setting::Values::defaults(style.settings());
+            s.looks.borrow_mut().set(theme::Appearance::Dark, style::ThemeHalf { style, settings });
+        }
+        model::settings::themes::edit_active(s);
+    }),
+    ("settings-jose-themes", |s| {
+        in_jose_settings(s, "settings-appearance");
+        let own = s.looks.borrow().theme().clone();
+        let [fresh, night] = <[_; 2]>::try_from(demo_themes()).unwrap_or_else(|_| unreachable!("two")).map(|saved| saved.theme);
+        let evening = Theme { light: fresh.light.clone(), dark: own.dark.clone() };
+        let named = [("Flower shop", own), ("Default", fresh), ("Night", night), ("Evening", evening)];
+        let saved = named.map(|(name, theme)| saved::SavedTheme { name: saved::Name::parse(name).expect("a name"), theme });
+        s.saved.set(saved.into());
+    }),
+    ("settings-jose-customize", |s| {
+        in_jose_settings(s, "settings-appearance");
+        model::settings::customize::open(s);
+    }),
+    ("settings-jose-customize-picker", |s| {
+        in_jose_settings(s, "settings-appearance");
+        model::settings::customize::open(s);
+        split_open(s, theme::Appearance::Light);
+    }),
+    ("settings-jose-icons", |s| {
+        in_jose_settings(s, "settings-appearance");
+        model::settings::choose_icons(s);
+    }),
     ("settings-thieves", |s| {
         in_thieves(&s.looks);
         settings_scene(s, Tab::General, demo_settings(false))
@@ -3092,6 +3134,12 @@ fn in_jose_too(s: &mut Phantom, name: &str) {
     set(s);
 }
 
+/// The Settings window's scene `name` in Jose's shop.
+fn in_jose_settings(s: &mut SettingsWindow, name: &str) {
+    in_jose(&s.looks);
+    let (_, set) = SETTINGS.iter().find(|(scene, _)| *scene == name).expect("a scene");
+    set(s);
+}
 fn in_both_halves(looks: &crate::windows::Shared<theme::Looks>, style: &str) {
     if let Some(style) = style::find(style) {
         for half in theme::Appearance::BOTH {

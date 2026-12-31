@@ -91,6 +91,26 @@ fn nebula(seed: u32) -> Vec<u8> {
     out
 }
 
+/// The night in the windows cut in a card ([`super::body`]): 512 by 256 points at 2 to a pixel. Clouds as the sky's, over all of it, and no brighter than
+/// cream letters read on.
+pub fn pane() -> Pixels {
+    let [wide, high] = [256u32, 128u32];
+    let base = [8.0, 25.0, 84.0];
+    let mut out = Vec::with_capacity((wide * high * 4) as usize);
+    for n in 0..wide * high {
+        let (x, y) = ((n % wide) as f32 / 44.0, (n / wide) as f32 / 26.0);
+        let (qx, qy) = (fbm(x, y, 3, 21), fbm(x + 5.2, y + 1.3, 3, 22));
+        let bent = fbm(x + 3.0 * qx, y + 3.0 * qy, 4, 23);
+        let dust = ridged(x * 0.9 + 2.0 * qy, y * 0.9 + 2.0 * qx, 3, 31);
+        let v = ease(0.3, 0.74, bent) * (1.0 - 0.7 * ease(0.62, 0.9, dust));
+        let cloud = [46.0, 94.0, 184.0];
+        let deep = 1.0 - 0.5 * ease(0.55, 0.3, bent);
+        out.extend((0..3).map(|i| ((base[i] * deep) + (cloud[i] - base[i]) * v * 0.82).round() as u8));
+        out.push(255);
+    }
+    Pixels::from_rgba(wide, high, out)
+}
+
 /// Two nebulae in one picture, one giving way to the other in [`STEPS`]: each step is mixed once, and is too small to see.
 pub struct Nebulae {
     both: [Vec<u8>; 2],

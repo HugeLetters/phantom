@@ -10,7 +10,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use rune::{Align, BoolHandler, Drag, El, Key, KeyEvent, Phase, ScrollSpec, Side, Tx, col, el, row};
+use rune::{Align, BoolHandler, Color, Drag, El, Key, KeyEvent, Phase, ScrollSpec, Side, Tx, col, el, row};
 use rune_kit::Placement;
 
 use super::float::{At, Beside, Close, Floating, Placing};
@@ -75,6 +75,8 @@ pub struct PickerData<'a> {
     pub size: (f32, f32),
     /// Where the picked color is in it, from its top left; across the bar, its middle.
     pub at: (f32, f32),
+    /// The picked color itself.
+    pub color: Color,
     /// It has the keyboard.
     pub focused: bool,
 }
@@ -175,12 +177,12 @@ impl Ui {
     }
 
     /// `el`, the picker's `field` keyed `key`, as the look draws it, told whether it has the keyboard.
-    fn picker_field(&self, key: &str, field: PickerField, size: (f32, f32), at: (f32, f32), el: El) -> El {
+    fn picker_field(&self, key: &str, field: PickerField, size: (f32, f32), at: (f32, f32), color: Color, el: El) -> El {
         let focus = self.local::<bool>(&format!("{key}-focused"));
         let focused = *focus.borrow();
         let heard = BoolHandler::any(move |on, tx| *focus.borrow_mut() = on && tx.focus_visible());
         let el = el.chain_on_focus_change_handler(heard);
-        super::heard::round(el, |el| (self.blocks.picker)(self, &PickerData { key, field, size, at, focused }, el))
+        super::heard::round(el, |el| (self.blocks.picker)(self, &PickerData { key, field, size, at, color, focused }, el))
     }
 
     /// [`Ui::color_popup`]'s popup, on the ground it makes, and what places it.
@@ -231,8 +233,9 @@ impl Ui {
                     true
                 }
             });
+        let color = at.rgb(gamut).color();
         let picked = (at.h * w, (1.0 - at.l) * h);
-        let square = self.picker_field(&format!("{key}-square"), PickerField::Square, SQUARE, picked, square);
+        let square = self.picker_field(&format!("{key}-square"), PickerField::Square, SQUARE, picked, color, square);
         let pick = on_pick.clone();
         let bar = el()
             .key(format!("{key}-bar"))
@@ -260,7 +263,7 @@ impl Ui {
                 true
             });
         let picked = (BAR / 2.0, (1.0 - at.s) * h);
-        let bar = self.picker_field(&format!("{key}-bar"), PickerField::Bar, (BAR, h), picked, bar);
+        let bar = self.picker_field(&format!("{key}-bar"), PickerField::Bar, (BAR, h), picked, color, bar);
         let PopupParts { field, switch, button, lines, most } = parts;
         let beside = GAP + natural_width(&button) + switch.as_ref().map_or(0.0, |_| GAP + self.space_width());
         let button_below = POPUP_WIDTH - 2.0 * PAD - beside < self.code_width();

@@ -2,35 +2,48 @@
 //! [SPEC](../../../../design/persona5/SPEC.md#persona-5-joses-shop) says what each part looks like and why.
 //!
 //! It goes in part by part. What's here is the sky behind its windows ([`sky`]) with what lies on it ([`backdrop`]), its letters ([`text`]),
-//! its lists' rows ([`flag`]), titles ([`column_title`]), bars ([`progress`]) and speeds ([`plate`]), its buttons ([`button`]), the link field
-//! ([`field`]), a panel's tabs ([`tabs`]), its marks ([`mark`]) and its icons ([`icons`]); every other block, and every case these don't
-//! draw, is still its parent's, in these colors. It draws dark in Light and in Dark, and has no settings yet.
+//! its lists' rows ([`flag`]), titles ([`column_title`]), bars ([`progress`]) and speeds ([`plate`]), its buttons ([`button`]; on a card
+//! [`body`]), the link field ([`field`]), a panel's tabs ([`tabs`]), its marks ([`mark`]) and its icons
+//! ([`icons`]). Settings' own, prototypes until the user picks: its switch and checkbox ([`toggle`]), choices ([`choice`]), dropdowns ([`dropdown`]), chips ([`chip`]), swatches ([`picture`]), color picker ([`picker`]), App
+//! icons' tiles ([`tile`]), titles that fold ([`heading`]) and sheets ([`sheet`]). Every other block, and every case these don't draw, is
+//! still its parent's, in these colors. It draws dark in Light and in Dark, and has no settings yet.
 //!
 //! Only debug builds have it, until the user takes it: a build people install doesn't list it. Tests meet it only through
 //! `style::begun`.
 
 mod backdrop;
+mod body;
 mod button;
+mod chip;
+mod choice;
 mod column_title;
 mod destructive;
 mod dialog;
+mod dropdown;
 mod field;
 mod flag;
 mod fonts;
+mod heading;
 mod icons;
 mod mark;
 mod menu;
 mod nebula;
+mod options;
 mod palette;
+mod picker;
+mod picture;
 mod plate;
 mod progress;
 mod shapes;
+mod sheet;
 mod sky;
 mod stars;
 mod sway;
 mod tabs;
 mod text;
+mod tile;
 mod title;
+mod toggle;
 
 use std::rc::Rc;
 
@@ -75,6 +88,7 @@ impl Style for Jose {
         let was = parent.blocks.clone();
         let floats = was.backdrop.draw.clone();
         let (buttons, highlights, fields, marks) = (was.button, was.highlight, was.field, was.mark);
+        let (toggles, pictures) = (was.toggle, was.picture);
         Built {
             tokens,
             colors,
@@ -87,11 +101,14 @@ impl Style for Jose {
                 }),
                 field: Rc::new(move |ui, d, editor, wiring| field::field(ui, d, editor, wiring, &fields)),
                 mark: Rc::new(move |ui, d| mark::mark(ui, d, &marks)),
+                toggle: Rc::new(move |ui, t, wiring| toggle::toggle(ui, t, wiring, &toggles)),
+                picture: Rc::new(move |ui, d| picture::picture(ui, d, &pictures)),
+                picker: Rc::new(picker::picker),
                 progress_bar: Rc::new(progress::bar),
-                surface: dialog::slot(&was.surface),
+                surface: dialog::slot(&sheet::slot(&was.surface)),
                 column_title: Rc::new(column_title::column_title),
                 icons: Rc::new(icons::icon),
-                segments: tabs::slot(&was.segments),
+                segments: tabs::slot(),
                 text: text::block(&was.text),
                 backdrop: Backdrop {
                     draw: Rc::new(move |ui, d, el| backdrop::backdrop(ui, d, el, &floats)),

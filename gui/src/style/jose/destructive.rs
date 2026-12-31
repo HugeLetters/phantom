@@ -7,10 +7,12 @@ use rune::{Color, El, LineCap, Shape, el, row, text};
 
 use kit::{ButtonData, Spring, Ui};
 
-use super::button::{amounts, word_width};
+use super::body;
+use super::button::{amounts, on_dark, word_size, word_width};
 use super::fonts::face;
+use super::options;
 use super::palette::{CREAM, ERROR, INK, SMOKE};
-use super::shapes::{Outline, circle, glow, moved, noise, rounded, soft, star};
+use super::shapes::{Outline, circle, glow, moved, noise, rounded, seed_of, soft, star};
 use super::sway::swaying;
 
 /// How it catches fire where it was a plain board a moment ago.
@@ -29,7 +31,10 @@ struct Look {
     /// How far it has caught, 0 to a touch past 1.
     hot: f32,
     held: f32,
-    dialog: bool,
+    /// On a card or a dialog: which of [`body`]'s its board is made of, as any other's.
+    on: Option<u8>,
+    /// How wide its word is.
+    word: f32,
     seed: u32,
 }
 
@@ -41,11 +46,11 @@ pub fn unlit(ui: &Ui, key: &str) {
 }
 
 /// The destructive button, `h` high with `pad` either side of its word.
-pub fn falling_star(ui: &Ui, b: &ButtonData, [h, pad, size]: [f32; 3], dialog: bool, seed: u32) -> El {
-    let a = amounts(ui, b);
+pub fn falling_star(ui: &Ui, b: &ButtonData, [h, pad, size]: [f32; 3]) -> El {
+    let (a, seed, size) = (amounts(ui, b.key, b.flags), seed_of(b.key), word_size(ui, size));
     // One that has just asked catches from the fuse, under the pointer that pressed it.
     let caught = if b.asks.is_some() && !ui.reduced_motion() { ui.spring(b.key, "caught", 1.0, CATCH) } else { 1.0 };
-    let look = Look { hot: a.over * caught, held: a.held, dialog, seed };
+    let look = Look { hot: a.over * caught, held: a.held, on: on_dark(ui).then(options::button), word: word_width(b, size), seed };
     let k = look.hot.min(1.0);
     let drawing = swaying(ui, || true, move |size, t, shape| drawn(look, t, size, shape));
     // It changes only past halfway, so it's never close to the ground it leaves or comes to.
@@ -54,7 +59,8 @@ pub fn falling_star(ui: &Ui, b: &ButtonData, [h, pad, size]: [f32; 3], dialog: b
     let (under, before) = if b.asks.is_some() { (0.0, 0.0) } else { (size * 0.16, 2.0) };
     let word = text(b.label.to_owned()).font(face(size)).color(ink).mb(under).ml(before);
     let width = word_width(b, size) + 2.0 * pad;
-    let content = row().h(h).center().child(super::backdrop::behind(drawing)).child(word);
+    let night = look.on.and_then(|on| body::night(on, seed, k));
+    let content = row().h(h).center().child(super::backdrop::behind(drawing)).child(word).children(night);
     let content = if b.fill { content.w_full() } else { content.w(width) };
     let (scale, lift) = (1.0 + 0.04 * a.over, -a.over);
     let (scale, lift) = (scale + (0.95 - scale) * a.held, lift + (1.0 - lift) * a.held);
@@ -66,9 +72,10 @@ pub fn falling_star(ui: &Ui, b: &ButtonData, [h, pad, size]: [f32; 3], dialog: b
 /// The board, `w` × `h`, at `t` seconds.
 fn drawn(b: Look, t: f64, [w, h]: [f32; 2], mut shape: Shape) -> Shape {
     let k = b.hot.min(1.0);
-    let frame = moved(&rounded(w - 4.0, h - 4.0, 2.5), 2.0, 2.0);
-    let glass = if b.dialog { Color::srgb(0x1d3f96).alpha(0.8) } else { Color::srgb(SMOKE).alpha(0.58) };
-    shape = shape.fill(frame, glass.alpha(glass.a * (1.0 - k)));
+    shape = match b.on {
+        Some(on) => body::body(on, shape, [w, h], b.word, b.seed, 1.0 - k),
+        None => shape.fill(moved(&rounded(w - 4.0, h - 4.0, 2.5), 2.0, 2.0), Color::srgb(SMOKE).alpha(0.58 * (1.0 - k))),
+    };
     if k < 0.99 {
         shape = fuse(shape, t, [w, h], 1.0 - k);
     }

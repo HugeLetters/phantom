@@ -270,7 +270,7 @@ fn dialog(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiri
 }
 
 /// The glow round the rim, outside it only: under the glass it would tint it.
-fn halo(mut shape: Shape, frame: &[[f32; 2]]) -> Shape {
+pub(super) fn halo(mut shape: Shape, frame: &[[f32; 2]]) -> Shape {
     for k in 1..=5 {
         let mut ring = inflate(frame, 2.0 * k as f32 - 1.0);
         ring.push(ring[0]);

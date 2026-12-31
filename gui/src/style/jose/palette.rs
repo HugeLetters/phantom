@@ -5,6 +5,8 @@ use rune_kit::Kit;
 
 use kit::style::oklab::{ink_over, lerp_oklab, oklch as parts_of};
 
+/// The glass of a tile on a card.
+pub const BLUE_GLASS: u32 = 0x1d3f96;
 pub const LEMON_GLOW: u32 = 0xefe02a;
 pub const PALE_LEMON: u32 = 0xfbf7a6;
 /// Under all of the sky, where no shader runs.
