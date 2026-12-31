@@ -22,16 +22,16 @@ const TURN: Spring = Spring { omega: 13.0, zeta: 0.55 };
 const HANG: Spring = Spring { omega: 10.0, zeta: 0.3 };
 
 /// The sign with its nail and cords. The kit keeps a switch 44 points; what's past that is glow.
-const SIGN: [f32; 2] = [46.0, 26.0];
+const SIGN: [f32; 2] = [46.0, 32.0];
 const NAIL: [f32; 2] = [23.0, 3.0];
 /// The board: its middle under the sign's top, its width and height.
-const BOARD: [f32; 3] = [16.5, 40.0, 17.0];
+const BOARD: [f32; 3] = [21.0, 44.0, 18.0];
 /// How thick it is, as seen edge on.
 const THICK: f32 = 3.4;
 /// How far off the eye is: the nearer edge of a turning board is the taller one.
 const EYE: f32 = 80.0;
 /// How far askew it hangs while off, in radians.
-const ASKEW: f32 = 0.09;
+const ASKEW: f32 = 0.15;
 pub fn switch(ui: &Ui, key: &str, on: bool, f: Flags) -> El {
     let a = amounts(ui, key, f);
     let turn = set(ui, key, "turn", on, TURN);
@@ -106,7 +106,7 @@ impl Sign {
             shape = shape.fill(side, gold);
         }
         shape = if lit {
-            let under = self.place(&moved(&rounded(w, h, 2.0), -half + 1.4, -tall + 2.0));
+            let under = self.place(&moved(&rounded(w, h, 2.0), -half + 1.5, -tall + 2.2));
             // Turning, its face is out of the light.
             let lemon = Color::srgb(LEMON).mix(Color::srgb(0xc9b12a), 0.6 * away);
             shape.fill(under, Color::srgb(TAPE).alpha(wide)).fill(face.clone(), lemon)
@@ -130,7 +130,7 @@ impl Sign {
             let middle = [(line[0][0] + line[1][0]) / 2.0, line[0][1] * 0.72 + line[1][1] * 0.28];
             shape = shape.fill(star(middle, 4.5 * flash, 0.3), Color::WHITE.alpha(flash));
         }
-        shape.fill(star(NAIL, 3.4, 0.0), Color::srgb(LEMON))
+        shape.fill(star(NAIL, 3.6, 0.0), Color::srgb(LEMON))
     }
 
     /// What it says, squeezed with its face.
@@ -140,7 +140,7 @@ impl Sign {
         let [w, h] = SIGN;
         let middle = self.place(&[[0.0, 0.0]])[0];
         let (sin, cos) = self.tilt.sin_cos();
-        let says = text(says.to_owned()).font(face(13.0)).color(Color::srgb(ink).alpha(ease(0.1, 0.4, wide)));
+        let says = text(says.to_owned()).font(face(13.5)).color(Color::srgb(ink).alpha(ease(0.1, 0.4, wide)));
         let pose = [cos * wide, sin * wide, -sin, cos, middle[0] - w / 2.0, middle[1] - h / 2.0];
         row().size(w, h).center().transform_matrix(pose).child(says.instant_changes()).absolute(0.0, 0.0).inert()
     }

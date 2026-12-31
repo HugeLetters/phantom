@@ -10,7 +10,7 @@ use super::backdrop::behind;
 use super::button::{Amounts, amounts};
 use super::fonts::face;
 use super::palette::{CREAM, INK, LEMON, LEMON_GLOW, SMOKE};
-use super::shapes::{ease, halo, inflate, moved, rounded, star, turned};
+use super::shapes::{ease, halo, moved, rounded, star, turned};
 use super::toggle::{posed, set};
 
 /// Going on the star lands a little past its size, as a chosen row's flag does its place; going off it doesn't.
@@ -64,7 +64,7 @@ fn stuck(a: Amounts, on: f32, [w, h]: [f32; 2]) -> Shape {
     if on > 0.02 {
         let stuck = star([w / 2.0, h / 2.0 + 0.3], 13.2 * on, 0.16 - 1.9 * (1.0 - k));
         shape = halo(shape, &stuck, 5.0, Color::srgb(LEMON_GLOW), 0.5 * k.min(0.4 + over));
-        shape = shape.fill(inflate(&stuck, 1.3), Color::srgb(SMOKE)).fill(stuck, Color::srgb(LEMON));
+        shape = shape.fill(stuck, Color::srgb(LEMON));
         shape = ticked(shape, [w, h + 1.0], ease(0.5, 1.0, k), 0.92);
     }
     shape
