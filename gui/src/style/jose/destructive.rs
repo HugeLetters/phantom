@@ -1,13 +1,15 @@
 //! The destructive button ([SPEC: Buttons](../../../../design/persona5/SPEC.md#buttons-1)), the falling star: a board with a small
 //! red comet burning under its word. Pointed at, the button is the comet, on fire; held down, its fire is orange. The word keeps
 //! its place, and the flames stay within the room a button has beside its neighbors. A button that asks first is the plain
-//! board until it's pressed, and then catches fire.
+//! board until it's pressed, and then catches fire. With the keyboard's focus a blue line, the hottest flame's color, follows the
+//! fire's outline, at rest too.
 
 use rune::{Color, El, LineCap, Shape, el, row, text};
 
 use kit::{ButtonData, Spring, Ui};
 
 use super::button::{self, amounts, word_width};
+use super::focus;
 use super::fonts::face;
 use super::palette::{CREAM, ERROR, INK, SMOKE};
 use super::shapes::{Outline, circle, ease, glow, moved, noise, rounded, soft, star};
@@ -23,6 +25,10 @@ const HEART: u32 = 0xffd23a;
 const WHITE_HOT: u32 = 0xfffef0;
 const FUSE: u32 = 0xfff0b8;
 
+/// The keyboard's focus: the hottest flame's blue, and the middle of its line.
+const BLUE: u32 = 0x3f9dff;
+const BLUE_HOT: u32 = 0xc4efff;
+
 /// What its drawing goes by.
 #[derive(Clone, Copy)]
 struct Look {
@@ -31,6 +37,8 @@ struct Look {
     held: f32,
     /// It's still catching: this lemon board, of a button that asks first, is under it, and burns.
     board: Option<button::Look>,
+    /// How far the keyboard's focus has come.
+    lit: f32,
     dialog: bool,
     seed: u32,
 }
@@ -49,7 +57,7 @@ pub fn falling_star(ui: &Ui, b: &ButtonData, [h, pad, size]: [f32; 3], dialog: b
     let caught = if b.asks.is_some() && !ui.reduced_motion() { ui.spring(b.key, "caught", 1.0, CATCH) } else { 1.0 };
     let catching = caught < 0.97 && a.over > 0.003;
     let board = catching.then(|| button::look(ui, b, a, false));
-    let look = Look { hot: a.over * caught, held: a.held, board, dialog, seed };
+    let look = Look { hot: a.over * caught, held: a.held, board, lit: focus::comet(ui, b).come, dialog, seed };
     let k = look.hot.min(1.0);
     let drawing = swaying(ui, || true, move |size, t, shape| drawn(look, t, size, shape));
     let board = board.map(|board| {
@@ -75,7 +83,7 @@ pub fn falling_star(ui: &Ui, b: &ButtonData, [h, pad, size]: [f32; 3], dialog: b
     let (scale, lift) = (1.0 + 0.04 * a.over, -a.over);
     let (scale, lift) = (scale + (0.95 - scale) * a.held, lift + (1.0 - lift) * a.held);
     let content = content.offset(0.0, lift).scale(scale).rotate(-0.018 * k).opacity(1.0 - 0.55 * a.off).instant_changes();
-    let button = el().radius(4.0).focus_ring(2.0, 2.5, ui.tokens().c.border_focus).child(content);
+    let button = el().radius(4.0).no_focus_ring().child(content);
     if b.fill { button.w_full() } else { button }
 }
 
@@ -87,11 +95,11 @@ fn drawn(b: Look, t: f64, [w, h]: [f32; 2], mut shape: Shape) -> Shape {
     }
     let frame = moved(&rounded(w - 4.0, h - 4.0, 2.5), 2.0, 2.0);
     let glass = if b.dialog { Color::srgb(0x1d3f96).alpha(0.8) } else { Color::srgb(SMOKE).alpha(0.58) };
-    shape = shape.fill(frame, glass.alpha(glass.a * (1.0 - k)));
-    if k < 0.99 {
-        shape = fuse(shape, t, [w, h], 1.0 - k);
+    shape = shape.fill(frame, glass.alpha(glass.a * (1.0 - k) * (1.0 - b.lit)));
+    if k > 0.003 || b.lit > 0.003 {
+        return comet(shape, b, t, [w, h]);
     }
-    if k > 0.003 { comet(shape, b, t, [w, h]) } else { shape }
+    fuse(shape, t, [w, h], 1.0)
 }
 
 /// At rest: a small red comet along the board's foot, its star at the left.
@@ -118,42 +126,65 @@ fn fuse(mut shape: Shape, t: f64, [w, h]: [f32; 2], shown: f32) -> Shape {
         .fill(star([x0, along(0.0)], r - 0.7, turn), Color::srgb(FUSE).alpha(shown))
 }
 
+/// The focus: a blue line `wide` along `track`, brightest in its middle, over a glow `strong`, and the board within it filled with
+/// `glass`.
+fn rim(shape: Shape, track: Outline, wide: f32, glass: Color, strong: f32) -> Shape {
+    let blue = Color::srgb(BLUE);
+    let shape = glow(shape, &track, 7.0, blue, 0.55 * strong).fill(track.clone(), glass);
+    shape.stroke_with(track.clone(), true, wide, LineCap::Round, blue).stroke_with(track, true, 1.3, LineCap::Round, Color::srgb(BLUE_HOT))
+}
+
+/// The outline of the fire: `d` bigger than the board, its tongues as far as `reach` past its end, `spread` of the way along it.
+fn flames(b: Look, t: f64, [w, h]: [f32; 2], [d, reach, spread]: [f32; 3]) -> Outline {
+    let lick = |i: u32, amp: f32| super::shapes::wave(t, 7.0 + 3.0 * noise(b.seed + i), noise(b.seed + i + 9) * 6.0) * amp;
+    let head = [h * 0.40, h * 0.5];
+    let r = h * 0.54 + d;
+    let mut p: Outline = (0..=16)
+        .map(|j| -std::f32::consts::FRAC_PI_2 - std::f32::consts::PI * j as f32 / 16.0)
+        .map(|a| [head[0] + a.cos() * r, head[1] + a.sin() * r])
+        .collect();
+    p.extend([
+        [w * 0.40, h + d + lick(1, 0.6)],
+        [w * 0.60, h + 2.6 + d + lick(2, 1.0)],
+        [w * 0.72, h + d * 0.8],
+        [w - 2.0 + reach * 0.6 + lick(3, 1.2), h + 3.0 + d * 0.5 + lick(4, 0.8)],
+        [w - 7.0 + d, h * 0.82 + d * 0.3],
+        [w + reach * 0.8 + lick(5, 1.6), h * 0.72 + lick(6, 1.0)],
+        [w - 5.0 + d + lick(7, 1.0), h * 0.58],
+        [w + reach + lick(8, 2.0), h * 0.40 + lick(9, 1.2)],
+        [w - 6.0 + d + lick(10, 1.0), h * 0.26 - d * 0.3],
+        [w + reach * 0.6 + lick(11, 1.5), -1.0 - d * 0.5 + lick(12, 1.0)],
+        [w * 0.82, 1.0 - d * 0.8],
+        [w * 0.66 + lick(13, 1.5), -2.6 - d * 0.7 + lick(14, 1.0)],
+        [w * 0.44, -0.6 - d + lick(15, 0.5)],
+    ]);
+    let p: Outline = p.into_iter().map(|q| [head[0] - r + (q[0] - head[0] + r) * spread, q[1]]).collect();
+    soft(&p, 4.0)
+}
+
 /// The whole button on fire: round at its head, at the left, in tongues at its tail.
 fn comet(mut shape: Shape, b: Look, t: f64, [w, h]: [f32; 2]) -> Shape {
     let hot = b.hot.clamp(0.0, 1.08);
     // On the lemon it spreads as bright as it is.
     let k = if b.board.is_some() { 4.0 * hot } else { hot }.min(1.0);
-    let lick = |i: u32, amp: f32| super::shapes::wave(t, 7.0 + 3.0 * noise(b.seed + i), noise(b.seed + i + 9) * 6.0) * amp;
-    let head = [h * 0.40, h * 0.5];
-    // `d` bigger than the board, its tongues as far as `reach` past its end.
-    let fire = |d: f32, reach: f32| -> Outline {
-        let r = h * 0.54 + d;
-        let mut p: Outline = (0..=16)
-            .map(|j| -std::f32::consts::FRAC_PI_2 - std::f32::consts::PI * j as f32 / 16.0)
-            .map(|a| [head[0] + a.cos() * r, head[1] + a.sin() * r])
-            .collect();
-        p.extend([
-            [w * 0.40, h + d + lick(1, 0.6)],
-            [w * 0.60, h + 2.6 + d + lick(2, 1.0)],
-            [w * 0.72, h + d * 0.8],
-            [w - 2.0 + reach * 0.6 + lick(3, 1.2), h + 3.0 + d * 0.5 + lick(4, 0.8)],
-            [w - 7.0 + d, h * 0.82 + d * 0.3],
-            [w + reach * 0.8 + lick(5, 1.6), h * 0.72 + lick(6, 1.0)],
-            [w - 5.0 + d + lick(7, 1.0), h * 0.58],
-            [w + reach + lick(8, 2.0), h * 0.40 + lick(9, 1.2)],
-            [w - 6.0 + d + lick(10, 1.0), h * 0.26 - d * 0.3],
-            [w + reach * 0.6 + lick(11, 1.5), -1.0 - d * 0.5 + lick(12, 1.0)],
-            [w * 0.82, 1.0 - d * 0.8],
-            [w * 0.66 + lick(13, 1.5), -2.6 - d * 0.7 + lick(14, 1.0)],
-            [w * 0.44, -0.6 - d + lick(15, 0.5)],
-        ]);
-        let p: Outline = p.into_iter().map(|q| [head[0] - r + (q[0] - head[0] + r) * hot, q[1]]).collect();
-        soft(&p, 4.0)
-    };
+    let lit = b.lit;
+    let fire = |d: f32, reach: f32| flames(b, t, [w, h], [d, reach, hot]);
     let red = Color::srgb(FLAME).mix(Color::srgb(HELD), b.held);
     let body = Color::srgb(ERROR).mix(Color::srgb(0xff7f4d), 0.35).mix(Color::srgb(ORANGE), b.held);
-    let flicker = 0.55 + 0.15 * super::shapes::wave(t, 5.0, 0.0) * b.held;
-    shape = glow(shape, &fire(1.0, 5.0), 5.0, red, flicker * k);
+    // The rim's own glow takes the place of the fire's.
+    if lit < 0.997 {
+        let flicker = 0.55 + 0.15 * super::shapes::wave(t, 5.0, 0.0) * b.held;
+        shape = glow(shape, &fire(1.0, 5.0), 5.0, red, flicker * k * (1.0 - lit));
+    }
+    if lit > 0.003 {
+        let glass = Color::srgb(if b.dialog { 0x17348a } else { 0x0a1a4a }).alpha(if b.board.is_some() { 0.0 } else { lit });
+        // Not over the lemon board, which it would turn green.
+        let strong = if b.board.is_some() { hot.min(1.0).powi(4) } else { 1.0 };
+        shape = rim(shape, flames(b, t, [w, h], [2.9, 8.8, lit * hot.max(1.0)]), 4.8 + 0.8 * b.held, glass, strong);
+    }
+    if b.board.is_none() && k < 0.99 {
+        shape = fuse(shape, t, [w, h], 1.0 - k);
+    }
     shape =
         shape.fill(fire(1.5, 7.0), red.alpha(k)).fill(fire(-0.6, 4.0), body.mix(red, 0.45).alpha(k)).fill(fire(-2.5, 1.0), body.alpha(k));
     // Its heart, left of the word.

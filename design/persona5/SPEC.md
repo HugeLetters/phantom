@@ -776,7 +776,10 @@ has none.
     - **Coming and going:** the comet lays its ring in one lap as the focus comes, and draws it in as the focus leaves.
     - **Under the pointer:** the lemon sheet leans half as much and is laid over the comet, 5 points smaller all round, with the sky in
       the gap between. There's no black: the comet is where the rim was.
-    - **Destructive:** the plain lemon ring for now, on the falling star at rest and on fire.
+    - **Destructive:** no comet. A hot blue line follows the outline of the fire, brightest in its middle, with a blue glow, at rest
+      too, where the board inside it turns a deeper blue and the small red comet stays under the word. The fire itself keeps its
+      colors (the user, 2026-12-31): red still says that something is taken away and orange that it's pressed, and blue, the hottest
+      a flame burns, adds only the focus. The line touches the fire: a gap of night would read as a black outline.
     - **Pressed:** the gap closes a little and the star flares.
     - **Reduce Motion:** the ring is there at once and the star waits at the top right corner.
   - **Destructive:** a falling star. At rest a secondary board with a small red comet burning under the word. Pointed at, the
