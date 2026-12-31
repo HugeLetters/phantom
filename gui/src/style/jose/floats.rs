@@ -1,5 +1,5 @@
 //! What floats over a window but for its menus ([`super::menu`]): tooltips ([`super::tip`]), the notices' popover and the
-//! color picker ([`super::popover`]). Here is what they share: how one comes, and their letters. Menus, their keys and the
+//! color picker ([`super::popover`]), and the command palette ([`super::finder`]). Here is what they share: how one comes, and their letters. Menus, their keys and the
 //! glass are [`super::menu`]'s.
 
 use std::cell::RefCell;
@@ -10,23 +10,23 @@ use rune::{Color, El, Live, Shape, text};
 use kit::{BackdropData, Cut, Figures, Ground, Moves, Moving, Plain, Role, TextData, TextSize, Tokens, Tone, Ui};
 
 use super::backdrop::behind;
+use super::finder;
 use super::fonts::{face, figures};
-use super::palette::{CREAM, ERROR, LEMON, PALE};
+use super::palette::{CREAM, ERROR, LEMON, NAVY, PALE};
 use super::shapes::ease;
 use super::sway::swaying;
 
-/// Where a float's content is while it comes, and how much of it shows.
+/// How much of a float's content shows while it comes.
 #[derive(Clone, Copy)]
 pub struct Pose {
     pub shows: f32,
-    pub by: [f32; 2],
 }
 
 impl Pose {
-    pub const REST: Pose = Pose { shows: 1.0, by: [0.0; 2] };
+    pub const REST: Pose = Pose { shows: 1.0 };
 }
 
-/// A float on its way in: how long ago it came, and its content's place by then.
+/// A float on its way in: how long ago it came, and how much of its content shows by then.
 #[derive(Clone)]
 pub struct Comes {
     still: bool,
@@ -35,12 +35,11 @@ pub struct Comes {
     began: Option<f64>,
     pub secs: f32,
     shows: Live<f32>,
-    by: Live<[f32; 2]>,
 }
 
 impl Default for Comes {
     fn default() -> Comes {
-        Comes { still: false, lasts: 0.0, pose: None, began: None, secs: 0.0, shows: Live::new(1.0), by: Live::new([0.0; 2]) }
+        Comes { still: false, lasts: 0.0, pose: None, began: None, secs: 0.0, shows: Live::new(1.0) }
     }
 }
 
@@ -51,7 +50,6 @@ impl Moves for Comes {
         let pose = self.pose.filter(|_| !over).map_or(Pose::REST, |pose| pose(self.secs));
         // Never quite 0: Rune takes what's at 0 as hidden, and the focus would miss it.
         self.shows.set(pose.shows.clamp(0.001, 1.0));
-        self.by.set(pose.by);
         !over
     }
 }
@@ -72,10 +70,15 @@ impl Coming {
         Coming { way, gone: d.gone, lasts }
     }
 
+    /// How many seconds in it was at the last frame.
+    pub fn secs(&self) -> f32 {
+        self.way.borrow().secs
+    }
+
     /// `el` where it is now.
     pub fn carried(&self, el: El) -> El {
         let way = self.way.borrow();
-        el.instant_changes().live_offset(&way.by).live_opacity(&way.shows)
+        el.instant_changes().live_opacity(&way.shows)
     }
 
     /// What `draw` draws behind it from its size, the time, how many seconds in it is and how far gone, swaying while it
@@ -119,6 +122,8 @@ pub fn raised(mut raised: Tokens) -> Tokens {
     ty.text_small_medium = face(15.0).lh(ty.text_small_medium.line_height);
     ty.ui_compact = face(14.0).lh(ty.ui_compact.line_height);
     raised.kit.c.text_strong = Color::srgb(LEMON);
+    // What a heading of the palette lies on while it's stuck.
+    raised.kit.c.layer_01 = Color::srgb(finder::STUCK);
     raised
 }
 
@@ -139,6 +144,7 @@ pub fn plain(ui: &Ui, d: &TextData, line: f32) -> Plain {
         _ => face(13.6),
     };
     let ink = match d.tone {
+        _ if d.role == Role::Heading && ui.ground() == Ground::Raised => NAVY,
         Tone::Error => ERROR,
         Tone::Warning => LEMON,
         _ if d.quiet || matches!(d.role, Role::Detail) => PALE,
@@ -150,6 +156,9 @@ pub fn plain(ui: &Ui, d: &TextData, line: f32) -> Plain {
 /// `shown`, on what floats. A tooltip of several lines has a title: the first, in lemon.
 pub fn draw(ui: &Ui, d: &TextData, shown: &str, plain: Plain) -> El {
     let Plain { font, ink } = plain;
+    if d.role == Role::Heading && ui.ground() == Ground::Raised {
+        return finder::heading(shown, font, ink);
+    }
     let set = |words: &str, ink: Color| {
         let words = text(words.to_owned()).font(font).color(ink);
         match d.cut {

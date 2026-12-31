@@ -50,9 +50,9 @@ pub fn block(parent: &TextSlot) -> TextSlot {
     }
 }
 
-/// Whether it's a menu item's shortcut: of the keys on what floats, only a menu's is given a line's height.
+/// Whether it's a shortcut set as a menu's: a menu item's, the only one given a line's height, or a row's of the palette.
 fn on_menu(ui: &Ui, d: &TextData) -> bool {
-    d.role == Role::Key && d.line.is_some() && matches!(ui.ground(), Ground::Raised | Ground::Chosen)
+    d.role == Role::Key && (d.line.is_some() || super::finder::is_open(ui)) && matches!(ui.ground(), Ground::Raised | Ground::Chosen)
 }
 
 /// The plate of a key on a tooltip.
@@ -80,6 +80,8 @@ fn ours(ui: &Ui, d: &TextData) -> bool {
 fn font(ui: &Ui, d: &TextData, parent: &TextSlot) -> TextStyle {
     let was = (parent.plain)(ui, d).font;
     let font = match d.role {
+        // The command palette's chosen row, set as its others. A list's row has neither role.
+        Role::Text | Role::Detail if on_flag(ui) && super::finder::is_open(ui) => floats::plain(ui, d, was.line_height).font,
         Role::Title if ui.ground() == Ground::Panel => face(17.5),
         Role::Name => face(14.0 * LIST),
         Role::Status | Role::Column => face(12.5 * LIST),

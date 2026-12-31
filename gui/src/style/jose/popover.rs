@@ -28,17 +28,16 @@ const STAR: f32 = 11.0;
 
 pub fn popover(ui: &Ui, d: &BackdropData, mut panel: El, at: Option<f32>) -> El {
     // The plate and the words come with the comet.
-    let coming = Coming::new(ui, d, lasts(FLIGHT), |secs| Pose { shows: ease(0.03, 0.18, secs), ..Pose::REST });
+    let coming = Coming::new(ui, d, lasts(FLIGHT), |secs| Pose { shows: ease(0.03, 0.18, secs) });
     for part in &mut panel.children {
         let was = std::mem::replace(part, el());
         *part = coming.carried(was);
     }
-    let plate = Coming::new(ui, d, lasts(FLIGHT), |secs| Pose { shows: ease(0.0, 0.1, secs), ..Pose::REST });
     let glass = glass(ui, 2600).child(behind(el().fill(Color::srgb(SMOKE).alpha(SMOKED))));
     let back = canvas_with(|[w, h], _| shadow(w, h)).blur(12.0);
     let panel = panel
-        .child(plate.carried(behind(back)).paint_order(-4))
-        .child(plate.carried(behind(glass)).paint_order(-3))
+        .child(coming.carried(behind(back)).paint_order(-4))
+        .child(coming.carried(behind(glass)).paint_order(-3))
         .child(coming.drawn(ui, false, move |size, _, when, shape| rim(size, when, at.map(|x| x - 2.0), shape)));
     // In a box of its own, whose opacity is its leaving's.
     if d.gone > 0.0 { rune::col().shrink().min_h(0.0).child(panel).opacity((1.0 - d.gone).max(0.001)).instant_changes() } else { panel }

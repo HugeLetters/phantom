@@ -892,3 +892,12 @@ Every dialog the app opens is one of the shop's signs (`design-pass-desk/jose-r2
 - **Comet:** the rim itself. It leaves the notice as the popover's tail, runs up the left side and along the top, wide enough
   to cover the edge and corners, and stops at the top right corner as a star that swells once and rests. The color picker has
   no tail: its comet starts at the bottom left.
+
+### Command palette
+
+- **Panel:** a menu's glass, rim and glow, with smoke thick behind the words and thinner to the right. It comes as a menu does.
+- **Search:** a strip of torn tape in cream, a lemon line under what's typed.
+- **Headings:** hand-set capitals on torn lemon labels. A long torrent's name is set straight and cut in the middle.
+- **Chosen row:** the list's lemon flag, reaching past the glass's sides.
+- **Stars:** the shop's floating stars (`stars.rs`, a dialog's too) over its top right and heaped on its bottom right corner,
+  drifting each at its own pace, and a crescent hangs on its side. With Reduce Motion they stand still.

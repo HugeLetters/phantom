@@ -138,7 +138,15 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         named_move_failed(s, LONG_NAME, "/Volumes/Backup/Films");
         in_jose(&s.looks);
     }),
-    // What tooltips are about: long names, every status, a path in the pane.
+    // The command palette: a filter, everything, nothing found, a command's choices.
+    ("jose-palette", |s| in_jose_too(s, "palette-q-col")),
+    ("jose-palette-all", |s| in_jose_too(s, "palette-empty")),
+    ("jose-palette-none", |s| {
+        palette_query(s, "zzz");
+        in_jose(&s.looks);
+    }),
+    ("jose-palette-move", |s| in_jose_too(s, "palette-move-step")),
+    ("jose-palette-sort", |s| in_jose_too(s, "palette-sort-step")), // What tooltips are about: long names, every status, a path in the pane.
     ("jose-names", |s| {
         s.service = Box::new(long_list());
         s.table.select("3");

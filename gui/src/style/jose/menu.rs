@@ -97,7 +97,7 @@ fn snap(x: f32) -> f32 {
     1.0 + (over + 1.0) * x.powi(3) + over * x * x
 }
 
-fn ring_shape(w: f32, h: f32, wide: f32, color: Color) -> Shape {
+pub(super) fn ring_shape(w: f32, h: f32, wide: f32, color: Color) -> Shape {
     let mut ring = rounded(w, h, CORNER);
     ring.push(ring[0]);
     Shape::new().stroke(ring, wide, color)
