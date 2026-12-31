@@ -1,13 +1,13 @@
 //! Dialogs ([SPEC: Dialog](../../../../design/persona5/SPEC.md#dialog-1)): one of the shop's signs, hung on two cords from a
 //! gold crescent. It's the menus' glass in a cream rim; a lemon sheet cuts through the rim on a slant and holds the question.
 //! It swings as it's hung. While it's open the lemon sheets wave slowly and the stars bob, each at its own pace; no word
-//! moves. Settings' sheets are the parent's.
+//! moves. A sheet of Settings is the same sign, as wide as its rows ask, its title on one line and without a ×.
 
 use std::rc::Rc;
 
 use rune::{Color, El, FillRule, LineCap, Path, Shape, TextStyle, Transition, canvas_with, col, el, icon, row, text};
 
-use kit::{Level, Room, ScrimData, Surface, SurfaceData, SurfaceParts, SurfaceWiring, Ui, shorten_middle};
+use kit::{Level, Room, Surface, SurfaceData, SurfaceParts, SurfaceWiring, Ui, shorten_middle};
 
 use super::backdrop::behind;
 use super::button::rim;
@@ -22,13 +22,14 @@ use super::sway::swaying;
 const SHEET: u32 = 0xfbf25a;
 const UNDER: u32 = 0xffc56b;
 
-/// The widest the sign gets, and what stays free at each side of it (its sheet and stars reach there).
+/// The widest a dialog's sign gets.
 const WIDTH: f32 = 604.0;
-const SIDE: f32 = 32.0;
+/// What stays free at each side of a dialog's sign, where its lemon sheet and stars reach, and its content's room from its sides; and a
+/// Settings sheet's, a page of rows, which its narrow window leaves less.
+const DIALOG: [f32; 2] = [32.0, 28.0];
+const PAGE: [f32; 2] = [24.0, 20.0];
 const CORNER: f32 = 9.0;
 const RIM: f32 = 5.0;
-/// Its content's room from its sides.
-const PAD: f32 = 28.0;
 /// Where the words start, how far they lean (up to the right), and what they keep from the sign's right side: the ×.
 const WORDS: f32 = 34.0;
 const LEAN: f32 = 0.038;
@@ -47,40 +48,27 @@ const COMES: f32 = 0.9;
 const CLOSES: f32 = 0.15;
 const DIM: f32 = 0.45;
 
-/// The Surface's slot: dialogs are the shop's, sheets the `parent`'s.
-pub fn slot(parent: &Surface) -> Surface {
-    let [draws, scrims, rooms] = [parent.clone(), parent.clone(), parent.clone()];
+/// The Surface's slot: a dialog and a sheet of Settings are one window.
+pub fn slot() -> Surface {
     Surface {
-        draw: Rc::new(move |ui, data, parts, wiring| match data.level {
-            Level::Dialog => dialog(ui, data, parts, wiring),
-            Level::Sheet => {
-                let drawn = (draws.draw)(ui, data, parts, wiring);
-                // The style keeps what leaves, so a sheet fades out here.
-                if data.gone > 0.0 { drawn.into_iter().map(|el| el.opacity(1.0 - data.gone)).collect() } else { drawn }
-            }
-        }),
-        scrim: Rc::new(move |ui, data| match data.level {
-            Level::Dialog => scrim(data),
-            Level::Sheet => (scrims.scrim)(ui, data).opacity(1.0 - data.gone),
-        }),
-        room: Rc::new(move |ui, data| match data.level {
-            Level::Dialog => room(data),
-            Level::Sheet => (rooms.room)(ui, data),
-        }),
+        draw: Rc::new(sign),
+        scrim: Rc::new(|_, data| el().fill(Color::srgb(SMOKE).alpha(DIM)).opacity(1.0 - data.gone).instant_changes()),
+        room: Rc::new(|_, data| room(data)),
         exit: Some(CLOSES),
     }
-}
-
-fn scrim(data: &ScrimData) -> El {
-    el().fill(Color::srgb(SMOKE).alpha(DIM)).opacity(1.0 - data.gone).instant_changes()
 }
 
 /// How the sign is laid out in a window, before its body's height is known.
 struct Frame {
     w: f32,
     title: Title,
-    /// What stays free over and under it.
+    /// What stays free at each side of it.
+    side: f32,
+    /// Its content's room from its sides.
+    pad: f32,
+    /// What stays free under it, and over it where its moon has no room: no less than the window's own title band.
     margin: f32,
+    over: f32,
     /// Where the words start.
     top: f32,
     /// Between the sheet and the body, and between the body and the buttons; and under the buttons.
@@ -92,11 +80,14 @@ impl Frame {
     fn of(data: &SurfaceData) -> Frame {
         // Its first view may come before the window's size does.
         let (win_w, win_h) = data.window.unwrap_or((960.0, 600.0));
-        let w = data.width.unwrap_or(WIDTH).min(win_w - 2.0 * SIDE);
-        let low = win_h < 440.0;
-        let title = Title::fit(data, w - CLEAR, low);
+        let page = data.level == Level::Sheet;
+        let [side, pad] = if page { PAGE } else { DIALOG };
+        let w = data.width.unwrap_or(WIDTH).min(win_w - 2.0 * side);
+        // A page's title only names it: the room is its rows'.
+        let low = page || win_h < 440.0;
+        let title = if page { Title::line(data.title, w - CLEAR) } else { Title::fit(data, w - CLEAR, low) };
         let [margin, top, gap, foot] = if low { [20.0, 14.0, 10.0, 16.0] } else { [24.0, 26.0, 10.0, 28.0] };
-        Frame { w, title, margin, top, gap, foot }
+        Frame { w, title, side, pad, margin, over: margin.max(data.top), top, gap, foot }
     }
 
     /// The lemon sheet's foot at its left end, under the words as they lean.
@@ -113,7 +104,7 @@ impl Frame {
 
 fn room(data: &SurfaceData) -> Room {
     let f = Frame::of(data);
-    Room { width: f.w - 2.0 * PAD, taken: 2.0 * f.margin + f.head() + 2.0 * f.gap + BUTTONS + f.foot }
+    Room { width: f.w - 2.0 * f.pad, taken: f.over + f.margin + f.head() + 2.0 * f.gap + BUTTONS + f.foot }
 }
 
 /// The question as it's set: a name it starts with on a small line of its own over the rest in large letters, or else all of
@@ -129,6 +120,15 @@ struct Title {
 }
 
 impl Title {
+    /// A page's: one line, smaller where it's long, and cut in its middle where that isn't enough.
+    fn line(title: &str, room: f32) -> Title {
+        let font = |size: f32| face(size).lh(size + 3.0);
+        let big = [24.0, 20.0].map(font).into_iter().find(|font| rune::text::advance(title, *font) <= room).unwrap_or(font(17.0));
+        let said = shorten_middle(title, |t| rune::text::advance(t, big) <= room);
+        let w = rune::text::advance(&said, big).ceil();
+        Title { name: None, said, small: big, big, w, said_h: big.line_height }
+    }
+
     fn fit(data: &SurfaceData, room: f32, low: bool) -> Title {
         /// The large words' sizes, their lines, and how many of those each may take.
         const SIZES: [(f32, f32, usize); 4] = [(29.0, 32.0, 2), (24.0, 27.0, 2), (20.0, 23.0, 3), (17.0, 20.0, 6)];
@@ -195,7 +195,7 @@ struct Open {
     landed: bool,
 }
 
-fn dialog(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiring) -> Vec<El> {
+fn sign(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiring) -> Vec<El> {
     let key = data.key;
     let f = Rc::new(Frame::of(data));
     let still = ui.reduced_motion();
@@ -227,10 +227,11 @@ fn dialog(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiri
         swaying(ui, || true, move |size, t, shape| sheets(&f, age, size, t, shape))
     };
     let stars = swaying(ui, || true, move |size, t, shape| foot(age, size, t, nails(age, size[0], t, shape)));
-    let body = col().w_full().shrink().min_h(0.0).px(PAD).child(parts.body);
+    let body = col().w_full().shrink().min_h(0.0).px((f.pad - parts.body_pad).max(0.0)).child(parts.body);
+    let high = data.window.map_or(600.0, |(_, h)| h) - 2.0 * f.margin;
     let sign = col()
         .w(w)
-        .max_h(data.window.map_or(600.0, |(_, h)| h) - 2.0 * f.margin)
+        .max_h(high - (f.over - f.margin))
         .child(behind(back))
         .child(behind(pane))
         .child(behind(sheets))
@@ -240,21 +241,21 @@ fn dialog(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiri
         .child(el().h(f.gap))
         .child(body)
         .child(el().h(f.gap))
-        .child(row().w_full().px(PAD).child(parts.buttons))
+        .child(row().w_full().px(f.pad).child(parts.buttons))
         .child(el().h(f.foot))
         .child(behind(stars).paint_order(1))
         .child(title);
     let moon = {
         let hung = swaying(ui, || true, move |size, t, shape| hung(age, size, t, shape));
         // It gives way first where the window is low.
-        el().w(w).h(MOON).shrink().min_h(0.0).child(behind(hung))
+        el().w(w).h(MOON).shrink().min_h(f.over - f.margin).child(behind(hung))
     };
     // It swings on its moon as it's hung, and drops off it as it goes.
     let swing = if age < COMES { -0.09 * (-age * 6.5).exp() * (age * 14.0).cos() } else { 0.0 };
     let shown = (age / 0.1).clamp(0.001, 1.0) * (1.0 - data.gone).max(0.001);
     wiring.shows(shown);
     let whole = col()
-        .max_h(data.window.map_or(600.0, |(_, h)| h) - 2.0 * f.margin)
+        .max_h(high)
         .child(moon)
         .child(wiring.panel(sign))
         .origin((w - 104.0) / w, 0.0)
@@ -316,7 +317,9 @@ fn sheets(f: &Frame, age: f32, [w, h]: [f32; 2], t: f64, mut shape: Shape) -> Sh
         at.min((clear - right) / down + right)
     };
     let foot = slant(right + 0.1 * w, 8.0).min(w - 10.0);
-    let sheet = waving([[-24.0, 13.0], [right, -15.0], [foot, high], [-12.0, low]], t, 11, far);
+    // Its corners wander 5 points: its left end stays 3 inside the window.
+    let out = f.side - 8.0;
+    let sheet = waving([[-out, 13.0], [right, -15.0], [foot, high], [-0.5 * out, low]], t, 11, far);
     let under = waving(
         [[0.3 * w, 2.0], [right + 8.0, -7.0], [(foot + 0.06 * w).min(w - 8.0), high + 10.0], [0.32 * w, high + 14.0]],
         t + 2.0,

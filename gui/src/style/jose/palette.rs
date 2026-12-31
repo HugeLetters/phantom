@@ -29,8 +29,10 @@ pub const BLOOD: u32 = 0xa3001a;
 /// The plate a speed is on, and its figure coming in.
 pub const PLATE: u32 = 0x05081a;
 pub const DOWN: u32 = 0x7fe7ff;
-/// A number no one knows yet, and what's off.
+/// A number no one knows yet.
 pub const UNKNOWN: u32 = 0xa2a6b4;
+/// What's off, read on a card over the heap too.
+pub const OFF: u32 = 0xc0c4d2;
 /// The track of a bar on a chosen row, and the sheen of the row's flag.
 pub const MILK: u32 = 0xfffbe6;
 pub const SHEEN: u32 = 0xfffcc4;

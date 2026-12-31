@@ -51,6 +51,7 @@ pub fn backdrop(pal: Palette, ui: &Ui, d: &BackdropData, el: El) -> El {
         Backing::Header => el.child(kept(pal, ui, d.key, move |w, h| header(pal, w, h))),
         // Its rows have plates of their own.
         Backing::Card => el,
+        Backing::Heading => el.fill(ui.tokens().c.page),
         // Between rows, a list's line.
         Backing::Rule if ui.ground() == Ground::Panel => el.fill(pal.row_line),
         Backing::Rule => el.fill(ui.tokens().c.border_muted).rotate(super::float::MENU_RULE_TURN),

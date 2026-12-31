@@ -31,6 +31,8 @@ pub enum Backing {
     /// where a sheet's body or a popover scrolls under what stays ([`Ui::rule`]). The `Ui`'s ground tells it from the
     /// others.
     Rule,
+    /// A heading among a theme's editor's rows, a section's or a group's: its whole line, in either half a look's own.
+    Heading,
     /// An edge that cuts what scrolls in a dialog, a sheet or a popover ([`Ui::scroll_ends`]), while there's more past it:
     /// its `top` or its foot. As wide as the rows, over them, and a few points into the box from the cut. Only in a style
     /// that [cuts what scrolls](Backdrop::cuts_scroll).

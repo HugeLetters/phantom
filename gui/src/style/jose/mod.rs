@@ -2,7 +2,7 @@
 //! [SPEC](../../../../design/persona5/SPEC.md#persona-5-joses-shop) says what each part looks like and why.
 //!
 //! It goes in part by part. What's here is the sky behind its windows ([`sky`]) with what lies on it ([`backdrop`]), its letters ([`text`]),
-//! its lists' rows ([`flag`]), titles ([`column_title`]), bars ([`progress`]) and speeds ([`plate`]), its buttons ([`button`]), the link field
+//! its lists' rows ([`flag`]), titles ([`column_title`]), bars ([`progress`]) and speeds ([`plate`]), its buttons ([`button`]) and dropdowns ([`dropdown`]), its dialogs and sheets ([`dialog`]), the link field
 //! ([`field`]), a panel's tabs ([`tabs`]), its marks ([`mark`]), its icons ([`icons`]), its menus ([`menu`]), the command palette
 //! ([`finder`]), its tooltips ([`tip`]), the notices' popover and color picker ([`popover`]), its switch ([`switch`]), its
 //! checkbox ([`checkbox`]) and its choices of a few ([`choice`]); every other block, and every case these don't draw, is still its
@@ -18,6 +18,7 @@ mod column_title;
 mod comet;
 mod destructive;
 mod dialog;
+mod dropdown;
 mod field;
 mod finder;
 mod flag;
@@ -103,7 +104,7 @@ impl Style for Jose {
                 mark: Rc::new(move |ui, d| mark::mark(ui, d, &marks)),
                 toggle: Rc::new(move |ui, t, wiring| toggle::toggle(ui, t, wiring, &toggles)),
                 progress_bar: Rc::new(progress::bar),
-                surface: dialog::slot(&was.surface),
+                surface: dialog::slot(),
                 column_title: Rc::new(column_title::column_title),
                 icons: Rc::new(icons::icon),
                 segments: tabs::slot(&was.segments),

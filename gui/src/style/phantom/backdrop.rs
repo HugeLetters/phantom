@@ -29,6 +29,8 @@ fn backdrop(ui: &Ui, d: &BackdropData, el: El) -> El {
         | Backing::Header
         | Backing::Cut { .. }
         | Backing::ScrollThumb => el,
+        // A band of the window's color.
+        Backing::Heading => el.fill(c.page),
         Backing::Rule => el.fill(match (d.beside, ui.ground()) {
             // Between a light page and a dark one, a tone that reads on both, the same all the way across.
             (Some(beside), _) => c.border_base.mix(beside.tokens().c.border_base, 0.5),

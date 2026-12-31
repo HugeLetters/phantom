@@ -1918,6 +1918,30 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
         in_jose(&s.looks);
         settings_scene(s, Tab::General, demo_settings(false));
     }),
+    ("settings-jose-network", |s| in_jose_settings(s, "settings-network")),
+    ("settings-jose-appearance", |s| {
+        in_jose_settings(s, "settings-appearance");
+        s.saved.set(demo_themes());
+    }),
+    // A theme's editor, a sheet over the page; and Phantom in Light beside the shop in Dark, a list for each half.
+    ("settings-jose-theme", |s| {
+        in_jose_settings(s, "settings-appearance");
+        model::settings::themes::edit_active(s);
+    }),
+    ("settings-jose-theme-dark", |s| {
+        settings_scene(s, Tab::Appearance, demo_settings(false));
+        let settings = style::setting::Values::defaults(&[]);
+        s.looks.borrow_mut().set(theme::Appearance::Dark, style::ThemeHalf { style: &style::jose::JOSE, settings });
+        model::settings::themes::edit_active(s);
+    }),
+    ("settings-jose-customize", |s| {
+        in_jose_settings(s, "settings-appearance");
+        model::settings::customize::open(s);
+    }),
+    ("settings-jose-icons", |s| {
+        in_jose_settings(s, "settings-appearance");
+        model::settings::choose_icons(s);
+    }),
     // The color picker, which has no tail, over the App icon's colors.
     ("settings-jose-picker", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
@@ -3129,6 +3153,13 @@ fn in_jose(looks: &crate::windows::Shared<theme::Looks>) {
 fn in_jose_too(s: &mut Phantom, name: &str) {
     in_jose(&s.looks);
     let (_, set) = MAIN.iter().find(|(scene, _)| *scene == name).expect("a scene");
+    set(s);
+}
+
+/// The Settings window's scene `name` in Jose's shop.
+fn in_jose_settings(s: &mut SettingsWindow, name: &str) {
+    in_jose(&s.looks);
+    let (_, set) = SETTINGS.iter().find(|(scene, _)| *scene == name).expect("a scene");
     set(s);
 }
 
