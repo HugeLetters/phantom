@@ -5,6 +5,7 @@ members = ["proto", "machine", "lifecycle", "undo", "settings_changes", "client"
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
+license = "GPL-3.0-only"
 
 [workspace.dependencies]
 proto = { path = "proto" }

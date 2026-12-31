@@ -2,6 +2,7 @@
 name = "docktile"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 description = "Phantom's Dock tile plugin (macOS): shows the App icon the user chose on a pinned tile while Phantom isn't running (#71)"
 
 # `cdylib`: the bundle's `Contents/PlugIns/Phantom.docktileplugin` loads it into the Dock. `rlib`: the

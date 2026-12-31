@@ -2,7 +2,9 @@
 # Usage: scripts/package-mac.sh [--app-only]
 #
 # Builds Phantom in release mode and writes the ad hoc signed dist/Phantom.app, then (unless
-# --app-only) zips it as dist/Phantom-<version>-mac-<arch>.zip, to send to friends. Installs
+# --app-only) zips it as dist/Phantom-<version>-mac-<arch>.zip, to send to friends. What's sent
+# carries LICENSE and THIRD-PARTY-NOTICES.txt in Contents/Resources, which needs jq and
+# cargo-about (scripts/notices.sh); an --app-only build, for this Mac, has neither. Installs
 # nothing: scripts/install-mac.sh runs this with --app-only and installs the app. `ditto` keeps
 # the signature intact; plain `zip` breaks it.
 #
@@ -21,13 +23,16 @@ esac
 BUNDLE_ID="io.github.hugeletters.phantom"
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 
+# Before the build: a license that isn't accepted fails at once.
+mkdir -p dist
+$app_only || scripts/notices.sh "$(rustc -vV | sed -n 's/^host: //p')" dist/THIRD-PARTY-NOTICES.txt
+
 # Without the `headless` feature (#778): no fake service, demo scenes or `--snap`, `--tree` and
 # `--script` in what users install.
 # Line tables go to a dSYM beside each binary before it's stripped.
 CARGO_PROFILE_RELEASE_DEBUG=line-tables-only CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO=packed \
   cargo build --release --no-default-features
 
-mkdir -p dist
 # Assemble the bundle in dist/, so a failed build never touches an installed app.
 stage=dist
 rm -rf "$stage/Phantom.app"
@@ -65,6 +70,8 @@ EOF
 # The App icons the user can choose and their manifest (design/icons/README.md, "App icons").
 # The default, phantom.icns, is also the bundle's own icon.
 cp design/icons/app/*.icns design/icons/app/app-icons.json "$contents/Resources/"
+# Inside the app, so the zip still holds the app alone, to drag to Applications.
+$app_only || cp LICENSE dist/THIRD-PARTY-NOTICES.txt "$contents/Resources/"
 cat > "$contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

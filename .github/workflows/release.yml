@@ -49,6 +49,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/rust-toolchain
+      # For the license notices: the version scripts/notices.sh names.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about@0.9.3
       - name: Package
         run: scripts/package-mac.sh
       - name: Check the package
@@ -59,6 +63,9 @@ jobs:
           app="$unpacked/Phantom.app"
           codesign --verify --deep --strict "$app"
           scripts/check-mac-bundle.sh "$app"
+          for text in LICENSE THIRD-PARTY-NOTICES.txt; do
+            [ -s "$app/Contents/Resources/$text" ] || { echo "::error::$text is missing or empty"; exit 1; }
+          done
           for bin in "$app/Contents/MacOS/Phantom" "$app/Contents/MacOS/phantom-service"; do
             lipo -archs "$bin"
             vtool -show-build "$bin" | grep -E 'minos|sdk'
@@ -105,7 +112,7 @@ jobs:
       - uses: ./.github/actions/rust-toolchain
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-zigbuild
+          tool: cargo-zigbuild,cargo-about@0.9.3
       - name: Zig
         env:
           ZIG: zig-x86_64-linux-0.15.2
@@ -126,6 +133,9 @@ jobs:
           mkdir "$unpacked"
           tar -C "$unpacked" -xzf "$tarball"
           cd "$unpacked/Phantom-$VERSION-linux-x86_64"
+          for text in LICENSE THIRD-PARTY-NOTICES.txt; do
+            [ -s "$text" ] || { echo "::error::$text is missing or empty"; exit 1; }
+          done
           for bin in phantom-gui phantom-service phantom; do
             echo "== $bin"
             ldd "$bin" | tee "$RUNNER_TEMP/ldd"

@@ -3,13 +3,13 @@
 #
 # Builds Phantom for x86-64 Linux against glibc 2.31, so it runs on Ubuntu 20.04, Debian 11 and
 # newer, and writes dist/Phantom-<version>-linux-x86_64.tar.gz to send to friends: the GUI,
-# phantom-service and the CLI side by side, the App icons in icons/, and a README. Installs
-# nothing; the GUI adds itself to the app menu when it's first run
+# phantom-service and the CLI side by side, the App icons in icons/, a README, LICENSE and
+# THIRD-PARTY-NOTICES.txt. Installs nothing; the GUI adds itself to the app menu when it's first run
 # (gui/src/platform/desktop_entry.rs).
 #
-# Runs on Linux (GNU tar, objdump). Needs `zig` and `cargo-zigbuild` (`cargo install
-# cargo-zigbuild`) on PATH: Zig's linker targets the older glibc. Honours CARGO_TARGET_DIR; run it
-# under `nice` on a busy machine.
+# Runs on Linux (GNU tar, objdump). Needs jq and cargo-about (scripts/notices.sh), and `zig` and
+# `cargo-zigbuild` (`cargo install cargo-zigbuild`) on PATH: Zig's linker targets the older glibc.
+# Honours CARGO_TARGET_DIR; run it under `nice` on a busy machine.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -28,6 +28,10 @@ mkdir -p "$stubs"
 : > "$stubs/empty.c"
 zig cc -target "x86_64-linux-gnu.$GLIBC" -shared -o "$stubs/libxkbcommon.so" "$stubs/empty.c"
 
+# Before the build: a license that isn't accepted fails at once.
+mkdir -p dist
+scripts/notices.sh "$TRIPLE" dist/THIRD-PARTY-NOTICES.txt
+
 CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-L native=$(cd "$stubs" && pwd)" \
   cargo zigbuild --release --no-default-features --target "$TRIPLE.$GLIBC" --bin phantom-gui --bin phantom-service --bin phantom
 out="$TARGET/$TRIPLE/release"
@@ -41,7 +45,6 @@ for bin in phantom-gui phantom-service phantom; do
   fi
 done
 
-mkdir -p dist
 stage=$(mktemp -d dist/.package.XXXXXX)
 trap 'rm -rf "$stage"' EXIT
 mkdir "$stage/$NAME"
@@ -51,6 +54,7 @@ cp "$out/phantom-gui" "$out/phantom-service" "$out/phantom" "$stage/$NAME/"
 # (gui/src/platform/app_icon/mod.rs, manifest_dir_of).
 mkdir "$stage/$NAME/icons"
 cp design/icons/app/* "$stage/$NAME/icons/"
+cp LICENSE dist/THIRD-PARTY-NOTICES.txt "$stage/$NAME/"
 cat > "$stage/$NAME/README.txt" <<EOF
 Phantom $VERSION, a BitTorrent client, for 64-bit Linux (Ubuntu 20.04, Debian 11 or newer).
 

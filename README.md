@@ -82,6 +82,7 @@ wherever it runs from. The service keeps its state and log in `~/.local/share/ph
 [Zig](https://ziglang.org/download/) and `cargo install cargo-zigbuild`, writes
 `dist/Phantom-<version>-linux-x86_64.tar.gz`. A pushed tag `v<version>` on master builds both and drafts a release with
 them ([release.yml](.github/workflows/release.yml)).
+Both packages carry `LICENSE` and `THIRD-PARTY-NOTICES.txt`, which needs `cargo install cargo-about --version 0.9.3 --locked --features cli`.
 
 ## Command line
 
@@ -110,3 +111,14 @@ phantom stop
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the map of the code and [GLOSSARY.md](GLOSSARY.md)
 (with one per domain, linked from it) for the words it uses. `cargo test` runs the tests. To run the
 app itself from source: `PHANTOM_DATA_DIR=$(mktemp -d) cargo run -p gui` (the same variable for `-p service` and `-p cli`).
+
+## License
+
+Copyright (C) 2026 Evgenii Perminov
+
+Phantom is free software under the GNU General Public License, version 3: see [LICENSE](LICENSE). The fonts, icons and
+libraries it includes keep their own licenses.
+
+## Persona themes
+
+Phantom's Persona themes are fan work: Phantom isn't made, approved or supported by Atlus or Sega, and *Persona* is their trademark. All drawings are Phantom's own.
