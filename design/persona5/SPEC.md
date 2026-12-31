@@ -769,7 +769,7 @@ has none.
     swells to 106%.
   - **Press:** the board shrinks to 94% and presses in.
   - **Disabled:** the board, primary or secondary, at 40%.
-- **The field focused:** a lemon glow and a lemon edge. **Refused:** both red, and it shakes. **Off:** at 45%.
+- **The field focused:** a lemon glow and a lemon edge. **Refused:** it shakes, with no red on it: the note under it says why. **Off:** at 45%.
 - No logo: today's toolbar has no room for one.
 
 ### Tabs

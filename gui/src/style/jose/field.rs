@@ -1,5 +1,5 @@
 //! The link field ([SPEC: Toolbar](../../../../design/persona5/SPEC.md#toolbar-1)): a strip of cream tape, its ends torn, hung a hair askew over its shadow,
-//! with black letters. With the keyboard it's lit: a lemon glow round it and a lemon edge. Refused, both are red, and it shakes its head.
+//! with black letters. With the keyboard it's lit: a lemon glow round it and a lemon edge. Refused, it shakes its head.
 //! Off, it's all faint.
 //!
 //! In a chosen row the tape is pasted flat on the row's flag. Any other field (Settings', a dialog's, the palette's) is the parent's.
@@ -11,7 +11,7 @@ use kit::{Editor, FieldData, FieldWiring, Glide, Ground, Moves, PLACEHOLDER_INSE
 
 use super::backdrop::behind;
 use super::fonts::face;
-use super::palette::{ERROR, INK, LEMON, LEMON_GLOW, NAVY, TAPE};
+use super::palette::{INK, LEMON, LEMON_GLOW, NAVY, TAPE};
 use super::shapes::{Outline, glow, moved, tape, turned};
 use super::text::on_flag;
 
@@ -66,9 +66,8 @@ pub fn field(ui: &Ui, d: &FieldData, editor: Editor, wiring: &FieldWiring, paren
         let to = f32::from(u8::from(on));
         if ui.reduced_motion() { to } else { ui.spring(d.key, name, to, LIGHT).clamp(0.0, 1.0) }
     };
-    let (lit, refused) = (amount("lit", f.focused && !f.disabled), amount("refused", f.refused));
-    let frame =
-        if in_row { canvas_with(move |size, _| pasted(size, refused)) } else { canvas_with(move |size, _| hung(size, lit, refused)) };
+    let lit = amount("lit", f.focused && !f.disabled);
+    let frame = if in_row { canvas_with(move |size, _| pasted(size)) } else { canvas_with(move |size, _| hung(size, lit)) };
     let hint = Color::srgb(HINT);
     let editor = editor.font(face(SIZE)).ink(Color::srgb(INK)).selection(Color::srgb(MARKED)).plain_after(ui, d.prefix, hint);
     let h = d.height.unwrap_or(HEIGHT);
@@ -90,29 +89,25 @@ pub fn field(ui: &Ui, d: &FieldData, editor: Editor, wiring: &FieldWiring, paren
 }
 
 /// The tape over the window, in the field's `w` × `h` box.
-fn hung([w, h]: [f32; 2], lit: f32, refused: f32) -> Shape {
+fn hung([w, h]: [f32; 2], lit: f32) -> Shape {
     let [left, right] = PAST;
     let strip = moved(&tape(w + left + right, h, 41), -left, 0.0);
     let strip: Outline = turned(&strip, -ASKEW.min(LEVEL / (w / 2.0)), [w / 2.0, h / 2.0]);
     let mut shape = Shape::new().fill(moved(&strip, 2.0, 4.0), Color::BLACK.alpha(0.45));
-    let light = lit.max(refused);
-    if light > 0.003 {
-        let color = Color::srgb(LEMON_GLOW).mix(Color::srgb(ERROR), refused);
-        shape = glow(shape, &strip, 9.0, color, 0.7 * light);
+    if lit > 0.003 {
+        shape = glow(shape, &strip, 9.0, Color::srgb(LEMON_GLOW), 0.7 * lit);
     }
-    shape = shape.fill(strip.clone(), Color::srgb(TAPE).alpha(0.95 + 0.05 * light));
-    if light > 0.003 {
-        let edge = Color::srgb(LEMON).mix(Color::srgb(ERROR), refused);
-        shape = shape.stroke_with(strip, true, 2.0, LineCap::Round, edge.alpha(light));
+    shape = shape.fill(strip.clone(), Color::srgb(TAPE).alpha(0.95 + 0.05 * lit));
+    if lit > 0.003 {
+        shape = shape.stroke_with(strip, true, 2.0, LineCap::Round, Color::srgb(LEMON).alpha(lit));
     }
     shape
 }
 
 /// The tape on a row's flag: inside the row, under the name.
-fn pasted([w, h]: [f32; 2], refused: f32) -> Shape {
+fn pasted([w, h]: [f32; 2]) -> Shape {
     let strip = moved(&tape(w + 8.0, h - 3.0, 23), -6.0, 1.5);
-    let edge = Color::srgb(NAVY).mix(Color::srgb(ERROR), refused);
-    Shape::new().fill(strip.clone(), Color::srgb(TAPE)).stroke_with(strip, true, 1.2 + 0.6 * refused, LineCap::Round, edge)
+    Shape::new().fill(strip.clone(), Color::srgb(TAPE)).stroke_with(strip, true, 1.2, LineCap::Round, Color::srgb(NAVY))
 }
 
 #[cfg(test)]
