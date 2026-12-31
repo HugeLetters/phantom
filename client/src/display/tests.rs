@@ -74,7 +74,12 @@ fn each_thing_a_connection_cant_do_says_so() {
 }
 
 fn at(path: &str) -> AbsolutePath {
-    AbsolutePath::new(path).unwrap()
+    proto::platform::test_path(path)
+}
+
+/// [`at`] as it's shown: on Windows with its drive.
+fn shown(path: &str) -> String {
+    at(path).display().to_string()
 }
 
 #[test]
@@ -103,7 +108,6 @@ fn reveal_is_named_for_each_platforms_file_manager() {
 /// the files under it.
 #[test]
 fn a_renames_clash_asks_about_the_new_name() {
-    let at = |p: &str| proto::AbsolutePath::new(p).unwrap();
     let one = clash_question_rename("a.mkv", "b.mkv", &[at("/d/b.mkv")], &at("/d"));
     assert_eq!(one, "b.mkv is already in d");
     let files = clash_question_rename("Album", "Disc", &[at("/d/Disc/a.flac"), at("/d/Disc/b.flac")], &at("/d"));
@@ -146,7 +150,7 @@ fn a_failed_undo_has_one_wording() {
 fn a_reason_keeps_its_path_out_of_its_words() {
     let path = at("/Users/me/Downloads/Album");
     let taken = refused_why(&TorrentRefusal::NameOfAnother { path: path.clone(), other: "Beta".into() });
-    assert_eq!((taken.text.as_str(), taken.paths.clone()), ("Beta keeps its files at", vec!["/Users/me/Downloads/Album".to_owned()]));
+    assert_eq!((taken.text.as_str(), taken.paths.clone()), ("Beta keeps its files at", vec![shown("/Users/me/Downloads/Album")]));
     let full = refused_why(&TorrentRefusal::NotMoved { name: "Album".into(), why: NotMoved::DiskFull });
     assert_eq!(full.text, "The new destination's disk is full", "no \"Not moved:\", the line says it");
     let gone = cant_undo_reason(&CantUndo::NotInTrash { path }, &[]);
@@ -155,7 +159,7 @@ fn a_reason_keeps_its_path_out_of_its_words() {
     let still = refused_why(&TorrentRefusal::NotTrashed { name: "Pack".into(), kept: kept.to_vec() });
     assert_eq!(
         (still.text.as_str(), still.label.as_str(), still.paths.clone()),
-        ("Operation not permitted", "Still at:", vec!["/d/pack/a".to_owned()]),
+        ("Operation not permitted", "Still at:", vec![shown("/d/pack/a")]),
         "the system's words on one line, no os error code, the path under a label"
     );
     let no_trash = [Kept { path: at("/Volumes/USB/pack"), why: KeptWhy::NoTrash }];
@@ -174,10 +178,13 @@ fn a_refused_undo_names_both_torrents_and_the_path_where_their_files_clash() {
             Line::Name("Album".into()),
             Line::Muted("Its files would clash with another torrent's:".into()),
             Line::Name("Album".into()),
-            Line::Path("/d/Album/a.flac".into()),
+            Line::Path(shown("/d/Album/a.flac")),
         ]
     );
-    assert_eq!(cant_undo(&undo, &why).1, "Its files would clash with another torrent's, Album, at /d/Album/a.flac");
+    assert_eq!(
+        cant_undo(&undo, &why).1,
+        format!("Its files would clash with another torrent's, Album, at {}", shown("/d/Album/a.flac")).as_str()
+    );
 }
 
 /// What stayed in the Trash of an undo (rule 9): the CLI's sentence, and in the list a path a
@@ -186,16 +193,16 @@ fn a_refused_undo_names_both_torrents_and_the_path_where_their_files_clash() {
 fn what_stayed_in_the_trash_is_said_with_its_path_on_a_line() {
     let taken = proto::InTrash { path: at("/d/A/a.flac"), why: proto::Stayed::Taken };
     let emptied = proto::InTrash { path: at("/d/A/b.flac"), why: proto::Stayed::Emptied };
-    assert_eq!(undo::stayed(&taken), "/d/A/a.flac stayed in the Trash: something is already at its path");
-    assert_eq!(undo::stayed(&emptied), "/d/A/b.flac isn't in the Trash any more");
+    assert_eq!(undo::stayed(&taken), format!("{} stayed in the Trash: something is already at its path", shown("/d/A/a.flac")).as_str());
+    assert_eq!(undo::stayed(&emptied), format!("{} isn't in the Trash any more", shown("/d/A/b.flac")).as_str());
     let lines = undo::stayed_lines(&[taken, emptied]);
     assert_eq!(
         lines,
         [
             Line::Muted("Stayed in the Trash: something is already at its path:".into()),
-            Line::Path("/d/A/a.flac".into()),
+            Line::Path(shown("/d/A/a.flac")),
             Line::Muted("Not in the Trash any more:".into()),
-            Line::Path("/d/A/b.flac".into()),
+            Line::Path(shown("/d/A/b.flac")),
         ]
     );
 }
@@ -230,9 +237,9 @@ fn a_move_to_trash_says_how_many_files_moved() {
     assert_eq!(undone_listing(&undo(1), None).plain(), "Album");
     assert_eq!(undone_listing(&undo(1), Some(&named)).plain(), "Album\n01 Intro.flac", "the file is named too");
     assert_eq!(undone_line(&undo(2), &[]), "2 files are back from the Trash");
-    let (short, why) = cant_undo_line(&undo(2), &CantUndo::NotInTrash { path: AbsolutePath::new("/d/Album/a.flac").unwrap() });
+    let (short, why) = cant_undo_line(&undo(2), &CantUndo::NotInTrash { path: at("/d/Album/a.flac") });
     assert_eq!(short, "Couldn't undo the Move to Trash");
-    assert_eq!(why.plain(), "Album\nNot in the Trash any more\n/d/Album/a.flac");
+    assert_eq!(why.plain(), format!("Album\nNot in the Trash any more\n{}", shown("/d/Album/a.flac")).as_str());
 }
 
 /// The line of an undo says what really came back (#1705): of a Move to Trash, how many of its
@@ -426,8 +433,8 @@ fn reasons_and_refusals_read_as_sentences() {
     let drive = Unavailable::DriveNotConnected { name: "MyDisk".into() };
     assert_eq!(unavailable(&drive), "Drive MyDisk isn't connected");
     assert_eq!(
-        unavailable(&Unavailable::FolderMissing { path: AbsolutePath::new("/Users/me/Films").unwrap() }),
-        "Folder /Users/me/Films doesn't exist"
+        unavailable(&Unavailable::FolderMissing { path: at("/Users/me/Films") }),
+        format!("Folder {} doesn't exist", shown("/Users/me/Films")).as_str()
     );
     let why = TorrentRefusal::DestinationUnavailable { action: Action::Resume, reason: drive.clone() };
     let start = Refusal::Torrent { id: 1, why };

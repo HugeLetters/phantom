@@ -528,18 +528,33 @@ async fn a_pipe_another_program_made_isnt_served_on() {
 /// Windows' own word on who may use the pipe: this user, and nobody else.
 #[tokio::test]
 async fn only_this_user_may_use_the_pipe() {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Authorization::{
+        ConvertSecurityDescriptorToStringSecurityDescriptorW, GetSecurityInfo, SDDL_REVISION_1, SE_KERNEL_OBJECT,
+    };
+    use windows_sys::Win32::Security::{DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION};
     let path = pipe_name("rights");
     let _listener = socket::Listener::bind(&path).unwrap();
-    let script = format!(
-        "$p = New-Object System.IO.Pipes.NamedPipeClientStream('.', '{}', [System.IO.Pipes.PipeDirection]::InOut); $p.Connect(5000); \
-         $p.GetAccessControl().GetSecurityDescriptorSddlForm('Owner, Access')",
-        path.file_name().unwrap().to_str().unwrap()
-    );
-    let out = Command::new("powershell").args(["-NoProfile", "-Command", &script]).output().unwrap();
+    let client = socket::connect(&path).await.unwrap();
+    let asked = OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION;
+    let (none, mut descriptor, mut text) = (std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut());
+    // SAFETY: an open pipe and places for the answers; the text ends in a zero, and both are freed once, after their last use.
+    let said = unsafe {
+        let told = GetSecurityInfo(client.as_raw_handle(), SE_KERNEL_OBJECT, asked, none, none, none.cast(), none.cast(), &mut descriptor);
+        assert_eq!(told, 0, "{}", std::io::Error::from_raw_os_error(told as i32));
+        let written =
+            ConvertSecurityDescriptorToStringSecurityDescriptorW(descriptor, SDDL_REVISION_1, asked, &mut text, std::ptr::null_mut());
+        assert_ne!(written, 0, "{}", std::io::Error::last_os_error());
+        let len = (0..).take_while(|&n| *text.add(n) != 0).count();
+        let said = String::from_utf16_lossy(std::slice::from_raw_parts(text, len));
+        LocalFree(text.cast());
+        LocalFree(descriptor);
+        said
+    };
     let me = proto::platform::own::user().unwrap();
-    let said = String::from_utf8_lossy(&out.stdout);
+    let rights: Vec<&str> = said.split('(').skip(1).collect();
+    assert_eq!(rights.len(), 1, "one right: {said}");
     // `LA`: how Windows shortens the built-in Administrator's.
-    let rights: Vec<&str> = said.trim().split('(').skip(1).collect();
-    assert_eq!(rights.len(), 1, "one right: {out:?}");
     assert!(rights[0].starts_with("A;;") && (rights[0].contains(&me) || rights[0].ends_with(";LA)")), "mine: {said}");
 }

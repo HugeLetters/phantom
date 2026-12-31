@@ -43,7 +43,7 @@ proptest! {
 
 #[test]
 fn what_delete_left_says_why_and_where() {
-    let at = |p: &str| proto::AbsolutePath::new(p).unwrap();
+    let at = |p: &str| proto::platform::test_path(p);
     let no_trash = [Kept { path: at("/Volumes/USB/pack"), why: KeptWhy::NoTrash }];
     assert_eq!(not_trashed("Album", &no_trash), "Couldn't delete Album: the drive has no Trash");
     let locked = [
@@ -52,7 +52,12 @@ fn what_delete_left_says_why_and_where() {
     ];
     assert_eq!(
         not_trashed("Pack", &locked),
-        "couldn't move everything to the Trash: it's locked (they are still there: /d/pack/a, /d/pack/b)"
+        format!(
+            "couldn't move everything to the Trash: it's locked (they are still there: {}, {})",
+            at("/d/pack/a").display(),
+            at("/d/pack/b").display()
+        )
+        .as_str()
     );
     let why = TorrentRefusal::NotTrashed { name: "Album".into(), kept: no_trash.to_vec() };
     let refused = Refusal::Torrent { id: 3, why };
@@ -108,7 +113,7 @@ fn the_cli_names_the_torrent_a_refusal_is_about() {
 /// Every reason a button can be off, each kind once: a new one fails to compile here.
 fn every_answer_off() -> Vec<proto::Answer> {
     use proto::{Answer, Why};
-    let path = || proto::AbsolutePath::new("/d/a").unwrap();
+    let path = || proto::platform::test_path("/d/a");
     let found = || proto::Found { index: 0, path: path(), dev: 1, ino: 2, len: 3, secs: 4, nanos: 5 };
     let kept = vec![Kept { path: path(), why: KeptWhy::Failed { detail: "locked".into() } }];
     let kept_files = kept.clone();
