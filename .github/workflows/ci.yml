@@ -44,8 +44,8 @@ jobs:
       - run: scripts/check-platform-seam.sh
       - run: scripts/check-style-seam.sh
       - run: cargo clippy --workspace --all-targets -- -D warnings
-      # What users install: the GUI without the `headless` feature (#778).
-      - run: cargo clippy --workspace --bins --no-default-features -- -D warnings
+      # What users install: a release build, the GUI without the `headless` feature (#778).
+      - run: cargo clippy --workspace --bins --release --no-default-features -- -D warnings
 
   linux-tests:
     name: Linux tests
