@@ -36,6 +36,8 @@ run none red ''
 run visual-pending green 'pending\tLint\tIN_PROGRESS\ncancel\tmacOS tests\tCANCELLED\n' gui/src/a.rs
 run visual-words green 'pending\tLint\tIN_PROGRESS\n' client/src/display/app.rs
 run visual-failed red 'fail\tLint\tFAILURE\n' gui/src/a.rs
+run visual-kit-pending red 'pass\tLint\tSUCCESS\npending\tLinux tests\tIN_PROGRESS\n' kit/src/a.rs
+run visual-kit green 'pass\tLinux tests\tSUCCESS\npending\tmacOS tests\tIN_PROGRESS\n' kit/src/a.rs
 run visual-engine red 'pending\tLint\tIN_PROGRESS\n' service/src/a.rs
 
 # scripts/without-mac.sh, on a small repo of its own.

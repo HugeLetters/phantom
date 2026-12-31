@@ -71,8 +71,8 @@
       | a style (`gui/src/style/`) | `cargo nextest run --workspace --bin phantom-gui -E 'test(/thieves\|reload\|wired\|highlight\|style/)'` |
       | Phantom Thieves (`thieves/`) | `cargo nextest run --workspace -E 'package(thieves) or (package(gui) and test(/thieves\|wired\|highlight\|style/))'` |
       | a view | `cargo nextest run --workspace --bin phantom-gui -E 'test(/<screen>/)'`, e.g. `space`, `moving`; for `settings` and `files`, which `gui/tests/` tests too, `--workspace -E 'package(gui) and test(/<screen>/)'` |
-      | the shared UI parts (`kit/`) | `cargo nextest run --workspace -E 'package(kit) or package(thieves) or package(gui)'` |
-      | the GUI's model (`gui/src/model*`) | `cargo nextest run -p gui` |
+      | the shared UI parts (`kit/`) | the tests near it, by name: `cargo nextest run --workspace -E 'package(kit) or test(/<part>\|<a screen with it>/)'`; the PR's CI runs all of them, and the merge waits for it |
+      | the GUI's model (`gui/src/model*`) | the tests near it, by name: `cargo nextest run --workspace --bin phantom-gui -E 'test(/<part>/)'` |
       | the service | `cargo nextest run -p service` |
       | a shared crate (`lifecycle`, `proto`, …) | `cargo nextest run --workspace -E 'rdeps(<crate>)'` |
       | scripts only | the script's own `scripts/test-*.sh`, if it has one; no cargo |
@@ -108,7 +108,8 @@
       master next to another one, as #825 and #827 did), and squash-merges with the head pinned.
       A conflict means rebase. **A PR that touches only `gui/`, `kit/`, `thieves/`, `design/`, `docs/`, `*.md` or the
       screens' words (`client/src/display/`) doesn't wait for CI** (the user, 2026-12-30): run the tests it can break here, then
-      `scripts/land.sh <pr> --visual`, which refuses any other PR and one with a failed check. Master's CI
+      `scripts/land.sh <pr> --visual`, which refuses any other PR and one with a failed check. One that touches `kit/` waits for CI's *Linux tests*, which run
+      everything the shared parts can break (the user, 2026-12-31). Master's CI
       still runs everything after; fix what it finds. So GitHub itself requires no check, `land.sh` does. A known flake gets one rerun
       (`gh run rerun --failed`); a second failure is real, or goes to its flake issue with the log.
       A PR that touches only the interface or docs, and nothing made for the Mac
@@ -152,7 +153,7 @@
    **Every cargo build and test goes through `scripts/heavy.sh <seconds> cargo …`** (`build`,
    `test`, `nextest`, `clippy`, `run`, `check`): `with-timeout.sh` refuses them otherwise. Anything
    Linux can run goes to the Linux laptop first, when it answers and has a free slot; macOS-only work (`appkit`, `open_events`, stills, `codesign`, `hdiutil`) goes to the Mac's two slots. They take any
-   other run too, once it has waited `mac_overflow=` seconds for the laptop (`scripts/remote.local`; never if left out). The laptop runs the branch's pushed commit,
+   other run too, once it has waited `mac_overflow=` seconds for the laptop (`scripts/remote.local`; never if left out), but never a big one. The laptop runs the branch's pushed commit,
    or a throwaway snapshot of an uncommitted or unpushed tree (sent over ssh, never to origin). A worktree's copy of the script hands over to the main
    checkout's, so the routing is master's whatever your branch started from. `cargo fmt` and `cargo metadata` need
    neither, and through `heavy.sh` they run at once. **Command shape:** heavy.sh turns `-p X` on `build`, `check`, `clippy` and
@@ -162,7 +163,7 @@
    `--workspace` yourself; `cargo test -p X` and commands with `--test`/`--bin`/`--features`/`-E` are
    left as written. **Turns:** landings first, then small runs before big ones, on the laptop. Big is a release or `perf`
    build, a render, a benchmark, the long profile or a set `PROPTEST_CASES`, the model, race and oracle tests, and a
-   whole suite with no filter. Once a big run has waited two hours, no later run but a landing passes it. **Slots, on the laptop and the Mac:** a run takes the free slot that last built its commit,
+   whole suite: no filter, or only the GUI's or the service's package. Once a big run has waited two hours, no later run but a landing passes it. **Slots, on the laptop and the Mac:** a run takes the free slot that last built its commit,
    else its branch, else the least recently used. Each slot
    has one worktree and one target dir for all branches, so a run on another branch is an incremental
    build of what differs (`scripts/remote.sh`'s header says why; `scripts/test-slot-tree.sh` checks

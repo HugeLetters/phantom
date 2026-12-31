@@ -159,7 +159,7 @@ in_order "$tmp/morder" "holder big old-1 small old-2"
 echo "ok   old and new copies share the Mac's slot, one at a time"
 
 # With mac_overflow set, a run that has waited that long for the worker takes a free slot of the Mac.
-# Before that it doesn't, nor does one that came later.
+# Before that it doesn't, nor does one that came later, nor a big one however long it waits.
 rm -f "$tmp/go" "$tmp/order" "$tmp/morder"
 unset where
 printf 'mac_slots=1\nmac_overflow=600\n' >scripts/remote.local
@@ -167,20 +167,22 @@ at_clock 1000
 RUN=holder scripts/heavy.sh 60 cargo check >>"$tmp/log" 2>&1 &
 until_ok test -e "$tmp/order"
 until_ok waiting 0
-RUN=waited scripts/heavy.sh 60 "${large[@]}" >>"$tmp/log" 2>&1 &
+RUN=big scripts/heavy.sh 60 "${large[@]}" >>"$tmp/log" 2>&1 &
 until_ok waiting 1
+RUN=waited scripts/heavy.sh 60 "${small[@]}" >>"$tmp/log" 2>&1 &
+until_ok waiting 2
 at_clock 1599
 sleep 3
 [[ ! -e $tmp/morder ]] || { echo "BAD  took the Mac's slot too soon"; exit 1; }
 at_clock 1600
 until_ok test -e "$tmp/morder"
 RUN=late scripts/heavy.sh 60 "${small[@]}" >>"$tmp/log" 2>&1 &
-until_ok waiting 1
+until_ok waiting 2
 sleep 2
 [[ $(cat "$tmp/morder") == waited ]] || { echo "BAD  the Mac ran $(cat "$tmp/morder")"; exit 1; }
 touch "$tmp/go"
 for p in $(jobs -p); do wait "$p"; done
-[[ $(tr '\n' ' ' <"$tmp/order") == "holder late " ]] || { echo "BAD  the worker ran $(cat "$tmp/order")"; exit 1; }
+[[ $(tr '\n' ' ' <"$tmp/order") == "holder late big " ]] || { echo "BAD  the worker ran $(cat "$tmp/order")"; exit 1; }
 waiting 0 || { echo "BAD  tickets left"; ls "$tmp"/queue/*; exit 1; }
 echo "ok   a run that has waited long enough takes the Mac's free slot"
 echo mac_slots=1 >scripts/remote.local
@@ -196,6 +198,11 @@ size() { # big|small command...
     [[ $got == "$want" ]] || { echo "BAD  $got, not $want: ${*:2}"; exit 1; }
 }
 size big cargo nextest run --workspace
+size big cargo nextest run --workspace --no-fail-fast -E 'package(gui) + package(kit) + package(thieves)'
+size big cargo nextest run --workspace -E 'package(service)'
+size small cargo nextest run --workspace -E 'package(thieves) or (package(gui) and test(/wired/))'
+size small cargo nextest run --workspace -E 'package(kit)'
+size small cargo nextest run --workspace -E 'package(gui)' a_name
 size big cargo nextest run --workspace --retries 0 --no-fail-fast --success-output final
 size big cargo test --workspace -- --nocapture
 size big cargo build --release
@@ -206,7 +213,6 @@ size big env PROPTEST_CASES=500 cargo nextest run --workspace -E 'test(/generate
 size big cargo nextest run --workspace -E 'package(service) and test(/model_tests|race_tests/)'
 size big cargo test --test render -- --ignored
 PROPTEST_CASES=500 size big cargo nextest run --workspace -E 'test(/generated/)'
-size small cargo nextest run --workspace -E 'package(service)'
 size small cargo nextest run --workspace --bin phantom-gui
 size small cargo nextest run --workspace a_name --retries 0
 size small cargo test --workspace --lib -- --test-threads 1
