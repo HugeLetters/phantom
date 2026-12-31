@@ -45,6 +45,8 @@ pub fn body(which: u8, shape: Shape, size: [f32; 2], word: f32, seed: u32, shown
     match which {
         1 => window(shape, size, word, seed, shown),
         2 => paper(shape, size, word, seed, shown),
+        // The main window's own.
+        4 => shape.fill(frame(size), Color::srgb(SMOKE).alpha(0.58 * shown)),
         _ => tape(shape, size, word, seed, shown),
     }
 }
@@ -128,6 +130,7 @@ fn tape(shape: Shape, [w, h]: [f32; 2], word: f32, seed: u32, shown: f32) -> Sha
 pub fn led(which: u8, shape: Shape, size: [f32; 2], word: f32, seed: u32, shown: f32) -> Shape {
     match which {
         1 => window(shape, size, word, seed, shown),
+        4 => shape.fill(frame(size), Color::srgb(SMOKE).alpha(0.58 * shown)),
         _ => stars(shape.fill(frame(size), Color::srgb(SMOKE).alpha(0.75 * shown)), size, word, seed, 0.8 * shown, 420.0),
     }
 }

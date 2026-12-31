@@ -5,7 +5,7 @@
 //! its lists' rows ([`flag`]), titles ([`column_title`]), bars ([`progress`]) and speeds ([`plate`]), its buttons ([`button`]; on a card
 //! [`body`]), the link field ([`field`]), a panel's tabs ([`tabs`]), its marks ([`mark`]) and its icons
 //! ([`icons`]). Settings' own, prototypes until the user picks: its switch and checkbox ([`toggle`]), choices ([`choice`]), dropdowns ([`dropdown`]), chips ([`chip`]), swatches ([`picture`]), color picker ([`picker`]), App
-//! icons' tiles ([`tile`]), titles that fold ([`heading`]) and sheets ([`sheet`]). Every other block, and every case these don't draw, is
+//! icons' tiles ([`tile`]), titles that fold ([`heading`]). Every other block, and every case these don't draw, is
 //! still its parent's, in these colors. It draws dark in Light and in Dark, and has no settings yet.
 //!
 //! Only debug builds have it, until the user takes it: a build people install doesn't list it. Tests meet it only through
@@ -36,7 +36,6 @@ mod picture;
 mod plate;
 mod progress;
 mod shapes;
-mod sheet;
 mod sky;
 mod stars;
 mod sway;
@@ -107,7 +106,7 @@ impl Style for Jose {
                 picture: Rc::new(move |ui, d| picture::picture(ui, d, &pictures)),
                 picker: Rc::new(picker::picker),
                 progress_bar: Rc::new(progress::bar),
-                surface: dialog::slot(&sheet::slot(&was.surface)),
+                surface: dialog::slot(),
                 column_title: Rc::new(column_title::column_title),
                 icons: Rc::new(icons::icon),
                 segments: tabs::slot(),
@@ -119,6 +118,7 @@ impl Style for Jose {
                     exit: Some(menu::CLOSES),
                     // A menu's viewport reaches past its pane for the flag: the stock bar would lie out there too.
                     scroll_thumb: Some(menu::THUMB),
+                    heading_bands: options::old_grounds(),
                     ..was.backdrop
                 },
                 ..parent.blocks

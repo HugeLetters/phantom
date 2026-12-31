@@ -9,7 +9,15 @@ use rune_kit::popover;
 use kit::{Backdrop, BackdropData, Backing, Float, Ground, PanelPlace, Ui, WindowPlace};
 
 pub fn block(table_lines: Color) -> Backdrop {
-    Backdrop { draw: Rc::new(backdrop), exit: None, draws_tips: false, table_lines, cuts_scroll: false, scroll_thumb: None }
+    Backdrop {
+        draw: Rc::new(backdrop),
+        exit: None,
+        draws_tips: false,
+        table_lines,
+        cuts_scroll: false,
+        scroll_thumb: None,
+        heading_bands: true,
+    }
 }
 
 fn backdrop(ui: &Ui, d: &BackdropData, el: El) -> El {

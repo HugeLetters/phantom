@@ -435,7 +435,6 @@ impl Ui {
 
     /// `joined`: the lines are one list ([`Ui::joined_card`]); none of them is a header.
     fn card_of_lines(&self, key: &str, lines: impl IntoIterator<Item = (El, bool)>, joined: bool) -> El {
-        let k = &self.k;
         let lines: Vec<(El, bool)> = lines.into_iter().collect();
         let count = lines.len();
         let (first, last) = (lines.first().is_some_and(|l| l.1), lines.last().is_some_and(|l| l.1));
@@ -448,7 +447,7 @@ impl Ui {
         let mut header_before = true;
         for (i, (line, header)) in lines.into_iter().enumerate() {
             if header {
-                card = card.child(col().w_full().px(self.spacing.s2).fill(k.c.page).child(line));
+                card = card.child(col().w_full().px(self.spacing.s2).fill(self.heading_band()).child(line));
             } else {
                 if !header_before {
                     match self.spacing.card_rows {
@@ -583,6 +582,18 @@ impl Ui {
         light.drawn(data, card)
     }
 
+    /// What's under a heading among a card's rows ([`super::Backdrop::heading_bands`]).
+    fn heading_band(&self) -> rune::Color {
+        if self.blocks.backdrop.heading_bands { self.k.c.page } else { rune::Color::TRANSPARENT }
+    }
+
+    /// The same under one across the editor's two halves: without a band, each half's own page where they are two looks.
+    fn heading_bands(looks: [&Ui; 2]) -> [rune::Color; 2] {
+        let [left, right] = HalvesOn::pages(looks);
+        let under = |look: &Ui, page| if look.blocks.backdrop.heading_bands { look.k.c.page } else { page };
+        [under(looks[0], left), under(looks[1], right)]
+    }
+
     /// A section's header across both halves of the editor, each on its half's window color:
     /// [`Ui::section_title`] in the left half.
     pub fn section_header<S: 'static>(
@@ -593,9 +604,9 @@ impl Ui {
         looks: [&Ui; 2],
         on_press: impl Fn(&mut S) + 'static,
     ) -> El {
-        let [light, dark] = looks;
+        let [light, _] = looks;
         let left = light.section_title(key, title, open, on_press);
-        self.halves_line(&format!("{key}-header"), left, col().w_full(), [light.k.c.page, dark.k.c.page], false)
+        self.halves_line(&format!("{key}-header"), left, col().w_full(), Ui::heading_bands(looks), false)
     }
 
     /// A section's title, keyed `<key>-title`; one that folds (`open` is `Some`) has a chevron and
@@ -623,9 +634,9 @@ impl Ui {
     /// A group's name inside a section ("Text", "Surfaces"), across both halves on their window
     /// colors, keyed `<key>`.
     pub fn group_header(&self, key: &str, name: &str, looks: [&Ui; 2]) -> El {
-        let [light, dark] = looks;
+        let [light, _] = looks;
         let left = light.group_title(&format!("{key}-name"), name);
-        self.halves_line(key, left, col().w_full(), [light.k.c.page, dark.k.c.page], false)
+        self.halves_line(key, left, col().w_full(), Ui::heading_bands(looks), false)
     }
 
     /// A group's name inside a section, keyed `key`: a small [`Role::Heading`].

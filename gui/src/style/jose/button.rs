@@ -122,7 +122,7 @@ fn board(ui: &Ui, b: &ButtonData, [h, pad, size]: [f32; 3], leads: bool) -> El {
         Some(glyph) => icon(ui.icon(glyph), 14.0).color(ink),
         None => {
             let word = text(b.label.to_owned()).font(face(size)).color(ink);
-            if k < 0.5 && !light { edged(word) } else { word }
+            if k < 0.5 && (!light || ui.ground() == Ground::Panel) { edged(word) } else { word }
         }
     };
     let after = match b.after {

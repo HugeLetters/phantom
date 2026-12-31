@@ -1905,14 +1905,13 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
         }
         model::settings::themes::edit_active(s);
     }),
+    ("settings-phantom-chips", |s| {
+        settings_scene(s, Tab::Appearance, demo_settings(false));
+        chips_of(s);
+    }),
     ("settings-jose-themes", |s| {
         in_jose_settings(s, "settings-appearance");
-        let own = s.looks.borrow().theme().clone();
-        let [fresh, night] = <[_; 2]>::try_from(demo_themes()).unwrap_or_else(|_| unreachable!("two")).map(|saved| saved.theme);
-        let evening = Theme { light: fresh.light.clone(), dark: own.dark.clone() };
-        let named = [("Flower shop", own), ("Default", fresh), ("Night", night), ("Evening", evening)];
-        let saved = named.map(|(name, theme)| saved::SavedTheme { name: saved::Name::parse(name).expect("a name"), theme });
-        s.saved.set(saved.into());
+        chips_of(s);
     }),
     ("settings-jose-customize", |s| {
         in_jose_settings(s, "settings-appearance");
@@ -3120,6 +3119,16 @@ fn many_themes(own: &Theme) -> Vec<saved::SavedTheme> {
 /// Phantom Thieves in both halves (#1012).
 fn in_thieves(looks: &crate::windows::Shared<theme::Looks>) {
     in_both_halves(looks, "phantom-thieves");
+}
+
+/// Saved themes with every chip in use somewhere.
+fn chips_of(s: &mut SettingsWindow) {
+    let own = s.looks.borrow().theme().clone();
+    let [fresh, night] = <[_; 2]>::try_from(demo_themes()).unwrap_or_else(|_| unreachable!("two")).map(|saved| saved.theme);
+    let evening = Theme { light: fresh.light.clone(), dark: own.dark.clone() };
+    let named = [("Flower shop", own), ("Default", fresh), ("Night", night), ("Evening", evening)];
+    let saved = named.map(|(name, theme)| saved::SavedTheme { name: saved::Name::parse(name).expect("a name"), theme });
+    s.saved.set(saved.into());
 }
 
 /// Jose's shop in both halves (#1324).

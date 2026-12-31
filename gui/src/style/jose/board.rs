@@ -61,14 +61,12 @@ pub fn board(ui: &Ui, which: &str) -> El {
         "chips" => {
             let states = ["At rest", "Pointed at", "Pressed", "In use"];
             let rows = [("Light", 0), ("Dark", 1), ("Both", 2)];
-            let both = (1..=2).map(|n| {
-                options::CHIPS.set(Some(n));
-                let name = ["1  A crescent and a star", "2  A flower's outline"][n as usize - 1];
+            let both = (3..=3).map(|n| {
+                let name = "In use: a star";
                 let built = card(ui, name, &states, rows, |ui, half, i| {
                     let flags = if i == 3 { AT_REST } else { STATES[i].1 };
                     chip::chip(ui, &format!("chip-{n}-{half}-{i}"), i == 3, flags, &half_picture(half))
                 });
-                options::CHIPS.set(None);
                 built
             });
             both.collect()
@@ -90,6 +88,26 @@ pub fn board(ui: &Ui, which: &str) -> El {
                 let field = ui.text_field(format!("field-{value}-{i}"), &edit, "Port").placeholder("Unlimited").width(108.0);
                 field.refused(i == 2).disabled(i == 3).build()
             })]
+        }
+        // The main window's button on a card, large, and on the glass of a dialog (#1324, round 4b).
+        "plain" => {
+            let states = ["At rest", "Pointed at", "Pressed", "Off"];
+            let kinds = [("Button", 0), ("Dropdown", 1), ("Leads", 2), ("Delete", 3)];
+            let one = |ui: &Ui, kind: usize, i: usize| {
+                let (key, flags) = (format!("plain-{kind}-{i}"), STATES[i].1);
+                let (label, emphasis) = match kind {
+                    1 => return dropdown::button(ui, &key, "Small", false, flags, false),
+                    0 => ("Choose…", Emphasis::Secondary),
+                    2 => ("Done", Emphasis::Primary),
+                    _ => ("Delete", Emphasis::Destructive),
+                };
+                let (icon, picture, after, opens, asks) = (None, None, None, None, None);
+                let size = Size::Regular;
+                let b =
+                    ButtonData { key: &key, label, icon, picture, selected: false, emphasis, size, fill: false, after, flags, opens, asks };
+                if kind == 3 { super::destructive::falling_star(ui, &b, [30.0, 17.0, 15.0]) } else { button::plain(ui, &b) }
+            };
+            vec![card(ui, "On a card", &states, kinds, one)]
         }
         "buttons" => {
             let states = ["At rest", "Pointed at", "Pressed", "Off"];

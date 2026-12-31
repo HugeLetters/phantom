@@ -1,10 +1,11 @@
 //! The grounds: the sky behind each window, and over it cards of navy smoke in a lemon rim, a hand's cut in their edges. The
 //! list's is thin in the middle, so the sky shows; what has more to read on it is thicker. What floats is the parent's.
 
-use rune::{Color, El, Shape, ShapeGradient, canvas_with, el};
+use rune::{BlendMode, Color, El, Shape, ShapeGradient, canvas_with, el};
 
 use super::column_title;
 use super::menu;
+use super::options;
 use super::palette::{LEMON_GLOW, NIGHT, PALE_LEMON, SMOKE, TAPE};
 use super::shapes::{Outline, glow, jagged, moved, wave};
 use super::sky::sky;
@@ -18,7 +19,10 @@ const LIST: &[(f32, f32)] = &[(0.0, 0.46), (0.3, 0.31), (0.6, 0.16), (0.8, 0.16)
 const WHOLE: &[(f32, f32)] = &[(0.0, 0.46), (0.3, 0.31), (0.5, 0.21), (0.6, 0.34), (0.8, 0.71), (1.0, 0.71)];
 const DETAILS: &[(f32, f32)] = &[(0.0, 0.46), (0.12, 0.4), (0.27, 0.56), (0.42, 0.71), (1.0, 0.71)];
 /// Under a card of Settings.
-const CARD: f32 = 0.86;
+const CARD: f32 = 0.38;
+/// The brightest anything behind it shows, each channel by itself: the night is darker but for its stars, and the heap is dimmed to what
+/// words can be read on, wherever the card is scrolled to.
+const BRIGHTEST: u32 = 0x9696c8;
 
 /// The Backdrop's slot; the parent's, `floats`, draws what floats.
 pub fn backdrop(ui: &Ui, d: &BackdropData, el: El, floats: &DrawBackdrop) -> El {
@@ -36,9 +40,17 @@ pub fn backdrop(ui: &Ui, d: &BackdropData, el: El, floats: &DrawBackdrop) -> El 
             el.child(smoke).child(rim(ui, d.key, !d.bleeds))
         }
         Backing::Panel(PanelPlace::Foot) => el.child(foot(ui)),
-        // A theme's editor's, on its sheet, is only darker: a rim in the sheet's own would be one too many.
-        Backing::Card if d.beside.is_some() || d.key.contains("-card-") => el.fill(smoke.alpha(0.6)),
-        Backing::Card => el.fill(smoke.alpha(CARD)).child(rim(ui, d.key, false)),
+        // A half of a theme's editor's, where the halves are two looks, is only darker: a rim in the sheet's own would be one too many.
+        Backing::Card if options::old_grounds() && d.beside.is_some() => el.fill(smoke.alpha(0.6)),
+        Backing::Card if options::old_grounds() => el.fill(smoke.alpha(0.86)).child(rim(ui, d.key, false)),
+        // A theme's editor's rows lie on the sheet's own glass.
+        Backing::Card if d.beside.is_some() => el,
+        Backing::Card if d.key.contains("-card-") => el.fill(smoke.alpha(0.6)),
+        Backing::Card => {
+            let dimmed = rune::el().fill(Color::srgb(BRIGHTEST)).blend_mode(BlendMode::Darken);
+            let smoke = rune::el().fill(smoke.alpha(CARD));
+            el.child(behind(dimmed).paint_order(-3)).child(behind(smoke).paint_order(-2)).child(rim(ui, d.key, false))
+        }
         Backing::Row | Backing::Joined { .. } | Backing::Cut { .. } => el,
         Backing::ScrollThumb => menu::thumb(el),
         Backing::Header => el.child(behind(canvas_with(|size, _| column_title::strip(size)))),

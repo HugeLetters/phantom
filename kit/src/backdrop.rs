@@ -106,6 +106,8 @@ pub struct Backdrop {
     pub cuts_scroll: bool,
     /// The kit's scroll bars have this look's thumb ([`Backing::ScrollThumb`]), this wide; else they're rune-kit's.
     pub scroll_thumb: Option<f32>,
+    /// A heading among a card's rows lies on a band of the window's color; else on what the rows do.
+    pub heading_bands: bool,
 }
 
 impl Ui {

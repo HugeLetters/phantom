@@ -250,18 +250,3 @@ pub fn halo(shape: Shape, points: &[[f32; 2]], reach: f32, color: Color, strong:
         shape.fill(inflate(points, reach * out), color.alpha(strong * 1.7 * (1.0 - out + 0.06) / COPIES as f32))
     })
 }
-
-/// A crescent as [`crescent`]'s, as one outline.
-pub fn horned([cx, cy]: [f32; 2], r: f32, turn: f32) -> Outline {
-    const BENDS: usize = 28;
-    let (inner_r, off) = (0.8 * r, 0.4 * r);
-    let horn = (r * r - inner_r * inner_r + off * off) / (2.0 * off);
-    let (from_out, from_in) = ((horn / r).clamp(-1.0, 1.0).acos(), ((horn - off) / inner_r).clamp(-1.0, 1.0).acos());
-    let (sin, cos) = turn.sin_cos();
-    let on = |from: f32, r: f32, off: f32, i: usize| {
-        let a = from + (std::f32::consts::TAU - 2.0 * from) * i as f32 / BENDS as f32;
-        let (x, y) = (off + a.cos() * r, a.sin() * r);
-        [cx + x * cos - y * sin, cy + x * sin + y * cos]
-    };
-    (0..=BENDS).map(|i| on(from_out, r, 0.0, i)).chain((0..=BENDS).rev().map(|i| on(from_in, inner_r, off, i))).collect()
-}

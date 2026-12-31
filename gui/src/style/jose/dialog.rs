@@ -1,13 +1,13 @@
 //! Dialogs ([SPEC: Dialog](../../../../design/persona5/SPEC.md#dialog-1)): one of the shop's signs, hung on two cords from a
 //! gold crescent. It's the menus' glass in a cream rim; a lemon sheet cuts through the rim on a slant and holds the question.
 //! It swings as it's hung. While it's open the lemon sheets wave slowly and the stars bob, each at its own pace; no word
-//! moves. Settings' sheets are the parent's.
+//! moves. A sheet of Settings is the same sign, as wide as its rows ask, with a title of one line and no ×.
 
 use std::rc::Rc;
 
 use rune::{Color, El, FillRule, LineCap, Path, Shape, TextStyle, Transition, canvas_with, col, el, icon, row, text};
 
-use kit::{Level, Room, ScrimData, Surface, SurfaceData, SurfaceParts, SurfaceWiring, Ui, shorten_middle};
+use kit::{Level, Room, Surface, SurfaceData, SurfaceParts, SurfaceWiring, Ui, shorten_middle};
 
 use super::backdrop::behind;
 use super::button::rim;
@@ -47,40 +47,26 @@ const COMES: f32 = 0.9;
 const CLOSES: f32 = 0.15;
 const DIM: f32 = 0.45;
 
-/// The Surface's slot: dialogs are the shop's, sheets the `parent`'s.
-pub fn slot(parent: &Surface) -> Surface {
-    let [draws, scrims, rooms] = [parent.clone(), parent.clone(), parent.clone()];
+/// The Surface's slot: a dialog and a sheet of Settings are one window, the shop's sign.
+pub fn slot() -> Surface {
     Surface {
-        draw: Rc::new(move |ui, data, parts, wiring| match data.level {
-            Level::Dialog => dialog(ui, data, parts, wiring),
-            Level::Sheet => {
-                let drawn = (draws.draw)(ui, data, parts, wiring);
-                // The style keeps what leaves, so a sheet fades out here.
-                if data.gone > 0.0 { drawn.into_iter().map(|el| el.opacity(1.0 - data.gone)).collect() } else { drawn }
-            }
-        }),
-        scrim: Rc::new(move |ui, data| match data.level {
-            Level::Dialog => scrim(data),
-            Level::Sheet => (scrims.scrim)(ui, data).opacity(1.0 - data.gone),
-        }),
-        room: Rc::new(move |ui, data| match data.level {
-            Level::Dialog => room(data),
-            Level::Sheet => (rooms.room)(ui, data),
-        }),
+        draw: Rc::new(sign),
+        scrim: Rc::new(|_, data| el().fill(Color::srgb(SMOKE).alpha(DIM)).opacity(1.0 - data.gone).instant_changes()),
+        room: Rc::new(|_, data| room(data)),
         exit: Some(CLOSES),
     }
-}
-
-fn scrim(data: &ScrimData) -> El {
-    el().fill(Color::srgb(SMOKE).alpha(DIM)).opacity(1.0 - data.gone).instant_changes()
 }
 
 /// How the sign is laid out in a window, before its body's height is known.
 struct Frame {
     w: f32,
     title: Title,
-    /// What stays free over and under it.
+    /// What stays free under it, and over it with its moon.
     margin: f32,
+    /// What stays free over it whatever the moon has: no less than the window keeps for its own title band.
+    over: f32,
+    /// Its content's room from its sides.
+    pad: f32,
     /// Where the words start.
     top: f32,
     /// Between the sheet and the body, and between the body and the buttons; and under the buttons.
@@ -92,13 +78,15 @@ impl Frame {
     fn of(data: &SurfaceData) -> Frame {
         // Its first view may come before the window's size does.
         let (win_w, win_h) = data.window.unwrap_or((960.0, 600.0));
-        let w = data.width.unwrap_or(WIDTH).min(win_w - 2.0 * SIDE);
-        let low = win_h < 440.0;
-        let title = Title::fit(data, w - CLEAR, low);
+        // A sheet is a page of rows, as wide as its window lets it be; its title only names it.
+        let page = data.level == Level::Sheet;
+        let [side, pad] = if page { [24.0, 20.0] } else { [SIDE, PAD] };
+        let w = data.width.unwrap_or(WIDTH).min(win_w - 2.0 * side);
+        let low = page || win_h < 440.0;
+        let title = if page { Title::line(data.title, w - CLEAR) } else { Title::fit(data, w - CLEAR, low) };
         let [margin, top, gap, foot] = if low { [20.0, 14.0, 10.0, 16.0] } else { [24.0, 26.0, 10.0, 28.0] };
-        Frame { w, title, margin, top, gap, foot }
+        Frame { w, title, margin, over: margin.max(data.top), pad, top, gap, foot }
     }
-
     /// The lemon sheet's foot at its left end, under the words as they lean.
     fn sheet_foot(&self) -> f32 {
         let under = if self.margin < 24.0 { 8.0 } else { 13.0 };
@@ -113,7 +101,7 @@ impl Frame {
 
 fn room(data: &SurfaceData) -> Room {
     let f = Frame::of(data);
-    Room { width: f.w - 2.0 * PAD, taken: 2.0 * f.margin + f.head() + 2.0 * f.gap + BUTTONS + f.foot }
+    Room { width: f.w - 2.0 * f.pad, taken: f.over + f.margin + f.head() + 2.0 * f.gap + BUTTONS + f.foot }
 }
 
 /// The question as it's set: a name it starts with on a small line of its own over the rest in large letters, or else all of
@@ -129,6 +117,14 @@ struct Title {
 }
 
 impl Title {
+    /// A sheet's: a line of its own, smaller where it's long and then cut in its middle.
+    fn line(title: &str, room: f32) -> Title {
+        let set = |size: f32| face(size).lh(size + 3.0);
+        let big = [24.0, 20.0, 17.0].map(set).into_iter().find(|font| rune::text::advance(title, *font) <= room).unwrap_or(set(17.0));
+        let said = shorten_middle(title, |t| rune::text::advance(t, big) <= room);
+        let w = rune::text::advance(&said, big).ceil();
+        Title { name: None, said, small: big, big, w, said_h: big.line_height }
+    }
     fn fit(data: &SurfaceData, room: f32, low: bool) -> Title {
         /// The large words' sizes, their lines, and how many of those each may take.
         const SIZES: [(f32, f32, usize); 4] = [(29.0, 32.0, 2), (24.0, 27.0, 2), (20.0, 23.0, 3), (17.0, 20.0, 6)];
@@ -195,7 +191,7 @@ struct Open {
     landed: bool,
 }
 
-fn dialog(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiring) -> Vec<El> {
+fn sign(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiring) -> Vec<El> {
     let key = data.key;
     let f = Rc::new(Frame::of(data));
     let still = ui.reduced_motion();
@@ -227,10 +223,10 @@ fn dialog(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiri
         swaying(ui, || true, move |size, t, shape| sheets(&f, age, size, t, shape))
     };
     let stars = swaying(ui, || true, move |size, t, shape| foot(age, size, t, nails(age, size[0], t, shape)));
-    let body = col().w_full().shrink().min_h(0.0).px(PAD).child(parts.body);
+    let body = col().w_full().shrink().min_h(0.0).px((f.pad - parts.body_pad).max(0.0)).child(parts.body);
     let sign = col()
         .w(w)
-        .max_h(data.window.map_or(600.0, |(_, h)| h) - 2.0 * f.margin)
+        .max_h(data.window.map_or(600.0, |(_, h)| h) - f.over - f.margin)
         .child(behind(back))
         .child(behind(pane))
         .child(behind(sheets))
@@ -240,14 +236,14 @@ fn dialog(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiri
         .child(el().h(f.gap))
         .child(body)
         .child(el().h(f.gap))
-        .child(row().w_full().px(PAD).child(parts.buttons))
+        .child(row().w_full().px(f.pad).child(parts.buttons))
         .child(el().h(f.foot))
         .child(behind(stars).paint_order(1))
         .child(title);
     let moon = {
         let hung = swaying(ui, || true, move |size, t, shape| hung(age, size, t, shape));
         // It gives way first where the window is low.
-        el().w(w).h(MOON).shrink().min_h(0.0).child(behind(hung))
+        el().w(w).h(MOON).shrink().min_h(f.over - f.margin).child(behind(hung))
     };
     // It swings on its moon as it's hung, and drops off it as it goes.
     let swing = if age < COMES { -0.09 * (-age * 6.5).exp() * (age * 14.0).cos() } else { 0.0 };
@@ -270,7 +266,7 @@ fn dialog(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiri
 }
 
 /// The glow round the rim, outside it only: under the glass it would tint it.
-pub(super) fn halo(mut shape: Shape, frame: &[[f32; 2]]) -> Shape {
+fn halo(mut shape: Shape, frame: &[[f32; 2]]) -> Shape {
     for k in 1..=5 {
         let mut ring = inflate(frame, 2.0 * k as f32 - 1.0);
         ring.push(ring[0]);

@@ -169,6 +169,7 @@ impl Style for Thieves {
                     table_lines: rune::Color::TRANSPARENT,
                     cuts_scroll: true,
                     scroll_thumb: Some(backdrop::SCROLL_THUMB),
+                    heading_bands: true,
                 },
                 divider: Rc::new(move |ui, d, gap| divider::divider(pal, ui, d, gap)),
                 column_title: Rc::new(move |ui, d, place| column_title::column_title(pal, ui, d, place)),

@@ -17,9 +17,10 @@ pub fn checkbox() -> u8 {
     asked("PHANTOM_JOSE_CHECKBOX", 2, 1)
 }
 
-/// What a board on something dark is made of: 1 a window on the night, 2 paper with a cream lip, 3 printed tape.
+/// What a board on something dark is made of: 1 a window on the night, 2 paper with a cream lip, 3 printed tape, 4 the main
+/// window's own glass.
 pub fn button() -> u8 {
-    BUTTON.get().unwrap_or_else(|| asked("PHANTOM_JOSE_BUTTON", 3, 2))
+    BUTTON.get().unwrap_or_else(|| asked("PHANTOM_JOSE_BUTTON", 4, 4))
 }
 
 /// The mark of the tab that's shown: 1 a crescent it lies in, 2 a panel of an awning, 3 a sheet of paper.
@@ -27,14 +28,13 @@ pub fn tabs() -> u8 {
     asked("PHANTOM_JOSE_TABS", 3, 2)
 }
 
-/// The mark of a chip in use: 1 a crescent and a star, 2 a flower's outline.
-pub fn chips() -> u8 {
-    CHIPS.get().unwrap_or_else(|| asked("PHANTOM_JOSE_CHIPS", 2, 2))
+/// The grounds as they were in round 4, for a picture beside these.
+pub fn old_grounds() -> bool {
+    std::env::var_os("PHANTOM_JOSE_OLD").is_some()
 }
 
 thread_local! {
     pub static BUTTON: Cell<Option<u8>> = const { Cell::new(None) };
-    pub static CHIPS: Cell<Option<u8>> = const { Cell::new(None) };
     static SEGMENTS: Cell<Option<u8>> = const { Cell::new(None) };
 }
 
