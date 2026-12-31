@@ -44,7 +44,7 @@ pub fn unlit(ui: &Ui, key: &str) {
 
 /// The destructive button, `h` high with `pad` either side of its word.
 pub fn falling_star(ui: &Ui, b: &ButtonData, [h, pad, size]: [f32; 3], dialog: bool, seed: u32) -> El {
-    let a = amounts(ui, b);
+    let a = amounts(ui, b.key, b.flags);
     // One that has just asked catches from the fuse, under the pointer that pressed it.
     let caught = if b.asks.is_some() && !ui.reduced_motion() { ui.spring(b.key, "caught", 1.0, CATCH) } else { 1.0 };
     let catching = caught < 0.97 && a.over > 0.003;

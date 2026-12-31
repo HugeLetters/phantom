@@ -4,14 +4,16 @@
 //! It goes in part by part. What's here is the sky behind its windows ([`sky`]) with what lies on it ([`backdrop`]), its letters ([`text`]),
 //! its lists' rows ([`flag`]), titles ([`column_title`]), bars ([`progress`]) and speeds ([`plate`]), its buttons ([`button`]), the link field
 //! ([`field`]), a panel's tabs ([`tabs`]), its marks ([`mark`]), its icons ([`icons`]), its menus ([`menu`]), the command palette
-//! ([`finder`]), its tooltips ([`tip`]) and the notices' popover and color picker ([`popover`]); every other block, and every case
-//! these don't draw, is still its parent's, in these colors. It draws dark in Light and in Dark, and has no settings yet.
+//! ([`finder`]), its tooltips ([`tip`]), the notices' popover and color picker ([`popover`]), its switch ([`switch`]) and its
+//! checkbox ([`checkbox`]); every other block, and every case these don't draw, is still its parent's, in these colors. It draws dark
+//! in Light and in Dark, and has no settings yet.
 //!
 //! Only debug builds have it, until the user takes it: a build people install doesn't list it. Tests meet it only through
 //! `style::begun`.
 
 mod backdrop;
 mod button;
+mod checkbox;
 mod column_title;
 mod comet;
 mod destructive;
@@ -34,10 +36,12 @@ mod shapes;
 mod sky;
 mod stars;
 mod sway;
+mod switch;
 mod tabs;
 mod text;
 mod tip;
 mod title;
+mod toggle;
 
 use std::rc::Rc;
 
@@ -84,6 +88,7 @@ impl Style for Jose {
         let was = parent.blocks.clone();
         let floats = was.backdrop.draw.clone();
         let (buttons, highlights, fields, marks) = (was.button, was.highlight, was.field, was.mark);
+        let toggles = was.toggle;
         Built {
             tokens,
             colors,
@@ -96,6 +101,7 @@ impl Style for Jose {
                 }),
                 field: Rc::new(move |ui, d, editor, wiring| field::field(ui, d, editor, wiring, &fields)),
                 mark: Rc::new(move |ui, d| mark::mark(ui, d, &marks)),
+                toggle: Rc::new(move |ui, t, wiring| toggle::toggle(ui, t, wiring, &toggles)),
                 progress_bar: Rc::new(progress::bar),
                 surface: dialog::slot(&was.surface),
                 column_title: Rc::new(column_title::column_title),
