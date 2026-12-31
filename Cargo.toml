@@ -19,8 +19,8 @@ docktile = { path = "docktile" }
 kit = { path = "kit" }
 thieves = { path = "thieves" }
 # Rune is pre-release: pin a `dev` rev and bump it deliberately.
-rune = { git = "https://github.com/anomalyco/rune", rev = "6135736d946ba7f815eb3e7bdcd560a4a8e021c0" }
-rune-kit = { git = "https://github.com/anomalyco/rune", rev = "6135736d946ba7f815eb3e7bdcd560a4a8e021c0" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "c136049a5c497a4d310222edb371b208baa542b8" }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "c136049a5c497a4d310222edb371b208baa542b8" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 anyhow = "1"
