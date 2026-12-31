@@ -825,6 +825,16 @@ A cream-rimmed box, a hair askew; in dialogs only. Ticked, a lemon star sticker 
 box gives way under it. Its words are cream, lemon under the pointer, and wrap where the line is short. Hover, press, off and Reduce
 Motion as the switch.
 
+### One of a few
+
+The words share a track of dark glass; the chosen one lies on the list's lemon flag, a streak of light past its word.
+
+- **Picked:** the flag is whipped over on springs, in about 0.4 s: the leading end leaps, the cloth stretches behind with a wave
+  running through it, and the swallowtail cracks as it catches up. A press halfway turns it round from where it is.
+- **Words:** dark on the lemon and cream off it, divided at its edge as it goes.
+- **Hover:** a faint lemon pane behind the word, the word turns lemon, and the flag leans toward it.
+- **Reduce Motion:** the flag is on the picked word at once, and doesn't lean.
+
 ### List
 
 - **Card:** fading smoke (about 78% at the bottom) with a lemon rim.

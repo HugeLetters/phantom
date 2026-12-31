@@ -4,16 +4,16 @@
 //! It goes in part by part. What's here is the sky behind its windows ([`sky`]) with what lies on it ([`backdrop`]), its letters ([`text`]),
 //! its lists' rows ([`flag`]), titles ([`column_title`]), bars ([`progress`]) and speeds ([`plate`]), its buttons ([`button`]), the link field
 //! ([`field`]), a panel's tabs ([`tabs`]), its marks ([`mark`]), its icons ([`icons`]), its menus ([`menu`]), the command palette
-//! ([`finder`]), its tooltips ([`tip`]), the notices' popover and color picker ([`popover`]), its switch ([`switch`]) and its
-//! checkbox ([`checkbox`]); every other block, and every case these don't draw, is still its parent's, in these colors. It draws dark
-//! in Light and in Dark, and has no settings yet.
+//! ([`finder`]), its tooltips ([`tip`]), the notices' popover and color picker ([`popover`]), its switch ([`switch`]), its
+//! checkbox ([`checkbox`]) and its choices of a few ([`choice`]); every other block, and every case these don't draw, is still its
+//! parent's, in these colors. It draws dark in Light and in Dark, and has no settings yet.
 //!
-//! Only debug builds have it, until the user takes it: a build people install doesn't list it. Tests meet it only through
-//! `style::begun`.
+//! Listed in Settings while it's begun; tests meet it only through `style::begun`.
 
 mod backdrop;
 mod button;
 mod checkbox;
+mod choice;
 mod column_title;
 mod comet;
 mod destructive;
