@@ -216,12 +216,11 @@ fn sorted_midway_the_bar_goes_with_its_row() {
             .collect::<Vec<_>>()
     };
     let (sorted, unsorted) = (way(true), way(false));
-    eprintln!("sorted {sorted:?} unsorted {unsorted:?}");
     assert!(sorted.iter().zip(&unsorted).all(|(a, b)| (a - b).abs() < 0.75), "{sorted:?} {unsorted:?}");
 }
 
-/// The second copy of a row's content takes no press or focus, and a screen reader hears each thing once: a click and
-/// a double-click midway act as they do at rest.
+/// The second copy of a row's content takes no press or focus, and a screen reader hears each thing once: a click midway
+/// goes to the row under it.
 #[test]
 fn the_second_copy_is_neither_heard_nor_pressed() {
     let mut rt = list(&FULL_MOON, 8);
