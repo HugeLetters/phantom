@@ -28,7 +28,8 @@ use super::sway::swaying;
 
 /// Which prototype is drawn.
 pub fn idea() -> u8 {
-    1
+    static IDEA: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
+    *IDEA.get_or_init(|| std::env::var("JOSE_NOTICE").ok().and_then(|which| which.parse().ok()).unwrap_or(1))
 }
 
 /// How many seconds a notice takes to come, to give way to a newer one, and to go.

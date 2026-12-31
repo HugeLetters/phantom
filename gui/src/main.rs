@@ -75,6 +75,8 @@ fn poll(s: &mut Phantom, now: f64, tx: &mut Tx) -> bool {
     model::moving::follow(s, tx);
     platform::menu_bar::sync(s, tx);
     scripted_drag(now, tx);
+    #[cfg(feature = "headless")]
+    scripted_notice(s, now, tx);
     // After the answers, so a notice they tell starts its clock in this frame.
     let changed = s.bar.passed(now) || changed;
     // A put-back says Restoring once it has lasted a moment (#468).
@@ -125,6 +127,34 @@ fn scripted_drag(now: f64, tx: &mut Tx) {
         if f < 1.0 {
             tx.wake_after(std::time::Duration::from_millis(16));
         }
+    }
+}
+
+/// Headless clips only: a script's mark `notice WHAT` tells the bar one, dismisses them all, or refuses a link.
+#[cfg(feature = "headless")]
+fn scripted_notice(s: &mut Phantom, now: f64, tx: &mut Tx) {
+    thread_local!(static TOLD: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
+    let Some(run) = rune::tooling::headless_run() else { return };
+    let marks: Vec<(String, f64)> = run.marks().filter(|(name, _)| name.starts_with("notice ")).map(|(n, t)| (n.to_owned(), t)).collect();
+    let Some((name, at)) = marks.get(TOLD.get()) else { return };
+    if now < *at {
+        return tx.wake_after(std::time::Duration::from_secs_f64(at - now));
+    }
+    TOLD.set(TOLD.get() + 1);
+    tx.wake_after(std::time::Duration::from_millis(1));
+    match &name["notice ".len()..] {
+        "receipt" => s.bar.tell(notice::Notice::new(client::display::app::copied_magnet())),
+        "removed" => s.bar.tell(notice::Notice::new("Removed")),
+        "error" => s.bar.tell(notice::Notice::error("Couldn't add the torrent")),
+        "warning" => s.bar.tell(notice::Notice::warning("Invalid settings were reset")),
+        "clear" => s.bar.dismiss_all(),
+        "refuse" => {
+            s.magnet = rune::TextEdit::new("hello");
+            let why = client::display::torrents::link_problem(client::LinkProblem::NotALink);
+            s.add_note = Some(model::AddNote::about(&s.magnet, why));
+        }
+        "allow" => s.add_note = None,
+        _ => {}
     }
 }
 
