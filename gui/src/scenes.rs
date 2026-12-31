@@ -106,6 +106,21 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         in_jose(&s.looks);
         model::moving::start(s, vec![1], archive("/Films"));
     }),
+    // The same, opening a second in: for a clip.
+    ("jose-ubuntu-films-opens", |s| {
+        s.service = Box::new(moves().clashes_take(1.0).holding_all(format!("{ARCHIVE}/Films")));
+        s.table.select("4");
+        in_jose(&s.looks);
+        model::moving::start(s, vec![1], archive("/Films"));
+    }),
+    // A name too long for the question's line, already where it goes.
+    ("jose-long-name-clash", |s| {
+        let long = t(5, LONG_ISO, Status::Seeding, 6100 * MIB, 6100 * MIB, 0, 0, 3);
+        s.service = Box::new(moves().with_torrents(vec![long]).holding_all(format!("{ARCHIVE}/Films")));
+        s.table.select("5");
+        in_jose(&s.looks);
+        model::moving::start(s, vec![5], archive("/Films"));
+    }),
     // Phantom Thieves' rows coming and going (#1512), by name, so that one added lands among the others.
     ("thieves-rows", |s| {
         let mib = MIB;
@@ -1944,6 +1959,11 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
         settings_scene(s, Tab::Appearance, demo_settings(false));
         in_jose(&s.looks);
         model::settings::themes::edit_active(s);
+    }),
+    // Saved themes, each with its Delete.
+    ("jose-settings-themes", |s| {
+        thieves_themes(s, 2);
+        in_jose(&s.looks);
     }),
     ("thieves-settings-p3-picker", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));
