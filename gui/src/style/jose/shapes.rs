@@ -238,3 +238,15 @@ pub fn glow(shape: Shape, points: &[[f32; 2]], reach: f32, color: Color, strong:
         shape.fill(inflate(points, reach * out), color.alpha(strong * (1.25 - out) / (0.625 * COPIES as f32)))
     })
 }
+
+/// [`glow`] in more, closer steps, for what's small: in a few, a glow this near its edge shows as rings.
+pub fn halo(shape: Shape, points: &[[f32; 2]], reach: f32, color: Color, strong: f32) -> Shape {
+    const COPIES: u32 = 9;
+    if strong <= 0.003 {
+        return shape;
+    }
+    (1..=COPIES).rev().fold(shape, |shape, k| {
+        let out = k as f32 / COPIES as f32;
+        shape.fill(inflate(points, reach * out), color.alpha(strong * 1.7 * (1.0 - out + 0.06) / COPIES as f32))
+    })
+}

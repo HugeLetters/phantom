@@ -8,6 +8,7 @@
 use rune::{Color, El, Shape, el, icon, row, text};
 
 use kit::blocks::Button;
+use kit::wiring::Flags;
 use kit::{After, ButtonData, ButtonWiring, Emphasis, Ground, Icon, Size, Spring, Ui};
 
 use super::backdrop::behind;
@@ -65,11 +66,10 @@ pub(super) struct Amounts {
     pub(super) off: f32,
 }
 
-pub(super) fn amounts(ui: &Ui, b: &ButtonData) -> Amounts {
-    let f = b.flags;
+pub(super) fn amounts(ui: &Ui, key: &str, f: Flags) -> Amounts {
     let go = |name, on: bool, spring| {
         let to = f32::from(u8::from(on));
-        if ui.reduced_motion() { to } else { ui.spring(b.key, name, to, spring) }
+        if ui.reduced_motion() { to } else { ui.spring(key, name, to, spring) }
     };
     let over = (f.hovered || f.pressed) && !f.disabled;
     Amounts {
@@ -92,7 +92,7 @@ pub(super) fn word_width(b: &ButtonData, size: f32) -> f32 {
 
 /// `leads`: it's the one with a rim.
 fn board(ui: &Ui, b: &ButtonData, [h, pad, size]: [f32; 3], leads: bool) -> El {
-    let (a, seed) = (amounts(ui, b), seed_of(b.key));
+    let (a, seed) = (amounts(ui, b.key, b.flags), seed_of(b.key));
     let k = a.over.min(1.0);
     let look = look(ui, b, a, leads);
     let dialog = look.dialog;
