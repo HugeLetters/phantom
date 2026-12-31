@@ -142,7 +142,8 @@ pub fn wiped(ui: &Ui, d: &BackdropData, el: El, form: Form, pal: &Rc<Palette>) -
     let state = ui.local::<Leaving>(d.key);
     let (opens, eaten_by, size) = {
         let mut s = state.borrow_mut();
-        s.told(d.gone);
+        // The circles' places are cut into the element, so it's built for each frame.
+        s.told(d.gone.get());
         s.uncovered |= ui.reduced_motion();
         let opens = (!s.uncovered).then(|| {
             let now = ui.clock();
@@ -192,7 +193,7 @@ pub fn wiped(ui: &Ui, d: &BackdropData, el: El, form: Form, pal: &Rc<Palette>) -
     // The same elements however it's drawn, so the focus in it stays.
     let mut place = frame().mount_whole();
     // As it leaves or comes back, what's drawn of it lands as it's said: an opacity Rune glided to would show it again once it's gone.
-    if d.gone > 0.0 {
+    if !d.gone.rests() {
         place = place.instant_changes();
     }
     if eaten_by <= 0.0 {

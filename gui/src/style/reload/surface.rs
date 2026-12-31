@@ -14,7 +14,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use rune::text::measure;
-use rune::{Color, El, LineCap, Path, Shadow, Shape, TextCase, TextStyle, Transition, canvas_with, col, el, icon, row, text};
+use rune::{Color, El, LineCap, Live, Path, Shadow, Shape, TextCase, TextStyle, Transition, canvas_with, col, el, icon, row, text};
 
 use super::capsule::{Body, Inks, SHADOW_SMALL};
 use super::circles::{Hole, eaten, rims};
@@ -167,12 +167,12 @@ fn draw(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiring
     let frame = Frame::of(data);
     let key = data.key;
     let c = &pal.modal;
-    shutter::under_a_modal(ui, data.gone > 0.0);
+    // The circles that eat it are cut into its elements, which no value can be bound to: it's built for each frame.
+    let gone = data.gone.get().clamp(0.0, 1.0);
+    shutter::under_a_modal(ui, gone > 0.0);
     // As last laid out: a closing panel is cut from outside it.
     let height = ui.local::<Rc<Cell<f32>>>(&format!("{key}\u{0}surface")).borrow().clone();
     let laid = height.clone();
-    // Never quite 0: Rune takes what's at 0 as hidden.
-    let gone = data.gone.clamp(0.0, 1.0);
     let (sheet, trashes) = (data.level == Level::Sheet, data.kind == Some(ModalKind::Destructive));
     let (w, window, free, h) = (frame.w, data.window, frame.free, height.clone());
     let mut opening = opening::of(ui, &Modal { key, panel: &panel_key(data), pal, sheet, w, window, free, h, gone });
@@ -218,7 +218,7 @@ fn draw(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiring
         }
     };
     // What's anchored in it goes before the circles are far.
-    wiring.shows(1.0 - smooth(3.0 * gone));
+    wiring.shows(&Live::new(1.0 - smooth(3.0 * gone)));
     let opens = opening.is_some();
     let (behind, front) = opening.map(|o| (o.behind, o.front)).unwrap_or_default();
     let place = col().w(frame.w).shrink().min_h(0.0).children(shade).children(behind).child(panel).children(rims).children(front);
@@ -404,7 +404,9 @@ fn marked(kind: ModalKind, top: f32, ink: Color) -> Shape {
 
 /// The dimming, in the look's own color ([`super::tokens::tokens`]).
 fn scrim(ui: &Ui, data: &ScrimData) -> El {
-    el().fill(ui.tokens().c.scrim).layer_opacity(1.0 - smooth(data.gone)).transition(comes(data.gone))
+    // With the modal it goes with built for each frame, there's nothing to win by binding it.
+    let gone = data.gone.get();
+    el().fill(ui.tokens().c.scrim).layer_opacity(1.0 - smooth(gone)).transition(comes(gone))
 }
 
 /// The two circles ([`eaten`]) in a `w` by `h` panel `top` under its window's top, `gone` this far. At the end they cover
@@ -436,7 +438,7 @@ mod tests {
             closes: true,
             title,
             name_in_title: None,
-            gone: 0.0,
+            gone: Default::default(),
         }
     }
 

@@ -11,7 +11,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use rune::{El, Family, LineCap, Shape, TextStyle, Transition, canvas, canvas_with, col, el};
+use rune::{El, Family, LineCap, Live, Shape, TextStyle, Transition, canvas, canvas_with, col, el};
 
 use super::cut::{Cut, part, stretch, strips, strips_of};
 use super::lettering::{self, Base, Glyph};
@@ -254,7 +254,8 @@ fn draw(pal: Palette, ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: 
         open.open = u >= OPENS;
         (u, open.seed, open.height.clone())
     };
-    let leaves = Leaves::at(data.gone * CLOSES);
+    let leaving = !data.gone.rests();
+    let leaves = |part: fn(&Leaves) -> f32| data.gone.live(move |gone| part(&Leaves::at(gone * CLOSES)));
 
     // A body that clips what it scrolls comes with room at its sides: that goes past the frame's content, so the body's
     // own lies in line with the title and the buttons.
@@ -282,7 +283,8 @@ fn draw(pal: Palette, ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: 
     // The content shows once the slabs lie at their own tilts.
     // Never quite 0: Rune takes what's at 0 as hidden, and a key pressed meanwhile (Return, Tab) and the
     // default button's focus would miss it.
-    let shown = if still { 1.0 } else { ((u - 0.055) / 0.025).clamp(0.001, 1.0) } * leaves.content;
+    let shown = if still { 1.0 } else { ((u - 0.055) / 0.025).clamp(0.001, 1.0) };
+    let shown = data.gone.live(move |gone| shown * Leaves::at(gone * CLOSES).content);
     let content = col()
         .w_full()
         .shrink()
@@ -292,28 +294,42 @@ fn draw(pal: Palette, ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: 
         .child(body)
         .child(el().h(frame.gaps[1]))
         .child(parts.buttons)
-        .opacity(shown);
-    let (scale, framed) = (leaves.scale, frame.clone());
+        .live_opacity(&shown);
+    let framed = frame.clone();
+    let turned = leaving.then(|| Turned { fan: leaves(|l| l.fan), shows: leaves(|l| l.slabs) });
     // Drawn again alone as the × lights up.
     let slabs = sprung(ui, &format!("{key}\u{0}slabs"), el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)), move |s| {
-        slabs_drawn(pal, framed.clone(), recipe, seed, u, &leaves, closing.map(|flags| Mark::of(s, flags)))
+        slabs_drawn(pal, framed.clone(), seed, u, turned.clone(), closing.map(|flags| Mark::of(s, flags)), s.ui)
     });
     let panel = wiring.panel(panel.child(slabs).children(reach(key, &quads, wiring)).child(content));
 
-    let k = within(0.55 + 0.45 * snap(u), &quads, frame.at(h), frame.win) * scale;
-    wiring.shows(shown);
+    let k = within(0.55 + 0.45 * snap(u), &quads, frame.at(h), frame.win);
+    wiring.shows(&shown);
     let whole = el()
         .key(format!("{key}-layer"))
         .pin(Some(0.0), Some(frame.top), Some(0.0), Some(0.0))
         .center()
         .child(panel)
-        // Not a matrix: a popup anchored in it takes its scale.
-        .scale(k)
         .pixel_snap(false)
         .instant_changes()
         // It comes and goes by the poses above, not Rune's fade.
         .transition(Transition::none());
+    // Not a matrix: a popup anchored in it takes its scale, but not one bound to a value. Under such a one Rune sets type at the
+    // nearest of a few sizes, too, which shows once it's smaller than 0.92: by then none of the content is left, unless it was
+    // closed as it opened. For those two the view is built for each frame.
+    let whole = match leaving {
+        false => whole.scale(k),
+        true if u >= OPENS && !wiring.holds_popups() => whole.live_scale(&data.gone.live(move |gone| k * Leaves::at(gone * CLOSES).scale)),
+        true => whole.scale(k * Leaves::at(data.gone.get() * CLOSES).scale),
+    };
     vec![whole]
+}
+
+/// How the slabs lie as it leaves: how far they're turned back, and how opaque they are.
+#[derive(Clone)]
+struct Turned {
+    fan: Live<f32>,
+    shows: Live<f32>,
 }
 
 /// How it's drawn `v` seconds into its closing, on top of how open it is: the content goes first, then
@@ -400,10 +416,11 @@ fn widened(q: &[[f32; 2]], ends: [[f32; 2]; 4]) -> Vec<[f32; 2]> {
 /// The slabs in their rim and the × in its corner, `u` seconds into their opening: each slab turns to its
 /// own tilt first, the × with its slab. Shaped as they're painted, by the height laid out in the same
 /// frame, so content that grows never shows past them.
-fn slabs_drawn(pal: Palette, frame: Rc<Frame>, recipe: Recipe, seed: u32, u: f32, leaves: &Leaves, mark: Option<Mark>) -> El {
-    let fan = (1.0 - u / 0.055).max(0.0).powf(1.5) + leaves.fan;
-    let alpha = (u / 0.03).clamp(0.0, 1.0) * leaves.slabs;
-    canvas_with(move |[_, h], _| {
+fn slabs_drawn(pal: Palette, frame: Rc<Frame>, seed: u32, u: f32, leaves: Option<Turned>, mark: Option<Mark>, ui: &Ui) -> El {
+    let recipe = Recipe::seeded(seed);
+    let fan = (1.0 - u / 0.055).max(0.0).powf(1.5);
+    let alpha = (u / 0.03).clamp(0.0, 1.0);
+    let draw = move |[_, h]: [f32; 2], fan: f32, shape: Shape| {
         let quads = frame.slabs(&recipe, h);
         let k = rim_scale(&quads, frame.at(h), frame.win);
         let posed: [Quad; 2] = std::array::from_fn(|i| {
@@ -412,15 +429,21 @@ fn slabs_drawn(pal: Palette, frame: Rc<Frame>, recipe: Recipe, seed: u32, u: f32
             let turned = turned(q, [-0.2, 0.15][i] * fan, mid(0), mid(1));
             std::array::from_fn(|p| turned[p])
         });
-        let shape = posed.iter().enumerate().fold(Shape::new(), |shape, (i, q)| shape.cut(rim(seed, i, q, k), pal.paper));
+        let shape = posed.iter().enumerate().fold(shape, |shape, (i, q)| shape.cut(rim(seed, i, q, k), pal.paper));
         let shape = posed.iter().fold(shape, |shape, q| shape.cut(q.to_vec(), pal.surface));
         match &mark {
             Some(mark) => mark.draw(pal, shape, &Corner::of(&posed[0])),
             None => shape,
         }
-    })
-    .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-    .opacity(alpha)
+    };
+    let slabs = match leaves {
+        None => canvas_with(move |size, _| draw(size, fan, Shape::new())).opacity(alpha),
+        // Cut anew as they turn, with no view built for it.
+        Some(Turned { fan: back, shows }) => {
+            ui.canvas_on_clock(|_| f64::INFINITY, move |size, _, shape| draw(size, fan + back.get(), shape)).live_opacity(&shows)
+        }
+    };
+    slabs.pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
 }
 
 /// The slabs' own areas, for the pointer: a box leaned as each is.
@@ -548,19 +571,21 @@ fn scrim(pal: Palette, ui: &Ui, data: &ScrimData) -> El {
     let hatch = (!ui.reduced_motion()).then(|| ui.local::<Hatch>(data.key));
     let [now, painted] = ui.clocks();
     let t = hatch.as_ref().map(|hatch| hatch.borrow_mut().at(!ui.runs(), now));
-    let k = t.map_or(1.0, |t| ease_out(t / OPENS)) * (1.0 - ease_out(data.gone));
+    let came = t.map_or(1.0, |t| ease_out(t / OPENS));
+    let left = |gone: f32| 1.0 - ease_out(gone);
     let drawn = match hatch {
-        _ if k <= 0.001 => Vec::new(),
-        // All the way in, only its lines move: they're painted from the clock, with no view built for them.
-        Some(hatch) if k >= 1.0 && ui.runs() => {
+        // All the way in, only its lines move, and its edge once it leaves: they're painted from the clock, with no view built
+        // for them.
+        Some(hatch) if came >= 1.0 && ui.runs() => {
             let ahead = now - painted;
+            let k = data.gone.live(left);
             strips_of([w, h], 32.0, |between| {
-                let hatch = hatch.clone();
+                let (hatch, k) = (hatch.clone(), k.clone());
                 ui.canvas_on_clock(
                     |_| 0.0,
                     move |_, at, shape| {
                         let t = hatch.borrow_mut().at(false, at + ahead);
-                        hatched(pal, shape, window, t, k, between)
+                        hatched(pal, shape, window, t, k.get(), between)
                     },
                 )
             })
@@ -569,6 +594,7 @@ fn scrim(pal: Palette, ui: &Ui, data: &ScrimData) -> El {
             if t.is_some_and(|t| t < OPENS) {
                 ui.clock();
             }
+            let k = came * left(data.gone.get());
             strips([w, h], 32.0, |shape, between| hatched(pal, shape, window, t.unwrap_or(0.0), k, between))
         }
     };
@@ -580,6 +606,9 @@ fn scrim(pal: Palette, ui: &Ui, data: &ScrimData) -> El {
 
 /// The scrim's black and its lines `between` two heights of the window, `t` seconds in and `k` of the way across.
 fn hatched(pal: Palette, shape: Shape, (w, h): (f32, f32), t: f32, k: f32, between: [f32; 2]) -> Shape {
+    if k <= 0.001 {
+        return shape;
+    }
     const PITCH: f32 = 14.0;
     /// How far the sweep's edge leans.
     const LEAN: f32 = 80.0;
@@ -621,7 +650,7 @@ mod tests {
             closes: !sheet,
             title,
             name_in_title: None,
-            gone: 0.0,
+            gone: Default::default(),
         }
     }
 

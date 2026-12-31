@@ -5,7 +5,7 @@
 //! them ([`kit::Backdrop::exit`]), and with one Rune's own is off.
 use std::rc::Rc;
 
-use rune::{El, Path, canvas_with};
+use rune::{El, Live, Path, canvas_with};
 
 use super::palette::Palette;
 use super::slabs::Slabs;
@@ -45,11 +45,14 @@ pub fn fading(ui: &Ui, d: &BackdropData, el: El) -> El {
     // Its first frame's view may be built more than once.
     let now = ui.clocks()[0];
     let el = if now > *fade.came.get_or_insert(now) { el.mount_whole() } else { el };
-    match fade.told(d.gone) {
-        None => el,
+    drop(fade);
+    let shows = Live::new(1.0);
+    let (fade, bound) = (ui.local::<Fade>(d.key), shows.clone());
+    d.gone.follow(move |gone| {
         // Never quite 0: Rune takes what's at 0 as hidden.
-        Some(secs) => el.opacity(faded(secs).max(0.001)).instant_changes(),
-    }
+        bound.set(fade.borrow_mut().told(gone).map_or(1.0, |secs| faded(secs).max(0.001)));
+    });
+    if d.gone.rests() { el } else { el.live_opacity(&shows).instant_changes() }
 }
 
 /// How much shows `secs` after it was closed: a spring with no bounce, the one everything has by default.

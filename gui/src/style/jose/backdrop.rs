@@ -58,7 +58,7 @@ pub fn backdrop(ui: &Ui, d: &BackdropData, el: El, floats: &DrawBackdrop) -> El 
         Backing::Float(Float::Palette) => finder::panel(ui, d, el),
         Backing::Search => finder::search(ui, el),
         // What else floats is the parent's, which has no exit of its own: it fades out here.
-        Backing::Float(_) if d.gone > 0.0 => floats(ui, d, el).opacity(1.0 - d.gone),
+        Backing::Float(_) if !d.gone.rests() => floats(ui, d, el).live_opacity(&d.gone.live(|gone| 1.0 - gone)),
         Backing::Rule | Backing::Float(_) => floats(ui, d, el),
     }
 }

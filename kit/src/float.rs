@@ -12,6 +12,7 @@ use std::rc::Rc;
 use rune::{El, Transition, Tx, el};
 use rune_kit::{Placement, popover, scrim, scrim_tx};
 
+use super::amount::Amount;
 use super::ground::{self, Ground};
 use super::{Backing, Ui};
 
@@ -168,8 +169,8 @@ impl Ui {
         let width = if let At::Box { w, .. } = at { Some(w) } else { None };
         let (key, name) = (key.to_owned(), id.clone());
         let close = Cell::new(Some(close));
-        let draw = move |gone: f32| -> Vec<El> {
-            let el = ui.backdrop_leaving(&name, Backing::Float(kind), content.clone(), (gone, width)).role(role);
+        let draw = move |gone: &Amount| -> Vec<El> {
+            let el = ui.backdrop_leaving(&name, Backing::Float(kind), content.clone(), (gone.clone(), width)).role(role);
             let el = label.iter().fold(el, |el, label| el.label(label.clone()));
             let el = if role == "menu" { el.focus_group() } else { el };
             let close = close.take();
@@ -213,7 +214,7 @@ impl Ui {
             drawn.into_iter().map(|el| ground::marked(el, ground)).collect()
         };
         layer.extend(match exit {
-            None => draw(0.0),
+            None => draw(&Amount::default()),
             // What leaves has a place of its own in the tree: with its modal gone from the old one, Rune gives the
             // focus back at once, and it may leave beside another of its name.
             Some(takes) => {

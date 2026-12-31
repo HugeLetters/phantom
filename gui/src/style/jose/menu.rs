@@ -84,8 +84,9 @@ pub fn pane(ui: &Ui, d: &BackdropData, el: El, sub: bool) -> El {
         .child(behind(glass(ui, seed)))
         .child(behind(canvas_with(|[w, h], _| ring_shape(w, h, 1.5, Color::srgb(LEMON)))));
     // Never quite 0: Rune takes what's at 0 as hidden, and the focus would miss it.
-    let shown = ((age / 0.09).min(1.0) * (1.0 - d.gone)).clamp(0.001, 1.0);
-    let el = el.opacity(shown).instant_changes().transition(Transition::none());
+    let came = (age / 0.09).min(1.0);
+    let shown = d.gone.live(move |gone| (came * (1.0 - gone)).clamp(0.001, 1.0));
+    let el = el.live_opacity(&shown).instant_changes().transition(Transition::none());
     let el = if sub { el } else { el.origin(0.0, 0.0).scale(0.9 + 0.1 * snap(age / COMES)) };
     // In a box of its own, whose scale is what it hangs on's.
     rune::el().child(el)

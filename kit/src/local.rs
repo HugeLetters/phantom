@@ -357,7 +357,14 @@ impl Locals {
         let last = self.0.view.get();
         self.0.entries.borrow_mut().retain(|_, e| e.used >= last);
         self.0.now.set(now);
-        let on_the_way = self.0.go_on(now);
+        let (leaves, drawn_anew) = self.0.exits.go_on(now);
+        if leaves {
+            self.0.painted.rev.bump();
+        }
+        if drawn_anew {
+            self.0.moving.set(true);
+        }
+        let on_the_way = self.0.go_on(now) | leaves;
         // A window no one sees paints nothing; Rune polls it once when it shows again.
         let painted = tx.window_visible().then(|| self.0.painted.poll(now)).flatten();
         // The system's power changed what stands still: the view is built again, once.
@@ -734,7 +741,7 @@ impl Ui {
         let (at, window) = (Rc::downgrade(&turning), Rc::downgrade(store));
         let draw = move || {
             let (turning, now) = (at.upgrade(), window.upgrade().map_or(0.0, |w| w.now.get()));
-            let number = Amount::new(turning.as_ref().map_or(0.0, |t| t.borrow().at) as f32, now);
+            let number = Amount::new(turning.as_ref().map_or(0.0, |t| t.borrow().at) as f32, now, true);
             if let Some(turning) = turning {
                 turning.borrow_mut().drawn = Some(number.clone());
             }

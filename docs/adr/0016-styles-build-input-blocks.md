@@ -697,7 +697,7 @@ sheet over a sheet.
   hangs on it: it's drawn at the modal's scale and opacity, and leaves with it. A style scales its modal by
   `El::scale`, which an anchored overlay takes from its anchor; a matrix it doesn't take, and the popup
   drifts from its control as the sheet opens. The style says how opaque the content is by
-  `wiring.shows(opacity)`.
+  `wiring.shows(&opacity)`, a `Live` value.
 - **No registration.** A modal is on the layer because it's drawn through `ui.surface`. Popovers and menus
   over the page keep their own places; they can come onto the layer the same way once one needs it.
 
@@ -706,8 +706,14 @@ sheet over a sheet.
 By the time something closes, the model has let go of it: the view no longer draws it, and no style
 is asked to. `ui.with_exit(key, seconds, draw)` (`kit/src/exit.rs`) gives any part drawn over the page
 an exit of its own (the user: "a generic util for exit animations so we can make any custom exit
-animation"). While the view calls it, it draws what `draw(0.0)` returns. Once the view stops, the
+animation"). While the view calls it, it draws what `draw` returns for a `gone` of 0. Once the view stops, the
 window's root draws `draw(gone)`, `gone` running up to 1 on the window's clock, and then drops it.
+
+`gone` is an `Amount`, as a background's loop is. An opacity, an offset, a turn or a scale is bound to it
+(`gone.live(…)`), and a shape painted from the clock reads what's bound. Then the view is built as the part
+sets off and once it's gone, and not on the way. A part that reads it (`gone.get()`) has the view built for each frame: Persona 3's
+circles are cut into its dialogs, its palette, its notice and its details pane (`cutout_circles`), which Rune binds to
+nothing. `gone.rests()` says that it's neither leaving nor coming back.
 
 - **It's a picture.** `draw` holds the elements as they were last built, so nothing shows later data. It's
   inert and hidden from a screen reader, under whatever opens next; keys, clicks and the focus are the

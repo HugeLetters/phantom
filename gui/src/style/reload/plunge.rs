@@ -167,6 +167,8 @@ pub fn pane(ui: &Ui, key: &str, el: El, pal: &Rc<Palette>) -> El {
         Some(el) => vec![el],
         None => {
             let room = own.window_size();
+            // The circles that eat it are cut into the element, so it's built for each frame.
+            let gone = gone.get();
             let (at, from, then) = was.get().unwrap_or_else(|| (laid.0.get(), gone, room));
             was.set(Some((at, from, then)));
             // It stays at the window's foot, from side to side, as the window is resized.

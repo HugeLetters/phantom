@@ -11,9 +11,10 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use rune::{El, Transition, el};
+use rune::{El, Live, Transition, el};
 
 use super::Ui;
+use super::amount::Amount;
 use super::surface::{ScrimData, SurfaceData};
 
 /// The scrim's key, in every window.
@@ -43,7 +44,7 @@ struct Built {
 /// beside where its anchor is drawn, at the anchor's `El::scale` (a `transform_matrix` it doesn't take).
 pub(super) struct Hung {
     key: String,
-    pub opacity: Cell<f32>,
+    pub opacity: RefCell<Live<f32>>,
     /// In the view before: what changes with it lands at once, and a popup that closes in a modal at
     /// rest fades as it does anywhere.
     was: Cell<f32>,
@@ -52,11 +53,21 @@ pub(super) struct Hung {
 
 impl Hung {
     pub fn on(data: &SurfaceData) -> Rc<Hung> {
-        Rc::new(Hung { key: format!("{}-hung", data.key), opacity: Cell::new(1.0), was: Cell::new(1.0), els: RefCell::default() })
+        Rc::new(Hung {
+            key: format!("{}-hung", data.key),
+            opacity: RefCell::new(Live::new(1.0)),
+            was: Cell::new(1.0),
+            els: RefCell::default(),
+        })
+    }
+
+    pub fn holds(&self) -> bool {
+        !self.els.borrow().is_empty()
     }
 
     pub fn draw(&self) -> El {
-        let opacity = self.opacity.get();
+        let shows = self.opacity.borrow();
+        let opacity = shows.get();
         let moving = self.was.replace(opacity).min(opacity) < 1.0;
         let hung = el()
             .key(self.key.clone())
@@ -64,7 +75,7 @@ impl Hung {
             .w_full()
             .h_full()
             .children(self.els.borrow().clone())
-            .opacity(opacity)
+            .live_opacity(&*shows)
             .transition(Transition::none());
         if moving { hung.instant_changes() } else { hung }
     }
@@ -84,7 +95,7 @@ impl Ui {
         layer.extend(draw());
         let mut built = modals.0.borrow_mut();
         if let (Some(hung), Some(was)) = (&hung, built.hung.as_ref().filter(|was| was.key == format!("{}-hung", data.key))) {
-            hung.was.set(was.opacity.get());
+            hung.was.set(was.opacity.borrow().get());
         }
         (built.to, built.hung) = (layer.len(), hung);
     }
@@ -93,16 +104,13 @@ impl Ui {
     fn scrim(&self, data: &SurfaceData) -> Vec<El> {
         let surface = &self.blocks.surface;
         let (level, window) = (data.level, data.window);
-        let draw = move |ui: &Ui, gone: f32| {
+        let draw = move |ui: &Ui, gone: Amount| {
             let scrim = (ui.blocks.surface.scrim)(ui, &ScrimData { key: SCRIM, level, window, gone });
             vec![scrim.key(SCRIM).absolute(0.0, 0.0).w_full().h_full().a11y_hidden()]
         };
-        let Some(takes) = surface.exit else { return draw(self, 0.0) };
+        let Some(takes) = surface.exit else { return draw(self, Amount::default()) };
         let ui = self.clone();
-        self.with_exit(SCRIM, takes, move |gone| {
-            let gone = ((gone * takes - WAITS) / (takes - WAITS)).max(0.0);
-            draw(&ui, gone)
-        })
+        self.with_exit(SCRIM, takes, move |gone| draw(&ui, gone.map(move |gone, _| ((gone * takes - WAITS) / (takes - WAITS)).max(0.0))))
     }
 
     /// `overlays` in their order, with what's leaving.

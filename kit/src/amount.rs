@@ -1,5 +1,6 @@
 //! A number that moves on by itself, frame by frame, and what's drawn from it: how far round a loop with no end is
-//! ([`Ui::turning`](super::Ui::turning)). What's bound to it follows as the window is painted, with nothing built again.
+//! ([`Ui::turning`](super::Ui::turning)), how far gone something is that leaves ([`Ui::with_exit`](super::Ui::with_exit)).
+//! What's bound to it follows as the window is painted, with nothing built again.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -22,14 +23,23 @@ type Step = Box<dyn Fn(f32, f64)>;
 struct Source {
     at: Cell<f32>,
     now: Cell<f64>,
+    goes: bool,
     read: Cell<bool>,
     follow: RefCell<Vec<Step>>,
 }
 
+impl Default for Amount {
+    /// 0, and it stays there.
+    fn default() -> Amount {
+        Amount::new(0.0, 0.0, false)
+    }
+}
+
 impl Amount {
-    /// `at` at the time `now`, for one drawing: made anew, it's handed a new one, and what followed this is let go.
-    pub(super) fn new(at: f32, now: f64) -> Amount {
-        let source = Source { at: Cell::new(at), now: Cell::new(now), read: Cell::default(), follow: RefCell::default() };
+    /// `at` at the time `now`, for one drawing: made anew, it's handed a new one, and what followed this is let go. `goes`: it
+    /// moves on from there.
+    pub(super) fn new(at: f32, now: f64, goes: bool) -> Amount {
+        let source = Source { at: Cell::new(at), now: Cell::new(now), goes, read: Cell::default(), follow: RefCell::default() };
         Amount { source: Rc::new(source), of: None }
     }
 
@@ -49,6 +59,11 @@ impl Amount {
     pub fn get(&self) -> f32 {
         self.source.read.set(true);
         self.value(self.source.at.get(), self.source.now.get())
+    }
+
+    /// Whether it stays as it is for as long as this is drawn: nothing need be bound to it.
+    pub fn rests(&self) -> bool {
+        !self.source.goes
     }
 
     /// `of` it, at every step, for an element or a shader to be bound to.
