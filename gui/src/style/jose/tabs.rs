@@ -34,7 +34,8 @@ const FAINT: f32 = 0.25;
 
 /// Which drawing: 1 across the line, 2 on a pole.
 fn which() -> u8 {
-    1
+    static WHICH: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
+    *WHICH.get_or_init(|| std::env::var("JOSE_TABS").ok().and_then(|n| n.parse().ok()).unwrap_or(1))
 }
 
 pub fn slot() -> SegmentsSlot {
