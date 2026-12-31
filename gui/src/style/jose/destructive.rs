@@ -50,7 +50,9 @@ pub fn falling_star(ui: &Ui, b: &ButtonData, [h, pad, size]: [f32; 3], dialog: b
     let drawing = swaying(ui, || true, move |size, t, shape| drawn(look, t, size, shape));
     // It changes only past halfway, so it's never close to the ground it leaves or comes to.
     let ink = Color::srgb(CREAM).mix(Color::srgb(INK), ((k - 0.35) / 0.3).clamp(0.0, 1.0));
-    let word = text(b.label.to_owned()).font(face(size)).color(ink).mb(size * 0.16).ml(2.0);
+    // Raised off the comet under it. One that asks first was the plain board a moment ago: its word stays where it was.
+    let (under, before) = if b.asks.is_some() { (0.0, 0.0) } else { (size * 0.16, 2.0) };
+    let word = text(b.label.to_owned()).font(face(size)).color(ink).mb(under).ml(before);
     let width = word_width(b, size) + 2.0 * pad;
     let content = row().h(h).center().child(super::backdrop::behind(drawing)).child(word);
     let content = if b.fill { content.w_full() } else { content.w(width) };
