@@ -3607,11 +3607,9 @@ pub(super) async fn add_from(
 
 /// How librqbit's error for a torrent breaks it. librqbit hands over only the text, so a full disk
 /// (ENOSPC) or a quota (EDQUOT) is told by its message: the OS's "No space left on device" or "Disk
-/// quota exceeded", or "(os error 28)" where the text is wrapped (the quota's code differs by system).
+/// quota exceeded", or "(os error 28)" where the text is wrapped (`fs::says_full`).
 fn broke(detail: &str) -> Broke {
-    let lower = detail.to_lowercase();
-    let enospc = lower.contains("no space left on device") || lower.contains("disk quota exceeded") || lower.contains("os error 28)");
-    if enospc { Broke::DiskFull } else { Broke::Librqbit { detail: detail.to_owned() } }
+    if crate::platform::fs::says_full(detail) { Broke::DiskFull } else { Broke::Librqbit { detail: detail.to_owned() } }
 }
 
 /// A value's variant name, for a debug line: nothing of what it carries (paths, file lists).

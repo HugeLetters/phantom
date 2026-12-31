@@ -22,6 +22,7 @@ use super::notes::{Identity, Made};
 use super::parts::Parts;
 use super::slots::{Granted, Granting, Handle, Left, Opened, Slots};
 use super::undo::{Entry, Running};
+use crate::platform::Names;
 use crate::platform::fs::{self, FileExt, OpenOptionsExt, Why};
 
 /// The gate's state: the open files of every torrent, shared by the actor and every storage librqbit gets.
@@ -773,6 +774,7 @@ pub(super) fn open_closed(slots: &Slots, path: &Path) -> Result<Opened> {
 /// it longer than `len` between that and the next line has what it just added cut off.
 pub(super) fn grow(file: &std::fs::File, len: u64) -> std::io::Result<()> {
     if file.metadata()?.len() < len {
+        fs::leave_holes(file);
         file.set_len(len)?;
     }
     Ok(())
@@ -897,6 +899,12 @@ impl TorrentStorage for Files {
                 && inside.components().any(|c| phantoms(c.as_os_str()))
             {
                 bail!("{inside:?} takes the name of a folder of Phantom's own");
+            }
+            // Nor one Windows reads otherwise, which leads out of the destination (`C:x`), into another file (`a:b`) or to a
+            // device (`NUL`): its drive didn't answer as the names were made to fit it (`names::fit_to_its_drive`).
+            let kept = |part: std::path::Component| Names::default().has_characters_for(&part.as_os_str().to_string_lossy());
+            if !path.strip_prefix(&self.destination).unwrap_or(&path).components().all(kept) {
+                bail!("{path:?} isn't a name this system keeps");
             }
         }
         self.lens = Arc::new(metadata.file_infos.iter().map(|info| info.len).collect());

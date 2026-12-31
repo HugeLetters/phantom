@@ -61,7 +61,7 @@ sha1w = { package = "librqbit-sha1-wrapper", git = "https://github.com/HugeLette
 [target.'cfg(windows)'.dependencies]
 # Windows' own calls: which file one is, renames that never replace, drives (`platform/windows/`). The version tokio, std's
 # sockets and notify already build.
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Ioctl"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Keeping the machine awake (`awake.rs`): an idle-sleep inhibitor.

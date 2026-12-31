@@ -15,6 +15,15 @@ pub fn opened(file: &File) -> io::Result<Metadata> {
     file.metadata()
 }
 
+/// Has what's not written yet of `file` take no room once it's longer: every drive here that can does so by itself.
+pub fn leave_holes(_file: &File) {}
+
+/// Whether `text`, a system's error as text, says the drive or the quota is full. The quota's code differs by system.
+pub fn says_full(text: &str) -> bool {
+    let text = text.to_lowercase();
+    ["no space left on device", "disk quota exceeded", "os error 28)"].iter().any(|full| text.contains(full))
+}
+
 pub trait OpenOptionsExt {
     /// Opens `path`, never through a symbolic link at it: one there fails it ([`Why::Link`], or
     /// [`Why::Taken`] where it was to be made).

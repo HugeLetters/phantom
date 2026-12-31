@@ -28,6 +28,9 @@ use windows_sys::Win32::Storage::FileSystem::{
     FileAttributeTagInfo, FileCompressionInfo, FileIdInfo, FileStandardInfo, GetFileInformationByHandleEx,
 };
 
+use windows_sys::Win32::System::IO::DeviceIoControl;
+use windows_sys::Win32::System::Ioctl::FSCTL_SET_SPARSE;
+
 pub use super::super::Why;
 
 /// What `T` holds, `class`, of the file open as `file`.
@@ -201,6 +204,22 @@ impl FileExt for File {
         }
         Ok(())
     }
+}
+
+/// Has what's not written yet of `file` take no room once it's longer, and no time: without it NTFS gives a file all its room
+/// at once, and a write far into it waits till everything before is written as zeros. The mark stays on the file. On a drive
+/// that can't, it's as without.
+pub fn leave_holes(file: &File) {
+    let mut wrote = 0;
+    let none = std::ptr::null_mut();
+    // SAFETY: an open handle; the call takes nothing and gives nothing but the count.
+    unsafe { DeviceIoControl(file.as_raw_handle(), FSCTL_SET_SPARSE, none, 0, none, 0, &mut wrote, none.cast()) };
+}
+
+/// Whether `text`, Windows' error as text, says the drive or the quota is full: by its code, as its words are in the person's
+/// language.
+pub fn says_full(text: &str) -> bool {
+    [ERROR_DISK_FULL, ERROR_HANDLE_DISK_FULL, ERROR_DISK_QUOTA_EXCEEDED].iter().any(|code| text.contains(&format!("os error {code})")))
 }
 
 pub trait OpenOptionsExt {
