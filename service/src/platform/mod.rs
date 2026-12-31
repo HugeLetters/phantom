@@ -43,7 +43,9 @@
 //! `awake`'s.
 
 mod file_key;
-#[cfg(any(target_os = "linux", test))]
+#[cfg(test)]
+mod file_tests;
+#[cfg(any(target_os = "linux", all(test, unix)))]
 pub mod freedesktop;
 #[cfg(unix)]
 pub mod fs;
@@ -254,6 +256,21 @@ mod fake {
 #[cfg(test)]
 pub fn fake_disk(under: &std::path::Path, statfs_free: u64, important_free: Option<u64>) {
     fake::add(under, Figures { mount: under.to_path_buf(), statfs_free, important_free, name: None });
+}
+
+/// Makes `link` a symbolic link to `to`, a file, a folder or nothing.
+#[cfg(all(test, unix))]
+pub fn symlink(to: impl AsRef<std::path::Path>, link: impl AsRef<std::path::Path>) -> std::io::Result<()> {
+    std::os::unix::fs::symlink(to, link)
+}
+
+/// Makes `link` a symbolic link to `to`, a file, a folder or nothing: Windows has one for files and one for folders.
+#[cfg(all(test, windows))]
+pub fn symlink(to: impl AsRef<std::path::Path>, link: impl AsRef<std::path::Path>) -> std::io::Result<()> {
+    match to.as_ref().is_dir() {
+        true => std::os::windows::fs::symlink_dir(to, link),
+        false => std::os::windows::fs::symlink_file(to, link),
+    }
 }
 
 #[cfg(test)]

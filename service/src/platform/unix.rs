@@ -211,6 +211,34 @@ fn rotate_if_full(log: &Path, cap: u64, fd: BorrowedFd<'_>) -> io::Result<bool> 
     Ok(true)
 }
 
+/// Gives what's at `path` the permissions `mode`.
+#[cfg(test)]
+pub fn set_mode(path: impl AsRef<Path>, mode: u32) -> io::Result<()> {
+    fs::set_permissions(path, Permissions::from_mode(mode))
+}
+
+/// What tells `file`'s handle from the process's others, in [`open_handles`].
+#[cfg(test)]
+pub fn handle_number(file: &fs::File) -> usize {
+    file.as_raw_fd() as usize
+}
+
+/// Every handle this process has open, and the drive and number of the file each is of.
+#[cfg(test)]
+pub fn open_handles() -> Vec<(usize, (u64, u64))> {
+    // SAFETY: takes nothing.
+    let max = unsafe { libc::getdtablesize() };
+    let of = |fd| {
+        // SAFETY: `fstat` only writes into `stat`, and fails on a number that isn't open.
+        let (told, stat) = unsafe {
+            let mut stat: libc::stat = std::mem::zeroed();
+            (libc::fstat(fd, &mut stat), stat)
+        };
+        (told == 0).then_some((fd as usize, (stat.st_dev as u64, stat.st_ino)))
+    };
+    (0..max).filter_map(of).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs::File;

@@ -6,7 +6,9 @@
 use std::fs::{File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::OpenOptionsExt;
+
+use crate::platform::fs::MetadataExt;
 
 use super::*;
 
@@ -199,10 +201,10 @@ async fn a_check_cancelled_as_it_saves_leaves_the_pieces_put_back() {
     held.only_this();
     held.past(engine.command(id, TorrentCommand::CancelCheck)).await.unwrap();
     rest(&engine, id).await;
-    let put_back = std::fs::metadata(&saved).unwrap().ino();
+    let put_back = crate::platform::fs::metadata(&saved).unwrap().ino();
     held.release().await;
     settled(&engine).await;
-    assert_eq!(std::fs::metadata(&saved).unwrap().ino(), put_back);
+    assert_eq!(crate::platform::fs::metadata(&saved).unwrap().ino(), put_back);
     engine.stop().await;
 }
 
@@ -210,7 +212,7 @@ async fn a_check_cancelled_as_it_saves_leaves_the_pieces_put_back() {
 /// found aren't saved over those there are.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_pieces_an_old_check_found_arent_saved_over_what_the_new_one_did() {
-    use std::os::unix::fs::FileExt;
+    use crate::platform::fs::FileExt;
     let dir = temp();
     let dir = dir.path();
     let (engine, id, saved, source, mut held) = saving(dir).await;

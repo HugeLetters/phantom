@@ -482,8 +482,6 @@ impl Drop for File {
 }
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::MetadataExt as _;
-
     use super::*;
 
     struct Dir(tempfile::TempDir);
@@ -505,7 +503,7 @@ mod tests {
         }
 
         fn dev(&self) -> u64 {
-            std::fs::metadata(self.0.path()).unwrap().dev()
+            crate::platform::fs::metadata(self.0.path()).unwrap().dev()
         }
     }
 
@@ -627,7 +625,7 @@ mod tests {
         std::fs::write(&copy, [9; 8]).unwrap();
         std::fs::File::options().write(true).open(&copy).unwrap().set_modified(was).unwrap();
         std::fs::rename(&copy, dir.path("a")).unwrap();
-        std::os::unix::fs::FileExt::write_all_at(&*file.open().unwrap(), &[3; 8], 0).unwrap();
+        crate::platform::fs::FileExt::write_all_at(&*file.open().unwrap(), &[3; 8], 0).unwrap();
         assert_eq!(std::fs::read(dir.path("a")).unwrap(), [9; 8], "the one put at its path, as it was");
         assert_eq!(std::fs::read(dir.path("moved")).unwrap(), [3; 8], "the torrent's own, written");
         assert_eq!(pool.open_on(dir.dev()), 2, "both kept, past the cap");

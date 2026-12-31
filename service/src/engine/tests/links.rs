@@ -2,20 +2,20 @@
 //! follows it to make, write, resize or read a file: the file is missing, and what the link points
 //! to (always inside the test's temp dir) stays as it was, or not there.
 
-use std::os::unix::fs::MetadataExt;
+use crate::platform::fs::MetadataExt;
 
 use super::*;
 
 /// What's at `path` itself, not following a link: its bytes and modification time, or `None`.
 fn as_it_is(path: &Path) -> Option<(Vec<u8>, i64, i64)> {
-    let m = std::fs::symlink_metadata(path).ok()?;
+    let m = crate::platform::fs::symlink_metadata(path).ok()?;
     Some((std::fs::read(path).ok()?, m.mtime(), m.mtime_nsec()))
 }
 
 /// Puts a link at `b.bin`'s path, to `target`, in place of the file.
 fn link_b(dir: &Path, target: &Path) {
     std::fs::remove_file(file(dir, "b.bin")).unwrap();
-    std::os::unix::fs::symlink(target, file(dir, "b.bin")).unwrap();
+    crate::platform::symlink(target, file(dir, "b.bin")).unwrap();
 }
 
 fn still_a_link(dir: &Path, target: &Path) {
@@ -130,7 +130,7 @@ async fn a_dangling_link_in_place_of_a_torrents_folder_has_nothing_made_where_it
     std::fs::create_dir_all(&elsewhere).unwrap();
     let target = elsewhere.join("pack");
     std::fs::remove_dir_all(dir.path().join("downloads/pack")).unwrap();
-    std::os::unix::fs::symlink(&target, dir.path().join("downloads/pack")).unwrap();
+    crate::platform::symlink(&target, dir.path().join("downloads/pack")).unwrap();
 
     let engine = engine(dir.path()).await;
     let id = add(&engine, &dir.path().join("downloads"), source, false).await.unwrap().id;
@@ -175,7 +175,7 @@ async fn an_off_file_with_a_link_at_its_path_is_never_written_through_it() {
     engine.command(id, TorrentCommand::SetPriority { files: vec![b], priority: Priority::Off }).await.unwrap();
     // Made empty at the add, as any file a torrent gets: a link in its place.
     std::fs::remove_file(file(dir.path(), "b.bin")).unwrap();
-    std::os::unix::fs::symlink(&target, file(dir.path(), "b.bin")).unwrap();
+    crate::platform::symlink(&target, file(dir.path(), "b.bin")).unwrap();
 
     engine.command(id, TorrentCommand::Resume).await.unwrap();
     until(&engine, id, |s| *s == Status::Seeding).await;

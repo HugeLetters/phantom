@@ -263,13 +263,14 @@ async fn a_move_and_a_delete_wait_for_the_reads_under_way_and_hold_no_file_they_
 
 /// How many of this process's open files are regular files under `dir`: the torrents' (under its
 /// downloads), librqbit's pieces files (`.bitv`), and the rest.
+#[cfg(unix)]
 fn held_under(dir: &Path) -> [usize; 3] {
-    use std::os::unix::fs::MetadataExt;
+    use crate::platform::fs::MetadataExt;
     let mut kinds = std::collections::HashMap::new();
     let mut dirs = vec![dir.to_owned()];
     while let Some(at) = dirs.pop() {
         for e in std::fs::read_dir(&at).into_iter().flatten().flatten() {
-            let Ok(meta) = std::fs::symlink_metadata(e.path()) else { continue };
+            let Ok(meta) = crate::platform::fs::symlink_metadata(e.path()) else { continue };
             if meta.is_dir() {
                 dirs.push(e.path());
             } else if meta.is_file() {
@@ -283,13 +284,8 @@ fn held_under(dir: &Path) -> [usize; 3] {
         }
     }
     let mut held = [0; 3];
-    // SAFETY: `fstat` only writes into `stat`, and fails on a number that isn't open.
-    let max = unsafe { libc::getdtablesize() };
-    for fd in 0..max {
-        let mut stat: libc::stat = unsafe { std::mem::zeroed() };
-        if unsafe { libc::fstat(fd, &mut stat) } == 0
-            && let Some(kind) = kinds.get(&(stat.st_dev as u64, stat.st_ino as u64))
-        {
+    for (_, of) in crate::platform::open_handles() {
+        if let Some(kind) = kinds.get(&of) {
             held[*kind] += 1;
         }
     }
@@ -298,6 +294,7 @@ fn held_under(dir: &Path) -> [usize; 3] {
 
 /// Runs the test `name` again in a process of its own whose limit on open files is 256, as a Mac app starts
 /// the service, and nothing raises it: whether this is that process. The test passes if it does.
+#[cfg(unix)]
 fn under_256(name: &str) -> bool {
     const CHILD: &str = "PHANTOM_UNDER_256";
     if std::env::var_os(CHILD).is_some() {
@@ -317,6 +314,7 @@ fn under_256(name: &str) -> bool {
 }
 
 /// A torrent of `files` files of `len` bytes each, made in `folder` of `dir`'s downloads, with nothing else.
+#[cfg(unix)]
 async fn made_of(dir: &Path, folder: &str, files: usize, len: usize) -> AddSource {
     let pack = dir.join("downloads").join(folder);
     std::fs::create_dir_all(&pack).unwrap();
@@ -330,6 +328,7 @@ async fn made_of(dir: &Path, folder: &str, files: usize, len: usize) -> AddSourc
 
 /// #1157: under a limit of 256, a torrent of 2,000 files is checked, seeds, pauses, resumes and is checked
 /// again: what's open at once is what's in use, capped. It went to Error at file 235.
+#[cfg(unix)] // Windows has no such limit
 #[test]
 fn a_torrent_of_2000_files_runs_under_a_limit_of_256() {
     if !under_256("a_torrent_of_2000_files_runs_under_a_limit_of_256") {
@@ -354,6 +353,7 @@ fn a_torrent_of_2000_files_runs_under_a_limit_of_256() {
 /// #1157: under a limit of 256, 100 torrents are checked and seed, and Phantom's files take half of it at
 /// most, the other half left to peers and everything else: each torrent's pieces file, which librqbit
 /// holds open while it has the torrent, and the files in use, which share what those leave.
+#[cfg(unix)] // Windows has no such limit
 #[test]
 fn a_hundred_torrents_hold_half_a_limit_of_256_at_most() {
     if !under_256("a_hundred_torrents_hold_half_a_limit_of_256_at_most") {

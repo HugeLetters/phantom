@@ -1052,35 +1052,28 @@ impl TorrentStorage for Files {
 /// count holds a handle of its own, which keeps the number taken, and no count includes those.
 #[cfg(test)]
 pub(super) fn open_on(path: &Path) -> impl Fn() -> usize + use<> {
-    use std::os::fd::{AsRawFd, RawFd};
-    use std::os::unix::fs::MetadataExt;
     use std::sync::Mutex;
 
+    use crate::platform::fs::MetadataExt;
+    use crate::platform::{handle_number, open_handles};
+
     /// The handles counts hold.
-    static COUNTS: Mutex<Vec<RawFd>> = Mutex::new(Vec::new());
+    static COUNTS: Mutex<Vec<usize>> = Mutex::new(Vec::new());
     struct Own(std::fs::File);
     impl Drop for Own {
         fn drop(&mut self) {
-            COUNTS.lock().unwrap().retain(|&fd| fd != self.0.as_raw_fd());
+            COUNTS.lock().unwrap().retain(|&n| n != handle_number(&self.0));
         }
     }
 
     let own = Own(std::fs::File::open(path).expect("there to look at"));
-    COUNTS.lock().unwrap().push(own.0.as_raw_fd());
-    let meta = own.0.metadata().unwrap();
-    let (dev, ino) = (meta.dev(), meta.ino());
+    COUNTS.lock().unwrap().push(handle_number(&own.0));
+    let meta = fs::opened(&own.0).unwrap();
+    let is = (meta.dev(), meta.ino());
     move || {
         let _keeps_the_number = &own;
         let counts = COUNTS.lock().unwrap();
-        // SAFETY: `fstat` only writes into `stat`, and fails on a number that isn't open.
-        let max = unsafe { libc::getdtablesize() };
-        (0..max)
-            .filter(|fd| !counts.contains(fd))
-            .filter(|&fd| unsafe {
-                let mut stat: libc::stat = std::mem::zeroed();
-                libc::fstat(fd, &mut stat) == 0 && stat.st_dev as u64 == dev && stat.st_ino == ino
-            })
-            .count()
+        open_handles().iter().filter(|(n, of)| !counts.contains(n) && *of == is).count()
     }
 }
 
@@ -1224,7 +1217,6 @@ mod tests {
     /// disk alike) fails librqbit's write, so the torrent goes to Error, and nothing is read of it.
     #[test]
     fn a_part_that_cannot_be_kept_fails_the_write() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let data = dir.path().join("data");
         std::fs::create_dir(&data).unwrap();
@@ -1234,10 +1226,9 @@ mod tests {
         std::fs::write(&path, [1; 100]).unwrap();
         let mut files = store.files("t", Layout::new(dir.path().to_owned()), dir.path().to_owned());
         files.files = store.torrent("t").slots.open(vec![(Some(path.clone()), Opened::Closed(Some(in_use(&path, open(&path)))))]);
-        let mode = std::fs::metadata(&data).unwrap().permissions();
-        std::fs::set_permissions(&data, std::fs::Permissions::from_mode(0o500)).unwrap();
+        crate::platform::set_mode(&data, 0o500).unwrap();
         let wrote = files.pwrite_all(0, 4, &[2; 10]);
-        std::fs::set_permissions(&data, mode).unwrap();
+        crate::platform::set_mode(&data, 0o755).unwrap();
         assert!(wrote.is_err(), "kept nowhere");
         let mut buf = [0; 10];
         files.pread_exact(0, 4, &mut buf).unwrap();
@@ -1608,9 +1599,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (path, real, nowhere) = (dir.path().join("a.bin"), dir.path().join("real.bin"), dir.path().join("nowhere.bin"));
         std::fs::write(&real, [1; 100]).unwrap();
-        std::os::unix::fs::symlink(&real, &path).unwrap();
+        crate::platform::symlink(&real, &path).unwrap();
         let dangling = dir.path().join("b.bin");
-        std::os::unix::fs::symlink(&nowhere, &dangling).unwrap();
+        crate::platform::symlink(&nowhere, &dangling).unwrap();
         for open in [open, open_to_write] {
             assert!(open(&path).is_err_and(|e| is_link(&e)), "a link to a file");
             assert!(open(&dangling).is_err_and(|e| is_link(&e)), "a dangling link");

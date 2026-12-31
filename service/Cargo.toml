@@ -58,6 +58,11 @@ objc2-core-foundation = { version = "0.3.2", default-features = false, features 
 librqbit = { version = "9.1", default-features = false, features = ["rust-tls"] }
 sha1w = { package = "librqbit-sha1-wrapper", git = "https://github.com/HugeLetters/rqbit", rev = "cd7ee86557f7261b4aebb83b8465721ce588d370", default-features = false, features = ["sha1-ring"] }
 
+[target.'cfg(windows)'.dependencies]
+# Windows' own calls: which file one is, renames that never replace, drives (`platform/windows/`). The version tokio, std's
+# sockets and notify already build.
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+
 [target.'cfg(target_os = "linux")'.dependencies]
 # Keeping the machine awake (`awake.rs`): an idle-sleep inhibitor.
 keepawake = "0.6"

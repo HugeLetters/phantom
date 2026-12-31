@@ -190,7 +190,7 @@ async fn a_crash_within_a_coarse_tick_of_a_write_checks_the_torrent() {
 /// match, the edit untouched.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_file_edited_while_it_seeds_is_checked_at_the_next_start() {
-    use std::os::unix::fs::FileExt;
+    use crate::platform::fs::FileExt;
     let dir = temp();
     let dir = dir.path();
     let gate = Arc::new(super::super::files::Gate::default());
@@ -214,7 +214,7 @@ async fn a_file_edited_while_it_seeds_is_checked_at_the_next_start() {
 /// checks it: Files don't match, the edit untouched (rule 10, #859).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_file_edited_after_an_undone_delete_is_checked_at_the_next_start() {
-    use std::os::unix::fs::FileExt;
+    use crate::platform::fs::FileExt;
     let dir = temp();
     let dir = dir.path();
     let gate = Arc::new(super::super::files::Gate::default());
@@ -242,7 +242,7 @@ async fn a_file_edited_after_an_undone_delete_is_checked_at_the_next_start() {
 /// untouched.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_whole_file_of_a_downloading_torrent_edited_is_checked_at_the_next_start() {
-    use std::os::unix::fs::FileExt;
+    use crate::platform::fs::FileExt;
     let dir = temp();
     let dir = dir.path();
     let gate = Arc::new(super::super::files::Gate::default());
@@ -287,7 +287,7 @@ enum Then {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_edit_of_a_part_still_to_download_is_downloaded_over() {
     side_by_side(3, [Then::Quit, Then::Crash, Then::PauseAndResume], |then| async move {
-        use std::os::unix::fs::FileExt;
+        use crate::platform::fs::FileExt;
         let dir = temp();
         let dir = dir.path();
         let whole: Vec<u8> = (0..4 * PIECE).map(|n| (n * 7 + n / PIECE) as u8).collect();

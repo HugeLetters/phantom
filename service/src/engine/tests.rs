@@ -676,6 +676,7 @@ async fn a_partial_delete_comes_back_after_a_restart_and_can_be_tried_again() {
 /// On Linux, a Delete whose files the trash would copy into the home trash on another drive (the
 /// drive has no trash it may write) keeps them, as a Mac's drive with no Trash does (#624): nothing
 /// moves, the Delete is refused with that reason, and the torrent stays as it was.
+#[cfg(unix)] // the FreeDesktop trash
 #[tokio::test(flavor = "multi_thread")]
 async fn a_delete_the_trash_would_copy_across_drives_keeps_the_files_as_with_no_trash() {
     use crate::platform::freedesktop::{Folder, Seen, guarded};
@@ -3323,14 +3324,13 @@ async fn a_download_on_exfat_or_fat_is_still_the_torrents_after_a_check() {
 /// root): its torrent is Destination unavailable, so it counts on no disk (#127).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_torrent_whose_destination_is_unavailable_counts_on_no_disk_though_statfs_reaches_it() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = temp();
     let folder = dir.path().join("films");
     std::fs::create_dir_all(&folder).unwrap();
     let engine = engine(dir.path()).await;
     let id = add_to(&engine, torrent_file("a.bin"), false, &folder).await.unwrap().id;
     assert!(eventually(10, || needs_of(&engine, id).is_some()).await, "counted on its disk while it can be reached");
-    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o000)).unwrap();
+    crate::platform::set_mode(&folder, 0o000).unwrap();
     let unavailable = || {
         let snapshot = engine.snapshot.borrow();
         snapshot.snapshot.torrents.iter().any(|t| t.id == id && matches!(t.status, Status::DestinationUnavailable { .. }))
@@ -3338,7 +3338,7 @@ async fn a_torrent_whose_destination_is_unavailable_counts_on_no_disk_though_sta
     assert!(eventually(10, unavailable).await, "Destination unavailable");
     assert!(crate::platform::disk(&folder, crate::platform::Fresh::Now).is_some(), "statfs still reaches it");
     let left_out = eventually(5, || needs_of(&engine, id).is_none()).await;
-    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+    crate::platform::set_mode(&folder, 0o755).unwrap();
     assert!(left_out, "counted while its destination is unavailable: {:?}", engine.snapshot.borrow().snapshot.volumes);
     engine.stop().await;
 }
@@ -4480,14 +4480,13 @@ async fn an_entry_pushed_past_twenty_is_aged_even_when_an_undo_follows_at_once()
 /// the failure as Rust prints it.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_undo_that_cant_add_its_torrent_again_says_what_went_wrong() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = temp();
     let engine = engine(dir.path()).await;
     let id = add(&engine, &dir.path().join("downloads"), complete_torrent(dir.path()).await, false).await.unwrap().id;
     wait_for(&engine, id, Status::Seeding).await;
     engine.command(id, TorrentCommand::Remove).await.unwrap();
     // The file's own, not its folder's: that one is Destination unavailable (#1656).
-    std::fs::set_permissions(file(dir.path(), "a.bin"), std::fs::Permissions::from_mode(0o000)).unwrap();
+    crate::platform::set_mode(file(dir.path(), "a.bin"), 0o000).unwrap();
     let (_, why) = cant_undo(engine.undo().await);
     let proto::CantUndo::AddFailed { detail } = why else { panic!("{why:?}") };
     assert!(!detail.contains('{') && detail.contains("ermission denied"), "{detail}");
@@ -4848,7 +4847,7 @@ async fn undo_never_puts_files_back_through_a_link() {
     let elsewhere = dir.path().join("elsewhere");
     std::fs::create_dir(&elsewhere).unwrap();
     std::fs::rename(&pack, dir.path().join("was-pack")).unwrap();
-    std::os::unix::fs::symlink(&elsewhere, &pack).unwrap();
+    crate::platform::symlink(&elsewhere, &pack).unwrap();
     let mut stayed = stayed_of(engine.undo().await);
     stayed.sort_by(|a, b| a.0.cmp(&b.0));
     let names = ["a.bin", "b.bin", "c.bin"];
@@ -6021,7 +6020,6 @@ async fn the_undo_of_a_move_to_trash_puts_the_old_file_back_and_drops_its_stub()
 /// torrent stops with Error, as for any failed write, and nothing is counted that wasn't kept.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_part_that_cannot_be_kept_stops_the_torrent_with_an_error() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = temp();
     let seeded = dir.path().join("seed/pack");
     std::fs::create_dir_all(&seeded).unwrap();
@@ -6042,12 +6040,11 @@ async fn a_part_that_cannot_be_kept_stops_the_torrent_with_an_error() {
     // The data dir takes no part.
     let parts = super::parts::dir(&dir.path().join("data"));
     std::fs::create_dir_all(&parts).unwrap();
-    let mode = std::fs::metadata(&parts).unwrap().permissions();
-    std::fs::set_permissions(&parts, std::fs::Permissions::from_mode(0o500)).unwrap();
+    crate::platform::set_mode(&parts, 0o500).unwrap();
     engine.command(id, TorrentCommand::Resume).await.unwrap();
     until(&engine, id, |s| matches!(s, Status::Error { .. } | Status::Seeding)).await;
     let status = find(&engine, id).await.status;
-    std::fs::set_permissions(&parts, mode).unwrap();
+    crate::platform::set_mode(&parts, 0o755).unwrap();
     assert!(matches!(status, Status::Error { .. }), "{status:?}");
     engine.stop().await;
 }
@@ -6655,6 +6652,7 @@ mod off_gone;
 mod one_look;
 mod open_files;
 mod oracle;
+#[cfg(unix)] // each holds a save by a FIFO
 mod overlap;
 mod padded;
 mod pausing;

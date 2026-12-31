@@ -128,7 +128,7 @@ async fn resume_asks_about_a_file_never_read() {
 /// from, neither of the person's files is written into, moved or sent to the Trash.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_resume_during_the_check_after_an_off_files_edit_writes_into_nothing() {
-    use std::os::unix::fs::FileExt;
+    use crate::platform::fs::FileExt;
     let dir = temp();
     let gate = Arc::new(super::super::files::Gate::default());
     let _opens = Opens(gate.clone());

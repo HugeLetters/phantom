@@ -20,8 +20,8 @@
 //! `open: [its why]` (run them with `--ignored`). A class holds from what led to it until the torrent
 //! settles where nothing more comes by itself ([`World::settled`]).
 
+use crate::platform::fs::{FileExt, MetadataExt};
 use std::fmt::Debug;
-use std::os::unix::fs::{FileExt, MetadataExt, PermissionsExt};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, Weak};
 
@@ -279,7 +279,7 @@ impl Watched {
     async fn watch(all: Weak<Mutex<Vec<Weak<Watched>>>>) {
         while let Some(all) = all.upgrade() {
             for one in all.lock().unwrap().iter().filter_map(Weak::upgrade) {
-                let changed = one.handle.metadata().map(|m| (m.ctime(), m.ctime_nsec())).ok();
+                let changed = crate::platform::fs::changed(&one.handle);
                 if std::mem::replace(&mut *one.looked.lock().unwrap(), changed) != changed {
                     one.damage();
                 }
@@ -707,7 +707,7 @@ async fn by<F: Future<Output = bool>>(mut met: impl FnMut() -> F) -> Result<(), 
 
 /// What's at `path` itself.
 fn inode(path: &Path) -> Option<u64> {
-    std::fs::symlink_metadata(path).ok().map(|m| m.ino())
+    crate::platform::fs::symlink_metadata(path).ok().map(|m| m.ino())
 }
 
 /// Every entry under `dir` whose inode is `ino`.
@@ -879,7 +879,7 @@ impl World {
         std::fs::create_dir_all(world.notes().parent().unwrap()).unwrap();
         std::fs::write(world.notes(), NOTES).unwrap();
         std::fs::create_dir_all(world.linked()).unwrap();
-        std::os::unix::fs::symlink(world.linked().parent().unwrap(), world.notes().parent().unwrap().with_file_name("link")).unwrap();
+        crate::platform::symlink(world.linked().parent().unwrap(), world.notes().parent().unwrap().with_file_name("link")).unwrap();
         let there = match case.start {
             Start::Nothing => 0,
             Start::Half => 1,
@@ -1282,7 +1282,7 @@ impl World {
         std::fs::write(&mine, bytes).unwrap();
         let staged = dir.join("theirs").join(format!("{}-staged", self.made));
         match kind {
-            Kind::Link => std::os::unix::fs::symlink(&mine, &staged).unwrap(),
+            Kind::Link => crate::platform::symlink(&mine, &staged).unwrap(),
             Kind::HardLink | Kind::EqualHardLink => std::fs::hard_link(&mine, &staged).unwrap(),
             _ => std::fs::rename(&mine, &staged).unwrap(),
         }
@@ -1395,8 +1395,8 @@ impl World {
                 if std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file())
                     && let Ok(f) = std::fs::File::options().write(true).open(&path)
                 {
-                    let mode = f.metadata().unwrap().permissions().mode();
-                    f.set_permissions(std::fs::Permissions::from_mode(mode)).unwrap();
+                    let same = f.metadata().unwrap().permissions();
+                    f.set_permissions(same).unwrap();
                     f.set_modified(std::time::SystemTime::now()).unwrap();
                 }
             }

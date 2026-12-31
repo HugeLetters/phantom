@@ -1,7 +1,7 @@
 //! Rule 10: what a person changes once a torrent was stopped is never taken for the torrent's, however slowly its drive
 //! answers (`actor/noting.rs`).
 
-use std::os::unix::fs::FileExt;
+use crate::platform::fs::FileExt;
 
 use super::super::drives::{self, Patience, Silence};
 use super::start::{Ticks, engine_at, written};
@@ -402,12 +402,10 @@ struct Failing {
     first: String,
     seeder: Arc<librqbit::Session>,
     aside: PathBuf,
-    mode: std::fs::Permissions,
 }
 
 /// `coarse`: how the file system's times tick from before its first file is made.
 async fn failing(dir: &Path, coarse: Option<Duration>) -> Failing {
-    use std::os::unix::fs::PermissionsExt;
     // Four blocks, the piece they share two of each: one block sent, whichever comes first, writes the first file alone.
     const LARGE: usize = 4 * PIECE;
     const LEN: usize = 5 * LARGE + LARGE / 2;
@@ -431,15 +429,14 @@ async fn failing(dir: &Path, coarse: Option<Duration>) -> Failing {
     engine.command(id, TorrentCommand::SetPriority { files: vec![1], priority: Priority::Off }).await.unwrap();
     let aside = super::super::parts::dir(&dir.join("data"));
     std::fs::create_dir_all(&aside).unwrap();
-    let mode = std::fs::metadata(&aside).unwrap().permissions();
-    std::fs::set_permissions(&aside, std::fs::Permissions::from_mode(0o500)).unwrap();
+    crate::platform::set_mode(&aside, 0o500).unwrap();
     // One block, and no more for now.
     seeder.ratelimits.set_upload_bps(std::num::NonZeroU32::new(128));
     engine.inspect(move |a| a.coarse = coarse).await;
     engine.command(id, TorrentCommand::Resume).await.unwrap();
     until_actor(&engine, "it runs", move |a| a.torrents[&id].lib.torrent().is_some_and(|t| t.live().is_some())).await;
     settled(&engine).await;
-    Failing { engine, id, folder, first, seeder, aside, mode }
+    Failing { engine, id, folder, first, seeder, aside }
 }
 
 impl Failing {
@@ -450,7 +447,7 @@ impl Failing {
 
     async fn an_edit_is_told(self) {
         let differs = differs(&self.engine, self.id).await;
-        std::fs::set_permissions(&self.aside, self.mode).unwrap();
+        crate::platform::set_mode(&self.aside, 0o755).unwrap();
         assert!(differs, "the edit was noted as the torrent's");
         self.engine.stop().await;
     }

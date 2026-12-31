@@ -970,7 +970,7 @@ async fn a_piece_shared_with_a_file_replaced_by_hand_is_let_go_of_for_the_neighb
 /// the neighbour kept; the neighbour, which a note names, deleted too is Missing files.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_file_found_the_persons_then_deleted_is_downloaded_with_the_piece_it_shares() {
-    use std::os::unix::fs::FileExt;
+    use crate::platform::fs::FileExt;
     let dir = temp();
     let engine = engine(dir.path()).await;
     let source = uneven_pack(dir.path()).await;

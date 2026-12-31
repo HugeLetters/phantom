@@ -711,7 +711,7 @@ mod tests {
             for f in FILES.iter().filter(|f| f.starts_with("sub/")) {
                 write(&outside.join(f.trim_start_matches("sub/")));
             }
-            std::os::unix::fs::symlink(&outside, pack.join("sub")).unwrap();
+            crate::platform::symlink(&outside, pack.join("sub")).unwrap();
         }
         let files: Vec<PathBuf> = FILES.iter().map(|f| pack.join(f)).collect();
         for (f, present) in files.iter().zip(t.on_disk) {
@@ -955,7 +955,7 @@ mod tests {
             let elsewhere = root.path().join("elsewhere");
             std::fs::create_dir(&elsewhere).unwrap();
             std::fs::rename(&location, root.path().join("was-pack")).unwrap();
-            std::os::unix::fs::symlink(&elsewhere, &location).unwrap();
+            crate::platform::symlink(&elsewhere, &location).unwrap();
             let done = put_back(&moved, root.path(), &trash, &|_| false);
             prop_assert!(done.iter().all(|(_, i)| *i == Item::Stays(Stayed::NotAFolder)), "{:?}", done);
             prop_assert!(tree(&elsewhere).is_empty(), "nothing behind the link: {:?}", tree(&elsewhere));

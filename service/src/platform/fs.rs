@@ -50,6 +50,25 @@ pub fn why(e: &io::Error) -> Option<Why> {
     }
 }
 
+/// When the file open as `file`, or what's known of it, last changed: no program can set it.
+#[cfg(test)]
+pub fn changed(file: &File) -> Option<(i64, i64)> {
+    file.metadata().map(|m| (m.ctime(), m.ctime_nsec())).ok()
+}
+
+/// An error [`why`] says `why` of.
+#[cfg(test)]
+pub fn failed(why: Why) -> io::Error {
+    io::Error::from_raw_os_error(match why {
+        Why::Taken => libc::EEXIST,
+        Why::Link => libc::ELOOP,
+        Why::Full => libc::ENOSPC,
+        Why::Denied => libc::EACCES,
+        Why::OtherDrive => libc::EXDEV,
+        Why::CantDo => libc::ENOTSUP,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

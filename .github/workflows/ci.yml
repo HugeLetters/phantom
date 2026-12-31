@@ -208,6 +208,17 @@ jobs:
       # paths are written with `proto::platform::test_path`: `/x/a` alone isn't absolute on Windows.
       - name: Tests of the platform-free crates
         run: cargo nextest run --no-fail-fast -p proto -p machine -p lifecycle -p undo -p settings_changes -p cases
+      - name: Test drives
+        shell: pwsh
+        run: scripts/windows-test-drives.ps1
+      - name: Platform tests
+        if: ${{ !cancelled() }}
+        run: cargo nextest run -p service --retries 0 --no-fail-fast --no-capture -E 'test(/^platform::/)'
+      - name: Every service test (exploring)
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 60
+        run: cargo nextest run -p service --retries 0 --no-fail-fast --status-level fail --final-status-level fail
 
   # Two jobs side by side: one after the other they were the slowest check by far.
   long-part:

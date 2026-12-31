@@ -187,8 +187,8 @@ async fn a_name_taken_on_disk_or_by_another_torrent_is_refused_and_nothing_moves
     let elsewhere = dir.path().join("elsewhere");
     std::fs::create_dir_all(&elsewhere).unwrap();
     std::fs::write(downloads.join("A file"), b"mine").unwrap();
-    std::os::unix::fs::symlink(&elsewhere, downloads.join("A link")).unwrap();
-    std::os::unix::fs::symlink(dir.path().join("nowhere"), downloads.join("A dangling link")).unwrap();
+    crate::platform::symlink(&elsewhere, downloads.join("A link")).unwrap();
+    crate::platform::symlink(dir.path().join("nowhere"), downloads.join("A dangling link")).unwrap();
 
     for name in ["A file", "A link", "A dangling link"] {
         let (who, why) = refusal(engine.command(id, rename(name)).await);

@@ -68,7 +68,13 @@ fn lasting_numbers(_kind: Option<&str>) -> bool {
     true
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
 fn lasting_numbers(kind: Option<&str>) -> bool {
     matches!(kind, Some("ext4" | "btrfs" | "xfs" | "tmpfs" | "hfs"))
+}
+
+/// NTFS's file number counts how often its slot was used: a file has it for good, and no other after it.
+#[cfg(windows)]
+fn lasting_numbers(kind: Option<&str>) -> bool {
+    kind == Some("ntfs")
 }

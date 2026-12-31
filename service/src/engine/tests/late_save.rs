@@ -21,7 +21,7 @@ async fn engine_saving_late(dir: &Path) -> Engine {
 }
 
 fn write_saves_again(session: &Path) {
-    use std::os::unix::fs::FileExt;
+    use crate::platform::fs::FileExt;
     for entry in std::fs::read_dir(session).into_iter().flatten().flatten() {
         let path = entry.path();
         if path.extension().is_some_and(|e| e == "bitv")

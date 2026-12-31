@@ -1,7 +1,7 @@
 //! #374: a check writes nothing. Each add opens the files closed; only a start opens them for
 //! writing, and only those still the ones the check read, the torrent's own to write.
 
-use std::os::unix::fs::MetadataExt;
+use crate::platform::fs::MetadataExt;
 
 use super::*;
 
@@ -13,7 +13,7 @@ pub(super) fn bytes(len: usize, by: u8) -> Vec<u8> {
 
 /// What's at `path`: its inode, length, bytes and modification time; `None`: nothing.
 pub(super) fn as_it_is(path: &Path) -> Option<(u64, u64, Vec<u8>, i64, i64)> {
-    let m = std::fs::symlink_metadata(path).ok()?;
+    let m = crate::platform::fs::symlink_metadata(path).ok()?;
     Some((m.ino(), m.len(), std::fs::read(path).ok()?, m.mtime(), m.mtime_nsec()))
 }
 
@@ -59,14 +59,13 @@ async fn a_check_of_a_stopped_torrent_changes_nothing_on_disk() {
 /// nothing on disk changes; with one not whole, it's an Error that says why.
 #[tokio::test(flavor = "multi_thread")]
 async fn files_that_may_only_be_read_are_checked_and_seeded() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = temp();
     let (_seeder, source, a, b) = pack(dir.path()).await;
     let pack = dir.path().join("downloads/pack");
     std::fs::create_dir_all(&pack).unwrap();
     let mode = |mode: u32| {
         for path in [file(dir.path(), "a.bin"), file(dir.path(), "b.bin"), pack.clone()] {
-            std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+            crate::platform::set_mode(path, mode).unwrap();
         }
     };
     std::fs::write(pack.join("a.bin"), &a).unwrap();

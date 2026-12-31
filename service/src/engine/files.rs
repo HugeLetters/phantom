@@ -1243,13 +1243,12 @@ mod tests {
 
     #[test]
     fn a_destination_phantom_may_not_open_is_unavailable() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let locked = abs(&dir.path().join("locked"));
         std::fs::create_dir(&locked).unwrap();
-        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+        crate::platform::set_mode(&locked, 0o000).unwrap();
         let reason = unavailable(&locked);
-        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::platform::set_mode(&locked, 0o755).unwrap();
         assert_eq!(reason, Some(Unavailable::NoPermission { path: locked }));
     }
 
@@ -1333,12 +1332,12 @@ mod tests {
         }
 
         fn pread_exact(&self, _: usize, offset: u64, buf: &mut [u8]) -> Result<()> {
-            Ok(std::os::unix::fs::FileExt::read_exact_at(&self.file, buf, offset)?)
+            Ok(crate::platform::fs::FileExt::read_exact_at(&self.file, buf, offset)?)
         }
 
         fn pwrite_all(&self, _: usize, offset: u64, buf: &[u8]) -> Result<()> {
             self.held();
-            Ok(std::os::unix::fs::FileExt::write_all_at(&self.file, buf, offset)?)
+            Ok(crate::platform::fs::FileExt::write_all_at(&self.file, buf, offset)?)
         }
 
         fn remove_file(&self, _: usize, _: &Path) -> Result<()> {

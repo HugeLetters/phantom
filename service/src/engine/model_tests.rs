@@ -5364,13 +5364,13 @@ impl Sut {
     /// Each file at a pack's paths (the torrent's, the person's, Finder's litter), by its device
     /// and inode.
     fn files_at_paths(&self) -> BTreeMap<PathBuf, (u64, u64)> {
-        use std::os::unix::fs::MetadataExt;
+        use crate::platform::fs::MetadataExt;
         let mut files = BTreeMap::new();
         for pack in 0..PACKS {
             let folder = self.folder(pack);
             let names = self.names[pack].iter().copied().chain(["mine.txt", ".DS_Store"]);
             for path in names.map(|n| folder.join(n)) {
-                if let Ok(m) = std::fs::symlink_metadata(&path) {
+                if let Ok(m) = crate::platform::fs::symlink_metadata(&path) {
                     files.insert(path, (m.dev(), m.ino()));
                 }
             }
@@ -6028,7 +6028,7 @@ impl StateMachineTest for EngineModel {
                 Answer::None
             }
             Step::Edit { pack, file } => {
-                use std::os::unix::fs::FileExt;
+                use crate::platform::fs::FileExt;
                 let file = std::fs::OpenOptions::new().write(true).open(sut.file(*pack, *file)).unwrap();
                 file.write_all_at(&vec![0xa5; PIECE], PIECE as u64).unwrap();
                 Answer::None
@@ -6311,9 +6311,9 @@ impl StateMachineTest for EngineModel {
             // A Move to Trash's undo sends its torrent's own file at a path to the Trash (#1032): the
             // model says it was the torrent's; here, it's in the Trash, nothing erased.
             let trashed: BTreeSet<(u64, u64)> = {
-                use std::os::unix::fs::MetadataExt;
+                use crate::platform::fs::MetadataExt;
                 let entries = std::fs::read_dir(sut.dir.path().join("trash")).into_iter().flatten().flatten();
-                entries.filter_map(|e| std::fs::symlink_metadata(e.path()).ok()).map(|m| (m.dev(), m.ino())).collect()
+                entries.filter_map(|e| crate::platform::fs::symlink_metadata(e.path()).ok()).map(|m| (m.dev(), m.ino())).collect()
             };
             for (path, file) in before {
                 if after.get(&path) != Some(&file) && trashed.contains(&file) {
@@ -6412,7 +6412,7 @@ fn write(dir: &Path, path: &Path, bytes: &[u8]) {
 /// Writes every pieces file in `session` again in place, with the bits it holds: what the flusher of
 /// a session stopped before does when its last save lands late (#765).
 fn write_saves_again(session: &Path) {
-    use std::os::unix::fs::FileExt;
+    use crate::platform::fs::FileExt;
     for entry in std::fs::read_dir(session).into_iter().flatten().flatten() {
         let path = entry.path();
         if path.extension().is_some_and(|e| e == "bitv")
