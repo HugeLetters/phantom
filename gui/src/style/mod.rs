@@ -11,7 +11,6 @@
 //! [ADR 0011]: ../../../docs/adr/0011-look-presets.md
 
 pub mod icon;
-#[cfg(any(debug_assertions, test))]
 pub mod jose;
 pub mod phantom;
 pub mod reload;
@@ -80,7 +79,6 @@ impl AppStyle for reload::Reload {
     }
 }
 
-#[cfg(any(debug_assertions, test))]
 impl AppStyle for jose::Jose {}
 
 #[cfg(all(debug_assertions, not(test)))]
