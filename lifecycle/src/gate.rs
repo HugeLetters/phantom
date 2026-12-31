@@ -776,7 +776,7 @@ mod tests {
     fn replace_takes_the_files_that_dont_match_unless_kept_or_another_torrent_uses_one() {
         let set = |of: &[usize]| of.iter().copied().collect::<BTreeSet<usize>>();
         let phase = Phase::FilesDontMatch { files: set(&[0, 2]), gone: BTreeMap::new(), resume_checks: false };
-        let named = |id| (proto::Named { id, name: format!("t{id}") }, proto::AbsolutePath::new(format!("/d/{id}")).unwrap());
+        let named = |id| (proto::Named { id, name: format!("t{id}") }, proto::platform::test_path(format!("/d/{id}")));
         let over = |used: &[usize], keep: &[usize]| {
             let others = used.iter().map(|&i| (i, named(i as u64))).collect();
             over(&phase, &others, &set(keep)).map(|Over { trash, off }| (trash, off))

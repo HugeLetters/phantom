@@ -210,7 +210,7 @@ mod tests {
         };
         let failed = Status::Error { failure: TorrentFailure::FetchFailed { detail: "no peers".into() } };
         let details =
-            Details { id: 1, is_file: false, files: Vec::new(), location: AbsolutePath::new("/d/a").unwrap(), tells_cases: false };
+            Details { id: 1, is_file: false, files: Vec::new(), location: crate::platform::test_path("/d/a"), tells_cases: false };
         let snapshot = Snapshot {
             torrents: vec![torrent(1, Status::Paused), torrent(2, Status::FetchingInfo), torrent(3, failed), torrent(4, Status::Paused)],
             details: vec![details.clone()],
@@ -239,7 +239,7 @@ mod volume_tests {
         fn short_exactly_when_needs_exceed_free(needs in proptest::collection::vec(1..1000u64, 1..5), edge in -1i64..=1, pick in any::<prop::sample::Index>()) {
             let needs: Vec<Needs> = needs.iter().enumerate().map(|(id, &bytes)| Needs { id: id as TorrentId, bytes }).collect();
             let total: u64 = needs.iter().map(|n| n.bytes).sum();
-            let volume = |free_bytes| Volume { mount: AbsolutePath::new("/").unwrap(), name: "Disk".into(), free_bytes, needs: needs.clone() };
+            let volume = |free_bytes| Volume { mount: crate::platform::test_path("/"), name: "Disk".into(), free_bytes, needs: needs.clone() };
             let disk = volume(Some(total.saturating_add_signed(edge)));
             prop_assert_eq!(disk.short(), edge < 0);
             let one = needs[pick.index(needs.len())];

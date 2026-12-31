@@ -258,7 +258,7 @@ mod tests {
             Request::Torrents { ids: vec![1], command: TorrentCommand::PlaceFiles { to: to.clone(), clash: None } },
             Request::Clashes {
                 ids: vec![1],
-                to: AbsolutePath::new("/d").unwrap(),
+                to: crate::platform::test_path("/d"),
                 names: BTreeMap::from([(1, FileName::new("haha").unwrap())]),
             },
         ];
@@ -273,11 +273,11 @@ mod tests {
     /// per-file choices by index, a Rename's name; and Replace with the files it keeps.
     #[test]
     fn a_clash_answer_travels_with_its_choices_per_file() {
-        let found = Found { index: 2, path: AbsolutePath::new("/d/t/a").unwrap(), dev: 1, ino: 2, len: 3, secs: 4, nanos: 5 };
+        let found = Found { index: 2, path: crate::platform::test_path("/d/t/a"), dev: 1, ino: 2, len: 3, secs: 4, nanos: 5 };
         let files =
             BTreeMap::from([(2, Choice::Rename { name: FileName::new("a (2)").unwrap() }), (5, Choice::UseExisting), (7, Choice::Replace)]);
         let answer = Answered { rest: Clash::Rename, files, found: vec![found] };
-        let to = AbsolutePath::new("/d").unwrap();
+        let to = crate::platform::test_path("/d");
         let commands = [
             TorrentCommand::Move { to: to.clone(), clash: Some(answer.clone()), name: None },
             TorrentCommand::Rename { name: FileName::new("t2").unwrap(), clash: Some(answer.clone()) },

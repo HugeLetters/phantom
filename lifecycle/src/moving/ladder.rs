@@ -302,7 +302,7 @@ mod tests {
     /// and only by that file's own choice, else the rest's.
     #[test]
     fn use_existing_takes_only_a_clashing_file_so_answered() {
-        let found = Found { index: 1, path: AbsolutePath::new("/to/a").unwrap(), dev: 1, ino: 2, len: 3, secs: 0, nanos: 0 };
+        let found = Found { index: 1, path: proto::platform::test_path("/to/a"), dev: 1, ino: 2, len: 3, secs: 0, nanos: 0 };
         let file = |at: bool, own_at_target| File { kind: Kind::Own, at_target: at.then(|| found.clone()), own_at_target };
         let all = |rest| Answered::all(rest, Vec::new());
         let (uses, replaces) = (all(proto::Clash::UseExisting), all(proto::Clash::Replace));
@@ -328,7 +328,7 @@ mod tests {
     /// after its own holding too, so the first that holds is the one that answers.
     #[test]
     fn a_move_or_a_rename_is_refused_by_the_first_rung_that_holds() {
-        let path = |p: &str| AbsolutePath::new(p).unwrap();
+        let path = |p: &str| proto::platform::test_path(p);
         let found = Found { index: 0, path: path("/to/t/a"), dev: 1, ino: 2, len: 3, secs: 0, nanos: 0 };
         let answered = Answered::all(proto::Clash::Replace, vec![found.clone()]);
         let other = Answered::all(proto::Clash::Replace, Vec::new());
@@ -411,7 +411,7 @@ mod tests {
     /// each naming the torrent as its caller does.
     #[test]
     fn not_a_folder_on_the_way_names_the_torrent() {
-        let path = AbsolutePath::new("/to/t").unwrap();
+        let path = proto::platform::test_path("/to/t");
         let why = NotMoved::NotAFolder { path: path.clone() };
         let named = |to| Refused::NotAFolder(path.clone()).named(&to, || "t".into());
         assert_eq!(named(To::Folder(Folder::Elsewhere)), Ok(Refusal::NotMoved { name: "t".into(), why: why.clone() }));
