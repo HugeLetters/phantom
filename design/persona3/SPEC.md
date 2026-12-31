@@ -185,7 +185,7 @@ only in the window in front.
   floats up in lumps, opens to clear bubbles and is gone by about 1.2 s. The foam is new each time and keeps off the buttons and
   the words.
 - **Dark Hour's opening:** a flock of black feathers dives to the panel's middle, swings round it and flies out, and uncovers the
-  panel through the gap it leaves. Gone by 0.7 s.
+  panel through the gap it leaves. Gone by 0.7 s. The feathers are new each time; the flock's way and the gap stay the same.
 - **Closing:** two circles with bright rims eat it away in 0.24 s, and the dimming goes with it. Under it the window is live from
   the first frame.
 - A dialog that asks its next question doesn't open again.
