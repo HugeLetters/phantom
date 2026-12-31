@@ -841,7 +841,7 @@ A torrent's menu, a file's, the main menu, submenus and dropdown lists are one b
 
 The torrent's name in black on cut lemon paper, the highlights' yellow (the user, 2026-12-31), over a second, cream sheet (`#fffbe0`), the two sheets a
 little askew and the words level. A long name is cut in its middle, the paper as wide as what shows. Renaming
-puts the name on the field's tape instead.
+puts the name on the field's tape instead: torn and askew as the paste field's, lit lemon with the keyboard, the letters the title's in black.
 
 ### Dialog
 
