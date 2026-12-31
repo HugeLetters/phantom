@@ -15,7 +15,7 @@ use super::button::rim;
 use super::fonts::face;
 use super::menu::{crescent, glass, shadow};
 use super::palette::{CREAM, INK, LEMON, LEMON_GLOW, SMOKE};
-use super::shapes::{Outline, clipped, glow, inflate, noise, rounded, soft, wave};
+use super::shapes::{Outline, clipped, glow, inflate, noise, rounded, soft, star, wave};
 use super::stars::{MOON as MOONLIT, bob, foot, gold_star, over, pop, snap};
 use super::sway::swaying;
 
@@ -94,7 +94,7 @@ impl Frame {
         let w = data.width.unwrap_or(WIDTH).min(win_w - 2.0 * SIDE);
         let low = win_h < 440.0;
         let title = Title::fit(data, w - CLEAR, low);
-        let [margin, top, gap, foot] = if low { [20.0, 14.0, 10.0, 16.0] } else { [24.0, 26.0, 16.0, 28.0] };
+        let [margin, top, gap, foot] = if low { [20.0, 14.0, 10.0, 16.0] } else { [24.0, 26.0, 10.0, 28.0] };
         Frame { w, title, margin, top, gap, foot }
     }
 
@@ -136,7 +136,9 @@ impl Title {
         let small = face(if low { 14.0 } else { 16.5 }).lh(if low { 18.0 } else { 21.0 });
         let lines =
             |words: &str, font: TextStyle| (rune::text::measure(words, &[], font, Some(room)).1 / font.line_height).round() as usize;
-        let leads = data.name_in_title.clone().filter(|at| at.start == 0 && at.end < data.title.len());
+        // "x.mkv / of Album is already in Films" would read as two things.
+        let leads =
+            data.name_in_title.clone().filter(|at| at.start == 0 && at.end < data.title.len() && !data.title[at.end..].starts_with(" of "));
         let name = leads.as_ref().map(|at| {
             let fits = |t: &str| rune::text::advance(t, small) <= room;
             shorten_middle(&data.title[at.clone()], fits)
@@ -148,6 +150,8 @@ impl Title {
             let font = face(size).lh(line);
             let last = i + 1 == SIZES.len();
             let said = match inside {
+                // The larger sizes hold a whole name or none: a smaller one is better than a cut name.
+                Some(_) if lines(whole, font) > most && i < 2 => continue,
                 Some(cut) if lines(whole, font) > most => {
                     let short = shorten_middle(cut, |t| lines(&whole.replacen(cut, t, 1), font) <= most);
                     if short.chars().count() < NAME.min(cut.chars().count()) && !last {
@@ -220,7 +224,7 @@ fn dialog(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiri
         let f = f.clone();
         swaying(ui, || true, move |size, t, shape| sheets(&f, age, size, t, shape))
     };
-    let stars = swaying(ui, || true, move |size, t, shape| foot(age, size, t, shape));
+    let stars = swaying(ui, || true, move |size, t, shape| foot(age, size, t, nails(age, size[0], t, shape)));
     let body = col().w_full().shrink().min_h(0.0).px(PAD).child(parts.body);
     let sign = col()
         .w(w)
@@ -335,6 +339,24 @@ fn sheets(f: &Frame, age: f32, [w, h]: [f32; 2], t: f64, mut shape: Shape) -> Sh
     shape
 }
 
+/// The sign's two nails, where its cords end: how far each cord starts from the moon's middle, where its nail is on a sign
+/// `w` wide, and where the star on it has bobbed to and turned.
+fn nail(i: u32, w: f32, t: f64) -> ([f32; 2], [f32; 2], f32) {
+    let (from, at) = if i == 0 { ([-40.0, 46.0], w - 182.0) } else { ([36.0, 49.0], w - 26.0) };
+    let ([dx, dy], lean) = bob(t, 61 + i * 11, 2.6);
+    (from, [at + dx, 4.0 + dy], lean * 1.5)
+}
+
+/// The stars on the nails, each with a shadow that parts it from the lemon.
+fn nails(age: f32, w: f32, t: f64, shape: Shape) -> Shape {
+    (0..2).fold(shape, |shape, i| {
+        let (_, [x, y], turn) = nail(i, w, t);
+        let r = 9.0 * pop(age, 0.05, 0.36);
+        let shape = if r < 0.6 { shape } else { shape.fill(star([x + 1.5, y + 2.0], r, turn), Color::srgb(INK).alpha(0.4)) };
+        gold_star(shape, [x, y], r, turn, MOONLIT)
+    })
+}
+
 /// The moon over a sign `w` wide, in the `room` the window leaves over it, its two cords down to the sign, and the stars
 /// about it.
 fn hung(age: f32, [w, room]: [f32; 2], t: f64, mut shape: Shape) -> Shape {
@@ -344,16 +366,12 @@ fn hung(age: f32, [w, room]: [f32; 2], t: f64, mut shape: Shape) -> Shape {
     let (mx, my) = (w - 104.0, room - 88.0 * k);
     let moon = k >= 0.34;
     let gold = Color::srgb(MOONLIT);
-    // Each cord ends in a star on the rim, which bobs with it.
-    let nails = [(-40.0, 46.0, w - 182.0), (36.0, 49.0, w - 26.0)];
-    for ((from_x, from_y, to), i) in nails.into_iter().zip(0..) {
-        let ([dx, dy], lean) = bob(t, 61 + i * 11, 2.6);
-        let nail = [to + dx, room + 5.0 + dy];
+    for i in 0..2 {
         if moon {
-            let from = [mx + from_x * k, my + from_y * k];
-            shape = shape.line(from, nail, 1.6, LineCap::Round, Color::srgb(CREAM).alpha(grown.min(1.0)));
+            let ([x, y], [to_x, to_y], _) = nail(i, w, t);
+            let from = [mx + x * k, my + y * k];
+            shape = shape.line(from, [to_x, room + to_y], 1.6, LineCap::Round, Color::srgb(CREAM).alpha(grown.min(1.0)));
         }
-        shape = gold_star(shape, nail, 8.5 * grown, lean * 1.5, LEMON);
     }
     if !moon {
         return shape;
@@ -361,8 +379,9 @@ fn hung(age: f32, [w, room]: [f32; 2], t: f64, mut shape: Shape) -> Shape {
     let turn = -1.2 + wave(t, 0.5, 0.0) * 0.03;
     let r = 62.0 * k * grown;
     if r > 0.6 {
-        for out in [7.0, 4.5, 2.0] {
-            shape = shape.fill_path(&crescent([mx, my], r, turn, out), Color::srgb(LEMON_GLOW).alpha(0.17));
+        // Grown further, its horns would meet and ring its mouth.
+        for out in [3.0, 1.5] {
+            shape = shape.fill_path(&crescent([mx, my], r, turn, out), Color::srgb(LEMON_GLOW).alpha(0.25));
         }
         shape = shape.fill_path(&crescent([mx, my], r, turn, 0.0), gold);
     }
