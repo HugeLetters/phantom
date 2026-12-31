@@ -7,6 +7,56 @@ the Phantom app and the `phantom` command line client. The torrent work is done 
 
 ## Install
 
+Download Phantom from the [releases page](https://github.com/HugeLetters/phantom/releases).
+
+### Mac
+
+For Apple silicon, macOS 13 or newer. The app isn't notarized by Apple, so macOS blocks it the first time:
+
+1. Unzip `Phantom-<version>-mac-arm64.zip` and drag **Phantom** to **Applications**.
+2. Open Phantom. macOS says it can't verify the app. Click **Done**, not **Move to Trash**.
+3. Open **System Settings → Privacy & Security**, scroll to **Security** and click **Open Anyway**. The button is there for about an hour after step 2; if it's gone, open Phantom again.
+4. Enter your login password.
+
+On macOS 13 or 14, instead of steps 2 to 4, Control-click Phantom in Applications, choose **Open** and confirm.
+
+When macOS asks to let Phantom find devices on your local network, allow it: Phantom asks your router to open its port to other peers.
+
+**Update:** quit Phantom (⌘Q), drag the new app over the old one and open it. Each new version needs **Open Anyway** again.
+
+**Remove:** quit Phantom and move it to the Trash. Your list of torrents stays in `~/Library/Application Support/Phantom` (delete it to forget them), and downloaded files stay where they are.
+
+### Linux
+
+For x86_64 with glibc 2.31 or newer: Ubuntu 20.04, Debian 11 and newer.
+
+```sh
+tar -xzf Phantom-<version>-linux-x86_64.tar.gz
+cd Phantom-<version>-linux-x86_64
+./phantom-gui
+```
+
+Keep the folder where you want Phantom to live. The first run adds Phantom to the app menu (`~/.local/share/applications/io.github.hugeletters.phantom.desktop`, with its icon under `~/.local/share/icons/hicolor/`). Phantom keeps its list of torrents, settings and log in `~/.local/share/phantom`, and downloads to your Downloads folder.
+
+It needs Vulkan with a driver for your graphics card, libxkbcommon, fontconfig, and Wayland or X11 libraries. A desktop install usually has them all. On Ubuntu and Debian:
+
+```sh
+sudo apt install libvulkan1 mesa-vulkan-drivers libfontconfig1 libxkbcommon0 libwayland-client0 libxcb1 libxkbcommon-x11-0
+```
+
+**Update:** quit Phantom (Ctrl+Q), unpack the new version and run its `./phantom-gui` once, then delete the old folder.
+
+**Remove:** quit Phantom, run `./phantom stop`, then delete the folder, the menu entry and its icons:
+
+```sh
+rm ~/.local/share/applications/io.github.hugeletters.phantom.desktop
+rm -f ~/.local/share/icons/hicolor/*/apps/io.github.hugeletters.phantom*
+```
+
+`~/.local/share/phantom` holds your list of torrents: delete it too to forget them. Downloaded files stay where they are.
+
+## Build from source
+
 ```sh
 scripts/install-mac.sh
 ```
@@ -26,31 +76,12 @@ Rerun it to update. Phantom adds itself to the desktop's app list
 (`~/.local/share/applications/io.github.hugeletters.phantom.desktop`) at each launch, pointing at
 wherever it runs from. The service keeps its state and log in `~/.local/share/phantom`.
 
-## Sharing a build
+## Packaging
 
-```sh
-scripts/package-mac.sh
-```
-
-This writes `dist/Phantom-<version>-mac-arm64.zip`, signed ad hoc (not by Apple), for friends.
-It runs on Apple silicon only and needs macOS 13 or newer. Their steps:
-
-1. Unzip it and drag `Phantom.app` to Applications.
-2. Open it. macOS refuses, because the app isn't from an identified developer.
-3. Open System Settings → Privacy & Security, click **Open Anyway** and confirm.
-
-Each new version needs **Open Anyway** again. To update: quit Phantom, drag the new app over the
-old one in Applications and open it; the new app replaces the old background service itself.
-
-On Linux, with [Zig](https://ziglang.org/download/) and `cargo install cargo-zigbuild`:
-
-```sh
-scripts/package-linux.sh
-```
-
-This writes `dist/phantom-<version>-linux-x86_64.tar.gz`, built against glibc 2.31, so it runs on
-Ubuntu 20.04, Debian 11 and newer. Unpacked, `./phantom-gui` run once puts Phantom in the app
-menu; the `README.txt` inside says how to update and remove it.
+`scripts/package-mac.sh` writes `dist/Phantom-<version>-mac-arm64.zip`, and `scripts/package-linux.sh`, which needs
+[Zig](https://ziglang.org/download/) and `cargo install cargo-zigbuild`, writes
+`dist/Phantom-<version>-linux-x86_64.tar.gz`. A pushed tag `v<version>` on master builds both and drafts a release with
+them ([release.yml](.github/workflows/release.yml)).
 
 ## Command line
 

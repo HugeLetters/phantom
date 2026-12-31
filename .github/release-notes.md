@@ -1,0 +1,20 @@
+## Install
+
+**Mac** (Apple silicon, macOS 13 or newer): `Phantom-@VERSION@-mac-arm64.zip`
+
+1. Unzip it and drag **Phantom** to **Applications**.
+2. Open Phantom. macOS blocks it, because it isn't notarized by Apple. Click **Done**.
+3. Open **System Settings → Privacy & Security**, scroll to **Security** and click **Open Anyway**. The button is there for about an hour after step 2.
+4. Enter your login password.
+
+**Linux** (x86_64, Ubuntu 20.04, Debian 11 or newer): `Phantom-@VERSION@-linux-x86_64.tar.gz`
+
+```sh
+tar -xzf Phantom-@VERSION@-linux-x86_64.tar.gz
+cd Phantom-@VERSION@-linux-x86_64
+./phantom-gui
+```
+
+Updating, removing and the libraries Linux needs: [Install](https://github.com/HugeLetters/phantom/blob/v@VERSION@/README.md#install).
+
+`SHA256SUMS` holds the checksum of each file.

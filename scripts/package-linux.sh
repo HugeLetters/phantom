@@ -2,7 +2,7 @@
 # Usage: scripts/package-linux.sh
 #
 # Builds Phantom for x86-64 Linux against glibc 2.31, so it runs on Ubuntu 20.04, Debian 11 and
-# newer, and writes dist/phantom-<version>-linux-x86_64.tar.gz to send to friends: the GUI,
+# newer, and writes dist/Phantom-<version>-linux-x86_64.tar.gz to send to friends: the GUI,
 # phantom-service and the CLI side by side, the App icons in icons/, and a README. Installs
 # nothing; the GUI adds itself to the app menu when it's first run
 # (gui/src/platform/desktop_entry.rs).
@@ -17,7 +17,7 @@ GLIBC=2.31
 TRIPLE=x86_64-unknown-linux-gnu
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 TARGET="${CARGO_TARGET_DIR:-target}"
-NAME="phantom-$VERSION-linux-x86_64"
+NAME="Phantom-$VERSION-linux-x86_64"
 
 # Rune links libxkbcommon for code Phantom never calls (its layer shell), so the linker drops it
 # (`--as-needed`) but still wants to read it, and Zig doesn't search the system's library folders.
@@ -53,6 +53,11 @@ mkdir "$stage/$NAME/icons"
 cp design/icons/app/* "$stage/$NAME/icons/"
 cat > "$stage/$NAME/README.txt" <<EOF
 Phantom $VERSION, a BitTorrent client, for 64-bit Linux (Ubuntu 20.04, Debian 11 or newer).
+
+It needs
+  Vulkan with a driver for your graphics card, libxkbcommon, fontconfig, and Wayland or X11
+  libraries. A desktop install usually has them. On Ubuntu and Debian:
+      sudo apt install libvulkan1 mesa-vulkan-drivers libfontconfig1 libxkbcommon0 libwayland-client0 libxcb1 libxkbcommon-x11-0
 
 Run it
   Keep this folder where you want Phantom to live (~/Apps/phantom, say), then, in a terminal
@@ -93,7 +98,7 @@ Update
 Remove
   Quit Phantom and run ./phantom stop, then delete this folder, the menu entry and its icon:
       rm ~/.local/share/applications/io.github.hugeletters.phantom.desktop
-      rm -f ~/.local/share/icons/hicolor/*/apps/io.github.hugeletters.phantom.*
+      rm -f ~/.local/share/icons/hicolor/*/apps/io.github.hugeletters.phantom*
   ~/.local/share/phantom holds Phantom's list of torrents: delete it too to forget them.
   Downloaded files stay where they are.
 EOF
