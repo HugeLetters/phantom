@@ -5,6 +5,18 @@ use crate::style::{Look, ThemeHalf};
 use crate::ui::Icon;
 
 #[test]
+fn a_dialogs_cross_and_a_dropdowns_arrow_are_the_shops_too() {
+    let built = ThemeHalf::defaults(&JOSE).build();
+    for (glyph, i) in [
+        (built.tokens.glyph.close, Icon::Close),
+        (built.tokens.glyph.chevron_down, Icon::Unfolded),
+        (built.tokens.glyph.chevron_up, Icon::SortAscending),
+    ] {
+        assert!(std::ptr::eq(glyph, built.blocks.icon(i)), "{i:?}");
+    }
+}
+
+#[test]
 fn every_icon_is_the_shops_and_inside_its_box() {
     let (drawn, phantoms) = (ThemeHalf::defaults(&JOSE).build().blocks, Look::phantom(true).ui);
     for &i in Icon::ALL {

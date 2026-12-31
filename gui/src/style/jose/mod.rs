@@ -36,7 +36,7 @@ use std::rc::Rc;
 
 use kit::style::setting::{Setting, Values};
 use kit::style::{Built, Colors, Parent, Spacing, Style};
-use kit::{Backdrop, Blocks, Ground, Grounds, Shape, Tokens};
+use kit::{Backdrop, Blocks, Ground, Grounds, Icon, Shape, Tokens};
 
 pub struct Jose;
 
@@ -61,7 +61,11 @@ impl Style for Jose {
 
     fn build(&self, _: &Values, parent: Parent) -> Built {
         let parent = parent(true);
-        let tokens = palette::tokens(parent.tokens);
+        let mut tokens = palette::tokens(parent.tokens);
+        // A dialog's × and a dropdown's arrow are rune-kit's to draw, from these.
+        tokens.glyph.close = icons::icon(Icon::Close);
+        tokens.glyph.chevron_down = icons::icon(Icon::Unfolded);
+        tokens.glyph.chevron_up = icons::icon(Icon::SortAscending);
         let colors = Colors::of(&tokens);
         let tape = palette::on_tape(tokens.clone());
         // What floats is set in the shop's face where it's the kit's to set: a menu's items.

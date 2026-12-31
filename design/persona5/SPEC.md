@@ -789,6 +789,7 @@ and takes the color the screen gives it (`gui/src/style/jose/icons.rs`).
   would read as a favorite.
 - **Light and dark together** is three of the daisy's petals beside half a moon: at 12 points more petals run together.
 - **Warning** is the rounded triangle of a torrent short of space.
+- **A dialog's ×** and **a dropdown's arrow** are the same icons.
 
 ### Tabs
 
