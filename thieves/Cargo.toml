@@ -2,6 +2,7 @@
 name = "thieves"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 # Persona 5: Phantom Thieves, a whole style (#1552). It draws with the kit and Rune and knows nothing of Phantom: none
 # of its other crates belongs here.

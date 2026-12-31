@@ -110,3 +110,10 @@ phantom stop
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the map of the code and [GLOSSARY.md](GLOSSARY.md)
 (with one per domain, linked from it) for the words it uses. `cargo test` runs the tests. To run the
 app itself from source: `PHANTOM_DATA_DIR=$(mktemp -d) cargo run -p gui` (the same variable for `-p service` and `-p cli`).
+
+## License
+
+Copyright (C) 2026 Evgenii Perminov
+
+Phantom is free software under the GNU General Public License, version 3: see [LICENSE](LICENSE). The fonts, icons and
+libraries it includes keep their own licenses.

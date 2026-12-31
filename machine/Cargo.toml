@@ -2,6 +2,7 @@
 name = "machine"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 # What every machine is: the `Machine` trait, `Every` and `every!`, and the table and sequence
 # harness for tests.

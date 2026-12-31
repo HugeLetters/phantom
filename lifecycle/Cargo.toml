@@ -2,6 +2,7 @@
 name = "lifecycle"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 # A torrent's rules, shared by the engine and the GUI's fake service.
 [lints]
