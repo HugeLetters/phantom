@@ -8,12 +8,14 @@ use std::rc::Rc;
 
 use rune::{El, RetainedRegion};
 
-use kit::{Glide, Moves, Moving, Spring, Ui};
+use kit::{Glide, Moves, Spring, Ui};
 
 /// The springs of the control keyed `key`, as its picture is drawn.
 pub(super) struct Springs<'a> {
     pub(super) ui: &'a Ui,
     key: &'a str,
+    /// The time they go on to.
+    now: f64,
     going: Cell<bool>,
 }
 
@@ -22,7 +24,7 @@ impl Springs<'_> {
     pub(super) fn spring(&self, name: &'static str, target: f32, spring: Spring) -> f32 {
         let glide = self.ui.local::<Glide>(&format!("{}\u{0}sprung\u{0}{name}", self.key));
         let mut glide = glide.borrow_mut();
-        let at = glide.toward(target, spring, self.ui.clocks()[0]);
+        let at = glide.toward(target, spring, self.now);
         self.going.set(self.going.get() | !glide.rests());
         at
     }
@@ -32,17 +34,17 @@ impl Springs<'_> {
 #[derive(Clone, Default)]
 struct Drawn {
     region: Rc<RetainedRegion>,
-    going: bool,
-    /// It was drawn in this frame.
+    going: Rc<Cell<bool>>,
+    /// The view of this frame has it drawn anyway.
     fresh: bool,
 }
 
 impl Moves for Drawn {
     fn step(&mut self, _: f64) -> bool {
-        if !std::mem::take(&mut self.fresh) && self.going {
+        if !std::mem::take(&mut self.fresh) && self.going.get() {
             self.region.token().invalidate();
         }
-        self.going
+        self.going.get()
     }
 }
 
@@ -52,22 +54,33 @@ impl Moves for Drawn {
 /// At rest it's a part of the view like any other: Rune scrolls no list by itself with a region of its own in it.
 pub(super) fn sprung(ui: &Ui, key: &str, host: El, draw: impl Fn(&Springs) -> El + 'static) -> El {
     let host = host.inert().a11y_hidden();
-    let (drawn, going) = picture(ui, key, &draw);
+    let now = ui.clocks()[0];
+    let (drawn, going) = picture(ui, key, now, &draw);
     if !going {
         return host.child(drawn);
     }
-    let region = ui.local::<Moving<Drawn>>(key).borrow().region.clone();
-    let (ui, key) = (ui.clone(), key.to_owned());
+    let moving = ui.moves::<Drawn>(key, |d| {
+        d.going.set(true);
+        d.fresh = true;
+    });
+    let Drawn { region, going, .. } = (**moving.borrow()).clone();
+    // Kept as long as the view builds the control. What a dialog leaves with is drawn on with no view of it: there it
+    // stands still, as all else in the dialog does.
+    let built = Rc::downgrade(&moving);
+    let (ui, key, last) = (ui.clone(), key.to_owned(), Cell::new(now));
     host.retained_erased(&region, move |_, _| {
-        let (drawn, going) = picture(&ui, &key, &draw);
-        ui.moves::<Drawn>(&key, |d| (d.going, d.fresh) = (going, true));
+        if built.strong_count() > 0 {
+            last.set(ui.clocks()[0]);
+        }
+        let (drawn, further) = picture(&ui, &key, last.get(), &draw);
+        going.set(further);
         drawn
     })
 }
 
-/// What `draw` makes now, and whether any of its springs has further to go.
-fn picture(ui: &Ui, key: &str, draw: &impl Fn(&Springs) -> El) -> (El, bool) {
-    let springs = Springs { ui, key, going: Cell::new(false) };
+/// What `draw` makes at `now`, and whether any of its springs has further to go.
+fn picture(ui: &Ui, key: &str, now: f64, draw: &impl Fn(&Springs) -> El) -> (El, bool) {
+    let springs = Springs { ui, key, now, going: Cell::new(false) };
     let drawn = draw(&springs);
     (drawn, springs.going.get())
 }

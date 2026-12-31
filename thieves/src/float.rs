@@ -159,13 +159,19 @@ pub fn float(pal: Palette, ui: &Ui, d: &BackdropData, kind: Float, el: El) -> El
         Float::Palette | Float::Tip => torn(pal, w, h, seed),
     });
     let gone = ease_out(d.gone);
+    // A popover alone shrinks as it leaves.
+    let shrunk = if matches!(kind, Float::Popover { .. }) { 1.0 - 0.06 * gone } else { 1.0 };
     let flat = d.width.map_or(1.0, |w| (TILTED / w).min(1.0));
     let (pose, coming) = come(ui, d.key, move |pose, u| {
         // Never quite 0: Rune takes what's at 0 as hidden, and the focus would miss it.
         pose.shows.set((ease_out(u / 0.06) * (1.0 - gone)).max(0.001));
         match kind {
-            Float::Popover { .. } => pose.scale.set((0.6 + 0.4 * snap(u / COMES)) * (1.0 - 0.06 * gone)),
-            // It leaves without shrinking.
+            // One that had come shrinks by the view's own scale, below, and this one rests at 1: what's left of it in a sheet
+            // that leaves is still bound to it, and goes by the sheet's alone.
+            Float::Popover { .. } => {
+                let rests = u >= COMES && pose.scale.get() == 1.0;
+                pose.scale.set(if rests { 1.0 } else { (0.6 + 0.4 * snap(u / COMES)) * shrunk })
+            }
             Float::Menu { sub: false, .. } => pose.scale.set(0.86 + 0.14 * snap(u / 0.22)),
             Float::Menu { sub: true, left } => {
                 let from = if left { SUB_SLIDE } else { -SUB_SLIDE };
@@ -187,7 +193,7 @@ pub fn float(pal: Palette, ui: &Ui, d: &BackdropData, kind: Float, el: El) -> El
         if coming {
             ui.clock();
         }
-        el.scale(k)
+        el.scale(if k == 1.0 { shrunk } else { k })
     };
     // In a box of its own, whose scale is what it hangs on's: a dialog that opens carries its popups along.
     let el = match kind {
