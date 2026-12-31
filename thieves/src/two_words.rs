@@ -22,13 +22,13 @@ use rune::{Color, El, Family, Shape, TextStyle, el, row, text};
 use super::fonts;
 use super::palette::Palette;
 use super::shapes::{clip_convex, cut, inflate, key_seed, noise, tilt};
-use super::toggle::{amounts, layer, posed};
+use super::toggle::{Amounts, Doing, Form, Look, layer, posed};
 use kit::wiring::{Flags, Part, Wiring};
 use kit::{OneWiring, SegmentsData, ToggleData, ToggleWiring, Ui};
 
 /// One of the two words.
-struct Word<'a, T> {
-    word: &'a str,
+struct Word<T> {
+    word: String,
     /// What it stands for.
     value: T,
     /// How wide it is set at 1 point, before it's narrowed.
@@ -40,8 +40,8 @@ struct Word<'a, T> {
 /// The switch: ON, and OFF, whose bar and rim are grey where ON's are paper, as the game's are.
 pub(super) fn switch(pal: Palette, ui: &Ui, t: &ToggleData, wiring: &ToggleWiring) -> El {
     // As wide as the user approved them placed.
-    let on = Word { word: "ON", value: true, wide: 1.24, pale: pal.paper };
-    let off = Word { word: "OFF", value: false, wide: 1.86, pale: pal.switch_bar };
+    let on = Word { word: "ON".to_owned(), value: true, wide: 1.24, pale: pal.paper };
+    let off = Word { word: "OFF".to_owned(), value: false, wide: 1.86, pale: pal.switch_bar };
     two_words(pal, ui, t.key, t.flags, [on, off], t.checked, wiring)
 }
 
@@ -49,8 +49,8 @@ pub(super) fn switch(pal: Palette, ui: &Ui, t: &ToggleData, wiring: &ToggleWirin
 /// both words are in ON's colors.
 pub(super) fn choice(pal: Palette, ui: &Ui, s: &SegmentsData, wiring: &OneWiring) -> El {
     let word = |i: usize| {
-        let word: &str = &s.segments[i].label;
-        Word { word, value: i, wide: measured(word), pale: pal.paper }
+        let word = s.segments[i].label.clone();
+        Word { value: i, wide: measured(&word), word, pale: pal.paper }
     };
     two_words(pal, ui, s.key, wiring.flags(), [word(0), word(1)], s.selected, wiring)
 }
@@ -96,21 +96,27 @@ fn measured(word: &str) -> f32 {
 
 /// The control: `first` at the bar's left end, `second` at its right, the one whose value is `chosen`
 /// big. `key` and `flags` are the control's.
-fn two_words<T: PartialEq, P: Part>(
+fn two_words<T: PartialEq + 'static, P: Part>(
     pal: Palette,
     ui: &Ui,
     key: &str,
     flags: Flags,
-    [first, second]: [Word<T>; 2],
+    words: [Word<T>; 2],
     chosen: T,
     wiring: &Wiring<P>,
 ) -> El {
-    let a = &amounts(ui, key, flags, first.value == chosen);
+    let (w, h) = (bar(words.each_ref().map(|word| word.wide)), BAR.1);
+    let form = Form { size: (w, h), rim: BAR_RIM, slope: BAR_LEAN, swell: 0.06 };
+    let (doing, kept) = (Doing { key, flags, on: words[0].value == chosen }, key.to_owned());
+    wiring.attach(posed(ui, doing, wiring, form, move |a| lettered(pal, &kept, a, &words, (w, h))))
+}
+
+/// The bar, `w` × `h`, with its wedges, and the words on it.
+fn lettered<T>(pal: Palette, key: &str, a: &Amounts, [first, second]: &[Word<T>; 2], (w, h): (f32, f32)) -> Look {
     // The words grey by colour: a narrowed, tilted word drawn under an opacity goes through a
     // coarse layer and blurs.
     let [off_ink, off_rim, off_small] = pal.off_words;
     let d = a.off;
-    let (w, h) = (bar([first.wide, second.wide]), BAR.1);
     let lean = h * BAR_LEAN;
     let bar = cut(w, h, lean, 0.5, key_seed(key));
     // How chosen the first word is.
@@ -143,7 +149,7 @@ fn two_words<T: PartialEq, P: Part>(
     // Every copy is always there, in its own ink, shown by its opacity, which lands at once: Rune
     // eases a colour, and a word coming into the tree fades in, either greying a word as it comes.
     let mut over = el().size(w, h);
-    for (Word { word, wide, pale, .. }, at_left) in [(first, true), (second, false)] {
+    for (&Word { ref word, wide, pale, .. }, at_left) in [(first, true), (second, false)] {
         // How chosen this word is, with the choice's overshoot: its size, place and ink follow it.
         let mine = if at_left { a.on } else { 1.0 - a.on };
         let m = mine.clamp(0.0, 1.0);
@@ -182,8 +188,7 @@ fn two_words<T: PartialEq, P: Part>(
         let strike = Shape::new().line([-9.0, h * 1.15], [w + 9.0, h * -0.15], 5.0, rune::LineCap::Butt, pal.off_strike.alpha(d));
         over = over.child(layer(strike, w, h));
     }
-    let behind = a.back(pal, &inflate(&bar, BAR_RIM), 3.5);
-    wiring.attach(posed(wiring, (w, h), BAR_RIM, BAR_LEAN, behind, face, Some(over.instant_changes()), a.poses(0.06)))
+    Look { back: a.back(pal, &inflate(&bar, BAR_RIM), 3.5), face, over: Some(over.instant_changes()) }
 }
 
 /// How much larger than its size a word's first letter is set, and the later ones at most.
