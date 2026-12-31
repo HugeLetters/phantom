@@ -1553,11 +1553,12 @@ mod tests {
         }
         for (name, files, folder) in odd::KEPT {
             let (record, what) = (record(name, None, files), format!("{name:?} {files:?}"));
-            let own = destination.join(folder.replace('/', std::path::MAIN_SEPARATOR_STR));
+            let folder = folder.replace('/', std::path::MAIN_SEPARATOR_STR);
+            let own = destination.join(&folder);
             // As a string: a path compares `odd/.` as `odd`.
             assert_eq!(record.location().unwrap().to_str(), own.to_str(), "{what}");
             assert_eq!((record.output_folder(), record.own_folder()), (Some(own.clone()), Some(own.clone())), "{what}");
-            assert_eq!(record.info_name().as_deref(), Some(folder), "{what}");
+            assert_eq!(record.info_name(), Some(folder), "{what}");
             assert!(record.own_paths().iter().all(|p| p.starts_with(&own)) && record.own_paths().len() == files.len(), "{what}");
         }
     }

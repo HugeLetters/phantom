@@ -576,7 +576,11 @@ impl Bin for Folder {
             let no_name = |c: char| std::path::is_separator(c) || (cfg!(windows) && matches!(c, ':' | '?'));
             let name = format!("{n}%{}", path.to_string_lossy().trim_start_matches('/').replace(no_name, "%"));
             let to = self.dir.join(name);
-            std::fs::rename(path, &to).map_err(|e| KeptWhy::Failed { detail: e.to_string() })?;
+            #[cfg(windows)]
+            let to_tell = |e: &std::io::Error| format!("{e} TMPOPEN {:?}", crate::platform::open_under(path));
+            #[cfg(not(windows))]
+            let to_tell = |e: &std::io::Error| e.to_string();
+            std::fs::rename(path, &to).map_err(|e| KeptWhy::Failed { detail: to_tell(&e) })?;
             Ok(Some(to))
         })()
     }

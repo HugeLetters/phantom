@@ -271,10 +271,10 @@ fn temp() -> TempDir {
     dir
 }
 
-/// [`temp`] for a test that takes its `downloads` or `drive` away as a drive taken out goes, files in it open or not.
+/// [`temp`] for a test that takes its `downloads`, `drive`, `one` or `two` away as a drive taken out goes, files in it open or not.
 fn temp_taken_out() -> TempDir {
     let dir = temp();
-    ["downloads", "drive"].iter().for_each(|folder| crate::platform::removable(&dir.path().join(folder)));
+    ["downloads", "drive", "one", "two"].iter().for_each(|folder| crate::platform::removable(&dir.path().join(folder)));
     dir
 }
 

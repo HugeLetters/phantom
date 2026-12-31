@@ -70,3 +70,20 @@ pub fn open_handles() -> Vec<(usize, (u64, u64))> {
     };
     (4..40_000).step_by(4).filter_map(of).collect()
 }
+
+pub fn open_under(at: &Path) -> Vec<String> {
+    use windows_sys::Win32::Storage::FileSystem::GetFinalPathNameByHandleW;
+    let name = at.file_name().unwrap().to_string_lossy().into_owned();
+    let named = |n: usize| {
+        let mut buf = [0u16; 1024];
+        // SAFETY: a buffer of the size told; fails on a number that isn't open.
+        let len = unsafe {
+            if GetFileType(n as std::os::windows::io::RawHandle) != FILE_TYPE_DISK {
+                return None;
+            }
+            GetFinalPathNameByHandleW(n as std::os::windows::io::RawHandle, buf.as_mut_ptr(), 1024, 0)
+        };
+        Some(String::from_utf16_lossy(&buf[..(len as usize).min(1024)]))
+    };
+    (4..65536).step_by(4).filter_map(named).filter(|p| p.contains(&name)).collect()
+}

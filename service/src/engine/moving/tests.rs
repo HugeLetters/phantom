@@ -1044,6 +1044,7 @@ fn read_again(plan: &Plan) -> Plan {
 /// #1157: a crash cut short a Move on one drive, which has another number once it's plugged in again (as
 /// the plan has it here): its files go back, or take their places.
 #[test]
+#[cfg_attr(windows, ignore = "a drive keeps its number on Windows, the serial it was formatted with")]
 fn a_move_on_a_drive_renumbered_since_goes_back_or_ends() {
     for placed in [false, true] {
         let dir = tempfile::tempdir().unwrap();
@@ -1077,6 +1078,7 @@ fn a_move_on_a_drive_renumbered_since_goes_back_or_ends() {
 /// #1157: the drive renumbered before a Move's files are staged: one blocked from its place sends back those
 /// that had theirs, and none to the Trash.
 #[test]
+#[cfg_attr(windows, ignore = "a drive keeps its number on Windows, the serial it was formatted with")]
 fn a_move_blocked_on_a_drive_renumbered_since_its_plan_goes_back() {
     let dir = tempfile::tempdir().unwrap();
     let (mut plan, trash, trash_dir) = set_up(dir.path(), None, None, true);

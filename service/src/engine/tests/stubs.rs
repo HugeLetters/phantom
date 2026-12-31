@@ -238,8 +238,7 @@ async fn a_stub_moves_comes_back_and_goes_with_its_torrent() {
     until_sliver(&named, &torrents[..SLIVER]).await;
     wait_for(&engine, id, Status::Seeding).await;
     // Move.
-    let elsewhere = dir.path().join("elsewhere");
-    std::fs::create_dir_all(&elsewhere).unwrap();
+    let elsewhere = elsewhere(dir.path());
     engine.command(id, super::moving::move_to(&elsewhere)).await.unwrap();
     wait_for(&engine, id, Status::Seeding).await;
     let moved = stub_of(&engine, id, readme).await;
@@ -297,8 +296,7 @@ async fn nothing_phantom_makes_is_inside_the_torrents_own_folder() {
     until_sliver(&stub_of(&engine, id, readme).await, &torrents[..SLIVER]).await;
     wait_for(&engine, id, Status::Seeding).await;
     only_the_torrents(&dir.path().join("downloads/pack"), "stubbed");
-    let elsewhere = dir.path().join("elsewhere");
-    std::fs::create_dir_all(&elsewhere).unwrap();
+    let elsewhere = elsewhere(dir.path());
     engine.command(id, super::moving::move_to(&elsewhere)).await.unwrap();
     wait_for(&engine, id, Status::Seeding).await;
     let moved = stub_of(&engine, id, readme).await;
