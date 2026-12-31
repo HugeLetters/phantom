@@ -14,7 +14,8 @@
 #    screen and style draws with, the Linux tests must have passed (the user, 2026-12-31). Master's CI runs them after.
 # 2. It's merged onto the latest origin/master in a scratch worktree. A conflict stops here:
 #    rebase the PR.
-# 3. `cargo clippy -D warnings` on the whole workspace (it checks all `cargo check` does), then
+# 3. CI's own quick checks (scripts/check-*.sh: an interface PR doesn't wait for CI, and #1848 broke one),
+#    then `cargo clippy -D warnings` on the whole workspace (it checks all `cargo check` does), then
 #    `cargo check` of gui without its default features (what users install, #778), run on that
 #    merge through scripts/heavy.sh.
 # 4. If origin/master moved meanwhile, go back to 2 (at most 5 times). Otherwise squash-merge
@@ -86,6 +87,7 @@ for attempt in 1 2 3 4 5; do
 	(
 		# `&&`: errexit is off on the left of `||`.
 		cd "$scratch" &&
+			scripts/check-crate-map.sh && scripts/check-platform-seam.sh && scripts/check-style-seam.sh &&
 			scripts/heavy.sh 1800 cargo clippy --workspace --all-targets --locked -- -D warnings &&
 			scripts/heavy.sh 1800 cargo check -p gui --no-default-features --locked
 	) || { echo "PR $pr breaks the build on top of master ${base:0:8}"; exit 1; }
