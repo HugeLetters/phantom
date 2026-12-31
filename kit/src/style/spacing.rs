@@ -85,12 +85,13 @@ pub struct Spacing {
     /// they touch, with nothing between them, the head painted over them. It's how far they step in at the left and the
     /// right, and the room over the first and under the last. `None`: they lie as any card's.
     pub under_head: Option<Sides>,
-    /// The room over the main window's status bar, for a style whose panels and plates draw past their boxes there; `page_top`
-    /// is that over Settings' first heading or row. Phantom's have none.
+    /// The room over the main window's status bar, for a style whose panels and plates draw past their boxes there.
+    /// Phantom's has none.
     pub foot: f32,
     /// The room before the status bar's words and after them, inside the window's margin, for a look whose bar has ends of
     /// its own. Phantom's has none.
     pub foot_ends: f32,
+    /// The room over Settings' first heading or row, for such a style too.
     pub page_top: f32,
     /// A settings line, and a cell of a line with a control for each half.
     pub setting_row: f32,
