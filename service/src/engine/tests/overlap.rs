@@ -153,7 +153,7 @@ enum TakenOut {
 
 /// The torrent is back as it was, not in Error.
 async fn back_after(how: TakenOut) {
-    let dir = temp();
+    let dir = temp_taken_out();
     let dir = dir.path();
     let downloads = dir.join("downloads");
     let (engine, mut id, _, source, mut held) = saving(dir).await;

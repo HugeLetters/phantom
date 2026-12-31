@@ -4035,7 +4035,24 @@ mod classify_tests {
 
     use super::*;
 
-    const ENOSPC: &str = "No space left on device (os error 28)";
+    /// What each system says: Windows' words are in the person's language, so only its codes are told by.
+    const SHAPES: &[&str] = if cfg!(windows) {
+        &[
+            "There is not enough space on the disk. (os error 112)",
+            "(os error 112)",
+            "Недостаточно места на диске. (os error 112)",
+            "(os error 39)",
+        ]
+    } else {
+        &[
+            "No space left on device (os error 28)",
+            "no space left on device",
+            "NO SPACE LEFT ON DEVICE",
+            "(os error 28)",
+            "Disk quota exceeded (os error 122)",
+            "disk quota exceeded",
+        ]
+    };
 
     proptest! {
         /// ENOSPC in any shape librqbit words it (bare, after a path or a context, in a chain,
@@ -4044,7 +4061,7 @@ mod classify_tests {
         fn enospc_in_any_shape_is_disk_full(
             before in "[a-zA-Z0-9 /._-]{0,30}",
             after in "[a-zA-Z0-9 /._-]{0,30}",
-            shape in prop::sample::select(vec![ENOSPC, "no space left on device", "NO SPACE LEFT ON DEVICE", "(os error 28)", "Disk quota exceeded (os error 122)", "disk quota exceeded"]),
+            shape in prop::sample::select(SHAPES),
             glue in prop::sample::select(vec![": ", " - ", "\ncaused by: "]),
         ) {
             prop_assert_eq!(broke(&format!("{before}{glue}{shape}{glue}{after}")), Broke::DiskFull);

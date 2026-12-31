@@ -2368,7 +2368,7 @@ async fn news_of_a_cut_around_a_grant_is_found_however_it_ends() {
         let wrong = all.clone();
         async move {
             let says = format!("{ends:?}, news {}", ["before", "during", "after"][when]);
-            let dir = temp();
+            let dir = temp_taken_out();
             let engine = rarely_checking(dir.path(), Factory::new(Arc::new(super::super::files::init_in))).await;
             let downloads = dir.path().join("downloads");
             let id = add(&engine, &downloads, complete_torrent(dir.path()).await, false).await.unwrap().id;

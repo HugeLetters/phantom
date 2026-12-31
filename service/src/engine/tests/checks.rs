@@ -91,7 +91,7 @@ async fn files_that_may_only_be_read_are_checked_and_seeded() {
     until(&engine, id, |s| *s == Status::Paused).await;
     engine.command(id, TorrentCommand::Resume).await.unwrap();
     until(&engine, id, |s| matches!(s, Status::Error { .. })).await;
-    assert!(format!("{:?}", find(&engine, id).await.status).contains("ermission denied"));
+    assert!(format!("{:?}", find(&engine, id).await.status).contains(DENIED));
     assert_eq!(was(), before, "as they were");
     mode(0o755);
     engine.stop().await;

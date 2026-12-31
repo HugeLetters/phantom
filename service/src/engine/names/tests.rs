@@ -92,7 +92,7 @@ proptest! {
     fn every_file_fits_and_what_fits_never_moves(before in torrent(), drive in drive()) {
         let mut after = before.clone();
         let told = fit(&mut after, &BTreeSet::new(), &drive);
-        let own = after.own_folder().map(|f| f.strip_prefix("/d").unwrap().to_owned()).unwrap_or_default();
+        let own = after.own_folder().map(|f| f.strip_prefix(&*proto::platform::test_path("/d")).unwrap().to_owned()).unwrap_or_default();
         let (was, now) = (paths(&before), paths(&after));
         for (i, path) in now.iter().enumerate() {
             prop_assert!(drive.takes(&own.join(path)), "{path:?}");

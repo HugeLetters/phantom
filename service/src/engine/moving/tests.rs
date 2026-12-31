@@ -633,6 +633,7 @@ fn use_existing_with_the_persons_file_gone_by_the_end_keeps_the_torrents_own_cop
 /// path (here: its folder there made read-only as the last file lands): the copy stays in the old
 /// destination, told as a warning; what's at the new path then is the size check's (ADR 0014).
 #[test]
+#[cfg_attr(windows, ignore = "a folder that may not be written can't be flushed on Windows: the move goes back")]
 fn use_existing_whose_own_copy_cant_take_the_free_path_leaves_it_where_it_was() {
     for renames in [false, true] {
         let dir = tempfile::tempdir().unwrap();
@@ -1430,9 +1431,10 @@ fn a_copy_has_room_by_the_figure_the_system_shows() {
 #[test]
 fn a_rename_across_a_volumes_edge_names_the_folder_the_volume_is_at() {
     let crosses = fs::failed(Why::OtherDrive);
-    let root = Path::new("/d/pack");
-    let device = |path: &Path| Some(if path.starts_with("/d/pack/S1") { 2 } else { 1 });
-    let named = |e: &std::io::Error, at: &str| other_volume(e, root, Path::new(at), &device);
+    let at = |path: &str| proto::platform::test_path(path).to_path_buf();
+    let root = &at("/d/pack");
+    let device = |path: &Path| Some(if path.starts_with(at("/d/pack/S1")) { 2 } else { 1 });
+    let named = |e: &std::io::Error, path: &str| other_volume(e, root, &at(path), &device);
     let s1 = NotMoved::OtherVolume { path: proto::platform::test_path("/d/pack/S1") };
     assert_eq!(named(&crosses, "/d/pack/S1/x/a.bin"), Some(s1));
     assert_eq!(named(&crosses, "/d/pack/S2/a.bin"), None);

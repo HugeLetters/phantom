@@ -58,6 +58,7 @@ async fn an_unrelated_files_churn_under_a_destination_reaches_nothing() {
 /// A torrent's file removed, its folder renamed or a folder inside it renamed: the watcher sees
 /// each without waiting for the regular size check.
 #[tokio::test(flavor = "multi_thread")]
+#[cfg_attr(windows, ignore = "a folder with an open file in it can't be renamed on Windows (docs/platform-parity.md)")]
 async fn a_file_gone_from_a_torrents_own_folder_or_the_folder_renamed_is_seen() {
     #[derive(Debug, Clone, Copy)]
     enum Gone {
@@ -126,6 +127,7 @@ async fn a_file_gone_while_the_inbox_is_full_is_seen() {
 /// path) is watched as it appears, with no size check in between: inotify watched the folder that
 /// went, not its path.
 #[tokio::test(flavor = "multi_thread")]
+#[cfg_attr(windows, ignore = "a folder with an open file in it can't be renamed on Windows (docs/platform-parity.md)")]
 async fn a_torrents_own_folder_made_again_is_watched_as_it_appears() {
     let dir = temp();
     let (engine, id) = watched_pack(dir.path()).await;

@@ -212,6 +212,7 @@ async fn a_name_given_is_never_another_files_own_path() {
 /// A torrent of one file is renamed in the folder it goes to: a name given there that's another listed
 /// torrent's folder is refused, though nothing is there now.
 #[tokio::test(flavor = "multi_thread")]
+#[cfg_attr(windows, ignore = "a folder with an open file in it can't be renamed on Windows (docs/platform-parity.md)")]
 async fn a_name_given_to_a_torrent_of_one_file_is_never_another_torrents_folder() {
     let dir = temp();
     let downloads = dir.path().join("downloads");

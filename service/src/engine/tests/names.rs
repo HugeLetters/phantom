@@ -41,7 +41,7 @@ fn pack_with(paths: &[&str], big: Option<(&str, u64)>) -> AddSource {
 }
 
 async fn paths(engine: &Engine, id: u64) -> Vec<String> {
-    engine.details(id).await.unwrap().files.iter().map(|f| f.path.to_str().unwrap().to_owned()).collect()
+    engine.details(id).await.unwrap().files.iter().map(|f| slashed(&f.path)).collect()
 }
 
 fn told(engine: &Engine) -> Vec<proto::SavedAs> {

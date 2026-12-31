@@ -556,7 +556,7 @@ async fn a_check_that_ends_after_it_was_cancelled_saves_nothing() {
 /// Nor does what reads the pieces it saved, as it's added back, drop them once it's been added again.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_sampling_that_ends_after_the_torrent_was_taken_out_drops_nothing() {
-    let dir = temp();
+    let dir = temp_taken_out();
     let downloads = dir.path().join("downloads");
     let (id, hash) = {
         let engine = engine(dir.path()).await;

@@ -1840,7 +1840,7 @@ async fn an_edit_made_while_a_move_copies_is_never_erased() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_move_cut_short_waits_for_its_drive() {
     for placing in [false, true] {
-        let dir = temp();
+        let dir = temp_taken_out();
         let (drive, unplugged) = (dir.path().join("drive"), dir.path().join("unplugged"));
         let (downloads, elsewhere) = (drive.join("downloads"), drive.join("elsewhere"));
         std::fs::create_dir_all(&elsewhere).unwrap();
@@ -1882,7 +1882,7 @@ async fn a_move_cut_short_waits_for_its_drive() {
 #[tokio::test(flavor = "multi_thread")]
 async fn what_a_move_copied_to_a_drive_that_went_goes_once_its_back() {
     for at_once in [false, true] {
-        let dir = temp();
+        let dir = temp_taken_out();
         let (drive, unplugged) = (dir.path().join("drive"), dir.path().join("unplugged"));
         let (downloads, elsewhere) = (dir.path().join("downloads"), drive.join("elsewhere"));
         std::fs::create_dir_all(&elsewhere).unwrap();

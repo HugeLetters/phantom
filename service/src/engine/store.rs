@@ -1529,7 +1529,7 @@ mod tests {
     #[test]
     fn a_record_never_gives_a_path_outside_its_own_place() {
         use crate::engine::odd;
-        let destination = Path::new("/d/downloads");
+        let destination = &*proto::platform::test_path("/d/downloads");
         let record = |name: Option<&str>, on_disk: Option<&str>, files: &[odd::File]| {
             let info = Info::parse(&odd::torrent(name, files)).unwrap();
             let mut record =
@@ -1594,9 +1594,9 @@ mod tests {
         record.stubs = [1].into();
         store.save([&record]).unwrap();
         let record = load(dir.path()).records.remove(0);
-        let pack = Path::new("/tmp/x/pack");
+        let pack = proto::platform::test_path("/tmp/x/pack");
         assert_eq!(record.own_paths(), [pack.join("a.bin"), pack.join("Season 1/b.bin")]);
-        let stub = Path::new("/tmp/x/.phantom").join(&record.info_hash).join("stubs/1");
+        let stub = proto::platform::test_path("/tmp/x/.phantom").join(&record.info_hash).join("stubs/1");
         assert_eq!(record.stub_path(1), Some(stub.clone()));
         assert_eq!(record.paths(), [pack.join("a.bin"), stub]);
     }
@@ -1749,7 +1749,7 @@ mod tests {
             (
                 RecordPhase::DeleteFailed { kept, trashed, stash: None, unchecked: false },
                 serde_json::json!({ "delete_failed": {
-                    "kept": [{ "path": "/x/pack/b.bin", "why": { "kind": "interrupted" } }],
+                    "kept": [{ "path": proto::platform::test_path("/x/pack/b.bin"), "why": { "kind": "interrupted" } }],
                     "trashed": [{ "from": "/x/pack/a.bin", "to": "/trash/a.bin" }],
                 } }),
             ),

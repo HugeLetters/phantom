@@ -273,7 +273,7 @@ async fn a_refused_delete_again_is_not_taken_up_by_a_start() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_delete_beside_a_move_waiting_for_its_drive_drops_the_move() {
     side_by_side(2, [true, false], |crash| async move {
-        let dir = temp();
+        let dir = temp_taken_out();
         let dir = dir.path();
         let pack = dir.join("downloads/pack");
         let (drive, unplugged) = (dir.join("drive"), dir.join("unplugged"));

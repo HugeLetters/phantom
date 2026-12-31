@@ -713,8 +713,13 @@ fn inode(path: &Path) -> Option<u64> {
 /// Every entry under `dir` whose inode is `ino`.
 fn places(dir: &Path, ino: u64) -> Vec<PathBuf> {
     let mut found = Vec::new();
-    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+    // A folder that can be taken away may be a link to one beside it (`platform::removable`): looked at as the link.
+    let drive = |path: &Path| path.extension().is_some_and(|e| e == "drive");
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten().filter(|e| !drive(&e.path())) {
         let path = entry.path();
+        if std::fs::read_link(&path).is_ok_and(|to| drive(&to)) {
+            found.extend(places(&path, ino));
+        }
         if inode(&path) == Some(ino) {
             found.push(path.clone());
         }
@@ -828,8 +833,8 @@ impl World {
         let temp = temp();
         // As the engine names it: `/var` is a link.
         let dir = temp.path().canonicalize().unwrap();
+        crate::platform::removable(&dir.join("downloads"));
         for folder in ["downloads", "elsewhere", "theirs", "aside"] {
-            crate::platform::removable(&dir.join(folder));
             std::fs::create_dir_all(dir.join(folder)).unwrap();
         }
         let open = Arc::new(AtomicBool::new(case.peer));

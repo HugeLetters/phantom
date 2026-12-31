@@ -268,8 +268,13 @@ fn parsed(folder: &Path) -> Destination {
 fn temp() -> TempDir {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join("data")).unwrap();
-    // Those tests take away.
-    ["downloads", "elsewhere", "one", "two"].iter().for_each(|folder| crate::platform::removable(&dir.path().join(folder)));
+    dir
+}
+
+/// [`temp`] for a test that takes its `downloads` or `drive` away as a drive taken out goes, files in it open or not.
+fn temp_taken_out() -> TempDir {
+    let dir = temp();
+    ["downloads", "drive"].iter().for_each(|folder| crate::platform::removable(&dir.path().join(folder)));
     dir
 }
 
@@ -715,7 +720,7 @@ async fn a_delete_the_trash_would_copy_across_drives_keeps_the_files_as_with_no_
 /// comes back.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_partial_delete_outlasts_its_drive_going_and_a_restart_meanwhile() {
-    let dir = temp();
+    let dir = temp_taken_out();
     let downloads = dir.path().join("downloads");
     let away = dir.path().join("away");
     let refusing = Arc::new(Mutex::new(Vec::new()));
@@ -2357,6 +2362,9 @@ fn file(dir: &Path, name: &str) -> PathBuf {
     dir.join("downloads/pack").join(name)
 }
 
+/// How the system says a file may not be opened or written.
+const DENIED: &str = if cfg!(windows) { "ccess is denied" } else { "ermission denied" };
+
 /// `path` with `/` between its parts, whatever the system writes there.
 fn slashed(path: &Path) -> String {
     path.iter().map(|part| part.to_string_lossy()).collect::<Vec<_>>().join("/")
@@ -2833,6 +2841,7 @@ async fn after_a_restart_a_missing_file_isnt_made_again_and_counts_once_put_back
 /// `dir/elsewhere`, made: a destination other than the download dir.
 fn elsewhere(dir: &Path) -> PathBuf {
     let folder = dir.join("elsewhere");
+    crate::platform::removable(&folder);
     std::fs::create_dir_all(&folder).unwrap();
     folder
 }
@@ -3331,6 +3340,7 @@ async fn a_download_on_exfat_or_fat_is_still_the_torrents_after_a_check() {
 /// a folder left at `/Volumes/<name>` of a drive that's gone is the same, but making one needs
 /// root): its torrent is Destination unavailable, so it counts on no disk (#127).
 #[tokio::test(flavor = "multi_thread")]
+#[cfg_attr(windows, ignore = "Windows says nothing of the disk of a folder Phantom may not open")]
 async fn a_torrent_whose_destination_is_unavailable_counts_on_no_disk_though_statfs_reaches_it() {
     let dir = temp();
     let folder = dir.path().join("films");
@@ -4497,7 +4507,7 @@ async fn an_undo_that_cant_add_its_torrent_again_says_what_went_wrong() {
     crate::platform::set_mode(file(dir.path(), "a.bin"), 0o000).unwrap();
     let (_, why) = cant_undo(engine.undo().await);
     let proto::CantUndo::AddFailed { detail } = why else { panic!("{why:?}") };
-    assert!(!detail.contains('{') && detail.contains("ermission denied"), "{detail}");
+    assert!(!detail.contains('{') && detail.contains(DENIED), "{detail}");
     engine.stop().await;
 }
 
@@ -4646,7 +4656,7 @@ async fn two_undos_at_once_of_a_failed_delete_deleted_again_bring_it_all_back() 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_older_undo_of_a_failed_delete_brings_back_what_a_refused_newer_one_didnt() {
     for case in ["refused", "emptied"] {
-        let dir = temp();
+        let dir = temp_taken_out();
         let refusing = Arc::new(Mutex::new(Vec::new()));
         let engine = engine_with(dir.path(), SIZE_CHECK_EVERY, refusing.clone(), Default::default()).await;
         let downloads = dir.path().join("downloads");

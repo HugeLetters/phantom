@@ -1384,6 +1384,7 @@ mod tests {
     /// A read that fails other than at the file's end marks the file unreadable; one of its neighbours
     /// that reads isn't.
     #[test]
+    #[cfg_attr(windows, ignore = "no folder opens as a file on Windows, to fail as it's read")]
     fn a_failed_read_marks_the_file_unreadable() {
         let dir = tempfile::tempdir().unwrap();
         let (readable, unreadable) = (dir.path().join("a.bin"), dir.path().join("folder"));
