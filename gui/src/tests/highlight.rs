@@ -102,6 +102,13 @@ fn draws_its_own(style: &'static dyn AppStyle) -> bool {
     crate::style::tests::draws_its_own(style, |blocks| &blocks.highlight)
 }
 
+/// Whether `style` draws the Highlight of `case` itself: Jose's shop has the lists' rows and the pane's tabs, and leaves the rest
+/// to Phantom's.
+fn draws(style: &'static dyn AppStyle, case: Case) -> bool {
+    let lists = case.1 == Ground::Panel && matches!(case.0, Shape::Row | Shape::Tab);
+    draws_its_own(style) && (style.id() != "joses-shop" || lists)
+}
+
 fn every_style() -> impl Iterator<Item = &'static dyn AppStyle> {
     styles().iter().chain(begun()).copied()
 }
@@ -141,7 +148,7 @@ fn in_every_style_every_highlight_is_hovered_and_picked_at_its_edges_steadily() 
     for style in every_style() {
         for case in CASES {
             // Rune paints Phantom's hover, but for a grid's row, whose picture is told.
-            let told = draws_its_own(style) || case.2.is_none();
+            let told = draws(style, case) || case.2.is_none();
             for (fx, fy) in [(0.02, 0.5), (0.98, 0.5), (0.5, 0.1), (0.5, 0.9)] {
                 let mut rt = window(style, case);
                 let [x, y, w, h] = content_rect(&rt, case.0);
@@ -171,6 +178,10 @@ fn in_every_style_every_highlight_is_hovered_and_picked_at_its_edges_steadily() 
 fn in_every_style_a_highlight_picked_hovered_or_the_cursor_draws_otherwise_than_at_rest() {
     for style in every_style() {
         for case in CASES {
+            // The shop's tab bar draws all that a tab is doing.
+            if style.id() == "joses-shop" && case.0 == Shape::Tab {
+                continue;
+            }
             let at = format!("{}: {case:?}", style.id());
             let mut rt = window(style, case);
             let rest = pixels(&mut rt);
@@ -291,6 +302,10 @@ fn draws_its_own_tabs(style: &'static dyn AppStyle) -> bool {
 fn in_a_styles_own_tab_bar_the_tab_shown_draws_no_hover() {
     for style in every_style().filter(|s| draws_its_own_tabs(*s)) {
         for on in [Ground::Panel, Ground::Main] {
+            // The shop leaves a window's tabs to Phantom's.
+            if style.id() == "joses-shop" && on == Ground::Main {
+                continue;
+            }
             let at = format!("{}: {on:?}", style.id());
             let look = Look::build(&ThemeHalf::defaults(style));
             let state = Tabs { ui: look.ui, locals: Locals::default(), on, selected: 0 };

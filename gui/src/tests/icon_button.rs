@@ -13,7 +13,10 @@ use crate::style::{begun, styles};
 
 /// The list in `style`, one torrent standing at `status`, and its row toggle's key.
 fn list(style: &'static dyn crate::style::AppStyle, status: Status) -> (Runtime<Phantom>, &'static str) {
-    let t = TorrentInfo { status, download_bytes_per_sec: 0, ..torrent(7, "Seven") };
+    let mut t = TorrentInfo { status, download_bytes_per_sec: 0, ..torrent(7, "Seven") };
+    if let (Status::Done { .. }, Some(content)) = (&t.status, &mut t.content) {
+        content.progress_bytes = Some(content.size_bytes);
+    }
     let mut rt = app(MemoryService::new().with_torrents(vec![t]));
     in_style(&mut rt, style);
     wait(&mut rt, 1.0);
@@ -74,22 +77,25 @@ fn under_reduce_motion_the_slab_is_there_and_gone_in_one_frame() {
 #[test]
 fn in_every_style_an_icon_button_asks_for_no_frame_at_rest_or_once_its_hover_is_over() {
     for style in styles().iter().chain(begun()).copied() {
-        let (rt, key) = list(style, Status::Paused);
+        // Its bar stands still in every style.
+        let (rt, key) = list(style, Status::Done { reached: None });
         let (x, y) = middle(&rt, key);
         let mut window = Asleep::new(rt, 0.5, |s| &s.screen.locals);
-        let hover = |window: &mut Asleep<Phantom>, x: f32| {
+        let hover = |window: &mut Asleep<Phantom>| {
             window.rt.pointer_move(x, y);
             window.handle();
             window.pass(2.0);
         };
         window.pass(2.0);
         assert_eq!(window.pass(2.0), 0, "{}: at rest", style.id());
-        hover(&mut window, x);
-        hover(&mut window, x + 200.0);
+        hover(&mut window);
+        window.rt.pointer_leave();
+        window.handle();
+        window.pass(2.0);
         assert_eq!(window.pass(2.0), 0, "{}: the pointer gone", style.id());
         // Phantom Thieves' slab drifts for as long as it's hovered; under Reduce Motion it stands.
         window.rt.set_system_reduced_motion(true);
-        hover(&mut window, x);
+        hover(&mut window);
         assert_eq!(window.pass(2.0), 0, "{}: hovered, under Reduce Motion", style.id());
     }
 }

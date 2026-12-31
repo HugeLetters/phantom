@@ -1,22 +1,37 @@
 //! Persona 5: Jose's shop (#1324), after the shop in the game: a navy night sky, lemon and cream.
 //! [SPEC](../../../../design/persona5/SPEC.md#persona-5-joses-shop) says what each part looks like and why.
 //!
-//! It goes in part by part. What's here is the sky behind its windows ([`sky`]) with the smoky cards that lie on it
-//! ([`backdrop`]), and its colors; every other block is still its parent's, in these colors. It draws dark in Light and in
+//! It goes in part by part. What's here is the sky behind its windows ([`sky`]) with what lies on it ([`backdrop`]), its letters ([`text`]),
+//! its lists' rows ([`flag`]), titles ([`column_title`]), bars ([`progress`]) and speeds ([`plate`]), its buttons ([`button`]), the link field
+//! ([`field`]), a panel's tabs ([`tabs`]) and its marks ([`mark`]); every other block, and every case these don't draw, is still its
+//! parent's, in these colors. It draws dark in Light and in
 //! Dark, and has no settings yet.
 //!
 //! Only debug builds have it, until the user takes it: a build people install doesn't list it. Tests meet it only through
 //! `style::begun`.
 
 mod backdrop;
+mod button;
+mod column_title;
+mod field;
+mod flag;
+mod fonts;
+mod mark;
 mod nebula;
 mod palette;
+mod plate;
+mod progress;
 mod shapes;
 mod sky;
+mod sway;
+mod tabs;
+mod text;
+
+use std::rc::Rc;
 
 use kit::style::setting::{Setting, Values};
-use kit::style::{Built, Colors, Parent, Style};
-use kit::{Backdrop, Blocks};
+use kit::style::{Built, Colors, Parent, Spacing, Style};
+use kit::{Backdrop, Blocks, Ground, Grounds, Tokens};
 
 pub struct Jose;
 
@@ -31,6 +46,10 @@ impl Style for Jose {
         "Persona 5: Jose's shop"
     }
 
+    fn fonts(&self) -> &'static [&'static [u8]] {
+        &fonts::FILES
+    }
+
     fn settings(&self) -> &'static [Setting] {
         &[]
     }
@@ -39,16 +58,48 @@ impl Style for Jose {
         let parent = parent(true);
         let tokens = palette::tokens(parent.tokens);
         let colors = Colors::of(&tokens);
-        let floats = parent.blocks.backdrop.draw.clone();
+        let tape = palette::on_tape(tokens.clone());
+        // Each draws the cases its parent leaves it, and hands it the rest.
+        let was = parent.blocks.clone();
+        let floats = was.backdrop.draw.clone();
+        let (buttons, highlights, fields, marks) = (was.button, was.highlight, was.field, was.mark);
         Built {
             tokens,
             colors,
             blocks: Blocks {
+                button: Rc::new(move |ui, b, wiring| button::button(ui, b, wiring, &buttons)),
+                highlight: Rc::new(move |ui, d, content, wiring| flag::highlight(ui, d, content, wiring, &highlights)),
+                field: Rc::new(move |ui, d, editor, wiring| field::field(ui, d, editor, wiring, &fields)),
+                mark: Rc::new(move |ui, d| mark::mark(ui, d, &marks)),
+                progress_bar: Rc::new(progress::bar),
+                column_title: Rc::new(column_title::column_title),
+                segments: tabs::slot(&was.segments),
+                text: text::block(&was.text),
                 backdrop: Backdrop {
-                    draw: std::rc::Rc::new(move |ui, d, el| backdrop::backdrop(ui, d, el, &floats)),
-                    ..parent.blocks.backdrop
+                    draw: Rc::new(move |ui, d, el| backdrop::backdrop(ui, d, el, &floats)),
+                    // Each row draws its own.
+                    table_lines: rune::Color::TRANSPARENT,
+                    ..was.backdrop
                 },
                 ..parent.blocks
+            },
+            grounds: Grounds {
+                // The lists' flag is lemon; what's chosen anywhere else is the parent's.
+                chosen: Rc::new(|ui| (ui.ground() == Ground::Panel).then(|| rune::Color::srgb(palette::INK))),
+                foot: Some(Tokens { colors: Colors::of(&tape), kit: tape }),
+                ..parent.grounds
+            },
+            spacing: Spacing {
+                toolbar: 46.0,
+                toolbar_gap: 14.0,
+                under_toolbar: 3.0,
+                margin: 10.0,
+                // Where a chosen row's flag glows past its card.
+                list_bleed: 6.0,
+                row_step: flag::ROW_STEP,
+                pane_ends: 10.0,
+                foot_ends: 20.0,
+                ..parent.spacing
             },
             ..parent
         }

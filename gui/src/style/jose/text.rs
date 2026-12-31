@@ -1,0 +1,140 @@
+//! The shop's letters ([SPEC: Type](../../../../design/persona5/SPEC.md#type-1)): the rounded face for all of a window's texts,
+//! statuses in capitals, a column's title set by hand, a speed on a counter's plate ([`super::plate`]). What floats keeps its
+//! parent's until its own design is in.
+
+use std::rc::Rc;
+
+use rune::{Color, El, TextStyle, row, text};
+
+use kit::{Cut, Figures, Ground, Plain, Role, TextData, TextSize, TextSlot, Tone, Ui, signed_size};
+
+use super::fonts::{face, figures};
+use super::palette::{BLOOD, INK, LEMON, NAVY, SMOKE, UNKNOWN};
+use super::plate;
+use super::shapes::{noise, seed_of};
+
+/// The sketch's list is set a twentieth smaller than its numbers say.
+const LIST: f32 = 0.95;
+/// How far a title's letter is knocked up or down at most, and turned.
+const KNOCKED: f32 = 1.2;
+const TURNED: f32 = 0.09;
+
+pub fn block(parent: &TextSlot) -> TextSlot {
+    let [draws, measures, sets] = [parent.clone(), parent.clone(), parent.clone()];
+    TextSlot {
+        draw: Rc::new(move |ui, d, shown| if ours(ui, d) { draw(ui, d, shown, &draws) } else { (draws.draw)(ui, d, shown) }),
+        measure: Rc::new(
+            move |ui, d, shown, wrap| {
+                if ours(ui, d) { measure(ui, d, shown, wrap, &measures) } else { (measures.measure)(ui, d, shown, wrap) }
+            },
+        ),
+        plain: Rc::new(move |ui, d| if ours(ui, d) { plain(ui, d, &sets) } else { (sets.plain)(ui, d) }),
+    }
+}
+
+/// Whether what `ui` draws is on a chosen row's lemon flag ([`super::flag`]): its ink says so.
+pub fn on_flag(ui: &Ui) -> bool {
+    ui.ground() == Ground::Chosen && ui.tokens().c.text_base == Color::srgb(INK)
+}
+
+/// Whether it's over the night, whose moons shine through what's under it, and not on the flag or the tape.
+fn over_night(ui: &Ui) -> bool {
+    matches!(ui.ground(), Ground::Main | Ground::Panel) && ui.tokens().c.text_base != Color::srgb(NAVY)
+}
+
+fn ours(ui: &Ui, d: &TextData) -> bool {
+    d.role != Role::Key && (matches!(ui.ground(), Ground::Main | Ground::Panel) || on_flag(ui))
+}
+
+fn font(ui: &Ui, d: &TextData, parent: &TextSlot) -> TextStyle {
+    let was = (parent.plain)(ui, d).font;
+    let font = match d.role {
+        Role::Name => face(14.0 * LIST),
+        Role::Status | Role::Column => face(12.5 * LIST),
+        Role::Value if d.figures == Figures::Column => figures(13.0 * LIST),
+        Role::Value => figures(13.0),
+        Role::State => face(13.5),
+        Role::Detail if d.size == TextSize::Regular => face(12.5),
+        _ => face(was.size),
+    };
+    font.lh(was.line_height)
+}
+
+fn ink(ui: &Ui, d: &TextData) -> Color {
+    let c = &ui.tokens().c;
+    let off = ui.is_off() && d.tone == Tone::Normal;
+    if on_flag(ui) {
+        return match d.tone {
+            Tone::Error => Color::srgb(BLOOD),
+            Tone::Warning => Color::srgb(NAVY),
+            _ if off || d.tone == Tone::Muted => c.text_base.alpha(0.6),
+            _ => c.text_base,
+        };
+    }
+    match d.tone {
+        _ if d.role == Role::Column => Color::srgb(NAVY),
+        _ if off || (d.tone == Tone::Muted && over_night(ui)) => Color::srgb(UNKNOWN),
+        Tone::Warning if over_night(ui) => Color::srgb(LEMON),
+        // Figures lie back a little in a list, as a quiet text does.
+        Tone::Normal if d.quiet || d.figures == Figures::Column || d.role == Role::Detail => c.text_muted,
+        tone => ui.tone_color(tone),
+    }
+}
+
+fn plain(ui: &Ui, d: &TextData, parent: &TextSlot) -> Plain {
+    Plain { font: font(ui, d, parent), ink: ink(ui, d) }
+}
+
+/// `words` as they're set: a status and a column's title in capitals.
+fn cased(d: &TextData, words: &str) -> String {
+    if !d.plain && matches!(d.role, Role::Status | Role::Column) { words.to_uppercase() } else { words.to_owned() }
+}
+
+fn measure(ui: &Ui, d: &TextData, shown: &str, wrap: Option<f32>, parent: &TextSlot) -> (f32, f32) {
+    let (font, words) = (font(ui, d, parent), cased(d, shown));
+    match d.role {
+        _ if d.tint.is_some() => plate::size(shown),
+        Role::Column => (words.chars().map(|c| rune::text::advance(&c.to_string(), font)).sum(), font.line_height),
+        Role::Value => signed_size(&words, font, wrap),
+        _ => rune::text::measure(&words, &[], font, wrap),
+    }
+}
+
+fn draw(ui: &Ui, d: &TextData, shown: &str, parent: &TextSlot) -> El {
+    let Plain { font, ink } = plain(ui, d, parent);
+    if let Some(way) = d.tint {
+        return plate::plate(ui, d, way);
+    }
+    if d.role == Role::Column {
+        return by_hand(&cased(d, d.text), font, ink);
+    }
+    let night = over_night(ui);
+    let set = |t: &str| {
+        let words = cased(d, t);
+        let words = if d.role == Role::Value { ui.signed(&words, font, ink) } else { text(words).font(font).color(ink) };
+        if night { edged(words) } else { words }
+    };
+    match d.cut {
+        Cut::Never => set(shown),
+        Cut::Wrap => set(shown).wrap(),
+        Cut::End => set(d.text).truncate(),
+        Cut::Middle | Cut::Path => set(shown).truncate_middle(),
+    }
+}
+
+/// Letters in a dark edge that the bright moons under them stop at: a close one that keeps their outline, and a soft one round it.
+pub fn edged(words: El) -> El {
+    let smoke = Color::srgb(SMOKE);
+    words.text_shadow(0.0, 0.0, 2.0, smoke).text_shadow(0.0, 0.5, 6.0, smoke.alpha(0.85))
+}
+
+/// `words` letter by letter, each knocked up or down and turned a little, its own way.
+pub fn by_hand(words: &str, font: TextStyle, ink: Color) -> El {
+    let seed = seed_of(words);
+    row().center_y().children(words.chars().enumerate().map(|(i, letter)| {
+        let n = seed.wrapping_mul(31).wrapping_add(i as u32 * 7);
+        let off = |n: u32| 2.0 * noise(n) - 1.0;
+        let letter = text(letter.to_string()).font(font).color(ink);
+        letter.offset(0.0, off(n) * KNOCKED).rotate(off(n + 1) * TURNED).instant_changes()
+    }))
+}

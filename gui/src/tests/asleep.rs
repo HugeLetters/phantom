@@ -106,10 +106,16 @@ fn every_style() -> impl Iterator<Item = &'static dyn AppStyle> {
     styles().iter().chain(begun()).copied()
 }
 
-/// Both windows in `style`: two paused torrents, whose service has nothing to send, and Settings on
-/// Network.
+/// Both windows in `style`: two torrents that are done, whose bar stands still in every style, a service with nothing to
+/// send, and Settings on Network.
 fn windows(style: &'static dyn AppStyle) -> (Asleep<Phantom>, Asleep<SettingsWindow>) {
-    let mut d = desk(MemoryService::new().with_torrents(vec![torrent(0, "a"), torrent(1, "b")]).paused());
+    let done = |id, name| proto::TorrentInfo {
+        status: proto::Status::Done { reached: None },
+        content: Some(proto::Content { size_bytes: 1 << 30, full_size_bytes: 1 << 30, progress_bytes: Some(1 << 30) }),
+        download_bytes_per_sec: 0,
+        ..torrent(id, name)
+    };
+    let mut d = desk(MemoryService::new().with_torrents(vec![done(0, "a"), done(1, "b")]).paused());
     d.main.state.looks.borrow_mut().set(Appearance::Dark, ThemeHalf::defaults(style));
     d.settle();
     crate::model::settings::open(&mut d.settings.state);

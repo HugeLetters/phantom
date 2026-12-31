@@ -1,0 +1,140 @@
+//! The link field ([SPEC: Toolbar](../../../../design/persona5/SPEC.md#toolbar-1)): a strip of cream tape, its ends torn, hung a hair askew over its shadow,
+//! with black letters. With the keyboard it's lit: a lemon glow round it and a lemon edge. Refused, both are red, and it shakes its head.
+//! Off, it's all faint.
+//!
+//! In a chosen row the tape is pasted flat on the row's flag. Any other field (Settings', a dialog's, the palette's) is the parent's.
+
+use rune::{Color, El, LineCap, Live, Shape, canvas_with, row, text};
+
+use kit::blocks::Field;
+use kit::{Editor, FieldData, FieldWiring, Glide, Ground, Moves, PLACEHOLDER_INSET, Spring, Ui};
+
+use super::backdrop::behind;
+use super::fonts::face;
+use super::palette::{ERROR, INK, LEMON, LEMON_GLOW, NAVY, TAPE};
+use super::shapes::{Outline, glow, moved, tape, turned};
+use super::text::on_flag;
+
+const HEIGHT: f32 = 28.0;
+const SIZE: f32 = 13.0;
+/// How far the tape reaches past the field's box at its ends, where it's torn.
+const PAST: [f32; 2] = [5.0, 6.0];
+/// How far askew it hangs, in radians, and how far off level its ends are at most.
+const ASKEW: f32 = 0.006;
+const LEVEL: f32 = 1.5;
+/// The placeholder's blue, and what's selected.
+const HINT: u32 = 0x2b3f8c;
+const MARKED: u32 = 0x2f6bff;
+
+const LIGHT: Spring = Spring { omega: 17.0, zeta: 0.8 };
+/// A shake: it swings about four times and settles.
+const SHAKE: Spring = Spring { omega: 62.0, zeta: 0.18 };
+const SHOVE: f32 = 260.0;
+
+/// Its shake, as it's painted.
+#[derive(Clone)]
+struct Shakes {
+    refused: Option<bool>,
+    still: bool,
+    swing: Glide,
+    at: Live<[f32; 2]>,
+}
+
+impl Default for Shakes {
+    fn default() -> Self {
+        Shakes { refused: None, still: false, swing: Glide::default(), at: Live::new([0.0; 2]) }
+    }
+}
+
+impl Moves for Shakes {
+    fn step(&mut self, now: f64) -> bool {
+        let x = if self.still { self.swing.land(0.0, now) } else { self.swing.toward(0.0, SHAKE, now) };
+        // What's left of it past half a second no one sees.
+        self.at.set([if x.abs() < 0.02 { 0.0 } else { x }, 0.0]);
+        !self.swing.rests()
+    }
+}
+
+/// The field's slot, over its `parent`'s.
+pub fn field(ui: &Ui, d: &FieldData, editor: Editor, wiring: &FieldWiring, parent: &Field) -> El {
+    let in_row = on_flag(ui);
+    if !in_row && ui.ground() != Ground::Main {
+        return parent(ui, d, editor, wiring);
+    }
+    let f = d.flags;
+    let amount = |name, on: bool| {
+        let to = f32::from(u8::from(on));
+        if ui.reduced_motion() { to } else { ui.spring(d.key, name, to, LIGHT).clamp(0.0, 1.0) }
+    };
+    let (lit, refused) = (amount("lit", f.focused && !f.disabled), amount("refused", f.refused));
+    let frame =
+        if in_row { canvas_with(move |size, _| pasted(size, refused)) } else { canvas_with(move |size, _| hung(size, lit, refused)) };
+    let hint = Color::srgb(HINT);
+    let editor = editor.font(face(SIZE)).ink(Color::srgb(INK)).selection(Color::srgb(MARKED)).plain_after(ui, d.prefix, hint);
+    let h = d.height.unwrap_or(HEIGHT);
+    let mut field = row().w_full().h(h).child(behind(frame)).child(editor.h(h));
+    if f.empty && !d.placeholder.is_empty() {
+        let words = text(d.placeholder.to_owned()).font(face(SIZE)).color(hint).truncate();
+        field =
+            field.child(row().pin(Some(PLACEHOLDER_INSET), Some(0.0), Some(PLACEHOLDER_INSET), Some(0.0)).center_y().inert().child(words));
+    }
+    let now = ui.clocks()[0];
+    let shakes = ui.moves::<Shakes>(d.key, |s| {
+        s.still = ui.reduced_motion();
+        if s.refused.replace(f.refused) == Some(false) && f.refused {
+            s.swing = Glide::going(0.0, SHOVE, now);
+        }
+    });
+    let field = field.instant_changes().live_offset(&shakes.borrow().at);
+    if f.disabled { field.opacity(0.45) } else { field }
+}
+
+/// The tape over the window, in the field's `w` × `h` box.
+fn hung([w, h]: [f32; 2], lit: f32, refused: f32) -> Shape {
+    let [left, right] = PAST;
+    let strip = moved(&tape(w + left + right, h, 41), -left, 0.0);
+    let strip: Outline = turned(&strip, -ASKEW.min(LEVEL / (w / 2.0)), [w / 2.0, h / 2.0]);
+    let mut shape = Shape::new().fill(moved(&strip, 2.0, 4.0), Color::BLACK.alpha(0.45));
+    let light = lit.max(refused);
+    if light > 0.003 {
+        let color = Color::srgb(LEMON_GLOW).mix(Color::srgb(ERROR), refused);
+        shape = glow(shape, &strip, 9.0, color, 0.7 * light);
+    }
+    shape = shape.fill(strip.clone(), Color::srgb(TAPE).alpha(0.95 + 0.05 * light));
+    if light > 0.003 {
+        let edge = Color::srgb(LEMON).mix(Color::srgb(ERROR), refused);
+        shape = shape.stroke_with(strip, true, 2.0, LineCap::Round, edge.alpha(light));
+    }
+    shape
+}
+
+/// The tape on a row's flag: inside the row, under the name.
+fn pasted([w, h]: [f32; 2], refused: f32) -> Shape {
+    let strip = moved(&tape(w + 8.0, h - 3.0, 23), -6.0, 1.5);
+    let edge = Color::srgb(NAVY).mix(Color::srgb(ERROR), refused);
+    Shape::new().fill(strip.clone(), Color::srgb(TAPE)).stroke_with(strip, true, 1.2 + 0.6 * refused, LineCap::Round, edge)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A refusal shakes it to both sides and leaves it where it was, within half a second; under Reduce Motion it stays.
+    #[test]
+    fn a_refused_field_shakes_and_comes_to_rest() {
+        let swing = |still: bool| {
+            let mut s = Shakes { still, swing: Glide::going(0.0, SHOVE, 0.0), ..Shakes::default() };
+            let mut seen: Vec<f32> = Vec::new();
+            for frame in 1..=60 {
+                s.step(f64::from(frame) / 60.0);
+                seen.push(s.at.get()[0]);
+            }
+            seen
+        };
+        let seen = swing(false);
+        let [most, least] = [seen.iter().copied().fold(f32::MIN, f32::max), seen.iter().copied().fold(f32::MAX, f32::min)];
+        assert!(most > 1.5 && least < -1.0 && most < 6.0, "{least} to {most}");
+        assert!(seen[30..].iter().all(|x| x.abs() < 0.1), "still going after half a second: {seen:?}");
+        assert!(swing(true).iter().all(|x| *x == 0.0));
+    }
+}

@@ -391,7 +391,9 @@ fn each_column_title_lies_on_its_columns_edge() {
     for style in every_style() {
         let mut rt = album(style);
         let ui = ui(style);
-        let (pad, step) = (ui.spacing().cell_pad, ui.spacing().row_step.min(STEP));
+        // In Jose's shop a chosen row is further in too.
+        let most = if style.id() == "joses-shop" { ui.spacing().row_step } else { STEP };
+        let (pad, step) = (ui.spacing().cell_pad, ui.spacing().row_step.min(most));
         for width in [640.0, 960.0] {
             rt.set_viewport((width, 600.0), 2.0);
             for (list, rows, columns) in &lists {
@@ -422,7 +424,9 @@ fn each_column_title_lies_on_its_columns_edge() {
                         let title = title.filter(|e| e.text.is_some() || e.path.ends_with("/sort")).map(|e| e.rect);
                         let (from, to) = title.fold((f32::MAX, f32::MIN), |(from, to), r| (from.min(r[0]), to.max(r[0] + r[2])));
                         let at_end = matches!(*column, "size" | "down" | "up" | "peers" | "eta");
-                        let off = if at_end { to - (x + w - pad) } else { from - (x + pad) };
+                        // The pane's words start further in than its list.
+                        let lead = if *column == "path" { ui.spacing().pane_ends } else { 0.0 };
+                        let off = if at_end { to - (x + w - pad) } else { from - (x + pad + lead) };
                         // A boxed letter stands a little inside its box.
                         assert!(off.abs() < 2.0, "{what}: the title is {off} off the header's edge");
                         for row in rows.clone() {

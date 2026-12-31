@@ -1,0 +1,187 @@
+//! The shop's board ([SPEC: Buttons](../../../../design/persona5/SPEC.md#buttons-1)): a cream rim round navy glass for the button its group
+//! leads with, the glass alone for any other. Under the pointer a lemon sheet comes in behind the word, its corners wandering, and
+//! the rim is black where the sheet is behind it. A press sinks it.
+//!
+//! A row's own button is its icon, bare on the row. Every other kind (one that takes something away or asks first, a dropdown, one with a
+//! picture or an icon alone, a word in a line) is the parent's until its own design is in, and so is the keyboard's ring.
+
+use rune::{Color, El, Shape, el, icon, row, text};
+
+use kit::blocks::Button;
+use kit::{After, ButtonData, ButtonWiring, Emphasis, Ground, Icon, Size, Spring, Ui};
+
+use super::backdrop::behind;
+use super::fonts::face;
+use super::palette::{CREAM, INK, LEMON, SMOKE};
+use super::shapes::{Outline, clipped, inflate, moved, noise, rounded, seed_of, soft, turned, wave};
+use super::sway::swaying;
+use super::text::{edged, on_flag};
+
+const HOVER: Spring = Spring { omega: 17.0, zeta: 0.62 };
+const LEAVE: Spring = Spring { omega: 16.0, zeta: 1.0 };
+const PRESS: Spring = Spring { omega: 24.0, zeta: 1.0 };
+const OFF: Spring = Spring { omega: 13.0, zeta: 1.0 };
+
+/// A board's height, the room either side of its word, and the word's size.
+const REGULAR: [f32; 3] = [30.0, 17.0, 15.0];
+const SMALL: [f32; 3] = [24.0, 12.0, 13.0];
+const RIM: f32 = 3.0;
+/// A row's icon.
+const GLYPH: f32 = 16.0;
+
+/// The button's slot, over its `parent`'s.
+pub fn button(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, parent: &Button) -> El {
+    if let (Size::InRow(size), Some(glyph)) = (b.size, b.icon) {
+        return in_row(ui, b, glyph, size);
+    }
+    let sizes = match b.size {
+        Size::Regular => REGULAR,
+        Size::Small => SMALL,
+        _ => return parent(ui, b, wiring),
+    };
+    let plain = b.opens.is_none() && b.picture.is_none() && b.icon.is_none() && b.asks.is_none() && !b.label.is_empty();
+    match b.emphasis {
+        Emphasis::Primary if plain => board(ui, b, sizes, true),
+        Emphasis::Secondary if plain => board(ui, b, sizes, false),
+        _ => parent(ui, b, wiring),
+    }
+}
+
+/// How far each state has come: under the pointer, a touch past 1 as it comes in, held and off.
+#[derive(Clone, Copy)]
+struct Amounts {
+    over: f32,
+    held: f32,
+    off: f32,
+}
+
+fn amounts(ui: &Ui, b: &ButtonData) -> Amounts {
+    let f = b.flags;
+    let go = |name, on: bool, spring| {
+        let to = f32::from(u8::from(on));
+        if ui.reduced_motion() { to } else { ui.spring(b.key, name, to, spring) }
+    };
+    let over = (f.hovered || f.pressed) && !f.disabled;
+    Amounts {
+        over: go("over", over, if over { HOVER } else { LEAVE }).clamp(0.0, 1.1),
+        held: go("held", f.pressed && !f.disabled, PRESS).clamp(0.0, 1.0),
+        off: go("off", f.disabled, OFF).clamp(0.0, 1.0),
+    }
+}
+
+/// `leads`: it's the one with a rim.
+fn board(ui: &Ui, b: &ButtonData, [h, pad, size]: [f32; 3], leads: bool) -> El {
+    let (a, seed) = (amounts(ui, b), seed_of(b.key));
+    let k = a.over.min(1.0);
+    // On a dialog, as dark as the glass, the glass is lighter.
+    let dialog = matches!(ui.ground(), Ground::Secondary | Ground::Raised);
+    let look = Look { over: a.over, leads, dialog, seed };
+    let drawing = swaying(ui, move || k > 0.003, move |size, t, shape| drawn(look, t, size, shape));
+    let ink = Color::srgb(CREAM).mix(Color::srgb(INK), k);
+    let word = text(b.label.to_owned()).font(face(size)).color(ink);
+    let word = if k < 0.5 && !dialog { edged(word) } else { word };
+    let after = match b.after {
+        Some(After::Icon(glyph)) => Some(icon(ui.icon(glyph), size).color(ink)),
+        Some(After::Keys(keys)) => Some(text(keys.to_owned()).font(face(size - 3.0)).color(ink.alpha(0.75))),
+        None => None,
+    };
+    let content = row().w_full().h(h).center().gap(ui.spacing().s3).px(pad).child(behind(drawing)).child(word).children(after);
+    let (scale, lift) = (1.0 + 0.06 * a.over, -a.over);
+    let (scale, lift) = (scale + (0.94 - scale) * a.held, lift + (1.5 - lift) * a.held);
+    // Each hangs a little askew, its own way; one as wide as its room hangs straight.
+    let askew = if b.fill { 0.0 } else { (1.6 / (rune::text::advance(b.label, face(size)) + 2.0 * pad)).min(0.025) };
+    let askew = if noise(seed) < 0.5 { askew } else { -askew };
+    let content = content.offset(0.0, lift).scale(scale).rotate(askew).opacity(1.0 - 0.55 * a.off).instant_changes();
+    // What moves is inside; what takes the pointer stays.
+    let button = el().radius(4.0).focus_ring(2.0, 2.5, ui.tokens().c.border_focus).child(content);
+    if b.fill { button.w_full() } else { button }
+}
+
+#[derive(Clone, Copy)]
+struct Look {
+    over: f32,
+    leads: bool,
+    dialog: bool,
+    seed: u32,
+}
+
+/// The board, `w` × `h`, at `t` seconds.
+fn drawn(b: Look, t: f64, [w, h]: [f32; 2], mut shape: Shape) -> Shape {
+    let k = b.over.min(1.0);
+    let (cream, ink) = (Color::srgb(CREAM), Color::srgb(INK));
+    let frame = moved(&rounded(w - 4.0, h - 4.0, 2.5), 2.0, 2.0);
+    let glass = if b.dialog { Color::srgb(0x1d3f96).alpha(0.8) } else { Color::srgb(SMOKE).alpha(0.58) };
+    shape = shape.fill(frame.clone(), glass.alpha(glass.a * (1.0 - k)));
+    let sheet = sheet(b, t, [w, h]);
+    if k > 0.003 {
+        shape = shape.fill(sheet.clone(), Color::srgb(LEMON).alpha(k));
+    }
+    let strong = if b.leads { 1.0 } else { k };
+    if strong <= 0.003 {
+        return shape;
+    }
+    for piece in rim(&frame, RIM) {
+        // A little over the cream, so none of it shows between the pieces.
+        let inside = if k > 0.003 { clipped(&inflate(&piece, 0.3), &sheet) } else { Outline::new() };
+        shape = shape.fill(piece, cream.alpha(strong));
+        if inside.len() >= 3 {
+            shape = shape.fill(inside, ink.alpha(k));
+        }
+    }
+    shape
+}
+
+/// The lemon sheet: a little narrower than the board, leaning its own way, its corners wandering the more it's pointed at.
+fn sheet(b: Look, t: f64, [w, h]: [f32; 2]) -> Outline {
+    let r = |k: u32| noise(b.seed.wrapping_add(k));
+    let at = t * 1.95 + f64::from(r(0)) * 5.0;
+    // Less on a wide one, so its sheet stays in the toolbar.
+    let lean = (17.0 / w).min(0.2) * if noise(b.seed ^ 0x51) < 0.5 { 1.0 } else { -1.0 };
+    let drift = [
+        wave(at, 0.9, 0.0) * 1.6 + wave(at, 2.3, 1.0) * 1.2 + wave(at, 3.7, 2.0) * 0.6,
+        wave(at, 1.3, 1.57) + wave(at, 2.9, 0.5) * 0.8 + wave(at, 4.1, 1.5) * 0.4,
+    ];
+    let side = w * 0.04;
+    let base = turned(&[[side, 0.0], [w - side, 0.0], [w - side, h], [side, h]], lean, [w / 2.0, h / 2.0]);
+    let corners: Outline = base
+        .iter()
+        .zip(0..)
+        .map(|(p, k)| {
+            let (speed, phase) = (1.1 + 1.4 * r(k), r(k + 9) * 6.0);
+            let off = [wave(at, speed, phase) * 3.3, wave(at, speed * 0.8, phase * 1.7 + 1.57) * 2.3];
+            [p[0] + drift[0] + off[0] * b.over, p[1] + drift[1] + off[1] * b.over]
+        })
+        .collect();
+    soft(&corners, 2.5)
+}
+
+/// A rim `width` thick along `frame`, in pieces that each fill as drawn and meet along its corners.
+fn rim(frame: &[[f32; 2]], width: f32) -> Vec<Outline> {
+    let [out, within] = [inflate(frame, width / 2.0), inflate(frame, -width / 2.0)];
+    // A quarter of a point into the next, so no seam shows.
+    let past = |a: [f32; 2], b: [f32; 2]| {
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let long = dx.hypot(dy).max(1e-3);
+        [b[0] + dx / long * 0.25, b[1] + dy / long * 0.25]
+    };
+    let n = frame.len();
+    (0..n).map(|i| (i, (i + 1) % n)).map(|(i, j)| vec![out[i], past(out[i], out[j]), past(within[i], within[j]), within[i]]).collect()
+}
+
+/// A row's own button: its icon in the row's ink, larger under the pointer, and lemon where the row isn't.
+fn in_row(ui: &Ui, b: &ButtonData, glyph: Icon, [w, h]: [f32; 2]) -> El {
+    let (f, chosen) = (b.flags, on_flag(ui));
+    let ink = match (chosen, f.hovered && !f.disabled) {
+        (true, _) => Color::srgb(INK),
+        (false, true) => Color::srgb(LEMON),
+        (false, false) => Color::srgb(CREAM),
+    };
+    let scale = match (f.hovered, f.pressed) {
+        _ if f.disabled => 1.0,
+        (_, true) => 0.92,
+        (true, false) => 1.2,
+        (false, false) => 1.0,
+    };
+    let glyph = icon(ui.icon(glyph), GLYPH).color(if f.disabled { ink.alpha(0.4) } else { ink }).scale(scale);
+    row().size(w, h).center().child(glyph)
+}

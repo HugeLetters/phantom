@@ -20,6 +20,7 @@ mod headed_card;
 mod highlight;
 mod hover_tips;
 mod icon_button;
+mod jose_list;
 mod jose_sky;
 mod layers;
 mod lights;
