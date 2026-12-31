@@ -234,7 +234,7 @@ pub fn open_handles() -> Vec<(usize, (u64, u64))> {
             let mut stat: libc::stat = std::mem::zeroed();
             (libc::fstat(fd, &mut stat), stat)
         };
-        (told == 0).then_some((fd as usize, (stat.st_dev as u64, stat.st_ino)))
+        (told == 0).then_some((fd as usize, (stat.st_dev as _, stat.st_ino as _)))
     };
     (0..max).filter_map(of).collect()
 }

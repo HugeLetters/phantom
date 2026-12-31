@@ -124,7 +124,7 @@ fn a_link_is_never_opened_through_but_one_on_the_way_is() {
     let (mine, folder) = (dir.file("mine", b"mine"), dir.folder("folder"));
     std::fs::write(folder.join("in"), b"in").unwrap();
     for (link, to) in [("to a file", &mine), ("to nothing", &dir.at("none")), ("to a folder", &folder)] {
-        symlink(to, &dir.at(link)).unwrap();
+        symlink(to, dir.at(link)).unwrap();
         for writes in [false, true] {
             let opened = OpenOptions::new().read(true).write(writes).open_no_follow(&dir.at(link));
             assert_eq!(why(&opened.unwrap_err()), Some(Why::Link), "{link}, writing: {writes}");
@@ -158,7 +158,7 @@ fn a_rename_or_a_put_replaces_nothing() {
         let dir = Dir::new();
         let (a, mine, folder) = (dir.file("a", b"a"), dir.file("mine", b"mine"), dir.folder("folder"));
         let own = dir.folder("own");
-        symlink(&dir.at("none"), &dir.at("link")).unwrap();
+        symlink(dir.at("none"), dir.at("link")).unwrap();
         for (from, to) in [(&a, &mine), (&a, &folder), (&a, &dir.at("link")), (&own, &folder), (&own, &mine)] {
             let (was, there) = (which(from), which(to));
             let refused = moved(from, to).unwrap_err();
@@ -183,7 +183,7 @@ fn a_folder_is_flushed_and_nothing_else_is() {
     let folder = dir.folder("folder");
     std::fs::write(folder.join("a"), b"a").unwrap();
     sync_dir(&folder).unwrap();
-    symlink(&folder, &dir.at("link")).unwrap();
+    symlink(&folder, dir.at("link")).unwrap();
     assert!(sync_dir(&dir.at("link")).is_err());
     assert!(sync_dir(&folder.join("a")).is_err());
     assert_eq!(sync_dir(&dir.at("none")).unwrap_err().kind(), ErrorKind::NotFound);
