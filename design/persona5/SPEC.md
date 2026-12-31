@@ -768,7 +768,11 @@ has none.
     the rim turns black where it crosses the sheet, the label goes black, and the board lifts and
     swells to 106%.
   - **Press:** the board shrinks to 94% and presses in.
-  - **Disabled:** the board, primary or secondary, at 40%.
+  - **Destructive:** a falling star. At rest a secondary board with a small red comet burning under the word. Pointed at, the
+    button is the comet, on fire, the word black; held down, the fire is orange. One that asks first is a plain board until it's
+    pressed, and catches fire from that comet as it starts asking. The word keeps its place, and the flames stay within the gap
+    to the button's neighbor. Its comet and flames move on the sky's beat, and stand still under Reduce Motion.
+- **Disabled:** the board, primary or secondary, at 40%.
 - **The field focused:** a lemon glow and a lemon edge. **Refused:** it shakes, with no red on it: the note under it says why. **Off:** at 45%.
 - No logo: today's toolbar has no room for one.
 
@@ -837,7 +841,20 @@ A torrent's menu, a file's, the main menu, submenus and dropdown lists are one b
 
 The torrent's name in black on cut lemon paper, the highlights' yellow (the user, 2026-12-31), over a second, cream sheet (`#fffbe0`), the two sheets a
 little askew and the words level. A long name is cut in its middle, the paper as wide as what shows. Renaming
-puts the name on the field's tape instead.
+puts the name on the field's tape instead: torn and askew as the paste field's, lit lemon with the keyboard, the letters the title's in black.
+
+### Dialog
+
+Every dialog the app opens is one of the shop's signs (`design-pass-desk/jose-r2`, a). Settings' sheets aren't drawn yet.
+
+- **Sign:** the menus' glass, with the same numbers, in a cream rim with a lemon glow. The window behind is dimmed by 45%.
+- **Moon:** a gold crescent over the sign, which hangs from it on two cords, a star at each end of them. In a low window the moon
+  shrinks, and then it's gone.
+- **Title:** black on a lemon sheet that cuts through the rim on a slant, over a peach one; the rim is black where the lemon is
+  behind it. A name the question starts with is on a small line of its own over the rest; a long name is cut in its middle.
+- **Coming and going:** it swings on its moon as it's hung, and drops and fades as it goes.
+- **While open:** the two sheets wave slowly and the stars bob, each at its own pace. The words and buttons stay still.
+- **Reduce Motion:** it's there at once and nothing on it moves.
 
 ### Footer
 

@@ -2,7 +2,9 @@
 //! with black letters. With the keyboard it's lit: a lemon glow round it and a lemon edge. Refused, it shakes its head.
 //! Off, it's all faint.
 //!
-//! In a chosen row the tape is pasted flat on the row's flag. Any other field (Settings', a dialog's, the palette's) is the parent's.
+//! In a chosen row the tape is pasted flat on the row's flag. In place of the details pane's title, whose torrent is being
+//! renamed, it hangs as the link field does, in the title's letters. Any other field (Settings', a dialog's, the palette's)
+//! is the parent's.
 
 use rune::{Color, El, LineCap, Live, Shape, canvas_with, row, text};
 
@@ -58,7 +60,8 @@ impl Moves for Shakes {
 /// The field's slot, over its `parent`'s.
 pub fn field(ui: &Ui, d: &FieldData, editor: Editor, wiring: &FieldWiring, parent: &Field) -> El {
     let in_row = on_flag(ui);
-    if !in_row && ui.ground() != Ground::Main {
+    // Rename's field over the details title is the one field on a panel that's the shop's.
+    if !in_row && ui.ground() != Ground::Main && d.key != "rename-field" {
         return parent(ui, d, editor, wiring);
     }
     let f = d.flags;

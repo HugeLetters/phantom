@@ -85,6 +85,42 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.magnet = rune::TextEdit::new(NOBODY);
         in_jose_too(s, "lost");
     }),
+    // Its dialogs (#1324), each of the app's.
+    ("jose-clash", |s| in_jose_too(s, "clash")),
+    ("jose-clashes", |s| in_jose_too(s, "clashes")),
+    ("jose-clash-many", |s| in_jose_too(s, "clash-many")),
+    ("jose-clash-another", |s| in_jose_too(s, "clash-another")),
+    ("jose-clash-name-taken", |s| in_jose_too(s, "clash-name-taken")),
+    ("jose-clash-long-path", |s| in_jose_too(s, "clash-long-path")),
+    ("jose-resume-asks", |s| in_jose_too(s, "resume-asks")),
+    ("jose-resume-asks-many", |s| in_jose_too(s, "resume-asks-many")),
+    ("jose-open-many", |s| in_jose_too(s, "open-many")),
+    ("jose-place-folders", |s| in_jose_too(s, "place-folders")),
+    ("jose-clash-files", |s| in_jose_too(s, "clash-files")),
+    ("jose-place-clash-many", |s| in_jose_too(s, "place-clash-many")),
+    ("jose-folders-d", |s| in_jose_too(s, "folders-d")),
+    // As the dialog's approved picture has it: Ubuntu moved into a folder that has it.
+    ("jose-ubuntu-films", |s| {
+        s.service = Box::new(moves().holding_all(format!("{ARCHIVE}/Films")));
+        s.table.select("4");
+        in_jose(&s.looks);
+        model::moving::start(s, vec![1], archive("/Films"));
+    }),
+    // The same, opening a second in: for a clip.
+    ("jose-ubuntu-films-opens", |s| {
+        s.service = Box::new(moves().clashes_take(1.0).holding_all(format!("{ARCHIVE}/Films")));
+        s.table.select("4");
+        in_jose(&s.looks);
+        model::moving::start(s, vec![1], archive("/Films"));
+    }),
+    // A name too long for the question's line, already where it goes.
+    ("jose-long-name-clash", |s| {
+        let long = t(5, LONG_ISO, Status::Seeding, 6100 * MIB, 6100 * MIB, 0, 0, 3);
+        s.service = Box::new(moves().with_torrents(vec![long]).holding_all(format!("{ARCHIVE}/Films")));
+        s.table.select("5");
+        in_jose(&s.looks);
+        model::moving::start(s, vec![5], archive("/Films"));
+    }),
     // Phantom Thieves' rows coming and going (#1512), by name, so that one added lands among the others.
     ("thieves-rows", |s| {
         let mib = MIB;
@@ -1918,6 +1954,16 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
             s.looks.borrow_mut().set(theme::Appearance::Dark, style::ThemeHalf { style, settings });
         }
         model::settings::themes::edit_active(s);
+    }),
+    ("jose-settings-theme", |s| {
+        settings_scene(s, Tab::Appearance, demo_settings(false));
+        in_jose(&s.looks);
+        model::settings::themes::edit_active(s);
+    }),
+    // Saved themes, each with its Delete.
+    ("jose-settings-themes", |s| {
+        thieves_themes(s, 2);
+        in_jose(&s.looks);
     }),
     ("thieves-settings-p3-picker", |s| {
         settings_scene(s, Tab::Appearance, demo_settings(false));

@@ -55,7 +55,7 @@ fn over_night(ui: &Ui) -> bool {
 }
 
 fn ours(ui: &Ui, d: &TextData) -> bool {
-    d.role != Role::Key && (matches!(ui.ground(), Ground::Main | Ground::Panel) || on_flag(ui))
+    d.role != Role::Key && (matches!(ui.ground(), Ground::Main | Ground::Panel | Ground::Secondary) || on_flag(ui))
 }
 
 fn font(ui: &Ui, d: &TextData, parent: &TextSlot) -> TextStyle {
