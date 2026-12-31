@@ -115,7 +115,7 @@ impl Style for Jose {
                 surface: dialog::slot(),
                 column_title: Rc::new(column_title::column_title),
                 icons: Rc::new(icons::icon),
-                segments: tabs::slot(&was.segments),
+                segments: tabs::slot(),
                 text: text::block(&was.text),
                 backdrop: Backdrop {
                     draw: Rc::new(move |ui, d, el| backdrop::backdrop(ui, d, el, &floats)),

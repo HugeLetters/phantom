@@ -34,10 +34,15 @@ pub struct Comet {
 }
 
 pub fn comet(ui: &Ui, b: &ButtonData) -> Comet {
+    on(ui, b.key, b.flags.focused && !b.flags.disabled)
+}
+
+/// The comet on what's keyed `key`, `focused` or not.
+pub fn on(ui: &Ui, key: &str, focused: bool) -> Comet {
     // A window behind another shows no focus. One where nothing moves can't tell.
-    let on = b.flags.focused && !b.flags.disabled && (ui.runs() || ui.still());
+    let on = focused && (ui.runs() || ui.still());
     let to = f32::from(u8::from(on));
-    let come = if ui.reduced_motion() { to } else { ui.spring(b.key, "focus", to, if on { COMES } else { GOES }) };
+    let come = if ui.reduced_motion() { to } else { ui.spring(key, "focus", to, if on { COMES } else { GOES }) };
     Comet { come: come.clamp(0.0, 1.0), going: !on, still: ui.still(), unseen: false }
 }
 

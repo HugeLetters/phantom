@@ -151,8 +151,8 @@ fn drawn(a: Shown, t: f64, seed: u32, [w, h]: [f32; 2], mut shape: Drawing) -> D
 pub fn highlight(ui: &Ui, d: &HighlightData, content: El, wiring: &HighlightWiring, parent: &Highlight) -> El {
     let index = match (d.shape, d.index) {
         (Shape::Row, Some(index)) if ui.ground() == Ground::Panel => index,
-        // As the tabs' line leaves it: over the bar's foot, where that lies ([`super::tabs`]).
-        (Shape::Tab, _) => return wiring.attach(rune::col().h_full().justify_end().pb(super::tabs::UNDER).child(content)),
+        // The tabs' flag is drawn under all of them ([`super::tabs`]).
+        (Shape::Tab, _) => return wiring.attach(content),
         _ if super::finder::is_row(ui, d) => return super::finder::highlight(ui, d, content, wiring, parent),
         (Shape::Segment, _) => return super::choice::segment(ui, d, content, wiring),
         (Shape::Row, None) if ui.ground() == Ground::Secondary => return super::tile::tile(ui, d, content, wiring),
