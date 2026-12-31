@@ -123,5 +123,7 @@ pub fn on_tape(mut kit: Kit) -> Kit {
         (state.fg, state.icon) = (color, color);
     }
     kit.c.border_focus = navy;
+    // The notice's words, set in it.
+    kit.ty.text_small = super::fonts::face(13.6).lh(kit.ty.text_small.line_height);
     kit
 }

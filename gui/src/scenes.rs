@@ -90,6 +90,20 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
     ("jose-add-failed", |s| in_jose_too(s, "add-failed")),
     // A checkbox, which only dialogs have.
     ("jose-clash", |s| in_jose_too(s, "clash-many")),
+    // The bar's notices: a receipt, a warning, an error, three with an error among them, twenty-four.
+    ("jose-notice-receipt", |s| {
+        s.service = Box::new(demo_service());
+        s.bar.tell(Notice::new(display::app::copied_magnet()));
+        in_jose(&s.looks);
+    }),
+    ("jose-notice-warning", |s| {
+        s.service = Box::new(demo_service());
+        s.bar.tell(model::settings::reset_notice(&["app_icon".into()], "gui.json").expect("a reset"));
+        in_jose(&s.looks);
+    }),
+    ("jose-notice-error", |s| in_jose_too(s, "add-failed")),
+    ("jose-notice-mixed", |s| in_jose_too(s, "mixed")),
+    ("jose-notice-many", |s| in_jose_too(s, "many-errors")),
     ("jose-lost", |s| {
         s.magnet = rune::TextEdit::new(NOBODY);
         in_jose_too(s, "lost");

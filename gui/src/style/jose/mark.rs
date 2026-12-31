@@ -28,6 +28,7 @@ pub fn mark(ui: &Ui, d: &MarkData, parent: &DrawMark) -> El {
     match d.mark {
         Mark::Dot if d.live => moon(ui, d),
         Mark::Icon { icon: Icon::Warning, size } if d.live => short_of_space(ui, size),
+        Mark::Icon { icon, size } if !d.live => super::notice::sign(ui, icon, size).unwrap_or_else(|| parent(ui, d)),
         Mark::Dot | Mark::Icon { .. } => parent(ui, d),
     }
 }

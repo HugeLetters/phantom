@@ -32,6 +32,7 @@ mod icons;
 mod mark;
 mod menu;
 mod nebula;
+mod notice;
 mod palette;
 mod picker;
 mod picture;
@@ -156,6 +157,8 @@ impl Style for Jose {
                 tail: popover::TAIL,
                 pane_ends: 10.0,
                 foot_ends: 20.0,
+                // A refused link's words on one line.
+                note: 360.0,
                 ..finder::room(&parent.spacing)
             },
             ..parent

@@ -53,6 +53,9 @@ pub fn button(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, parent: &Button) -
     if let (Some(picture), Size::Regular) = (b.picture, b.size) {
         return chip(ui, b, picture);
     }
+    if b.size == Size::Tiny && b.icon.is_none() {
+        return super::notice::count(ui, b);
+    }
     let sizes = match b.size {
         Size::Regular => REGULAR,
         Size::Small => SMALL,

@@ -1,12 +1,13 @@
 //! The grounds: the sky behind each window, and over it cards of navy smoke in a lemon rim, a hand's cut in their edges. The
 //! list's is thin in the middle, so the sky shows; what has more to read on it is thicker. What floats is the parent's.
 
-use rune::{BlendMode, Color, El, Shape, ShapeGradient, canvas_with, el};
+use rune::{BlendMode, Color, El, Shape, ShapeGradient, canvas_with};
 
 use super::column_title;
 use super::menu;
-use super::palette::{LEMON_GLOW, NIGHT, PALE_LEMON, SMOKE, TAPE};
-use super::shapes::{Outline, flat, glow, jagged, moved, wave};
+use super::notice;
+use super::palette::{LEMON_GLOW, NIGHT, PALE_LEMON, SMOKE};
+use super::shapes::jagged;
 use super::sky::sky;
 use super::{finder, floats, popover, tip};
 use kit::backdrop::DrawBackdrop;
@@ -39,7 +40,9 @@ pub fn backdrop(ui: &Ui, d: &BackdropData, el: El, floats: &DrawBackdrop) -> El 
             };
             el.child(smoke).child(rim(ui, d.key, !d.bleeds))
         }
-        Backing::Panel(PanelPlace::Foot) => el.child(foot(ui)),
+        Backing::Panel(PanelPlace::Foot) => notice::bar(ui, el),
+        // A note that says why something isn't allowed, under a field.
+        Backing::Float(Float::Tip) if !d.key.starts_with("hover-tip") && floats::refuses(&el) => notice::refusal(ui, d, el),
         // A theme's editor's rows lie on the sheet's own glass.
         Backing::Card if d.beside.is_some() => el,
         Backing::Card => {
@@ -114,41 +117,6 @@ fn rim(ui: &Ui, key: &str, cuts: bool) -> El {
         }))
     })
     .clone()
-}
-
-/// The status bar's flag of cream tape, a swallowtail at its left and a point at its right: how high it is, and how far in from the
-/// window's sides.
-const FLAG: f32 = 26.0;
-const FLAG_IN: f32 = 13.0;
-
-/// It sways at half the pace of a chosen row's, and half as far.
-fn foot(ui: &Ui) -> El {
-    /// Seconds once through its loop, a whole number of its waves, and from one picture to the next, the sky's.
-    const LOOP: f64 = 40.0 * std::f64::consts::TAU / 1.3;
-    const PICTURE: f64 = 1.0 / 30.0;
-    behind(ui.turning("foot-flag", el(), [LOOP, PICTURE], |at, _| {
-        // Its outline is another in each picture.
-        let t = f64::from(at.get()) * LOOP;
-        let drawn = canvas_with(move |[w, h], _| {
-            let flag = moved(&flag(t, w - 2.0 * FLAG_IN), FLAG_IN, (h - FLAG) / 2.0 - 1.0);
-            glow(Shape::new(), &flag, 6.0, Color::srgb(TAPE), 0.2).fill_gradient(flag, flat(Color::srgb(TAPE).alpha(0.88)))
-        });
-        drawn.w_full().h_full()
-    }))
-}
-
-fn flag(t: f64, w: f32) -> Outline {
-    const BENDS: usize = 20;
-    const TAIL: f32 = 14.0;
-    let bow = |x: f32| -3.0 * (1.0 - (2.0 * (x / w) - 1.0).powi(2));
-    let edge = |y: f32, phase: f32| {
-        (0..=BENDS).map(move |i| (w - 10.0) * i as f32 / BENDS as f32).map(move |x| [x, y + wave(t, 1.3, x * 0.008 + phase) + bow(x)])
-    };
-    let mut points: Outline = edge(1.0, 0.0).collect();
-    points.push([w, FLAG * 0.5]);
-    points.extend(edge(FLAG - 1.0, 1.3).rev());
-    points.push([TAIL, FLAG * 0.5]);
-    points
 }
 
 /// `drawing` under what else is in its parent and as large as it, taking no pointer and unheard.
