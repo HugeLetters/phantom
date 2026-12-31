@@ -4,8 +4,8 @@
 //! **Which file it is** is asked of an open handle (`FILE_ID_INFO`): the volume's serial number, and a file id of 128
 //! bits, of which NTFS uses the low 64. A drive that gives no such id (FAT, exFAT), or a longer one (ReFS may),
 //! is refused ([`Metadata`] can't be had there): everything that protects a person's files rests on telling them
-//! apart, and a made-up number wouldn't. NTFS counts a file's reuse of its slot in the id, so a new file never
-//! has the id of one just deleted. When it was made tells nothing ([`Metadata::created`]).
+//! apart, and a made-up number wouldn't. NTFS counts a file's reuse of its slot in the id, so a new file doesn't
+//! have the id of one just deleted. When it was made tells nothing ([`Metadata::created`]).
 //!
 //! **A link** is any reparse point that stands for another name (`IsReparseTagNameSurrogate`): a symbolic link, a
 //! junction, a volume mounted in a folder. Other reparse points are the file itself, which a filter of the
@@ -61,7 +61,7 @@ pub struct Metadata {
 
 impl Metadata {
     /// Never told: NTFS gives a file put at a path another just left that one's time (its "tunneling"), as Replace does, so
-    /// it isn't the file's own. Its number is, and no other file ever has it.
+    /// it isn't the file's own. Its number is: another has it only once NTFS's 16-bit count of its slot's reuse comes round.
     pub fn created(&self) -> io::Result<std::time::SystemTime> {
         Err(io::ErrorKind::Unsupported.into())
     }

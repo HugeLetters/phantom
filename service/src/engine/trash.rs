@@ -576,7 +576,8 @@ impl Bin for Folder {
             let no_name = |c: char| std::path::is_separator(c) || (cfg!(windows) && matches!(c, ':' | '?'));
             let name = format!("{n}%{}", path.to_string_lossy().trim_start_matches('/').replace(no_name, "%"));
             let to = self.dir.join(name);
-            // Windows renames no folder while a file in it is open, if only to look at it for a moment.
+            // Windows renames no folder while a file in it is open, if only to look at it for a moment. The real put back
+            // (an undo's) has the same trouble and doesn't try again: #597 settles it with the Recycle Bin.
             let mut tries = if cfg!(windows) { 100 } else { 0 };
             loop {
                 match std::fs::rename(path, &to) {

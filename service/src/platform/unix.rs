@@ -231,6 +231,12 @@ pub fn set_mode(path: impl AsRef<Path>, mode: u32) -> io::Result<()> {
     fs::set_permissions(path, Permissions::from_mode(mode))
 }
 
+/// Makes `link` a symbolic link to `to`, a file, a folder or nothing.
+#[cfg(test)]
+pub fn symlink(to: impl AsRef<Path>, link: impl AsRef<Path>) -> io::Result<()> {
+    std::os::unix::fs::symlink(to, link)
+}
+
 /// What tells `file`'s handle from the process's others, in [`open_handles`].
 #[cfg(test)]
 pub fn handle_number(file: &fs::File) -> usize {

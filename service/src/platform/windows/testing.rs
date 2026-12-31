@@ -38,6 +38,14 @@ pub fn set_mode(path: impl AsRef<Path>, mode: u32) -> io::Result<()> {
     }
 }
 
+/// Makes `link` a symbolic link to `to`, a file, a folder or nothing: Windows has one for files and one for folders.
+pub fn symlink(to: impl AsRef<Path>, link: impl AsRef<Path>) -> io::Result<()> {
+    match to.as_ref().is_dir() {
+        true => std::os::windows::fs::symlink_dir(to, link),
+        false => std::os::windows::fs::symlink_file(to, link),
+    }
+}
+
 /// Lets a test take the folder `at` away, as a drive taken out goes, while files in it are open. Windows renames no folder
 /// with an open file in it, so `at` is made a link to a folder beside it, and the link is renamed. Nothing where `at`, or
 /// what it led to before, is there already.

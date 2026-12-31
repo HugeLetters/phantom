@@ -178,16 +178,18 @@ fn a_writes_time_is_seen_while_its_file_is_open() {
     let a = dir.path().join("a");
     std::fs::write(&a, vec![0; 100_000]).unwrap();
     let writer = File::options().read(true).write(true).open(&a).unwrap();
-    let mut before = (fs::opened(&writer).unwrap().modified().unwrap(), fs::metadata(&a).unwrap().modified().unwrap());
+    // Set back before each write, through another handle: one that sets a time itself is no longer stamped.
+    let long_ago = std::time::UNIX_EPOCH + Duration::from_secs(1);
+    let mut last = long_ago;
     for n in 0..5u8 {
-        std::thread::sleep(Duration::from_millis(50));
+        File::options().write(true).open(&a).unwrap().set_modified(long_ago).unwrap();
         writer.write_all_at(&[n + 1; 100], 0).unwrap();
         let now = (fs::opened(&writer).unwrap().modified().unwrap(), fs::metadata(&a).unwrap().modified().unwrap());
-        assert!(now.0 > before.0 && now.1 > before.1, "write {n} isn't seen: {before:?} {now:?}");
-        before = now;
+        assert!(now.0 > long_ago && now.1 > long_ago, "write {n} isn't seen: {now:?}");
+        last = now.1;
     }
     drop(writer);
-    assert_eq!(fs::metadata(&a).unwrap().modified().unwrap(), before.1, "closing it changes nothing");
+    assert_eq!(fs::metadata(&a).unwrap().modified().unwrap(), last, "closing it changes nothing");
 }
 
 /// How finely writes are told apart: not by NTFS's 100 ns but by Windows' clock, whose step [`tick`] takes as none.

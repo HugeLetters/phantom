@@ -108,14 +108,15 @@ which fail as unsupported, and `main` refuses before any of them is reached.
 | What | Phantom | Shown by |
 |---|---|---|
 | Only NTFS numbers its files for good in 64 bits. FAT and exFAT give no number; ReFS (a Dev Drive too) gives 128 bits | A torrent can't go on such a drive: every look at a file there fails as something the drive can't do | `a_drive_that_doesnt_number_its_files_for_good_is_refused` |
+| A network drive's server may not give that number: a Samba share probably doesn't answer `FileIdInfo` | Refused then, as FAT is | not tested |
 | A folder with an open file anywhere in it can't be renamed or moved, by anyone | Accepted for now: a running torrent's folder can't be renamed in Explorer until it's paused or its files are let go of. A test takes a drive away by renaming a link to its folder (`platform::removable`) | `a_folder_with_an_open_file_in_it_cant_be_renamed` |
 | A file open to write is refused to a program that lets no other write (many do; Windows itself, to run one) | None: a downloading file may not open in such a program. A file Phantom only reads can | `a_file_open_to_write_is_refused_to_a_program_that_lets_no_other_write` |
 | A program may hold a file so that no other can rename or delete it (most players do) | A Move or Rename then fails for that file, and says why | `a_program_that_shares_less_is_the_one_refused` |
 | A file deleted by a program that deletes the old way keeps its name till Phantom lets go of it, and nothing can be opened or made there | It's "Access is denied", not a missing file, until then | `a_file_deleted_the_old_way_holds_its_name_until_its_let_go_of` |
-| NTFS gives a file made or put where another just was that one's creation time | Never relied on: the number alone tells files apart, and no later file is given it | `a_file_made_where_one_was_deleted_never_has_its_number`, `a_file_put_where_another_just_was_is_still_itself` |
+| NTFS gives a file made or put where another just was that one's creation time | Never relied on: the number alone tells files apart, and a later file is given it only once NTFS's 16-bit count of its slot's reuse comes round | `a_file_made_where_one_was_deleted_never_has_its_number`, `a_file_put_where_another_just_was_is_still_itself` |
 | Times are stamped from a clock of 1 to 16 ms | Taken as exact, as Linux's is (#1157): a file rewritten at the same size within that of its note is taken for the noted one | `two_writes_within_a_step_of_the_clock_have_one_time` |
 | A longer file takes all its room at once, and a write far into it waits for zeros before it | Files are marked sparse as they're lengthened, and stay so | `a_hole_takes_no_room` |
-| Whether a folder's flush reaches the drive isn't promised by Microsoft | Asked for all the same, and each rename is written through. After a power cut a new or renamed file may be under its old name or gone: the next start's check finds that | not testable |
+| Whether a folder's flush reaches the drive isn't promised by Microsoft | Asked for all the same, and each rename is written through. After a power cut a new or renamed file may be under its old name or gone: the next start's check finds that. Within one drive no file's bytes are lost; for a Move between two drives that's unproven, as Microsoft documents flushing for files and volumes, not for a folder's entries | not testable |
 
 ### Fails to compile (found by the check)
 

@@ -311,7 +311,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let [ours, theirs, aside] = ["ours", "theirs", "aside"].map(|name| dir.path().join(name));
         std::fs::write(&theirs, b"theirs").unwrap();
-        std::thread::sleep(std::time::Duration::from_millis(50));
+        // Made long before `ours`, so that its time would show on `ours`.
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::FileTimesExt;
+            let long_ago = std::fs::FileTimes::new().set_created(UNIX_EPOCH + std::time::Duration::from_secs(1));
+            std::fs::File::options().write(true).open(&theirs).unwrap().set_times(long_ago).unwrap();
+        }
         std::fs::write(&ours, b"ours").unwrap();
         let (is, was) = (Identity::at(&ours).unwrap(), Identity::at(&theirs).unwrap());
         crate::platform::rename_excl(&theirs, &aside).unwrap();
