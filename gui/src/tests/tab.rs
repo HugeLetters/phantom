@@ -6,7 +6,7 @@ use rune::{Key, KeyEvent, Mods};
 
 use super::*;
 use crate::style::theme::Appearance;
-use crate::style::{AppStyle, ThemeHalf, begun, styles};
+use crate::style::{AppStyle, ThemeHalf, begun, find, styles};
 
 /// The app with Linux's band, which has ☰, and Full Keyboard Access off.
 fn keyboard(service: MemoryService) -> Runtime<Phantom> {
@@ -173,14 +173,7 @@ pub(super) fn whole_round<S: 'static>(rt: &mut Runtime<S>, within: &str) -> Vec<
     let went: Vec<String> = stops.iter().map(|_| presses(rt, true)).collect();
     reversed.rotate_left(1);
     assert_eq!(went, reversed, "⇧Tab goes back");
-    eprintln!("STOPS {within}: {:?}", stops.iter().map(|s| brief(s)).collect::<Vec<_>>());
     stops
-}
-
-/// A path's keys, without the frames round them.
-fn brief(path: &str) -> String {
-    let keys: Vec<&str> = path.split('/').filter(|p| !p.starts_with('#')).collect();
-    keys[keys.len().saturating_sub(2)..].join("/")
 }
 
 /// Every control of the main window and of its popover and dialogs, whichever it has.
@@ -189,13 +182,10 @@ fn tab_reaches_every_control_of_the_main_window_and_its_dialogs() {
     let mut told = full();
     told.update(|s, _| s.bar.tell(crate::notice::Notice::new("Told again".to_owned())));
     settle(&mut told);
-    eprintln!("MAIN");
     whole_round(&mut told, "");
     tap(&mut told, "tab-info");
-    eprintln!("INFO");
     whole_round(&mut told, "");
     tap(&mut told, "notice-text");
-    eprintln!("NOTICES");
     whole_round(&mut told, "");
 
     let mut many = keyboard(with_an_album());
@@ -204,7 +194,6 @@ fn tab_reaches_every_control_of_the_main_window_and_its_dialogs() {
         s.open_many = Some(OpenMany { what: What::Torrents, items: Vec::new() });
     });
     settle(&mut many);
-    eprintln!("OPEN MANY");
     whole_round(&mut many, "");
 
     let one = TorrentInfo { status: Status::Paused, ..torrent(0, "A") };
@@ -212,7 +201,6 @@ fn tab_reaches_every_control_of_the_main_window_and_its_dialogs() {
     clash.update(|s, _| crate::model::moving::start(s, vec![0], proto::AbsolutePath::new("/Films").expect("a path")));
     wait(&mut clash, 1.0);
     settle(&mut clash);
-    eprintln!("CLASH");
     whole_round(&mut clash, "");
 
     let mut folders = super::folders::open(super::folders::pack(0), (960.0, 540.0));
@@ -220,12 +208,11 @@ fn tab_reaches_every_control_of_the_main_window_and_its_dialogs() {
     folders.set_tab_visits_controls(true);
     settle(&mut folders);
     // Its folder list is picked by the arrows from wherever the focus is, not a stop.
-    eprintln!("FOLDERS");
     whole_round(&mut folders, "/buttons/");
 }
 
 /// The window's pixels inside `rect` (points) and a margin for a ring round it.
-pub(super) fn crop((width, height): (u32, u32), bytes: &[u8], [x, y, w, h]: [f32; 4]) -> Vec<u8> {
+fn crop((width, height): (u32, u32), bytes: &[u8], [x, y, w, h]: [f32; 4]) -> Vec<u8> {
     let (width, height) = (width as usize, height as usize);
     let px = |v: f32, most: usize| ((v.max(0.0) * 2.0) as usize).min(most);
     let (left, right) = (px(x - 6.0, width), px(x + w + 6.0, width));
@@ -270,6 +257,50 @@ fn every_stop_shows_that_it_has_the_focus() {
     }
 }
 
+/// One round of Tab over a window in which nothing scrolls: each stop draws otherwise with the
+/// focus on it than it did with none. The stops' paths.
+pub(super) fn each_stop_shows<S: 'static>(rt: &mut Runtime<S>, size: (f32, f32), style: &str) -> Vec<String> {
+    rt.update(|_, tx| tx.blur());
+    settle(rt);
+    let rest = rt.capture_subtree_pixels("kit-root").expect("the window draws on the CPU");
+    let mut seen: Vec<String> = Vec::new();
+    loop {
+        rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
+        settle(rt);
+        let focused = rt.elements().into_iter().find(|e| e.focused && !e.exiting).expect("Tab keeps the focus");
+        if seen.contains(&focused.path) {
+            return seen;
+        }
+        let now = rt.capture_subtree_pixels("kit-root").expect("the window draws on the CPU");
+        // A field's frame is round its editor, further out than a button's ring.
+        let [x, y, w, h] = focused.rect;
+        let out = if focused.role == "textbox" { 12.0 } else { 0.0 };
+        let rect = [x - out, y - out, w + 2.0 * out, h + 2.0 * out];
+        assert!(y + h <= size.1, "{style}: {} is below the window", focused.path);
+        let shown = crop(now.size(), &now.rgba(), rect);
+        assert!(shown != crop(rest.size(), &rest.rgba(), rect), "{style}: {} shows no focus", focused.path);
+        seen.push(focused.path);
+    }
+}
+
+/// The dialogs' stops (their × among them) show the focus in every theme.
+#[test]
+fn every_stop_of_a_dialog_shows_that_it_has_the_focus() {
+    for style in std::iter::once(find("phantom").expect("shipped")).chain(begun().iter().copied()) {
+        let one = TorrentInfo { status: Status::Paused, ..torrent(0, "A") };
+        let mut rt = keyboard(MemoryService::new().with_torrents(vec![one]).holding("/Films"));
+        rt.update(move |s, _| {
+            for half in [Appearance::Light, Appearance::Dark] {
+                s.looks.borrow_mut().set(half, ThemeHalf::defaults(style));
+            }
+            crate::model::moving::start(s, vec![0], proto::AbsolutePath::new("/Films").expect("a path"));
+        });
+        wait(&mut rt, 1.0);
+        settle(&mut rt);
+        let stops = each_stop_shows(&mut rt, (960.0, 540.0), style.id());
+        assert!(stops.len() > 4, "{}: {stops:#?}", style.id());
+    }
+}
 /// Space presses the button Tab reached, not what Space does to the selected torrent.
 #[test]
 fn space_presses_the_button_tab_reached() {

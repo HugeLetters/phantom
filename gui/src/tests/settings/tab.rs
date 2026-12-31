@@ -1,7 +1,7 @@
 //! Tab in Settings and its sheets with Full Keyboard Access off, as macOS has it by default
 //! (`tests::tab::whole_round`).
 
-use super::super::tab::{crop, whole_round};
+use super::super::tab::{each_stop_shows, whole_round};
 use super::*;
 use crate::style::theme::Appearance;
 use crate::style::{ThemeHalf, begun, find};
@@ -22,7 +22,6 @@ fn page(tab: Tab) -> Desk {
 #[test]
 fn tab_reaches_every_control_of_every_page() {
     for tab in Tab::ALL {
-        eprintln!("PAGE {tab:?}");
         whole_round(&mut page(tab).settings, "");
     }
 }
@@ -30,14 +29,12 @@ fn tab_reaches_every_control_of_every_page() {
 #[test]
 fn tab_reaches_every_control_of_the_sheets_and_questions() {
     for open in ["preset-0-edit", "app-icon-edit", "save-as-open"] {
-        eprintln!("SHEET {open}");
         let mut d = page(Tab::Appearance);
         press(&mut d, open);
         d.wait(1.0);
         d.settle();
         whole_round(&mut d.settings, "");
     }
-    eprintln!("Sure?");
     let mut d = page(Tab::Appearance);
     press(&mut d, "preset-0-delete");
     whole_round(&mut d.settings, "");
@@ -100,35 +97,20 @@ fn tab_scrolls_the_focused_control_into_view_below_the_tabs() {
     }
 }
 
-/// Each stop of the Appearance page draws otherwise with the focus on it than with none, in every
-/// theme.
+/// Each stop of each page draws otherwise with the focus on it than with none, in every theme.
 #[test]
-fn every_stop_of_the_appearance_page_shows_that_it_has_the_focus() {
+fn every_stop_of_the_pages_shows_that_it_has_the_focus() {
     for style in std::iter::once(find("phantom").expect("shipped")).chain(begun().iter().copied()) {
-        let mut d = page(Tab::Appearance);
-        for half in [Appearance::Light, Appearance::Dark] {
-            d.main.state.looks.borrow_mut().set(half, ThemeHalf::defaults(style));
-        }
-        // Tall enough that nothing scrolls, so each stop is where it was at rest.
-        d.settings.set_viewport((600.0, 1100.0), 2.0);
-        d.settings.update(|_, tx| tx.blur());
-        d.settle();
-        let rest = d.settings.capture_subtree_pixels("kit-root").expect("the window draws on the CPU");
-        let mut seen: Vec<String> = Vec::new();
-        loop {
-            d.settings.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
-            d.settle();
-            let focused = d.settings.elements().into_iter().find(|e| e.focused && !e.exiting).expect("Tab keeps the focus");
-            if seen.contains(&focused.path) {
-                break;
+        for tab in Tab::ALL {
+            let mut d = page(tab);
+            for half in [Appearance::Light, Appearance::Dark] {
+                d.main.state.looks.borrow_mut().set(half, ThemeHalf::defaults(style));
             }
-            let now = d.settings.capture_subtree_pixels("kit-root").expect("the window draws on the CPU");
-            let [x, y, w, h] = focused.rect;
-            assert!(y + h <= 1100.0, "{}: {} is below the window", style.id(), focused.path);
-            let shown = crop(now.size(), &now.rgba(), [x, y, w, h]);
-            assert!(shown != crop(rest.size(), &rest.rgba(), [x, y, w, h]), "{}: {} shows no focus", style.id(), focused.path);
-            seen.push(focused.path);
+            // Tall enough that nothing scrolls, so each stop is where it was at rest.
+            d.settings.set_viewport((600.0, 1100.0), 2.0);
+            d.settle();
+            let stops = each_stop_shows(&mut d.settings, (600.0, 1100.0), style.id());
+            assert!(stops.len() > 4, "{} {tab:?}: {stops:#?}", style.id());
         }
-        assert!(seen.len() > 20, "{}: {seen:#?}", style.id());
     }
 }
