@@ -1212,7 +1212,7 @@ fn a_toggle_clicked_with_nothing_selected_selects_nothing() {
 
 /// Presses the resize handle of `column` and drags it by `dx`.
 fn resize_column(rt: &mut Runtime<Phantom>, column: Column, dx: f32) {
-    drag(rt, &format!("table/header/{}/inner/title/edge/resize", column.id()), dx);
+    drag(rt, &format!("table/edges/{}/resize", column.id()), dx);
 }
 
 /// A column's resize handle lies over the edge: half of it on the next column's title, which neither sorts by a
@@ -1306,7 +1306,7 @@ fn name_keeps_its_width_while_another_column_is_dragged() {
 fn a_drag_follows_the_pointer_and_a_column_appears_when_it_fits() {
     let mut rt = app(listed());
     resize(&mut rt, 800.0, 540.0);
-    let (x, y) = rt.find("table/header/name/inner/title/edge/resize").unwrap();
+    let (x, y) = rt.find("table/edges/name/resize").unwrap();
     let start = right_of(&rt, Column::Name);
     let (mut count, mut gap, mut appeared) = (shown(&rt).len(), false, false);
     assert!(count < Column::ALL.len());
@@ -1400,7 +1400,7 @@ fn every_edge_follows_the_pointer_until_it_stops_and_escape_puts_it_back() {
                 continue;
             }
             let start = right_of(&rt, c);
-            let (x, y) = rt.find(&format!("table/header/{}/inner/title/edge/resize", c.id())).unwrap();
+            let (x, y) = rt.find(&format!("table/edges/{}/resize", c.id())).unwrap();
             rt.pointer_down(x, y);
             let mut stopped = false;
             for step in 1..=40 {
@@ -1429,7 +1429,7 @@ fn a_drag_back_to_where_it_began_puts_the_edge_back() {
     let mut rt = app(listed());
     resize(&mut rt, 1400.0, 540.0);
     let own = width_of(&rt, Column::Size);
-    let (x, y) = rt.find("table/header/size/inner/title/edge/resize").unwrap();
+    let (x, y) = rt.find("table/edges/size/resize").unwrap();
     rt.pointer_down(x, y);
     rt.pointer_move(x + 20.0, y);
     rt.frame(FRAME);
@@ -1489,7 +1489,7 @@ fn names_edge_drags_when_it_is_the_only_column() {
         resize(&mut rt, 1000.0, 540.0);
         assert_eq!(shown(&rt), [Column::Name]);
         let start = right_of(&rt, Column::Name);
-        let (x, y) = rt.find("table/header/name/inner/title/edge/resize").unwrap();
+        let (x, y) = rt.find("table/edges/name/resize").unwrap();
         rt.pointer_down(x, y);
         for step in 1..=20 {
             let dx = -10.0 * step as f32;
@@ -1555,7 +1555,7 @@ fn a_double_click_on_names_edge_puts_it_back() {
     let before = shown(&rt);
     resize_column(&mut rt, Column::Name, -150.0);
     assert!(shown(&rt).len() > before.len(), "a narrower Name brings columns back");
-    double_click_at(&mut rt, "table/header/name/inner/title/edge/resize");
+    double_click_at(&mut rt, "table/edges/name/resize");
     assert_eq!(shown(&rt), before, "back to taking the rest");
     assert!(rt.state.prefs.width(Column::Name).is_none());
 }
@@ -1569,7 +1569,7 @@ fn a_double_click_on_a_columns_edge_puts_it_back() {
     resize_column(&mut rt, Column::Size, 50.0);
     let wider = header(&rt).into_iter().find(|(c, _)| *c == Column::Size).unwrap().1[2];
     assert!((wider - own - 50.0).abs() < 1.0, "Size follows the pointer: {own} then {wider}");
-    double_click_at(&mut rt, "table/header/size/inner/title/edge/resize");
+    double_click_at(&mut rt, "table/edges/size/resize");
     let back = header(&rt).into_iter().find(|(c, _)| *c == Column::Size).unwrap().1[2];
     assert!((back - own).abs() < 0.5, "back to {own}: {back}");
 }
@@ -1630,7 +1630,7 @@ fn a_cancelled_resize_keeps_nothing() {
     rt.state.prefs = kept.prefs();
     resize(&mut rt, 1400.0, 540.0);
     let own = width_of(&rt, Column::Size);
-    let (x, y) = rt.find("table/header/size/inner/title/edge/resize").unwrap();
+    let (x, y) = rt.find("table/edges/size/resize").unwrap();
     rt.pointer_down(x, y);
     for step in 1..=10 {
         rt.pointer_move(x + step as f32 * 5.0, y);

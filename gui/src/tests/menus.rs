@@ -676,6 +676,23 @@ fn thieves(steers: bool) -> Desk {
     d
 }
 
+/// Rune moves a menu and its submenu as they're painted: no view is built for a frame of their coming.
+#[test]
+fn a_menu_comes_without_a_view_for_each_frame() {
+    let mut d = Desk::new(&THIEVES, true, all, true);
+    let mut comes = |change: fn(&mut Window), label: &str| {
+        d.0.update(move |s, _| change(s));
+        // The keys go to it in the view after its first.
+        d.frames(3);
+        let (built, from) = (d.0.state.locals.views(), d.item(label).expect("its item").rect);
+        d.frames(30);
+        assert_ne!(d.item(label).expect("its item").rect, from, "it was on its way");
+        assert_eq!(d.0.state.locals.views(), built, "{label}");
+    };
+    comes(|s| s.open = Some(At::Point(200.0, 20.0)), "Rename");
+    comes(|s| s.subs.push("sub-mode".to_owned()), "By hand");
+}
+
 /// The left edge of `label`'s row in each of the next frames that show it.
 fn path(d: &mut Desk, label: &str) -> Vec<f32> {
     let mut xs = Vec::new();

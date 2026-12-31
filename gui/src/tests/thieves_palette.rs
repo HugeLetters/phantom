@@ -165,6 +165,18 @@ fn the_sheet_drops_from_behind_the_bar() {
     }
 }
 
+/// Rune moves it as it's painted: once it's laid out, no view is built for a frame of its coming.
+#[test]
+fn it_comes_without_a_view_for_each_frame() {
+    let mut rt = window((960.0, 600.0));
+    open(&mut rt);
+    rt.frame(FRAME);
+    let (built, from) = (rt.state.screen.locals.views(), rect(&rt, "rows"));
+    (0..30).for_each(|_| _ = rt.frame(FRAME));
+    assert!(from[1] < rect(&rt, "rows")[1] - 40.0, "it was on its way");
+    assert_eq!(rt.state.screen.locals.views(), built);
+}
+
 /// Nothing fades it but its own motion: all there in a tenth of a second, and as it's closed it goes from all there
 /// to nothing, never back up.
 #[test]

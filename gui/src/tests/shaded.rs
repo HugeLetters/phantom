@@ -14,6 +14,7 @@ use crate::model::opening::{Item, OpenMany, What};
 use crate::model::settings::{AppIcon, SettingsWindow};
 use crate::platform::Show;
 use crate::style::ThemeHalf;
+use crate::style::phantom::PHANTOM;
 use crate::style::theme::{Appearance, Looks};
 use crate::style::thieves::THIEVES;
 use crate::style::{AppStyle, reload};
@@ -189,6 +190,42 @@ fn parts<S: 'static>(name: &str, rt: &Runtime<S>, size: (f32, f32)) {
 /// What's drawn as one, each a picture of its own, that's at least `part` of the window.
 fn layers(rt: &Runtime<Phantom>, part: f32, size: (f32, f32)) -> usize {
     rt.instances.iter().filter(|i| i.params[1] == KIND_LAYER && area(i, size).is_some_and(|area| area >= part)).count()
+}
+
+/// No pass of the chip's is for a picture with nothing in it. In Phantom's look each column's edge, raised out of the list's
+/// rounded panel, had one as large as the list: seven, and four times the chip's work. A shader's own holds nothing either,
+/// and isn't plain.
+#[test]
+fn no_picture_is_empty() {
+    let plain = |i: &Instance| i.params[1] == KIND_LAYER && i.params[3] == 0.0;
+    for style in [&PHANTOM as &dyn AppStyle, &THIEVES, reload::BOTH[0], reload::BOTH[1]] {
+        let rt = window_in("thieves", style, (960.0, 600.0));
+        let empty = rt.instances.windows(2).filter(|two| plain(&two[0]) && two[1].params[1] == KIND_LAYER_END).count();
+        assert_eq!(empty, 0, "{}", style.name());
+    }
+}
+
+/// Phantom Thieves' buttons are lettered in turned letters, each a picture the chip draws in a pass of its own: a button keeps
+/// them as one, which costs none until it changes.
+#[test]
+fn a_buttons_letters_are_kept_as_one_picture() {
+    const CACHED: f32 = 1.0;
+    let rt = window_in("thieves", &THIEVES, (960.0, 600.0));
+    let (mut kept, mut open, mut letters) = (0, Vec::new(), [0; 2]);
+    for i in &rt.instances {
+        if i.params[1] == KIND_LAYER {
+            open.push(i.params[3] == CACHED);
+            kept += usize::from(i.params[3] == CACHED);
+            // As large as a letter, at 2 pixels a point.
+            if i.params[3] == 0.0 && i.quad_bounds().is_some_and(|[x0, y0, x1, y1]| x1 - x0 < 60.0 && y1 - y0 < 60.0) {
+                letters[usize::from(kept > 0)] += 1;
+            }
+        } else if i.params[1] == KIND_LAYER_END {
+            kept -= usize::from(open.pop().expect("one was open"));
+        }
+    }
+    assert!(letters[1] >= 10, "the toolbar's words: {letters:?}");
+    assert_eq!(letters[0], 0, "drawn again in each frame");
 }
 
 /// Persona 3 Reload's splash hides the pane and the list's rows ahead of its front with one drawing each, of the front and of
