@@ -4,7 +4,9 @@
 //! search bar; a tooltip a tilted off-white slip, torn all round, that drops into place; a menu a straight black
 //! panel with two corners cut, which its lit row's band reaches out of ([`super::highlight`]).
 
-use rune::{El, Shadow, Shape, Transition};
+use std::rc::Rc;
+
+use rune::{El, Live, Shadow, Shape, Transition};
 
 use super::backdrop::kept;
 use super::cut::Cut;
@@ -13,7 +15,7 @@ use super::paper::{Edge, Paper, RIM, Side, depth};
 use super::shapes::{inflate, key_seed, loose, moved};
 use super::surface;
 use kit::style::spacing::PaletteRoom;
-use kit::{BackdropData, Float, PaletteParts, Ui};
+use kit::{BackdropData, Float, Moves, PaletteParts, Ui};
 use kit::{Tokens, style::Sides};
 
 /// How long one takes to leave.
@@ -58,11 +60,59 @@ pub fn slip(pal: Palette, tokens: Tokens) -> Tokens {
     t
 }
 
-/// When it came, until it has settled.
-#[derive(Default)]
+/// How one lies on its way in and out: Rune moves it as it's painted, with no view built for it.
+#[derive(Clone)]
+struct Pose {
+    by: Live<[f32; 2]>,
+    shows: Live<f32>,
+    scale: Live<f32>,
+    turn: Live<f32>,
+    /// The palette's search bar's own.
+    bar_by: Live<[f32; 2]>,
+    bar_shows: Live<f32>,
+}
+
+impl Default for Pose {
+    fn default() -> Pose {
+        let [by, bar_by] = [(); 2].map(|()| Live::new([0.0; 2]));
+        let [shows, scale, turn, bar_shows] = [1.0, 1.0, 0.0, 1.0].map(Live::new);
+        Pose { by, shows, scale, turn, bar_by, bar_shows }
+    }
+}
+
+/// One on its way in since it came, and what lays it as it is so many seconds after that.
+#[derive(Clone, Default)]
 struct Coming {
     since: Option<f64>,
-    settled: bool,
+    u: f32,
+    pose: Pose,
+    lay: Option<Lay>,
+}
+
+type Lay = Rc<dyn Fn(&Pose, f32)>;
+
+impl Moves for Coming {
+    fn step(&mut self, now: f64) -> bool {
+        if self.u < COMES {
+            self.u = (now - *self.since.get_or_insert(now)) as f32;
+        }
+        if let Some(lay) = &self.lay {
+            lay(&self.pose, self.u);
+        }
+        self.u < COMES
+    }
+}
+
+/// Moves it on: `lay` lays it as it is `u` seconds after it came, from now on. Its pose, and whether it's still coming.
+fn come(ui: &Ui, key: &str, lay: impl Fn(&Pose, f32) + 'static) -> (Pose, bool) {
+    let coming = ui.moves::<Coming>(key, |c| {
+        if ui.reduced_motion() {
+            c.u = COMES;
+        }
+        c.lay = Some(Rc::new(lay));
+    });
+    let coming = coming.borrow();
+    (coming.pose.clone(), coming.on_its_way())
 }
 
 /// How the palette lies: its search bar 36 points tall, 17 wider than the sheet each side and 4 higher, its icon and
@@ -91,26 +141,16 @@ pub const MENU_PAD: f32 = 6.0;
 pub const MENU_RULE: [f32; 2] = [4.0, 10.0];
 /// How far that separator is turned: about 2 points over the width of a menu.
 pub const MENU_RULE_TURN: f32 = -0.007;
+/// Under a scale bound to a value, Rune sets type at the nearest of a few sizes: from here up at its own, as under one that
+/// the view gives. Until then the view is built for each frame.
+const SET: f32 = 0.92;
 /// How far a submenu slides as it comes and goes.
 const SUB_SLIDE: f32 = 14.0;
 
 /// `el` on its paper, as it lies now.
 pub fn float(pal: Palette, ui: &Ui, d: &BackdropData, kind: Float, el: El) -> El {
-    let u = {
-        let coming = ui.local::<Coming>(d.key);
-        let mut coming = coming.borrow_mut();
-        coming.settled |= ui.reduced_motion();
-        if coming.settled {
-            COMES
-        } else {
-            let now = ui.clock();
-            let u = (now - *coming.since.get_or_insert(now)) as f32;
-            coming.settled = u >= COMES;
-            u
-        }
-    };
     if kind == Float::Palette {
-        return palette(pal, ui, d, el, u, d.gone * CLOSES);
+        return palette(pal, ui, d, el);
     }
     let seed = key_seed(d.key);
     let sheet = kept(pal, ui, d.key, move |w, h| match kind {
@@ -119,28 +159,48 @@ pub fn float(pal: Palette, ui: &Ui, d: &BackdropData, kind: Float, el: El) -> El
         Float::Palette | Float::Tip => torn(pal, w, h, seed),
     });
     let gone = ease_out(d.gone);
-    // Never quite 0: Rune takes what's at 0 as hidden, and the focus would miss it.
-    let shown = (ease_out(u / 0.06) * (1.0 - gone)).max(0.001);
-    let el = el.child(sheet).opacity(shown).instant_changes().transition(Transition::none()).pixel_snap(false);
+    let flat = d.width.map_or(1.0, |w| (TILTED / w).min(1.0));
+    let (pose, coming) = come(ui, d.key, move |pose, u| {
+        // Never quite 0: Rune takes what's at 0 as hidden, and the focus would miss it.
+        pose.shows.set((ease_out(u / 0.06) * (1.0 - gone)).max(0.001));
+        match kind {
+            Float::Popover { .. } => pose.scale.set((0.6 + 0.4 * snap(u / COMES)) * (1.0 - 0.06 * gone)),
+            // It leaves without shrinking.
+            Float::Menu { sub: false, .. } => pose.scale.set(0.86 + 0.14 * snap(u / 0.22)),
+            Float::Menu { sub: true, left } => {
+                let from = if left { SUB_SLIDE } else { -SUB_SLIDE };
+                pose.by.set([from * (1.0 - ease_out(u / 0.14) * (1.0 - gone)), 0.0])
+            }
+            Float::Palette | Float::Tip => {
+                let to_go = 1.0 - snap(u / 0.26);
+                pose.by.set([0.0, -6.0 * to_go]);
+                pose.turn.set((TILT - 0.06 * to_go) * flat)
+            }
+        };
+    });
+    let el = el.child(sheet).live_opacity(&pose.shows).instant_changes().transition(Transition::none()).pixel_snap(false);
+    let scaled = |el: El| {
+        let k = pose.scale.get();
+        if coming && k >= SET {
+            return el.live_scale(&pose.scale);
+        }
+        if coming {
+            ui.clock();
+        }
+        el.scale(k)
+    };
     // In a box of its own, whose scale is what it hangs on's: a dialog that opens carries its popups along.
     let el = match kind {
         // It grows from its tail's tip, near its left end, or from its middle.
         Float::Popover { tail } => {
             let (x, y) = if tail.is_some() { (0.045, 1.0) } else { (0.5, 0.5) };
-            el.origin(x, y).scale((0.6 + 0.4 * snap(u / COMES)) * (1.0 - 0.06 * gone))
+            scaled(el.origin(x, y))
         }
-        // Out of its corner; it leaves without shrinking.
-        Float::Menu { sub: false, .. } => el.origin(0.0, 0.0).scale(0.86 + 0.14 * snap(u / 0.22)),
+        // Out of its corner.
+        Float::Menu { sub: false, .. } => scaled(el.origin(0.0, 0.0)),
         // Sideways over its item, from the item's side, and back.
-        Float::Menu { sub: true, left } => {
-            let from = if left { SUB_SLIDE } else { -SUB_SLIDE };
-            el.offset(from * (1.0 - ease_out(u / 0.14) * (1.0 - gone)), 0.0)
-        }
-        Float::Palette | Float::Tip => {
-            let to_go = 1.0 - snap(u / 0.26);
-            let flat = d.width.map_or(1.0, |w| (TILTED / w).min(1.0));
-            el.origin(0.1, 0.0).offset(0.0, -6.0 * to_go).rotate((TILT - 0.06 * to_go) * flat)
-        }
+        Float::Menu { sub: true, .. } => el.live_offset(&pose.by),
+        Float::Palette | Float::Tip => el.origin(0.1, 0.0).live_offset(&pose.by).live_rotation(&pose.turn),
     };
     rune::el().child(el)
 }
@@ -200,36 +260,43 @@ const CLEAR: f32 = 40.0;
 /// How the search bar lies.
 const BAR: f32 = -0.012;
 
-/// The palette, `u` seconds after it came or `v` after it was closed: the search bar slides in from the left, the
-/// sheet drops from behind it; and back, the sheet first.
-fn palette(pal: Palette, ui: &Ui, d: &BackdropData, el: El, u: f32, v: f32) -> El {
+/// The palette: the search bar slides in from the left, the sheet drops from behind it; and back, the sheet first.
+fn palette(pal: Palette, ui: &Ui, d: &BackdropData, el: El) -> El {
     let seed = key_seed(d.key);
     let PaletteParts { frame, search, rows, height } = PaletteParts::of(el);
-    let shown = |opacity: f32| opacity.clamp(0.001, 1.0);
+    // Nothing of the sheet shows in its first frame, which lays it out: the next one's view knows how tall it is.
+    let tall = height.unwrap_or_else(|| {
+        ui.clock();
+        300.0
+    });
+    // Seconds after it was closed.
+    let v = d.gone * CLOSES;
+    let (pose, coming) = come(ui, d.key, move |pose, u| {
+        let shown = |opacity: f32| opacity.clamp(0.001, 1.0);
+        pose.bar_by.set([-46.0 * (1.0 - snap(u / 0.13)) - 30.0 * (v / 0.11).min(1.0).powi(2), 0.0]);
+        pose.bar_shows.set(shown(ease_out(u / 0.04) * (1.0 - ease_out((v - 0.04) / 0.07))));
+        let up = 1.0 - snap((u - 0.02) / 0.17) + (v / 0.09).min(1.0).powi(2);
+        pose.by.set([0.0, -0.3 * tall * up]);
+        pose.shows.set(shown(ease_out((u - 0.02) / 0.05) * (1.0 - v / 0.09)));
+    });
     let bar = {
-        let dx = -46.0 * (1.0 - snap(u / 0.13)) - 30.0 * (v / 0.11).min(1.0).powi(2);
-        let opacity = ease_out(u / 0.04) * (1.0 - ease_out((v - 0.04) / 0.07));
         // Over the sheet, though it's before it to the keys and to a screen reader.
         rune::col()
             .self_stretch()
             .child(search)
-            .offset(dx, 0.0)
-            .opacity(shown(opacity))
+            .live_offset(&pose.bar_by)
+            .live_opacity(&pose.bar_shows)
             .paint_order(1)
             .instant_changes()
             .transition(Transition::none())
     };
-    let up = 1.0 - snap((u - 0.02) / 0.17) + (v / 0.09).min(1.0).powi(2);
-    let opacity = ease_out((u - 0.02) / 0.05) * (1.0 - v / 0.09);
-    // Nothing of it shows in its first frame, which lays it out.
-    let tall = height.unwrap_or(300.0);
     let sheet = kept(pal, ui, d.key, move |w, h| dropped(pal, w, h, seed)).pin(Some(0.0), Some(-BEHIND), Some(0.0), Some(0.0));
     let rows = rune::col().w_full().min_h(0.0).shrink().child(sheet).child(rows);
-    let rows = rows.offset(0.0, -0.3 * tall * up).opacity(shown(opacity)).instant_changes().transition(Transition::none());
+    let rows = rows.live_offset(&pose.by).live_opacity(&pose.shows).instant_changes().transition(Transition::none());
     // It comes from behind the bar: nothing of it shows over the bar's middle.
     let behind = rune::col().self_stretch().min_h(0.0).shrink().transition(Transition::none());
     let behind = behind.mx(-CLEAR).px(CLEAR).mt(-FROM).pt(FROM).mb(-CLEAR).pb(CLEAR);
-    let behind = if up.abs() < 1e-4 { behind } else { behind.clip_rounded(0.0) };
+    let behind = if coming || d.gone > 0.0 { behind.clip_rounded(0.0) } else { behind };
     frame.child(bar).child(behind.child(rows)).transition(Transition::none()).pixel_snap(false)
 }
 
