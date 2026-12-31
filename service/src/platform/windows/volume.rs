@@ -123,8 +123,9 @@ pub fn fs_kind(path: &Path) -> Option<String> {
     Some(if name.starts_with("fat") { "msdos".to_owned() } else { name })
 }
 
-/// How coarse the modified times of the file system `path` is on are ([`fs_kind`]): NTFS keeps them to 100 ns; any other,
-/// or one that can't be reached, two seconds, FAT's.
+/// How coarse the modified times of the file system `path` is on are ([`fs_kind`]): NTFS keeps them to 100 ns, so none,
+/// though Windows stamps them from a clock of 1 to 16 ms (its timer's), taken as exact as Linux's is (#1157). Any other, or
+/// one that can't be reached, two seconds, FAT's.
 pub fn tick(path: &Path) -> Duration {
     match fs_kind(path).as_deref() {
         Some("ntfs") => Duration::ZERO,

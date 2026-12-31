@@ -219,10 +219,8 @@ fn a_hole_takes_no_room() {
     file.set_len(50 << 20).unwrap();
     let blocks = fs::opened(&file).unwrap().blocks() * 512;
     assert_eq!(blocks, 50 << 20, "all of it is taken as it's lengthened");
-    drop(File::create(&holes).unwrap());
-    let made = Command::new("fsutil").args(["sparse", "setflag"]).arg(&holes).output().unwrap();
-    assert!(made.status.success(), "{made:?}");
-    let file = File::options().write(true).open(&holes).unwrap();
+    let file = File::create(&holes).unwrap();
+    fs::leave_holes(&file);
     file.set_len(50 << 20).unwrap();
     file.write_all_at(&[1; 1000], 40 << 20).unwrap();
     file.sync_all().unwrap();

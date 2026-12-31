@@ -286,7 +286,8 @@ mod tests {
         /// name, else by its mount's last part.
         #[test]
         fn the_systems_figure_is_used_and_statfs_is_the_fallback(important in proptest::option::of(any::<u64>()), statfs in any::<u64>(), name in proptest::option::of("[A-Za-z ]{0,8}")) {
-            let disk = Disk::from(Figures { mount: "/Volumes/Backup".into(), statfs_free: statfs, important_free: important, name: name.clone() }).unwrap();
+            let mount = if cfg!(windows) { r"C:\Backup" } else { "/Volumes/Backup" };
+            let disk = Disk::from(Figures { mount: mount.into(), statfs_free: statfs, important_free: important, name: name.clone() }).unwrap();
             prop_assert_eq!(disk.free_bytes, match important {
                 Some(f) if f >= statfs => f,
                 _ => statfs,
@@ -300,8 +301,9 @@ mod tests {
 
     #[test]
     fn the_root_with_no_name_is_called_by_its_mount() {
-        let root = Figures { mount: "/".into(), statfs_free: 0, important_free: None, name: None };
-        assert_eq!(Disk::from(root).unwrap().name, "/");
+        let mount = if cfg!(windows) { r"C:\" } else { "/" };
+        let root = Figures { mount: mount.into(), statfs_free: 0, important_free: None, name: None };
+        assert_eq!(Disk::from(root).unwrap().name, mount);
     }
 
     /// The system itself, which can't be generated: a temp folder is on a disk whose mount is on that

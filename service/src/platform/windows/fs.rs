@@ -19,8 +19,9 @@ use std::path::Path;
 
 use windows_sys::Win32::Foundation::{
     ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, ERROR_CALL_NOT_IMPLEMENTED, ERROR_CANT_RESOLVE_FILENAME, ERROR_DIRECTORY, ERROR_DISK_FULL,
-    ERROR_DISK_QUOTA_EXCEEDED, ERROR_FILE_EXISTS, ERROR_HANDLE_DISK_FULL, ERROR_INVALID_FUNCTION, ERROR_NETWORK_ACCESS_DENIED,
-    ERROR_NOT_SAME_DEVICE, ERROR_NOT_SUPPORTED, ERROR_PATH_NOT_FOUND, ERROR_REPARSE_POINT_ENCOUNTERED, ERROR_WRITE_PROTECT,
+    ERROR_DISK_QUOTA_EXCEEDED, ERROR_FILE_EXISTS, ERROR_HANDLE_DISK_FULL, ERROR_INVALID_FUNCTION, ERROR_INVALID_PARAMETER,
+    ERROR_NETWORK_ACCESS_DENIED, ERROR_NOT_SAME_DEVICE, ERROR_NOT_SUPPORTED, ERROR_PATH_NOT_FOUND, ERROR_REPARSE_POINT_ENCOUNTERED,
+    ERROR_WRITE_PROTECT,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     FILE_ATTRIBUTE_COMPRESSED, FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_SPARSE_FILE, FILE_ATTRIBUTE_TAG_INFO, FILE_COMPRESSION_INFO,
@@ -86,7 +87,11 @@ pub fn opened(file: &File) -> io::Result<Metadata> {
     let std = file.metadata()?;
     // SAFETY: each class's own struct, of plain numbers.
     let (id, standard) = unsafe { (asked::<FILE_ID_INFO>(file, FileIdInfo), asked::<FILE_STANDARD_INFO>(file, FileStandardInfo)?) };
-    let id = id.map_err(|e| no_id(&e.to_string()))?;
+    let id = id.map_err(|e| match e.raw_os_error().map(|code| code as u32) {
+        // FAT and exFAT say the first.
+        Some(ERROR_INVALID_PARAMETER | ERROR_NOT_SUPPORTED | ERROR_INVALID_FUNCTION | ERROR_CALL_NOT_IMPLEMENTED) => no_id(&e.to_string()),
+        _ => e,
+    })?;
     let (low, high) = {
         let id = u128::from_le_bytes(id.FileId.Identifier);
         (id as u64, (id >> 64) as u64)
@@ -230,7 +235,11 @@ pub trait OpenOptionsExt {
 
 impl OpenOptionsExt for OpenOptions {
     fn open_no_follow(&mut self, path: &Path) -> io::Result<File> {
-        let itself = self.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT).open(path).map_err(|e| told(e, path))?;
+        let itself = self.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT).open(path).map_err(|e| {
+            // A link to a folder is refused as a folder is, before it can be asked what it is.
+            let denied = e.raw_os_error() == Some(ERROR_ACCESS_DENIED as i32);
+            if denied && std::fs::symlink_metadata(path).is_ok_and(|m| m.is_symlink()) { link() } else { told(e, path) }
+        })?;
         // SAFETY: the class's own struct, of plain numbers.
         let is = unsafe { asked::<FILE_ATTRIBUTE_TAG_INFO>(&itself, FileAttributeTagInfo)? };
         if is.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT == 0 {

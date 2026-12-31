@@ -573,7 +573,8 @@ impl Bin for Folder {
             }
             std::fs::create_dir_all(&self.dir).map_err(|e| KeptWhy::Failed { detail: e.to_string() })?;
             let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let name = format!("{n}%{}", path.to_string_lossy().trim_start_matches('/').replace('/', "%"));
+            let no_name = |c: char| std::path::is_separator(c) || (cfg!(windows) && matches!(c, ':' | '?'));
+            let name = format!("{n}%{}", path.to_string_lossy().trim_start_matches('/').replace(no_name, "%"));
             let to = self.dir.join(name);
             std::fs::rename(path, &to).map_err(|e| KeptWhy::Failed { detail: e.to_string() })?;
             Ok(Some(to))
