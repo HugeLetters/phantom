@@ -66,12 +66,14 @@ fn sloped_noise(p: vec2<f32>, n: u32) -> vec3<f32> {
 // the scene works them out itself, as it does everywhere if it has no helper.
 //
 // From its left the helper's picture has: a pixel for each square of the scene's, which says whether anything floats there
-// (afloat.wgsl), how many columns `further` is, and THERE; COLUMNS points of columns, from just left of where the waves
+// (afloat.wgsl), how many columns `further` is, and THERE; COLUMNS pixels of columns, from just left of where the waves
 // begin to the window's right edge, with the waves' slope and the train; then columns of the same kind from the window's
-// left edge, with the waves' fine slope and how far inside a patch of each tone the pixel is.
+// left edge, with the waves' fine slope and how far inside a patch of each tone the pixel is. The columns are as many
+// whatever a point is in pixels, so they're as near each other in the scene. Where the picture hasn't room for them all
+// (`roomy`) it isn't THERE.
 
-// How many points wide the first columns are (mod.rs has the same).
-const COLUMNS: f32 = 128.0;
+// How many pixels wide the first columns are (mod.rs has the same, in points).
+const COLUMNS: f32 = 256.0;
 // What the helper says where it's there and holds numbers as they are: a picture of 8 bits a color can't.
 const THERE: f32 = 1.5;
 // How near an edge may be, as the curve has it, for the pixel to be worked out in full: the moon's or a loose piece's, in
@@ -85,14 +87,20 @@ var<private> aided: bool;
 var<private> further: i32;
 
 // Units from one column to the next.
-fn pitch() -> f32 { return (REACH - MOON.x) / (COLUMNS * u_rune.scale - 4.0); }
+fn pitch() -> f32 { return (REACH - MOON.x) / (COLUMNS - 4.0); }
 
 // How many pixels wide the squares are in the helper's picture, and the first columns.
 fn squares_wide() -> i32 { return i32((ceil(window.x / f32(COARSE)) + 1.0) * u_rune.scale); }
-fn columns_wide() -> i32 { return i32(COLUMNS * u_rune.scale); }
+fn columns_wide() -> i32 { return i32(COLUMNS); }
 
 // How many columns left of the first kind the second begins, as the helper works it out.
 fn columns_further() -> f32 { return max(ceil((window.x / unit + MOON.x - REACH) / pitch()), 0.0); }
+
+// Whether a helper's picture `wide` pixels wide has room for all its columns. It hasn't where a point is less than a pixel,
+// nor in a window so small that the picture would be wider than it, and cut.
+fn roomy(wide: f32) -> bool {
+    return f32(squares_wide() + 2 * columns_wide()) + columns_further() + 1.0 <= min(wide, window.x * u_rune.scale);
+}
 
 // How far across the column `i` is, in units.
 fn column_at(i: i32) -> f32 { return MOON.x - REACH + f32(i - 1) * pitch(); }

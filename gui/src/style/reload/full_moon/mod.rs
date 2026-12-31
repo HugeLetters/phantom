@@ -59,10 +59,19 @@ impl Water {
 /// How many values the shader is given before the colors.
 pub(super) const BEFORE: usize = 7 + afloat::COUNT;
 
-/// How many points wide the first columns of the helper's picture are, and how many units of the scene they're for: from
-/// where the waves begin to the window's right edge (`water.wgsl` has both, the second as REACH less MOON's place across).
-const COLUMNS: f32 = 128.0;
+/// How many columns the helper's picture has first, a pixel each, and how many units of the scene they're for: from where
+/// the waves begin to the window's right edge (`water.wgsl` has both, the second as REACH less MOON's place across).
+const COLUMNS: f32 = 256.0;
 const WAVES: f32 = 752.0;
+
+/// How many points of the helper's picture are for columns, in a window of `size` points: the first, and as many again and
+/// more for a window wider than the waves (`water.wgsl`), and a point over, so that it's wide enough whichever way a part of a
+/// column is rounded. A point for each column: room for them all where a point is a pixel, and spare where it's more. Where
+/// it's less, or the window is narrower than all that, the helper's shader leaves its picture empty and the scene does without.
+fn columns(size: [f32; 2]) -> f32 {
+    let wide = size[0] / (size[0] / FITS[0]).min(size[1] / FITS[1]);
+    2.0 * COLUMNS + ((wide - WAVES).max(0.0) * COLUMNS / WAVES).ceil() + 1.0
+}
 
 static SHADER: LazyLock<ShaderSpec> = LazyLock::new(|| ShaderSpec::new(source(include_str!("scene.wgsl"))));
 /// It has the waves and the surface's patches in columns, and where something floats ([`helper`]).
@@ -102,13 +111,7 @@ pub fn full_moon(ui: &Ui, key: &str, list: bool, pal: &Rc<Palette>, water: Water
             size,
             &SHADER,
             |part| pal.given(values(part)),
-            |top, strip| {
-                // Squares, the first columns, and as many again and more for a window wider than the waves (`water.wgsl`): a
-                // point over, so that it's wide enough whichever way a part of a column is rounded.
-                let wide = size[0] / (size[0] / FITS[0]).min(size[1] / FITS[1]);
-                let columns = 2.0 * COLUMNS + ((wide - WAVES).max(0.0) * COLUMNS / WAVES).ceil() + 1.0;
-                Some(helper([squares(strip[0]) + columns, strip[1]], &HELPER, values([top, size[1]]).vec2(size)))
-            },
+            |top, strip| Some(helper([squares(strip[0]) + columns(size), strip[1]], &HELPER, values([top, size[1]]).vec2(size))),
         )
     }))
 }
@@ -130,5 +133,19 @@ mod tests {
         assert!(shader.contains(&format!("const COLUMNS: f32 = {COLUMNS:.1};")));
         assert!(shader.contains("const REACH: f32 = 560.0;") && shader.contains("const MOON: vec3<f32> = vec3<f32>(-192.0, "));
         assert_eq!(WAVES, 560.0 + 192.0);
+    }
+
+    /// The helper's shader counts its columns in pixels, as `water.wgsl` has it: those for the waves, those left of them in
+    /// a window wider than they are, and one over. A picture cut short of them would put stripes across the water.
+    #[test]
+    fn the_helper_has_room_for_its_columns_wherever_a_point_is_a_pixel_at_least() {
+        let pitch = WAVES / (COLUMNS - 4.0);
+        for size in [[640.0, 320.0], [960.0, 600.0], [1013.0, 707.0], [1728.0, 1080.0], [3000.0, 700.0]] {
+            let wide = size[0] / (size[0] / FITS[0]).min(size[1] / FITS[1]);
+            let read = 2.0 * COLUMNS + ((wide - WAVES) / pitch).ceil().max(0.0) + 1.0;
+            for scale in [1.0, 1.1, 1.25, 1.5, 2.0, 2.2, 3.0, 4.0] {
+                assert!((columns(size) * scale).floor() >= read, "{size:?} at {scale}");
+            }
+        }
     }
 }

@@ -72,8 +72,7 @@ fn fs_main(in: RuneShaderIn) -> @location(0) vec4<f32> {
     let s = set_scene(at);
     here = vec2<i32>(in.uv * u_rune.pixel_size);
     let found = helped(here / COARSE);
-    // A point that isn't a whole number of pixels may put the helper's columns elsewhere.
-    aided = found.w == 1.0 && found.z == THERE && fract(u_rune.scale) == 0.0;
+    aided = found.w == 1.0 && found.z == THERE;
     further = i32(found.y);
     floats = !aided || found.x > 0.0;
     set_clock(rune_param(0u));
