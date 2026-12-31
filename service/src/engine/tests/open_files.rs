@@ -94,7 +94,7 @@ async fn a_moved_torrents_files_are_open_once_where_they_went() {
 #[tokio::test(flavor = "multi_thread")]
 async fn no_file_is_open_while_the_destination_is_away() {
     for paused in [false, true] {
-        let dir = temp();
+        let dir = temp_taken_out();
         let (engine, id) = seeding(dir.path()).await;
         if paused {
             engine.command(id, TorrentCommand::Pause).await.unwrap();

@@ -503,7 +503,7 @@ enum Goes {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_destination_that_goes_between_slices_is_waited_for() {
     side_by_side(3, [Goes::Away, Goes::Silent, Goes::Replaced], |goes| async move {
-        let dir = temp();
+        let dir = temp_taken_out();
         let Between { engine, id, elsewhere, pack, gate } = between(dir.path()).await;
         let downloads = dir.path().join("downloads");
         let patience = drives::Patience { wait: Duration::from_millis(200), unavailable_after: Duration::from_millis(500) };
@@ -1256,7 +1256,7 @@ impl Stepped {
 
     async fn on(weak: bool, midway: Midway, stops: StopsAt) -> Self {
         super::super::storage::ZEROS_TAKE.store(1, SeqCst);
-        let dir = temp();
+        let dir = temp_taken_out();
         let swarm = Swarm::of(dir.path(), &[60_000, 600_000, 60_000], 1 << 20).await;
         let downloads = dir.path().join("downloads");
         let index = 1;

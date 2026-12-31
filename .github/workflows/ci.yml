@@ -228,6 +228,12 @@ jobs:
         timeout-minutes: 60
         run: cargo nextest run -p service --retries 0 --no-fail-fast --status-level fail --final-status-level fail
 
+      - name: The ones that failed, two at a time (exploring)
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 30
+        run: cargo nextest run -p service --retries 2 -j 2 --no-fail-fast --status-level pass -E "test(/held_grant|slow_start|every_command|kept_aside|links::|letgo|race_tests|noted|open_files|oracle::a_cut|the_same_steps|a_stalled|held_open|moving::tests/)"
+
   # Two jobs side by side: one after the other they were the slowest check by far.
   long-part:
     name: Long runs (${{ matrix.part }})

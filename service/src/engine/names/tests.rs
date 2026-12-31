@@ -44,7 +44,8 @@ fn name() -> impl Strategy<Value = String> {
     prop_oneof![
         4 => "[aAbB]{1,2}(\\.txt)?",
         1 => "[aA] \\([23]\\)(\\.txt)?",
-        1 => "[aя?:]{1,4}\\.",
+        // `a:` starts another drive's path on Windows: refused as it's added, never fitted.
+        1 => if cfg!(windows) { "[aя?]{1,4}\\." } else { "[aя?:]{1,4}\\." },
         2 => "[aAяЯ]{12,30}(\\.txt)?",
     ]
 }

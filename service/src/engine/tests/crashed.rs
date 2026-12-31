@@ -68,7 +68,7 @@ fn put_bytes(put: Put, own: &[u8]) -> Vec<u8> {
 /// are, and its files don't match, whether they're there as it starts or put there once it runs.
 async fn interrupted(at: At, gone: &[&str], put: Put, when: When, off: bool, crash: bool) {
     let case = format!("{at:?}, {gone:?}, {put:?} {when:?}, c.bin Off {off}, crash {crash}");
-    let dir = temp();
+    let dir = temp_taken_out();
     let dir = dir.path();
     let (here, away) = (dir.join("downloads"), dir.join("away"));
     let gate = Arc::new(super::super::files::Gate::default());
@@ -321,7 +321,7 @@ async fn a_persons_own_file_put_back_is_the_torrents_again_whatever_a_crash_cut_
 /// the check at the next start holds a file at its path to (#374).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_save_that_failed_as_a_file_went_missing_is_made_up_for_before_its_pieces_go() {
-    let dir = temp();
+    let dir = temp_taken_out();
     let dir = dir.path();
     let (here, away) = (dir.join("downloads"), dir.join("away"));
     let engine = engine(dir).await;

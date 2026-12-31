@@ -21,6 +21,7 @@ fn untouched(dir: &tempfile::TempDir) {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the service refuses to run on Windows yet (docs/platform-parity.md, Windows gaps)")]
 fn an_argument_is_refused_before_a_service_starts() {
     for args in [&["--bogus"][..], &["--version"], &["-V"], &["--list-scenes"], &["--snap", "x.png"], &["--agent"], &["x"], &["--"]] {
         let (out, dir) = run(args);
@@ -31,6 +32,7 @@ fn an_argument_is_refused_before_a_service_starts() {
 }
 
 #[test]
+#[cfg_attr(windows, ignore = "the service refuses to run on Windows yet (docs/platform-parity.md, Windows gaps)")]
 fn help_is_answered_and_starts_nothing() {
     for flag in ["--help", "-h"] {
         let (out, dir) = run(&[flag]);

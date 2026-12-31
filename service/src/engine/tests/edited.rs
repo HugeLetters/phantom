@@ -342,7 +342,7 @@ async fn a_file_cut_as_it_is_checked_a_second_time_is_left_as_it_is() {
 /// As librqbit samples the pieces it's given back, no file changed before that: it checks in full by itself then.
 #[tokio::test(flavor = "multi_thread")]
 async fn files_cut_as_librqbit_samples_their_pieces_are_left_as_they_are() {
-    let dir = temp();
+    let dir = temp_taken_out();
     let gate = Arc::new(super::super::files::Gate::default());
     let _opens = Opens(gate.clone());
     let (engine, id) = seeding(dir.path(), &gate).await;
@@ -390,7 +390,7 @@ async fn a_stop_or_a_crash_as_a_file_is_checked_again_leaves_the_start_to_check_
 /// checked again anew. The first answer, late, is dropped.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_answer_for_a_torrent_that_left_and_came_back_is_dropped() {
-    let dir = temp();
+    let dir = temp_taken_out();
     let gate = Arc::new(super::super::files::Gate::default());
     let _opens = Opens(gate.clone());
     let CheckedAgain { engine, id, rechecks, .. } = checked_again(dir.path(), &gate, edit).await;

@@ -229,7 +229,7 @@ async fn an_off_file_edited_in_one_piece_keeps_the_others() {
 /// folder.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stub_moves_comes_back_and_goes_with_its_torrent() {
-    let dir = temp();
+    let dir = temp_taken_out();
     let Pack { _seeder: _kept, engine, id, readme, chapter, bytes: (torrents, _), hash, .. } = pack(dir.path()).await;
     std::fs::write(file(dir.path(), "README.txt"), edit()).unwrap();
     until_stubbed(&engine, id, readme).await;

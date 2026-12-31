@@ -2190,7 +2190,7 @@ async fn a_check_cancelled_puts_the_torrent_back_with_what_it_had() {
 /// calls it Initializing all along, which mustn't keep its files from being size-checked.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_torrent_not_checked_whose_destination_comes_back_is_checked() {
-    let dir = temp();
+    let dir = temp_taken_out();
     let gate = Arc::new(super::files::Gate::default());
     let _opens = Opens(gate.clone());
     let engine = engine_gated(dir.path(), &gate).await;
@@ -2535,7 +2535,7 @@ async fn setting_the_missing_file_off_of_a_paused_torrent_leaves_it_paused() {
 /// file is not what's saved or decided from.
 #[tokio::test(flavor = "multi_thread")]
 async fn another_file_put_where_one_was_missing_across_a_stop_while_its_destination_was_gone_isnt_downloaded_over() {
-    let dir = temp();
+    let dir = temp_taken_out();
     let (here, away) = (dir.path().join("downloads"), dir.path().join("away"));
     let id = {
         let engine = engine(dir.path()).await;
@@ -3219,9 +3219,7 @@ async fn a_torrent_bigger_than_its_disk_is_warned_of_then_fails_when_the_disk_is
     engine.stop().await;
 }
 
-/// A .torrent file of one file, `name`, of `len` bytes in 1 MiB pieces, that no one seeds. For the
-/// disk images' tests, macOS only.
-#[cfg(target_os = "macos")]
+/// A .torrent file of one file, `name`, of `len` bytes in 1 MiB pieces, that no one seeds.
 fn torrent_file_of(name: &str, len: u64) -> AddSource {
     let pieces = len.div_ceil(1 << 20) as usize;
     let mut info = format!("d6:lengthi{len}e4:name{}:{name}12:piece lengthi1048576e6:pieces{}:", name.len(), 20 * pieces).into_bytes();
@@ -3417,7 +3415,7 @@ async fn a_stalled_disk_shows_its_free_space_unknown_and_never_holds_up_the_engi
         Engine::start_with(config, add_into, super::files::Factory::default(), super::Probes { disks: probe, ..super::Probes::real() })
             .await
             .unwrap();
-    let id = add_to(&engine, torrent_file("a.bin"), false, &folder).await.unwrap().id;
+    let id = add_to(&engine, torrent_file_of("a.bin", 1 << 20), false, &folder).await.unwrap().id;
     assert!(eventually(10, || matches!(free_for(&engine, id), Some(Some(_)))).await, "its free space, read");
 
     stalling.set(true);
@@ -5859,7 +5857,7 @@ async fn a_move_to_trash_right_after_an_undo_can_be_undone() {
 /// and never goes on the stack, so ⌘Z still takes the step before it.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_action_refused_on_a_busy_torrent_never_goes_on_the_stack() {
-    let dir = temp();
+    let dir = temp_taken_out();
     let (engine, gate, id) = gated_pack(dir.path()).await;
     let _opens = OpensTrash(gate.clone());
     let downloads = dir.path().join("downloads");

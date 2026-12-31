@@ -31,7 +31,7 @@ async fn away(engine: &Engine, id: u64, destination: &Path) {
 /// kept aside (one seeding, one downloading); the stash is gone once it's back.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_destination_back_with_every_file_as_noted_resumes_without_a_check() {
-    let dir = temp();
+    let dir = temp_taken_out();
     let dir = dir.path();
     let gate = Arc::new(super::super::files::Gate::default());
     let _opens = Opens(gate.clone());
@@ -59,7 +59,7 @@ async fn a_destination_back_with_every_file_as_noted_resumes_without_a_check() {
 /// (rule 10), not every piece (held here: a check in full would show Checking); the other resumes.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_destination_back_with_a_file_written_while_away_checks_only_that_files_pieces() {
-    let dir = temp();
+    let dir = temp_taken_out();
     let dir = dir.path();
     let gate = Arc::new(super::super::files::Gate::default());
     let _opens = Opens(gate.clone());
@@ -85,7 +85,7 @@ async fn a_destination_back_with_a_file_written_while_away_checks_only_that_file
 /// Removed while its destination is away, a torrent leaves no pieces kept aside, only what its Undo keeps.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_torrent_removed_while_away_leaves_no_pieces_kept_aside() {
-    let dir = temp();
+    let dir = temp_taken_out();
     let dir = dir.path();
     let gate = Arc::new(super::super::files::Gate::default());
     let _opens = Opens(gate.clone());
@@ -103,7 +103,7 @@ async fn a_torrent_removed_while_away_leaves_no_pieces_kept_aside() {
 /// resumes with no check, as without the restart (rule 10; #993).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_restart_while_away_keeps_the_pieces_aside_so_it_resumes_without_a_check() {
-    let dir = temp();
+    let dir = temp_taken_out();
     let dir = dir.path();
     let gate = Arc::new(super::super::files::Gate::default());
     let _opens = Opens(gate.clone());
@@ -151,7 +151,7 @@ fn only_stash(dir: &Path) -> PathBuf {
 
 /// A torrent away at a restart whose stash `spoil` makes unusable: back, it's Checking at the held gate.
 async fn stash_at_start_is_untrusted(spoil: impl FnOnce(&Path)) {
-    let dir = temp();
+    let dir = temp_taken_out();
     let dir = dir.path();
     let gate = Arc::new(super::super::files::Gate::default());
     let _opens = Opens(gate.clone());

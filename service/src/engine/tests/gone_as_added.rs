@@ -44,7 +44,7 @@ async fn a_made_file_deleted_as_its_torrent_is_added_back_is_missing() {
     let backs = [AddedBy::Move, AddedBy::Restart, AddedBy::LetGo, AddedBy::Undo, AddedBy::DestinationReturns];
     let cases = backs.into_iter().flat_map(|back| [(back, false), (back, true)]);
     side_by_side(5, cases, |(back, opened)| async move {
-        let temp = temp();
+        let temp = temp_taken_out();
         let dir = temp.path();
         let downloads = dir.join("downloads");
         let to = dir.join("moved");

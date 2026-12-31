@@ -47,7 +47,7 @@ async fn set_layout(dir: &Path, id: u64, layout: BTreeMap<usize, &str>) {
 
 /// Each file's path as listed, sorted.
 async fn listed(engine: &Engine, id: u64) -> Vec<String> {
-    let mut paths: Vec<String> = engine.details(id).await.unwrap().files.iter().map(|f| f.path.to_string_lossy().into_owned()).collect();
+    let mut paths: Vec<String> = engine.details(id).await.unwrap().files.iter().map(|f| slashed(&f.path)).collect();
     paths.sort();
     paths
 }

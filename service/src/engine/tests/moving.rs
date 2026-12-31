@@ -602,6 +602,7 @@ async fn a_noted_file_edited_in_place_is_carried_and_checked_there_to_files_dont
 /// #517: a torrent's folder moved in Finder, then the torrent moved there: its own files are at
 /// every new path, so nothing is copied, nothing is checked, and it seeds on.
 #[tokio::test(flavor = "multi_thread")]
+#[cfg_attr(windows, ignore = "a folder with an open file in it can't be renamed on Windows (docs/platform-parity.md)")]
 async fn a_folder_moved_in_finder_then_the_torrent_moved_there_moves_nothing_and_seeds_unchecked() {
     use crate::platform::fs::MetadataExt;
     let pieces = 3 * PER_FILE;
@@ -1364,6 +1365,7 @@ async fn a_move_whose_destination_went_while_it_waited_is_refused_at_its_turn() 
     let engine = engine(dir.path()).await;
     let [a, _, _] = three(dir.path(), &engine).await;
     let (own, away) = (dir.path().join("own"), dir.path().join("own.away"));
+    crate::platform::removable(&own);
     std::fs::create_dir_all(&own).unwrap();
     let source = album(dir.path(), "D", 7).await;
     std::fs::rename(dir.path().join("downloads/D"), own.join("D")).unwrap();

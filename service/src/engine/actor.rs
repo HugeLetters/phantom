@@ -4070,7 +4070,7 @@ mod classify_tests {
 
         /// Any other error, including other OS errors, stays librqbit's text.
         #[test]
-        fn any_other_error_is_librqbit_s(text in "[a-zA-Z0-9 /._:()-]{0,60}", code in (0u32..400).prop_filter("not ENOSPC", |c| *c != 28)) {
+        fn any_other_error_is_librqbit_s(text in "[a-zA-Z0-9 /._:()-]{0,60}", code in (0u32..400).prop_filter("not a full disk", |c| ![28, 39, 112, 1295].contains(c))) {
             for detail in [text.clone(), format!("{text}: Permission denied (os error {code})")] {
                 let lower = detail.to_lowercase();
                 prop_assume!(!lower.contains("no space left") && !lower.contains("quota exceeded") && !lower.contains("os error 28)"));

@@ -1553,7 +1553,7 @@ mod tests {
         }
         for (name, files, folder) in odd::KEPT {
             let (record, what) = (record(name, None, files), format!("{name:?} {files:?}"));
-            let own = destination.join(folder);
+            let own = destination.join(folder.replace('/', std::path::MAIN_SEPARATOR_STR));
             // As a string: a path compares `odd/.` as `odd`.
             assert_eq!(record.location().unwrap().to_str(), own.to_str(), "{what}");
             assert_eq!((record.output_folder(), record.own_folder()), (Some(own.clone()), Some(own.clone())), "{what}");
@@ -1834,8 +1834,12 @@ mod tests {
             names in prop::sample::subsequence(vec!["a", "b", "c/a", "c/b", "d"], 1..=5).prop_shuffle(),
             sets in prop::collection::vec((prop::collection::vec(0..5usize, 1..4), prop::sample::select(Priority::ALL.to_vec())), 0..6),
         ) {
-            let dir = tempfile::tempdir().unwrap();
-            let mut record = record(&mut load(dir.path()).store, &torrent(), Wants::Run);
+            // One store for every case: on Windows each new one takes a second.
+            static ANY: std::sync::LazyLock<Record> = std::sync::LazyLock::new(|| {
+                let dir = tempfile::tempdir().unwrap();
+                record(&mut load(dir.path()).store, &torrent(), Wants::Run)
+            });
+            let mut record = ANY.clone();
             let file = |name: &&str| FileOf { path: name.into(), len: 1, padding: false, pieces: 0..1 };
             record.info.as_mut().unwrap().files = names.iter().map(file).collect();
             let mut want = vec![Priority::Normal; names.len()];
@@ -1970,12 +1974,19 @@ mod tests {
         assert_eq!(loaded.set_aside, Some(dir.path().join("records.invalid.db")), "and says where");
         assert_eq!(std::fs::read(dir.path().join("records.invalid.db")).unwrap(), b"not a database", "kept as it was");
         // Of another shape: kept aside too, with its log, beside the one before.
+        drop(loaded);
         std::fs::remove_file(&path).unwrap();
-        let other = wait(async { libsql::Builder::new_local(&path).build().await?.connect() }).unwrap();
+        // Copied from one still open, so its log is there: closed, it would be written into it and gone.
+        let made = tempfile::tempdir().unwrap();
+        let open = made.path().join(FILE);
+        let other = wait(async { libsql::Builder::new_local(&open).build().await?.connect() }).unwrap();
         wait(other.execute_batch("PRAGMA journal_mode = WAL; CREATE TABLE torrents (x INTEGER); INSERT INTO torrents VALUES (1);"))
             .unwrap();
-        let Loaded { mut store, records, .. } = load(dir.path());
+        for log in ["", "-wal"] {
+            std::fs::copy(format!("{}{log}", open.display()), format!("{}{log}", path.display())).unwrap();
+        }
         drop(other);
+        let Loaded { mut store, records, .. } = load(dir.path());
         assert_eq!(records, Vec::new());
         assert!(names(dir.path()).contains("records.invalid-2.db"), "{:?}", names(dir.path()));
         let aside = wait(async { libsql::Builder::new_local(dir.path().join("records.invalid-2.db")).build().await?.connect() }).unwrap();
