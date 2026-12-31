@@ -351,10 +351,6 @@ fn every_list_stays_scrolled_as_the_look_changes() {
         }
         let (x, y) = d.settings.find(page).expect(page);
         d.settings.wheel(x, y, -60.0);
-        // With a row lit under the pointer, Rune's check of the paint it kept fails in a debug build: as many elements go at
-        // once, its list of live canvases is left out of order (`TreeState::apply_slot_remap_table`). Without the check, a few
-        // frames are off by one level of 255.
-        d.main.pointer_leave();
         d.wait(1.0);
         let styles: [&'static dyn AppStyle; 5] = [&DARK_HOUR, &PHANTOM, &THIEVES, &DARK_HOUR, &PHANTOM];
         for style in styles {
