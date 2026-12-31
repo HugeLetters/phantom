@@ -25,6 +25,7 @@ mod plate;
 mod progress;
 mod shapes;
 mod sky;
+mod stars;
 mod sway;
 mod tabs;
 mod text;

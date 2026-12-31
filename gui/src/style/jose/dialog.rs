@@ -14,16 +14,14 @@ use super::backdrop::behind;
 use super::button::rim;
 use super::fonts::face;
 use super::menu::{crescent, glass, shadow};
-use super::palette::{CREAM, INK, LEMON_GLOW, SMOKE};
-use super::shapes::{Outline, clipped, glow, inflate, noise, rounded, soft, star, wave};
+use super::palette::{CREAM, INK, LEMON, LEMON_GLOW, SMOKE};
+use super::shapes::{Outline, clipped, glow, inflate, noise, rounded, soft, wave};
+use super::stars::{MOON as MOONLIT, bob, foot, gold_star, over, pop, snap};
 use super::sway::swaying;
 
-/// The sign's lemon sheets, the peach one behind, and the gold of its moon and stars.
+/// The sign's lemon sheets, the peach one behind, and the moon's.
 const SHEET: u32 = 0xfbf25a;
 const UNDER: u32 = 0xffc56b;
-const GOLD: u32 = 0xffec1f;
-const AMBER: u32 = 0xffd02e;
-const PALE: u32 = 0xfff27a;
 
 /// The widest the sign gets, and what stays free at each side of it (its sheet and stars reach there).
 const WIDTH: f32 = 604.0;
@@ -192,17 +190,6 @@ struct Open {
     landed: bool,
 }
 
-/// Eases out, past 1 and back.
-fn snap(x: f32) -> f32 {
-    let (x, over) = (x.clamp(0.0, 1.0) - 1.0, 1.9);
-    1.0 + (over + 1.0) * x.powi(3) + over * x * x
-}
-
-/// How far in something is that starts `at` seconds after the sign does and takes `takes`.
-fn pop(age: f32, at: f32, takes: f32) -> f32 {
-    snap((age - at) / takes).max(0.0)
-}
-
 fn dialog(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiring) -> Vec<El> {
     let key = data.key;
     let f = Rc::new(Frame::of(data));
@@ -233,7 +220,7 @@ fn dialog(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiri
         let f = f.clone();
         swaying(ui, || true, move |size, t, shape| sheets(&f, age, size, t, shape))
     };
-    let stars = swaying(ui, || true, move |size, t, shape| foot_stars(age, size, t, shape));
+    let stars = swaying(ui, || true, move |size, t, shape| foot(age, size, t, shape));
     let body = col().w_full().shrink().min_h(0.0).px(PAD).child(parts.body);
     let sign = col()
         .w(w)
@@ -348,31 +335,6 @@ fn sheets(f: &Frame, age: f32, [w, h]: [f32; 2], t: f64, mut shape: Shape) -> Sh
     shape
 }
 
-/// Where a star of its own `seed` has drifted to at `t` seconds, `reach` points round its place, and how it's turned.
-fn bob(t: f64, seed: u32, reach: f32) -> ([f32; 2], f32) {
-    let (speed, phase) = (1.0 + 0.8 * noise(seed), noise(seed + 1) * 6.0);
-    let at = [wave(t, speed * 0.62, phase * 1.3 + 1.0) * reach * 0.7, wave(t, speed, phase) * reach];
-    (at, wave(t, speed * 0.7, phase + 2.0) * 0.22)
-}
-
-/// A star `r` in radius with its glow.
-fn gold_star(shape: Shape, at: [f32; 2], r: f32, turn: f32, color: u32) -> Shape {
-    if r < 0.6 {
-        return shape;
-    }
-    let points = star(at, r, turn);
-    glow(shape, &points, 3.0 + r * 0.35, Color::srgb(LEMON_GLOW), 0.5).fill(points, Color::srgb(color))
-}
-
-/// The stars heaped on the sign's foot corner, floating.
-fn foot_stars(age: f32, [w, h]: [f32; 2], t: f64, shape: Shape) -> Shape {
-    let stars = [([1.0, -4.0], 23.0, 0.25, GOLD, 5.0), ([-40.0, 9.0], 13.0, -0.3, PALE, 4.5), ([17.0, -48.0], 11.0, 0.6, AMBER, 5.5)];
-    stars.into_iter().zip(0..).fold(shape, |shape, (([x, y], r, turn, color, reach), i)| {
-        let ([dx, dy], lean) = bob(t, 201 + i * 7, reach);
-        gold_star(shape, [w + x + dx, h + y + dy], r * pop(age, 0.2 + 0.06 * i as f32, 0.36), turn + lean, color)
-    })
-}
-
 /// The moon over a sign `w` wide, in the `room` the window leaves over it, its two cords down to the sign, and the stars
 /// about it.
 fn hung(age: f32, [w, room]: [f32; 2], t: f64, mut shape: Shape) -> Shape {
@@ -381,7 +343,7 @@ fn hung(age: f32, [w, room]: [f32; 2], t: f64, mut shape: Shape) -> Shape {
     let grown = pop(age, 0.05, 0.36);
     let (mx, my) = (w - 104.0, room - 88.0 * k);
     let moon = k >= 0.34;
-    let gold = Color::srgb(GOLD);
+    let gold = Color::srgb(MOONLIT);
     // Each cord ends in a star on the rim, which bobs with it.
     let nails = [(-40.0, 46.0, w - 182.0), (36.0, 49.0, w - 26.0)];
     for ((from_x, from_y, to), i) in nails.into_iter().zip(0..) {
@@ -391,7 +353,7 @@ fn hung(age: f32, [w, room]: [f32; 2], t: f64, mut shape: Shape) -> Shape {
             let from = [mx + from_x * k, my + from_y * k];
             shape = shape.line(from, nail, 1.6, LineCap::Round, Color::srgb(CREAM).alpha(grown.min(1.0)));
         }
-        shape = gold_star(shape, nail, 8.5 * grown, lean * 1.5, AMBER);
+        shape = gold_star(shape, nail, 8.5 * grown, lean * 1.5, LEMON);
     }
     if !moon {
         return shape;
@@ -404,11 +366,5 @@ fn hung(age: f32, [w, room]: [f32; 2], t: f64, mut shape: Shape) -> Shape {
         }
         shape = shape.fill_path(&crescent([mx, my], r, turn, 0.0), gold);
     }
-    let stars = [([12.0, -12.0], 15.0, 0.2, AMBER, 4.0), ([-92.0, 18.0], 9.0, -0.2, PALE, 5.5), ([66.0, -30.0], 6.5, 0.4, PALE, 5.0)];
-    for (([x, y], size, turned, color, reach), i) in stars.into_iter().zip(0..) {
-        let ([dx, dy], lean) = bob(t, 131 + i * 13, reach);
-        let at = [mx + x * k + dx, my + y * k + dy];
-        shape = gold_star(shape, at, size * k * pop(age, 0.18 + 0.04 * i as f32, 0.36), turned + lean, color);
-    }
-    shape
+    over(age, [mx, my], k, t, shape)
 }
