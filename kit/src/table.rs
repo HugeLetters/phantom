@@ -187,13 +187,13 @@ impl<S: 'static> Titles<S> {
         };
         // The header says the title to a screen reader, and takes its press: all of the style's drawing is hidden.
         let place = (ui.blocks.column_title)(ui, &data, place).a11y_hidden();
-        let edge = self
-            .edge
-            .as_ref()
-            .and_then(|edge| edge(&id))
-            // Half of it lies on the next column's header, which would take its press.
-            .map(|edge| el().key("edge").pin(Some(-pad), Some(0.0), Some(-past), Some(0.0)).child(edge.raise()));
-        el().key("title").grow(1.0).h(ui.spacing.table_header).child(place).children(edge)
+        el().key("title").grow(1.0).h(ui.spacing.table_header).child(place)
+    }
+
+    /// What's on `column`'s right edge, if anything, in a box as wide as the column.
+    fn edge_of(&self, column: &TableColumn) -> El {
+        let edge = self.edge.as_ref().and_then(|edge| edge(column.id()));
+        column.size_el(el().key(column.id()).h_full(), None).children(edge)
     }
 }
 
@@ -262,10 +262,14 @@ impl Ui {
         titles: Titles<S>,
     ) -> El {
         let mut start = 0.0;
+        // Over the header, as wide as it: half of an edge lies on the next column's title, which would take its press. Not in
+        // the header and raised out of it, as Rune then draws a rounded panel round the table in a pass more for each.
+        let mut edges = row().key("edges").pin(Some(0.0), Some(0.0), Some(0.0), None).h(self.spacing.table_header);
         for column in self.with_ends(columns) {
             if !column.title().is_empty() {
                 table = table.header_el(column.id(), titles.title(self, state, &column, start));
             }
+            edges = edges.child(titles.edge_of(&column));
             start += self.drawn_width(state, &column);
             table = table.column(column);
         }
@@ -280,7 +284,7 @@ impl Ui {
         (k.glyph.chevron_up, k.glyph.chevron_down) = (&NO_MARK, &NO_MARK);
         k.c.hover = rune::Color::TRANSPARENT;
         let table = table.style(style).cursor_outline(false).build(s, &k).no_focus_ring();
-        table.child(header.paint_order(-1).inert().a11y_hidden())
+        table.child(header.paint_order(-1).inert().a11y_hidden()).children(titles.edge.is_some().then_some(edges))
     }
 
     /// How wide `column` was laid out last, or will be if it wasn't yet.

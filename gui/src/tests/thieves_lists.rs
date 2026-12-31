@@ -341,8 +341,7 @@ fn no_column_is_dragged_narrower_than_its_header() {
                 settle(&mut rt);
                 settle(&mut rt);
                 let header = format!("{list}/header/{column}");
-                let handle =
-                    if list == "table" { format!("table/header/{column}/inner/title/edge/resize") } else { format!("{header}/resize") };
+                let handle = if list == "table" { format!("table/edges/{column}/resize") } else { format!("{header}/resize") };
                 // Status is as wide as its longest word: no edge to drag.
                 if *column != "status" {
                     let (x, y) = rt.find(&handle).unwrap_or_else(|| panic!("no {handle}"));
