@@ -3,7 +3,7 @@
 
 use std::f32::consts::TAU;
 
-use super::super::scenery::FITS;
+use super::super::scenery::unit;
 
 /// How far each shape bobs where it is.
 const BOB: f32 = 5.0;
@@ -37,7 +37,7 @@ pub fn places(before: usize) -> String {
 /// How far down each bubble is, how far each layer sways, and how far down each shard hangs, `turn` through the loop in a window
 /// of `size` points.
 pub fn at(turn: f32, size: [f32; 2]) -> impl Iterator<Item = f32> {
-    let high = size[1] / (size[0] / FITS[0]).min(size[1] / FITS[1]);
+    let high = size[1] / unit(size);
     let round_trip = TAU * turn;
     let bob = move |times: usize, from: f32| BOB * (round_trip * times as f32 + from).sin();
     // What leaves the window at its top comes in at its foot, out of sight.
@@ -47,7 +47,7 @@ pub fn at(turn: f32, size: [f32; 2]) -> impl Iterator<Item = f32> {
         climbed.rem_euclid(span) - 90.0
     });
     let sways = [SWAY[0] * (round_trip * 16.0).sin(), SWAY[1] * (round_trip * 30.0 + 1.0).sin()];
-    // In a tall window they spread over its height.
-    let hangs = HANGS.into_iter().enumerate().map(move |(i, down)| down * (high / 600.0).max(1.0) + bob(8 + 3 * i % 7, 1.7 * i as f32));
+    // They're spread over the window's height.
+    let hangs = HANGS.into_iter().enumerate().map(move |(i, down)| down * high / 600.0 + bob(8 + 3 * i % 7, 1.7 * i as f32));
     risen.chain(sways).chain(hangs)
 }

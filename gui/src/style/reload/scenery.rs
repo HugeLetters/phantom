@@ -14,8 +14,17 @@ use kit::Ui;
 pub(super) const SHADING: &str = include_str!("shading.wgsl");
 /// Seconds once through either one's loop. `shading.wgsl` has the same.
 pub(super) const LOOP: f64 = 512.0;
-/// The largest window of this shape that fits in a window is one unit of the scene to a point (`shading.wgsl` has the same).
-pub(super) const FITS: [f32; 2] = [720.0, 600.0];
+/// How many points a unit of the scene is in any window with room for it, and how many units wide and high that room is: the
+/// moon's, with some round it (`shading.wgsl` has the same).
+const LARGE: f32 = 1.5;
+const FITS: [f32; 2] = [384.0, 420.0];
+
+/// How many points a unit of the scene is in a window of `size` points: the same in all but those too narrow or too low for the
+/// moon.
+pub(super) fn unit([w, h]: [f32; 2]) -> f32 {
+    LARGE.min(w / FITS[0]).min(h / FITS[1])
+}
+
 /// How many points Rune keeps a picture of, at most, on a screen with two pixels to one: 32 MiB of 8 bytes a pixel (its
 /// `DEFAULT_CACHE_BUDGET`), in whole blocks of [`BLOCK`] points.
 const KEPT: f32 = (32 * 1024 * 1024 / 8 / 4) as f32;
@@ -100,7 +109,7 @@ pub(super) fn turning(ui: &Ui, key: &str, times: [f64; 2], draw: impl Fn(f32) ->
 
 /// How large the window is, in points, as its view was last built.
 pub(super) fn size(ui: &Ui) -> [f32; 2] {
-    ui.window_size().map_or(FITS, Into::into)
+    ui.window_size().map_or([960.0, 600.0], Into::into)
 }
 
 /// The strips a window `size` points large is shaded in, from its top: where each begins and how high it is, if it isn't the
@@ -192,6 +201,22 @@ mod tests {
     fn fits(w: f32, h: f32, scale: f32) -> bool {
         let side = |points: f32| (points * scale / 64.0).ceil() * 64.0;
         side(w) * side(h) * 8.0 <= 32.0 * 1024.0 * 1024.0
+    }
+
+    /// Windows side by side show the same moon.
+    #[test]
+    fn the_moon_is_as_large_in_every_window_it_fits_in() {
+        for size in [[576.0, 630.0], [613.0, 904.0], [809.0, 904.0], [1440.0, 904.0], [2560.0, 1440.0]] {
+            assert_eq!(unit(size), LARGE, "{size:?}");
+        }
+        assert_eq!(unit([480.0, 1200.0]), 480.0 / 384.0, "too narrow");
+        assert_eq!(unit([1728.0, 600.0]), 600.0 / 420.0, "too low");
+        let [wide, high] = FITS;
+        assert!(SHADING.contains(&format!("const LARGE: f32 = {LARGE:.1};")));
+        assert!(SHADING.contains(&format!("const FITS: vec2<f32> = vec2<f32>({wide:.1}, {high:.1});")));
+        // Its middle and its radius: as much room on its left as on its right.
+        assert!(SHADING.contains("const MOON: vec3<f32> = vec3<f32>(-192.0, 146.0, 132.0);"));
+        assert_eq!(wide, 2.0 * 192.0);
     }
 
     #[test]

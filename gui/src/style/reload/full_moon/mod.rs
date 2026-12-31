@@ -28,7 +28,7 @@ use std::sync::LazyLock;
 use rune::{El, ShaderSpec, ShaderUniforms};
 
 use super::palette::{self, Look, Palette};
-use super::scenery::{FITS, LOOP, SHADING, behind, drawn, helper, moment_at, size, squares, turning};
+use super::scenery::{LOOP, SHADING, behind, drawn, helper, moment_at, size, squares, turning, unit};
 use kit::Ui;
 
 /// How far through the loop a window's first picture is, and the still one: the picture that was approved.
@@ -69,7 +69,7 @@ const WAVES: f32 = 752.0;
 /// column is rounded. A point for each column: room for them all where a point is a pixel, and spare where it's more. Where
 /// it's less, or the window is narrower than all that, the helper's shader leaves its picture empty and the scene does without.
 fn columns(size: [f32; 2]) -> f32 {
-    let wide = size[0] / (size[0] / FITS[0]).min(size[1] / FITS[1]);
+    let wide = size[0] / unit(size);
     2.0 * COLUMNS + ((wide - WAVES).max(0.0) * COLUMNS / WAVES).ceil() + 1.0
 }
 
@@ -141,7 +141,7 @@ mod tests {
     fn the_helper_has_room_for_its_columns_wherever_a_point_is_a_pixel_at_least() {
         let pitch = WAVES / (COLUMNS - 4.0);
         for size in [[640.0, 320.0], [960.0, 600.0], [1013.0, 707.0], [1728.0, 1080.0], [3000.0, 700.0]] {
-            let wide = size[0] / (size[0] / FITS[0]).min(size[1] / FITS[1]);
+            let wide = size[0] / unit(size);
             let read = 2.0 * COLUMNS + ((wide - WAVES) / pitch).ceil().max(0.0) + 1.0;
             for scale in [1.0, 1.1, 1.25, 1.5, 2.0, 2.2, 3.0, 4.0] {
                 assert!((columns(size) * scale).floor() >= read, "{size:?} at {scale}");

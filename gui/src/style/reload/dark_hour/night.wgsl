@@ -11,7 +11,7 @@ const LIST: f32 = 41.0;
 // The window's foot and the horizon, in units.
 var<private> foot: f32;
 var<private> shore: f32;
-// In a window larger than FITS stars and ripples grow only as the root of the scene: so many times smaller they are than
+// Where a unit is more than a point stars and ripples grow only as the root of the scene: so many times smaller they are than
 // all else in it. What the wind carries is as the root of that.
 var<private> smaller: f32;
 var<private> blown_smaller: f32;

@@ -1,11 +1,13 @@
 // What floats in Full Moon's water: flat bubbles that climb, and shards of glass that hang in it. scene.wgsl calls only
 // `afloat`. Both tables are in units of the scene (shading.wgsl).
 //
-// A shape's place across is a part of the water left of the moon's light, or, below 0, that many units from the window's
-// right edge.
+// A shape's place across is a part of the water left of the moon's light, or of OPEN where that's less, or, below 0, that many
+// units from the window's right edge.
 
 // How wide the moon and its light are, from the window's right edge.
 const LIGHT: f32 = 400.0;
+// How wide the water is at least that the others are spread over: in a narrow window that's under the moon too.
+const OPEN: f32 = 320.0;
 // How strong the bubbles are, by layer, the far ones and the near ones.
 const AIR: vec2<f32> = vec2<f32>(0.25, 0.38);
 
@@ -43,7 +45,7 @@ const SHARD: array<vec4<f32>, 21> = array<vec4<f32>, 21>(
 );
 
 fn across(place: f32, wide: f32) -> f32 {
-    return select(place * (wide - LIGHT), wide + place, place < 0.0);
+    return select(place * max(wide - LIGHT, OPEN), wide + place, place < 0.0);
 }
 
 // Two shapes, by their distances, run together over `soft`.

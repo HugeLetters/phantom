@@ -118,6 +118,8 @@ only in the window in front.
   are coarser.
 - **Under the list** the same picture is held under a limit of light (by day, over one), so text reads anywhere on it. In Full Moon
   the dark begins at a waterline that waves just under the toolbar.
+- **The moon has one size** in every window with room for it, 396 points across, so windows side by side show the same one. It shrinks
+  only in a window narrower than 576 points or lower than 630.
 - Without a graphics chip the window is one plain dark color.
 
 ### Where things lie
