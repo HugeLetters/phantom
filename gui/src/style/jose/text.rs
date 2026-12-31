@@ -9,6 +9,7 @@ use rune::{Color, El, TextStyle, row, text};
 use kit::{Cut, Figures, Ground, Plain, Role, TextData, TextSize, TextSlot, Tone, Ui, signed_size};
 
 use super::fonts::{face, figures};
+use super::menu;
 use super::palette::{BLOOD, INK, LEMON, NAVY, SMOKE, UNKNOWN};
 use super::plate;
 use super::shapes::{noise, seed_of};
@@ -22,14 +23,23 @@ const TURNED: f32 = 0.09;
 pub fn block(parent: &TextSlot) -> TextSlot {
     let [draws, measures, sets] = [parent.clone(), parent.clone(), parent.clone()];
     TextSlot {
-        draw: Rc::new(move |ui, d, shown| if ours(ui, d) { draw(ui, d, shown, &draws) } else { (draws.draw)(ui, d, shown) }),
-        measure: Rc::new(
-            move |ui, d, shown, wrap| {
-                if ours(ui, d) { measure(ui, d, shown, wrap, &measures) } else { (measures.measure)(ui, d, shown, wrap) }
-            },
-        ),
+        draw: Rc::new(move |ui, d, shown| match () {
+            () if on_menu(ui, d) => menu::keys(shown),
+            () if ours(ui, d) => draw(ui, d, shown, &draws),
+            () => (draws.draw)(ui, d, shown),
+        }),
+        measure: Rc::new(move |ui, d, shown, wrap| match () {
+            () if on_menu(ui, d) => menu::keys_size(shown),
+            () if ours(ui, d) => measure(ui, d, shown, wrap, &measures),
+            () => (measures.measure)(ui, d, shown, wrap),
+        }),
         plain: Rc::new(move |ui, d| if ours(ui, d) { plain(ui, d, &sets) } else { (sets.plain)(ui, d) }),
     }
+}
+
+/// Whether it's a menu item's shortcut: of the keys on what floats, only a menu's is given a line's height.
+fn on_menu(ui: &Ui, d: &TextData) -> bool {
+    d.role == Role::Key && d.line.is_some() && matches!(ui.ground(), Ground::Raised | Ground::Chosen)
 }
 
 /// Whether what `ui` draws is on a chosen row's lemon flag ([`super::flag`]): its ink says so.

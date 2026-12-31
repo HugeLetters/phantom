@@ -4,11 +4,12 @@
 use rune::{Color, El, Shape, ShapeGradient, canvas_with, el};
 
 use super::column_title;
+use super::menu;
 use super::palette::{LEMON_GLOW, NIGHT, PALE_LEMON, SMOKE, TAPE};
 use super::shapes::{Outline, glow, jagged, moved, wave};
 use super::sky::sky;
 use kit::backdrop::DrawBackdrop;
-use kit::{BackdropData, Backing, PanelPlace, Ui};
+use kit::{BackdropData, Backing, Float, Ground, PanelPlace, Ui};
 
 /// How thick a card's smoke is from its top to its foot: thicker behind the titles, thin over the sky, thick again over the heap,
 /// so rows there read. The list's while the details are open below it and it ends over the sky, the list's when it's all there
@@ -36,8 +37,13 @@ pub fn backdrop(ui: &Ui, d: &BackdropData, el: El, floats: &DrawBackdrop) -> El 
         }
         Backing::Panel(PanelPlace::Foot) => el.child(foot(ui)),
         Backing::Card => el.fill(smoke.alpha(CARD)).child(rim(ui, d.key, false)),
-        Backing::Row | Backing::UnderHead { .. } | Backing::Cut { .. } | Backing::ScrollThumb => el,
+        Backing::Row | Backing::UnderHead { .. } | Backing::Cut { .. } => el,
+        Backing::ScrollThumb => menu::thumb(el),
         Backing::Header => el.child(behind(canvas_with(|size, _| column_title::strip(size)))),
+        Backing::Rule if ui.ground() == Ground::Raised => menu::rule(el),
+        Backing::Float(Float::Menu { sub, .. }) => menu::pane(ui, d, el, sub),
+        // What else floats is the parent's, which has no exit of its own: it fades out here.
+        Backing::Float(_) if d.gone > 0.0 => floats(ui, d, el).opacity(1.0 - d.gone),
         Backing::Rule | Backing::Search | Backing::Float(_) => floats(ui, d, el),
     }
 }

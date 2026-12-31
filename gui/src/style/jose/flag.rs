@@ -46,7 +46,7 @@ fn step(i: usize) -> f32 {
 }
 
 /// The flag over a `w` × `h` row at `t` seconds.
-fn flag(t: f64, w: f32, h: f32) -> Outline {
+pub(super) fn flag(t: f64, w: f32, h: f32) -> Outline {
     const BENDS: usize = 14;
     let sway = |x: f32, k: f32| super::shapes::wave(t, 2.2, x * 0.012 + k) * 2.0;
     let bow = |x: f32| 1.2 - 2.6 * (1.0 - (2.0 * (x / w).clamp(0.0, 1.0) - 1.0).powi(2));
