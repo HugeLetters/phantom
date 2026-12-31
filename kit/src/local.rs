@@ -564,6 +564,11 @@ impl Glide {
         self.at
     }
 
+    /// Is `by` further on, going as it was.
+    pub(super) fn shift(&mut self, by: f32) {
+        self.at += by;
+    }
+
     /// Lands on `target` at once.
     pub fn land(&mut self, target: f32, now: f64) -> f32 {
         *self = Glide { at: target, speed: 0.0, stepped: now, started: true, resting: true };

@@ -39,6 +39,7 @@ pub mod segments;
 mod sheet;
 mod shortcut;
 pub mod signs;
+mod slide;
 pub mod status;
 pub mod style;
 pub mod surface;
@@ -92,6 +93,7 @@ pub use shortcut::keys_of;
 #[cfg(feature = "harness")]
 pub use signs::has_sign;
 pub use signs::signed_size;
+pub use slide::Passing;
 pub use status::Tone;
 pub use surface::{Level, ModalKind, Room, ScrimData, Surface, SurfaceData, SurfaceParts, SurfaceWiring};
 pub use table::{Cell, ColumnMove, ColumnTitle, TABLE_ROOM, Table, TableColumn, TitleData, Titles};

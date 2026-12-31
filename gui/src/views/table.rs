@@ -17,7 +17,7 @@ use super::row_motion::{self, Left};
 use super::{columns_menu, row_menu, saying_finer, sentences, space, speed, speed_finer, status_reason};
 use crate::model::layout::{self, Column, Fitted};
 use crate::model::{Phantom, follow_selection, sort};
-use crate::ui::{Cell, ColumnMove, Cut, HighlightBuilder, Role, Shape, Table, TableColumn, Text, Tint, Titles, Tone, Ui};
+use crate::ui::{ColumnMove, Cut, HighlightBuilder, Role, Shape, Table, TableColumn, Text, Tint, Titles, Tone, Ui};
 
 /// The room the space warning's icon takes in a Status cell.
 const SPACE_ICON: f32 = 18.0;
@@ -108,17 +108,19 @@ fn leaving(s: &Phantom, ui: &Ui, fitted: &Fitted, left: Vec<(Rc<Left>, Live<[f32
     let (count, left) = (left.len(), Rc::new(left));
     let [ids, rows, cells] = [(); 3].map(|()| left.clone());
     let table = Table::new_static(move |_: &Phantom| count, move |_, i| Cow::Owned(ids[i].0.torrent.id.to_string()));
+    let columns = columns(s, ui, fitted);
     let table = ui.rows(
         table,
+        &columns,
         move |ui, s, i| lit(s, ui, rows[i].0.torrent.id, rows[i].0.row),
         move |ui, s, i, column| cell(s, ui, &cells[i].0.torrent, column),
         move |_, i, row| row.live_offset(&left[i].1),
     );
-    ui.table_leaving(s, table, columns(s, ui, fitted))
+    ui.table_leaving(s, table, columns)
 }
 
 /// Torrent `t`'s cell in `column`.
-fn cell(s: &Phantom, cui: &Ui, t: &TorrentInfo, column: &str) -> Cell {
+fn cell(s: &Phantom, cui: &Ui, t: &TorrentInfo, column: &str) -> El {
     let id = t.id;
     let content = match (column, t.content) {
         (TOGGLE_ID, _) => {
@@ -191,9 +193,11 @@ pub fn torrent_table(
     )
     .name("Torrents");
     let hui = Rc::new(ui.clone());
+    let columns = columns(s, ui, fitted);
     let table = ui
         .rows(
             table,
+            &columns,
             // The row as the look's style draws a Highlight round its cells (ADR 0016). Its wiring puts on the
             // whole row, its padding and the gaps between cells too: a right-click opens its menu
             // (VoiceOver's Show Context Menu as well), and the pointer on it strengthens its toggle.
@@ -206,6 +210,7 @@ pub fn torrent_table(
                 let hui = hui.clone();
                 let hovered = BoolHandler::new(move |s: &mut Phantom, inside, tx: &mut Tx| hover(s, &hui, id, inside, tx));
                 lit(s, ui, id, i)
+                    .nth("torrents", i)
                     .out_of(s.torrents.len())
                     .cursor(s.screen.list_focus.marks(s.table.cursor(), &key, i, s.torrents.iter().map(|t| t.id.to_string())))
                     .on_menu(menu)
@@ -224,7 +229,7 @@ pub fn torrent_table(
         .on_select(|s: &mut Phantom, _, _| follow_selection(&mut *s.service, &s.table, &s.torrents, &mut s.pane));
     let titles = titles(s, ui, fitted, width - layout::TOGGLE);
     // A right-click on the header (the rows have their own menu) lists the columns.
-    ui.table(s, &s.table, table, columns(s, ui, fitted), titles)
+    ui.table(s, &s.table, table, columns, titles)
         .grow(1.0)
         .min_h(0.0)
         .on_secondary_press_local(columns_menu::open)

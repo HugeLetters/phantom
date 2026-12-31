@@ -1211,8 +1211,8 @@ fn the_palette_list_ends_at_a_whole_row_with_no_scroll_bar() {
     }
 }
 
-/// Persona 3 Reload's white bar is at once on a row clicked and on the next command, and gone from the last; so are the
-/// inks on it, the words, icons and marks. The first frame shows them as they rest.
+/// Where Persona 3 Reload's white bar appears, in a list without one or on another list's row in ⌘P, it's there at once
+/// with the inks on it, the words, icons and marks. Where it slides, a row is as it rests once it has landed.
 #[test]
 fn where_the_bar_appears_at_once_so_do_the_inks_on_it() {
     for style in BOTH {
@@ -1236,17 +1236,15 @@ fn where_the_bar_appears_at_once_so_do_the_inks_on_it() {
         rt.pointer_move(1.0, 1.0);
         // The details open under the list and cut its picture shorter: its rows stay where they were.
         assert_eq!(off(&mut rt, "table"), 0, "{style}: a row clicked in a list without the keys");
-        let (x, y) = rt.find("5/name").expect("a row");
-        rt.pointer_down(x, y);
-        rt.pointer_up(x, y);
-        rt.pointer_move(1.0, 1.0);
-        assert_eq!(off(&mut rt, "2/name"), 0, "{style}: the row the bar jumped from");
         cmd_p(&mut rt);
         wait(&mut rt, 1.0);
-        for key in [Key::Down, Key::Up] {
-            rt.key(KeyEvent { key, mods: Mods::default() });
-            assert_eq!(off(&mut rt, "palette-panel"), 0, "{style}: from one command to the next");
+        // From one heading's rows to the next is from one list to another. Within one it slides.
+        let mut at_once = 0;
+        for _ in 0..12 {
+            rt.key(KeyEvent { key: Key::Down, mods: Mods::default() });
+            at_once += usize::from(off(&mut rt, "palette-panel") == 0);
         }
+        assert!((1..6).contains(&at_once), "{style}: at once {at_once} times of 12");
     }
 }
 

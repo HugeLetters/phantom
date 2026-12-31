@@ -203,6 +203,7 @@ impl Style for Reload {
         Built {
             blocks: Blocks {
                 highlight: Rc::new(move |ui, h, content, wiring| highlight::highlight(ui, h, content, wiring, &rows)),
+                slides: &highlight::SLIDES,
                 backdrop: Backdrop {
                     draw: Rc::new(move |ui, d, el| backdrop::backdrop(ui, d, el, &grounds, water, &backdrops)),
                     exit: Some(wipe::LEAVES),

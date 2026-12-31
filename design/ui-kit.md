@@ -461,6 +461,10 @@ are those the highlight slot gets, and all off outside one. The kit hands them d
 which makes a table's rows and cells from one description of the row, to the cells. A style can so set a selected row's words in
 another ink where the keys are, or a name under the pointer. No screen passes them.
 
+A list's mark (a style's selection bar) slides from row to row where the style says so (`Blocks::slides`), and the screen
+says only `nth(list, index)`; the kit moves it and draws a passed row's content twice, divided at the mark's edge
+([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md)).
+
 A highlight may draw past its list's edges, where a look leaves room there (`Spacing::list_bleed`). Phantom Thieves
 leaves 5 points, over its panel's black, for the right end of a table's red band alone: the last column's text lies
 whole on it, and the band keeps inside its panel (the user, `f0072e7c`). With room, every list reaches that

@@ -181,12 +181,15 @@ impl Ui {
         // shows, and the box's end pushes it out.
         let mut section: Option<El> = None;
         let mut sections = 0;
+        // Each heading's rows are a list of their own.
+        let mut in_list = format!("{key}\u{0}");
         for (i, r) in rows.into_iter().enumerate() {
-            if let Some(heading) = r.heading {
+            if let Some(heading) = &r.heading {
+                in_list = format!("{key}\u{0}{heading}");
                 list = list.children(section.take());
                 let under = col().key(format!("section-{sections}")).w_full().items_stretch();
                 sections += 1;
-                section = Some(under.child(self.palette_heading::<S>(i, &heading)));
+                section = Some(under.child(self.palette_heading::<S>(i, heading)));
             }
             let pick = on_pick.clone();
             let hovered = on_hover.clone();
@@ -198,7 +201,7 @@ impl Ui {
                 let mut item = row()
                     .key(row_key(i))
                     .role("option")
-                    .label(r.read.unwrap_or_else(|| r.label.clone()))
+                    .label(r.read.clone().unwrap_or_else(|| r.label.clone()))
                     .focus_selected(r.selected)
                     .h(ui.spacing.palette_row)
                     .px(ui.spacing.s5)
@@ -212,15 +215,15 @@ impl Ui {
                     .child(tip(ui.signed(&r.label, label.font(), label.ink()).truncate_middle(), &r.label, &r.label).key("label").shrink());
                 // What's left of the row is the place, which gives way first; the value and the key
                 // keep their width.
-                item = item.child(match r.place {
-                    Some(place) => ui.signed(&place, small_font, small_ink).key("place").truncate().grow(1.0).shrink().a11y_hidden(),
+                item = item.child(match &r.place {
+                    Some(place) => ui.signed(place, small_font, small_ink).key("place").truncate().grow(1.0).shrink().a11y_hidden(),
                     None => el().grow(1.0),
                 });
-                if let Some(value) = r.value {
-                    item = item.child(ui.palette_value(&value).build().key("value").a11y_hidden());
+                if let Some(value) = &r.value {
+                    item = item.child(ui.palette_value(value).build().key("value").a11y_hidden());
                 }
-                if let Some(hint) = r.hint {
-                    item = item.shortcut_hint(hint.clone()).child(ui.text(Role::Key, &hint).build().key("hint").a11y_hidden());
+                if let Some(hint) = &r.hint {
+                    item = item.shortcut_hint(hint.clone()).child(ui.text(Role::Key, hint).build().key("hint").a11y_hidden());
                 }
                 item
             };
@@ -228,13 +231,13 @@ impl Ui {
             // it), hovered under the pointer (which previews it, and runs it on a click).
             let item = self
                 .highlight(format!("{key}\u{0}{}", row_key(i)), Shape::Item)
-                .index(i)
+                .nth(in_list.clone(), i)
                 // Nothing clips it in the list's own padding, nor in the room past the panel's sides.
                 .room(room.rows.left.min(room.rows.right) + self.spacing.list_bleed)
                 .selected(i == at)
                 .on_select(TxHandler::new(move |s: &mut S, tx: &mut Tx| pick(s, i, tx)))
                 .on_hover(BoolHandler::new(move |s: &mut S, on: bool, _: &mut Tx| hovered(s, i, on)))
-                .build(content);
+                .build_sliding(content);
             match section.take() {
                 Some(under) => section = Some(under.child(item)),
                 None => list = list.child(item),

@@ -291,7 +291,7 @@ at once, while Phantom still lays them out.
 **What the slot gets.** `Fn(&Ui, &HighlightData, content: El, &HighlightWiring) -> El`:
 - the variants: the **shape** (row, item, tab, segment), what it's **on** (the ground, or a surface
   over the window), whether its list selects **several**, its **index** among its siblings, and for
-  a segmented control whose selection **slides**, whether this is the sliding **indicator**;
+  a segmented control whose selection **slides**, whether this is the sliding **indicator**, and `passing` (below);
 - the flags: hovered (a press held on it counts), selected, focused (the list's cursor, or the
   keyboard focus on a segment, a tab or a tile), the only one its list picks, which the keys move (`sole`: the folder
   browser's row, the palette's), in use (an App icon some appearance shows), off.
@@ -337,6 +337,19 @@ table's, one with no `index` a grid's, one that's off only to read, an item `lit
 told which screen it is (it was, by a `Place` and a `TabsPlace` only Phantom's was to read, until #1552). Unifying Phantom's look is
 the user's call, a question each. Chosen so far (`742bb9fb`): one hover color, eased, on every row, item and segment;
 one selected fill, the palette's too; the chosen segment slides; the App icon rows keep their tiles.
+
+**A mark that slides.** A style says in `Blocks::slides` what the mark of a list goes from row to row on, a spring for each
+of its parts; none, and it's on its new row at once (Phantom, Phantom Thieves). A screen says only which list a row is in
+and which one it is there (`HighlightBuilder::nth`), rows with a heading between them being two lists'; the kit keeps
+where the mark is, and no view is built while it moves. While it's on its way over a row, the slot gets the row without
+it (`flags`, content) and `HighlightData::passing`: the row's content built again, as it is on the mark, which
+`Passing::over` draws in a window that moves with the mark. So each thing on the row has its own colors on both sides of
+the mark's edge, with no part marked and nothing for a style to recolor. At rest there's one copy. The second takes no
+pointer and no focus, and a screen reader doesn't hear it. For it a row that slides is built with `build_sliding`, a
+table's cells are made again by `Ui::rows`, given the table's columns, and a cell is an `El`. The kit, not the style, turns
+off Rune's color fade for a row's words in the frame the mark comes to it, goes, or sets off towards it (the row is then
+drawn as selected before the mark is there). A mark further than two rows from its
+new row sets off two rows away; to a row that isn't built it's there at once, as it is under Reduce Motion.
 
 **The wiring.** `HighlightWiring` is `Wiring<Highlight>`: the core, plus what's the Highlight's
 alone: whether it's chosen, the press that picks it, the double-click that opens it, its menu,

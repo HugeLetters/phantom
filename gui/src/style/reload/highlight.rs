@@ -5,7 +5,7 @@
 //! - **selected and the keyboard's**: a white bar with the edge of another behind it, and the piece on it. In a list that
 //!   selects one at a time the bar has no piece: the row selected is always the keyboard's.
 //!
-//! As the cursor moves, the bar is at its new row at once.
+//! As the cursor moves, the bar slides to its new row, the edge a little behind ([`HighlightData::passing`]).
 //!
 //! A tab and a choice's segment are drawn by the pill they're in ([`super::segments`]).
 
@@ -40,6 +40,8 @@ const PIECE_SMALL: [f32; 2] = [7.5, 0.18];
 /// and faint where the quieter texts begin, to the row's end.
 const LIGHT: [(f32, f32); 4] = [(0.0, 1.0), (0.2, 0.5), (0.42, 0.3), (1.0, 0.25)];
 
+/// What the bar and its edge each go to the next row on.
+pub(super) const SLIDES: [Spring; 2] = [Spring { omega: 80.0, zeta: 1.0 }, Spring { omega: 33.0, zeta: 1.0 }];
 /// The light under the pointer comes and goes.
 const LIT: Spring = Spring { omega: 50.0, zeta: 1.0 };
 
@@ -62,10 +64,13 @@ fn lit(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiring, pal: &
     let f = h.flags;
     // A list's rows that can have the bar. Tiles and lines only to read keep their size.
     let headroom = if h.index.is_some() && !f.off { HEADROOM } else { 0.0 };
-    let content = if headroom > 0.0 { content.pt(headroom) } else { content };
     // A name being typed into a dialog's list is over the names there: all of them start where a field's text does.
     let on_dialog = headroom > 0.0 && h.shape == Shape::Row && ui.ground() == Ground::Secondary;
-    let content = if on_dialog { content.pl(field::TEXT) } else { content };
+    let dress = |content: El| {
+        let content = if headroom > 0.0 { content.pt(headroom) } else { content };
+        if on_dialog { content.pl(field::TEXT) } else { content }.no_focus_ring()
+    };
+    let content = dress(content);
     let still = ui.reduced_motion();
     let light = ui.moves::<Light>(h.key, |l| (l.on, l.still) = (f.hovered && !f.selected && !f.off, still));
 
@@ -76,11 +81,13 @@ fn lit(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiring, pal: &
     let piece = if h.bleed > 0.0 { PIECE } else { PIECE_SMALL };
     let cut = Cut { short, headroom, piece, on_bar: h.several };
     let lit = light.borrow().at;
-    // The bar comes and goes at once, and Rune would fade the words, icons and marks to their new inks. The spring is the
-    // row's and all it holds, for their places too, so only the build where the bar comes or goes has none.
-    let turns = ui.moves::<Turn>(&format!("{}\u{0}turn", h.key), |t| t.to(doing.bar)).borrow().turned;
-    let content = content.no_focus_ring();
-    let content = if turns { content.motion(rune::Spring::NONE) } else { content };
+    if let Some(mut passing) = h.passing() {
+        passing.content = dress(passing.content);
+        let (light, pal) = (light.clone(), pal.clone());
+        return passing.over(content, spans - room, [headroom, short + EDGE[2], 0.0, 0.0], move |[w, h], at| {
+            bar(doing.draw(&pal, [w, h], cut, light.borrow().at), &pal, [w, h], [at[0] * h, at[1] * h], cut)
+        });
+    }
     let on_its_way = light.borrow().on_its_way();
     let drawing = if on_its_way {
         let (light, pal) = (light.clone(), pal.clone());
@@ -166,7 +173,7 @@ impl Doing {
     fn draw(self, pal: &Palette, [w, h]: [f32; 2], cut: Cut, lit: f32) -> Drawing {
         let d = Drawing::new();
         if self.bar {
-            return bar(d, pal, [w, h], cut);
+            return bar(d, pal, [w, h], [0.0, 0.0], cut);
         }
         let (top, foot) = if cut.headroom > 0.0 { (cut.headroom, 0.0) } else { (INSET, INSET) };
         let inside = |w: f32| [0.0, top, w, h - top - foot];
@@ -182,42 +189,25 @@ impl Doing {
     }
 }
 
-/// The white bar, its edge, and the keyboard's piece on it if [`Cut::on_bar`], in a row `w` by `h`. In a row with room at
+/// The white bar, its edge, and the keyboard's piece on it if [`Cut::on_bar`], in a row `w` by `h`: the bar and the edge
+/// each this far under the row's own place. While they're apart, the edge reaches over the bar whole. In a row with room at
 /// its top the edge is in that room and the bar under it; a tile with none has the edge over it.
-fn bar(d: Drawing, pal: &Palette, [w, h]: [f32; 2], cut: Cut) -> Drawing {
+fn bar(d: Drawing, pal: &Palette, [w, h]: [f32; 2], [bar, edge]: [f32; 2], cut: Cut) -> Drawing {
     let w = w - cut.short;
     let [over, foot, past] = EDGE;
     let right = |r: f32| [0.0, r, r, 0.0];
-    let (top, edge) = (cut.headroom, cut.headroom - over);
-    let d = d.rounded_rect_corners([0.0, edge, w, h - foot - edge], right(ROUND[1]), pal.skin.edge).rounded_rect_corners(
-        [0.0, top, w - past, h - top],
+    let (from, to) = (bar + cut.headroom, bar + h);
+    let (top, end) = ((edge + cut.headroom - over).min(from), (edge + h - foot).max(to - 2.0));
+    let d = d.rounded_rect_corners([0.0, top, w, end - top], right(ROUND[1]), pal.skin.edge).rounded_rect_corners(
+        [0.0, from, w - past, to - from],
         right(ROUND[0]),
         pal.skin.bar,
     );
-    if cut.on_bar { piece(d, pal, top, h, cut.piece) } else { d }
+    if cut.on_bar { piece(d, pal, from, to, cut.piece) } else { d }
 }
 /// The keyboard's piece at the left end of a row, `from` its top `to` its foot.
 fn piece(d: Drawing, pal: &Palette, from: f32, to: f32, [wide, lean]: [f32; 2]) -> Drawing {
     d.fill([[0.0, from], [wide, from], [wide - lean * (to - from), to], [0.0, to]], pal.skin.light)
-}
-
-/// Whether a row has the white bar, and whether that's new in this build.
-#[derive(Clone, Default)]
-struct Turn {
-    bar: bool,
-    turned: bool,
-}
-
-impl Turn {
-    fn to(&mut self, bar: bool) {
-        (self.turned, self.bar) = (bar != self.bar, bar);
-    }
-}
-
-impl Moves for Turn {
-    fn step(&mut self, _: f64) -> bool {
-        false
-    }
 }
 
 /// The light under the pointer.

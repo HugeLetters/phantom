@@ -32,7 +32,7 @@ use crate::model::layout::{Header, HeaderRoom, INFO_LINE, INFO_PAD, LINE, NAME_L
 use crate::model::{Phantom, copy_magnet, cycle_priority, placing, renaming, reveal_target, size_label, sort_files};
 use crate::shortcuts;
 use crate::ui::{
-    Cell, Cut, Ground, HighlightBuilder, Icon, Mark, MarkData, PanelPlace, Role, Table, TableColumn, Text, TextSize, Titles, Tone, Ui,
+    Cut, Ground, HighlightBuilder, Icon, Mark, MarkData, PanelPlace, Role, Table, TableColumn, Text, TextSize, Titles, Tone, Ui,
 };
 
 /// How the pane is drawn: its header's shape and its width, for fitting the header's sides.
@@ -441,7 +441,7 @@ fn file_table(s: &Phantom, ui: &Ui, settable: bool) -> El {
         column(TableColumn::new("priority", "Priority"), 72.0),
     ];
     let table = ui
-        .rows(table, file_row, move |ui, s, i, column| file_cell(ui, s, i, column, settable), |_, _, row| row)
+        .rows(table, &columns, file_row, move |ui, s, i, column| file_cell(ui, s, i, column, settable), |_, _, row| row)
         // Double-click, or Return: Open, as in the torrent list.
         .on_open(|s: &mut Phantom, _, _| crate::model::opening::open_file(s));
     let titles = Titles::new(
@@ -487,7 +487,7 @@ fn file_row<'u>(ui: &'u Ui, s: &Phantom, i: usize) -> HighlightBuilder<'u> {
         super::file_menu::open(s, index, press.window(), tx)
     });
     ui.highlight(format!("file\u{0}{key}"), crate::ui::Shape::Row)
-        .index(i)
+        .nth("files", i)
         .out_of(files(s).len())
         .bleed(ui.table_room())
         .end_room(ui.spacing().row_step)
@@ -499,7 +499,7 @@ fn file_row<'u>(ui: &'u Ui, s: &Phantom, i: usize) -> HighlightBuilder<'u> {
 }
 
 /// The `i`th file's cell in `column`, its priority to press where it's `settable`.
-fn file_cell(ui: &Ui, s: &Phantom, i: usize, column: &str, settable: bool) -> Cell {
+fn file_cell(ui: &Ui, s: &Phantom, i: usize, column: &str, settable: bool) -> El {
     let f = &files(s)[i];
     let index = f.index;
     let cui = ui.off(f.priority == Priority::Off);
