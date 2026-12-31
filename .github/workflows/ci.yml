@@ -218,7 +218,8 @@ jobs:
         env:
           FILE_TESTS: >-
             test(/^platform::/)
-            + test(/^engine::(bitv|drive_watch|drives|folders|look|notes|parts|places|probes|reuse|slots)::/)
+            + test(=engine::notes::tests::a_file_put_where_another_just_was_is_still_itself)
+            + test(/^engine::(bitv|drive_watch|drives|folders|look|parts|places|probes|reuse|slots)::/)
             + test(/^engine::tests::(links|pausing|places|resume_changed|seeding_limits|unmounted)::/)
 
   # Two jobs side by side: one after the other they were the slowest check by far.
