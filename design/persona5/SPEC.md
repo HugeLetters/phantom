@@ -816,6 +816,12 @@ The shop's door sign, hung from a nail on two cords.
 - **Hover:** it swells and glows. **Press:** it sinks. **Off (unchangeable):** faint.
 - **Reduce Motion:** the other side is there at once.
 
+### Checkbox
+
+A cream-rimmed box, a hair askew; in dialogs only. Ticked, a lemon star sticker with a tick is stuck on it, turning as it lands, and the
+box gives way under it. Its words are cream, lemon under the pointer, and wrap where the line is short. Hover, press, off and Reduce
+Motion as the switch.
+
 ### List
 
 - **Card:** fading smoke (about 78% at the bottom) with a lemon rim.

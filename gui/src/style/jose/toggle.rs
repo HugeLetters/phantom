@@ -1,20 +1,25 @@
-//! The shop's switch ([`super::switch`]), and what its toggles share. What one is set to shows in its shape
+//! The shop's switch ([`super::switch`]) and checkbox ([`super::checkbox`]), and what they share. What one is set to shows in its shape
 //! and its words, never in its color alone. At rest nothing in one moves; under the pointer it swells and glows, a press sinks it, off it's
 //! faint.
 
 use rune::El;
 
 use kit::blocks::Toggle;
+use kit::wiring::Attach;
 use kit::{Spring, ToggleData, ToggleKind, ToggleWiring, Ui};
 
 use super::button::Amounts;
+use super::checkbox::checkbox;
 use super::switch::switch;
 
-/// The toggle's slot: the switch is the shop's, a checkbox its `parent`'s.
-pub fn toggle(ui: &Ui, t: &ToggleData, wiring: &ToggleWiring, parent: &Toggle) -> El {
+/// The toggle's slot. Every case is drawn here; its parent's is kept for none.
+pub fn toggle(ui: &Ui, t: &ToggleData, wiring: &ToggleWiring, _: &Toggle) -> El {
     match t.kind {
         ToggleKind::Switch => switch(ui, t.key, t.checked, t.flags),
-        ToggleKind::Checkbox => parent(ui, t, wiring),
+        ToggleKind::Checkbox => {
+            let line = checkbox(ui, t.key, t.label, t.checked, t.flags);
+            wiring.attach_with(line, Attach { key: false, ..Attach::ALL }).key(wiring.key().to_owned())
+        }
     }
 }
 

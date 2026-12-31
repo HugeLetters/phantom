@@ -81,6 +81,8 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
     ("jose-rename", |s| in_jose_too(s, "rename")),
     ("jose-rename-closed", |s| in_jose_too(s, "rename-closed")),
     ("jose-add-failed", |s| in_jose_too(s, "add-failed")),
+    // A checkbox, which only dialogs have.
+    ("jose-clash", |s| in_jose_too(s, "clash-many")),
     ("jose-lost", |s| {
         s.magnet = rune::TextEdit::new(NOBODY);
         in_jose_too(s, "lost");
