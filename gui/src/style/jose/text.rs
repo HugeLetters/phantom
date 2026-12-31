@@ -9,9 +9,11 @@ use rune::{Color, El, TextStyle, row, text};
 use kit::{Cut, Figures, Ground, Plain, Role, TextData, TextSize, TextSlot, Tone, Ui, signed_size};
 
 use super::fonts::{face, figures};
+use super::menu;
 use super::palette::{BLOOD, INK, LEMON, NAVY, SMOKE, UNKNOWN};
 use super::plate;
 use super::shapes::{noise, seed_of};
+use super::title;
 
 /// The sketch's list is set a twentieth smaller than its numbers say.
 const LIST: f32 = 0.95;
@@ -22,14 +24,24 @@ const TURNED: f32 = 0.09;
 pub fn block(parent: &TextSlot) -> TextSlot {
     let [draws, measures, sets] = [parent.clone(), parent.clone(), parent.clone()];
     TextSlot {
-        draw: Rc::new(move |ui, d, shown| if ours(ui, d) { draw(ui, d, shown, &draws) } else { (draws.draw)(ui, d, shown) }),
-        measure: Rc::new(
-            move |ui, d, shown, wrap| {
-                if ours(ui, d) { measure(ui, d, shown, wrap, &measures) } else { (measures.measure)(ui, d, shown, wrap) }
-            },
-        ),
+        draw: Rc::new(move |ui, d, shown| match () {
+            () if on_menu(ui, d) => menu::keys(shown),
+            () if title::titles_a_panel(ui, d) => title::title(draw(ui, d, shown, &draws)),
+            () if ours(ui, d) => draw(ui, d, shown, &draws),
+            () => (draws.draw)(ui, d, shown),
+        }),
+        measure: Rc::new(move |ui, d, shown, wrap| match () {
+            () if on_menu(ui, d) => menu::keys_size(shown),
+            () if ours(ui, d) => measure(ui, d, shown, wrap, &measures),
+            () => (measures.measure)(ui, d, shown, wrap),
+        }),
         plain: Rc::new(move |ui, d| if ours(ui, d) { plain(ui, d, &sets) } else { (sets.plain)(ui, d) }),
     }
+}
+
+/// Whether it's a menu item's shortcut: of the keys on what floats, only a menu's is given a line's height.
+fn on_menu(ui: &Ui, d: &TextData) -> bool {
+    d.role == Role::Key && d.line.is_some() && matches!(ui.ground(), Ground::Raised | Ground::Chosen)
 }
 
 /// Whether what `ui` draws is on a chosen row's lemon flag ([`super::flag`]): its ink says so.
@@ -49,6 +61,7 @@ fn ours(ui: &Ui, d: &TextData) -> bool {
 fn font(ui: &Ui, d: &TextData, parent: &TextSlot) -> TextStyle {
     let was = (parent.plain)(ui, d).font;
     let font = match d.role {
+        Role::Title if ui.ground() == Ground::Panel => face(17.5),
         Role::Name => face(14.0 * LIST),
         Role::Status | Role::Column => face(12.5 * LIST),
         Role::Value if d.figures == Figures::Column => figures(13.0 * LIST),
@@ -63,6 +76,9 @@ fn font(ui: &Ui, d: &TextData, parent: &TextSlot) -> TextStyle {
 fn ink(ui: &Ui, d: &TextData) -> Color {
     let c = &ui.tokens().c;
     let off = ui.is_off() && d.tone == Tone::Normal;
+    if title::titles_a_panel(ui, d) {
+        return title::ink();
+    }
     if on_flag(ui) {
         return match d.tone {
             Tone::Error => Color::srgb(BLOOD),
@@ -108,7 +124,7 @@ fn draw(ui: &Ui, d: &TextData, shown: &str, parent: &TextSlot) -> El {
     if d.role == Role::Column {
         return by_hand(&cased(d, d.text), font, ink);
     }
-    let night = over_night(ui);
+    let night = over_night(ui) && !title::titles_a_panel(ui, d);
     let set = |t: &str| {
         let words = cased(d, t);
         let words = if d.role == Role::Value { ui.signed(&words, font, ink) } else { text(words).font(font).color(ink) };

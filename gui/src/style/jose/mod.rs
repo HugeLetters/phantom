@@ -17,6 +17,7 @@ mod field;
 mod flag;
 mod fonts;
 mod mark;
+mod menu;
 mod nebula;
 mod palette;
 mod plate;
@@ -26,12 +27,13 @@ mod sky;
 mod sway;
 mod tabs;
 mod text;
+mod title;
 
 use std::rc::Rc;
 
 use kit::style::setting::{Setting, Values};
 use kit::style::{Built, Colors, Parent, Spacing, Style};
-use kit::{Backdrop, Blocks, Ground, Grounds, Tokens};
+use kit::{Backdrop, Blocks, Ground, Grounds, Shape, Tokens};
 
 pub struct Jose;
 
@@ -59,6 +61,9 @@ impl Style for Jose {
         let tokens = palette::tokens(parent.tokens);
         let colors = Colors::of(&tokens);
         let tape = palette::on_tape(tokens.clone());
+        // What floats is set in the shop's face where it's the kit's to set: a menu's items.
+        let mut raised = tokens.clone();
+        raised.ty.ui_compact = fonts::face(14.0).lh(raised.ty.ui_compact.line_height);
         // Each draws the cases its parent leaves it, and hands it the rest.
         let was = parent.blocks.clone();
         let floats = was.backdrop.draw.clone();
@@ -68,7 +73,11 @@ impl Style for Jose {
             colors,
             blocks: Blocks {
                 button: Rc::new(move |ui, b, wiring| button::button(ui, b, wiring, &buttons)),
-                highlight: Rc::new(move |ui, d, content, wiring| flag::highlight(ui, d, content, wiring, &highlights)),
+                highlight: Rc::new(move |ui, d, content, wiring| match d.shape {
+                    // A menu's rows, which the focus lights; the palette's items are the parent's.
+                    Shape::Item if d.lit_by_focus => menu::highlight(ui, d, content, wiring),
+                    _ => flag::highlight(ui, d, content, wiring, &highlights),
+                }),
                 field: Rc::new(move |ui, d, editor, wiring| field::field(ui, d, editor, wiring, &fields)),
                 mark: Rc::new(move |ui, d| mark::mark(ui, d, &marks)),
                 progress_bar: Rc::new(progress::bar),
@@ -79,6 +88,9 @@ impl Style for Jose {
                     draw: Rc::new(move |ui, d, el| backdrop::backdrop(ui, d, el, &floats)),
                     // Each row draws its own.
                     table_lines: rune::Color::TRANSPARENT,
+                    exit: Some(menu::CLOSES),
+                    // A menu's viewport reaches past its pane for the flag: the stock bar would lie out there too.
+                    scroll_thumb: Some(menu::THUMB),
                     ..was.backdrop
                 },
                 ..parent.blocks
@@ -87,6 +99,7 @@ impl Style for Jose {
                 // The lists' flag is lemon; what's chosen anywhere else is the parent's.
                 chosen: Rc::new(|ui| (ui.ground() == Ground::Panel).then(|| rune::Color::srgb(palette::INK))),
                 foot: Some(Tokens { colors: Colors::of(&tape), kit: tape }),
+                raised: Some(Tokens { colors: Colors::of(&raised), kit: raised }),
                 ..parent.grounds
             },
             spacing: Spacing {
@@ -97,6 +110,11 @@ impl Style for Jose {
                 // Where a chosen row's flag glows past its card.
                 list_bleed: 6.0,
                 row_step: flag::ROW_STEP,
+                // The room under the pane's name for its paper, and past it (and for the rename field's tape).
+                field_margin: title::MARGIN,
+                menu_pad: menu::PAD,
+                menu_rule: menu::RULE,
+                menu_bleed: menu::BLEED,
                 pane_ends: 10.0,
                 foot_ends: 20.0,
                 ..parent.spacing

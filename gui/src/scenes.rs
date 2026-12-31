@@ -67,6 +67,19 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
     ("jose-info-tab", |s| in_jose_too(s, "info-tab")),
     ("jose-file-rename", |s| in_jose_too(s, "file-in-folder-rename")),
     ("jose-add-note", |s| in_jose_too(s, "add-note")),
+    // Its menus (#1324): a torrent's, then with Move to's submenu open.
+    ("jose-row-menu", |s| {
+        row_menu_scene(s, false);
+        in_jose(&s.looks);
+    }),
+    ("jose-row-menu-move-to", |s| {
+        row_menu_scene(s, true);
+        in_jose(&s.looks);
+    }),
+    // The details title: a name too long for it, one typed over, and the same closed.
+    ("jose-long-name", |s| in_jose_too(s, "long-name")),
+    ("jose-rename", |s| in_jose_too(s, "rename")),
+    ("jose-rename-closed", |s| in_jose_too(s, "rename-closed")),
     ("jose-add-failed", |s| in_jose_too(s, "add-failed")),
     ("jose-lost", |s| {
         s.magnet = rune::TextEdit::new(NOBODY);

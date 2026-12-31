@@ -1,0 +1,48 @@
+//! The menus of Jose's shop (#1324): the lit row's flag comes and sways without the view, and under Reduce Motion nothing in the
+//! menu moves.
+
+use rune::Runtime;
+
+use super::asleep::Asleep;
+use super::progress::in_style;
+use super::{app, right_click_row, settle, wait, with_an_album};
+use crate::model::Phantom;
+use crate::style::jose::JOSE;
+
+/// A torrent's menu open in the shop, its sky held still, so that what's drawn again is the menu's and the list's.
+fn open() -> Runtime<Phantom> {
+    let mut rt = app(with_an_album().paused());
+    in_style(&mut rt, &JOSE);
+    settle(&mut rt);
+    rt.state.screen.locals.hold_turning(true);
+    right_click_row(&mut rt, 1);
+    wait(&mut rt, 1.0);
+    rt
+}
+
+#[test]
+fn a_lit_rows_flag_moves_without_the_view_and_the_menu_stands_still_under_reduce_motion() {
+    let mut rt = open();
+    let [x, y, w, h] = rt.elements().into_iter().find(|e| !e.exiting && e.role == "menuitem").expect("an item").rect;
+    rt.pointer_move(x + w / 2.0, y + h / 2.0);
+    wait(&mut rt, 1.0);
+    let mut window = Asleep::new(rt, 0.5, |s| &s.screen.locals);
+    let built = window.rt.state.screen.locals.views();
+    let frames = window.pass(2.0);
+    assert!((55..=65).contains(&frames), "thirty a second: {frames} in 2 s");
+    assert_eq!(window.rt.state.screen.locals.views(), built, "no view is built for what sways");
+    window.rt.set_system_reduced_motion(true);
+    window.handle();
+    window.pass(2.0);
+    assert_eq!(window.pass(5.0), 0, "under Reduce Motion the window sleeps");
+}
+
+#[test]
+fn a_menu_too_tall_for_the_window_has_its_thumb_inside_the_pane() {
+    let mut rt = open();
+    rt.set_viewport((640.0, 240.0), 2.0);
+    wait(&mut rt, 1.0);
+    let rect = |key: &str| rt.elements().into_iter().find(|e| !e.exiting && e.key.as_deref() == Some(key)).expect("drawn").rect;
+    let ([x, _, w, _], [left, _, wide, _]) = (rect("row-menu-menu"), rect("look-thumb"));
+    assert!(left >= x && left + wide <= x + w, "the thumb at {left}..{}, the pane at {x}..{}", left + wide, x + w);
+}

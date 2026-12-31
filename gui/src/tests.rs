@@ -21,6 +21,7 @@ mod highlight;
 mod hover_tips;
 mod icon_button;
 mod jose_list;
+mod jose_menu;
 mod jose_sky;
 mod layers;
 mod lights;

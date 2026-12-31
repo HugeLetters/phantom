@@ -815,6 +815,30 @@ Paused and Fetching keep the navy track, with its pale rim and lemon marks.
 | Fetching | small stars along the track lighting one after another; with progress, a soft lemon fill (40%) under them with a gentler glow |
 | Error | red (`#ff5a6a`) with navy hazard stripes; every 2.5 s the bar twitches up and down for about 0.1 s |
 
+### Menus
+
+A torrent's menu, a file's, the main menu, submenus and dropdown lists are one block.
+
+- **Glass:** what's behind is blurred by 4 points under `#1b2f8f` at 45%, with a second, darker smoke (`#020a2c`, 60%) behind each
+  item's words that thins out past them. Stars twinkle in it, fainter behind the words. These numbers are the user's to choose
+  (`design-pass-desk/jose-r2`: a, of a, b and c).
+- **Rim:** a lemon line with a lemon glow. The menu's shadow is only round it: under the glass it would darken it.
+- **Corner:** a lemon crescent holds the foot's right corner from behind, with two slowly turning stars. A submenu has none.
+- **The lit item:** the list's flag stretches in from the left. Its words are black up to the flag's end and cream past it, and step
+  7 points right. An item whose submenu is open keeps the flag at a quarter strength.
+- **Keys:** each on a near-black plate underlined in lemon.
+- **Groups:** a pale line.
+- **Off:** dim, as every look dims it, and never lit.
+- **Too tall for the window:** it scrolls, with a thin pale lemon thumb inside the pane.
+- **Opening:** it grows from its top left corner with a small overshoot and fades in over 0.09 s; it leaves by a 0.12 s fade.
+- **Reduce Motion:** it's there at once, and its stars and flag stand still.
+
+### Details title
+
+The torrent's name in black on cut lemon paper, the highlights' yellow (the user, 2026-12-31), over a second, cream sheet (`#fffbe0`), the two sheets a
+little askew and the words level. A long name is cut in its middle, the paper as wide as what shows. Renaming
+puts the name on the field's tape instead.
+
 ### Footer
 
 - **Flag:** a cream frosted flag (`#fff6c8`, 78%) with a gentle sway.
