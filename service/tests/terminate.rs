@@ -1,10 +1,7 @@
-//! A client tells the service to quit (SIGTERM) only once it's certain the process on the socket is a
+//! A client tells the service to quit (SIGTERM, Windows' WM_CLOSE) only once it's certain the process on the socket is a
 //! `phantom-service` of another build: anything else is left alone, and the client says why.
 
-#![cfg(unix)]
-
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::net::UnixListener;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -12,6 +9,7 @@ use std::time::{Duration, Instant};
 use client::Socket;
 use client::connection::{Build, Cant, Do, Observed, TellRefusal, World};
 use proto::files::socket_path;
+use proto::platform::testing::Listener;
 use proto::{Request, Response};
 
 mod fake;
@@ -42,13 +40,13 @@ fn start(exe: &Path, log: &Path) -> Child {
     Command::new(exe).stdin(Stdio::null()).stdout(log.try_clone().unwrap()).stderr(log).spawn().unwrap()
 }
 
-/// Told, it goes: its log says it heard the SIGTERM.
+/// Told, it goes: its log says it heard so.
 fn told_and_gone(socket: &mut Socket, mut service: Child, log: &Path) {
     assert_eq!(socket.run(&Do::Terminate), Observed::Signalled);
     until(socket, Observed::Gone);
     assert!(service.wait().unwrap().success(), "it stopped as it does when told");
     let log = std::fs::read_to_string(log).unwrap();
-    assert!(log.contains("SIGTERM"), "{log}");
+    assert!(log.contains(fake::TOLD), "{log}");
 }
 
 #[test]
@@ -63,9 +61,9 @@ fn only_a_phantom_service_of_another_build_is_told_to_quit() {
 
     // This test's own process on the socket, answering as another build: not a phantom-service,
     // so not signalled.
-    let listener = UnixListener::bind(socket_path()).unwrap();
+    let listener = Listener::bind(&socket_path()).unwrap();
     let answering = std::thread::spawn(move || {
-        let (stream, _) = listener.accept().unwrap();
+        let stream = listener.accept().unwrap();
         let mut writer = stream.try_clone().unwrap();
         for line in BufReader::new(stream).lines() {
             let Ok(Request::Hello) = serde_json::from_str::<Request>(&line.unwrap()) else { break };
@@ -76,7 +74,6 @@ fn only_a_phantom_service_of_another_build_is_told_to_quit() {
     let told = socket.run(&Do::Terminate);
     assert!(matches!(&told, Observed::Failed(Cant::Tell(TellRefusal::NotPhantomService { .. }))), "{told:?}");
     answering.join().unwrap();
-    std::fs::remove_file(socket_path()).unwrap();
 
     // Nothing on the socket: nothing to tell, as a hello finds it.
     assert_eq!(socket.run(&Do::Terminate), Observed::Gone);

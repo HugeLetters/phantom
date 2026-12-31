@@ -213,7 +213,7 @@ impl Link {
                 Some(s @ Service { phase: Phase::Up, build: Build::Ours | Build::Updated, .. }) => {
                     vec![(Observed::Hello { build: s.build }, service, false)]
                 }
-                Some(s) if !s.tellable => vec![(Observed::Failed(Cant::Tell(TellRefusal::Unsupported)), service, false)],
+                Some(s) if !s.tellable => vec![(Observed::Failed(Cant::Tell(TellRefusal::UnsupportedHere)), service, false)],
                 Some(s) => {
                     let phase = if s.on_term { Phase::Stopping { progress: None, rises: 0, goes: true } } else { s.phase };
                     vec![(Observed::Signalled, Some(Service { phase, told: true, ..s }), false)]

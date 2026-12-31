@@ -8,12 +8,12 @@ use std::fs::File;
 use std::io::{BufRead, BufReader, Write};
 use std::net::{Ipv6Addr, TcpListener};
 use std::num::NonZeroU16;
-use std::os::unix::net::UnixListener;
 use std::path::Path;
 use std::thread;
 use std::time::Duration;
 
 use proto::files::socket_path;
+use proto::platform::testing::Listener;
 use proto::{Request, Response};
 
 /// The data and download dirs in `dir`, for the only test in a binary. A service it starts logs
@@ -86,6 +86,18 @@ pub fn exited() {
     }
 }
 
+/// Whether the service, told to shut down, is still there for a client to meet: its socket goes last. Windows' pipe goes with the
+/// process, so there it's the lock's to say.
+pub fn serving() -> bool {
+    if cfg!(windows) {
+        return File::open(proto::files::lock_path()).is_ok_and(|lock| lock.try_lock().is_err());
+    }
+    socket_path().exists()
+}
+
+/// How the service's log says it was told to quit as a client tells one of another build.
+pub const TOLD: &str = if cfg!(windows) { "WM_CLOSE" } else { "SIGTERM" };
+
 /// What the fake does with a request.
 pub enum Answer {
     /// Closes the connection unanswered, as a service exiting does, `times` times: then it's gone.
@@ -101,17 +113,12 @@ pub enum Answer {
 pub fn service(answer: Answer, serving: Duration) {
     let lock = File::create(proto::files::lock_path()).unwrap();
     lock.try_lock().unwrap();
-    let listener = UnixListener::bind(socket_path()).unwrap();
-    listener.set_nonblocking(true).unwrap();
+    let listener = Listener::bind(&socket_path()).unwrap();
     thread::spawn(move || {
         let until = std::time::Instant::now() + serving;
         let (mut stopping, mut closed) = (None, 0);
         while std::time::Instant::now() < until && stopping.is_none() && !matches!(answer, Answer::Close { times } if closed == times) {
-            let Ok((stream, _)) = listener.accept() else {
-                thread::sleep(Duration::from_millis(10));
-                continue;
-            };
-            stream.set_nonblocking(false).unwrap();
+            let Some(stream) = listener.accept_by(until).unwrap() else { break };
             let mut writer = stream.try_clone().unwrap();
             for line in BufReader::new(stream).lines() {
                 let Ok(line) = line else { break };
@@ -133,7 +140,6 @@ pub fn service(answer: Answer, serving: Duration) {
             }
         }
         drop(listener);
-        std::fs::remove_file(socket_path()).unwrap();
         // The scenario's own time: longer than a new service waits for the lock.
         thread::sleep(stopping.unwrap_or_default());
         drop(lock);

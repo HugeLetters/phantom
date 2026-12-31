@@ -5,29 +5,50 @@
 //! The service is this test's own binary, copied as `phantom-service` and run as a stand-in
 //! (`stand_in`): the real service can't be made to refuse or stay silent on demand.
 
-#![cfg(unix)]
-
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::net::UnixListener;
-use std::os::unix::process::ExitStatusExt;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use client::Socket;
 use client::connection::{Build, Do, Observed, World};
 use proto::files::socket_path;
+use proto::platform::testing::{Listener, wait_until_listening};
 use proto::{Refusal, Response};
 
 mod fake;
 
+/// Windows: the window the service is asked to quit through, which the stand-in has too.
+#[cfg(windows)]
+#[path = "../src/platform/windows/quit.rs"]
+mod quit;
+
 const SIGTERM: i32 = 15;
+
+/// Waits to be told to quit, and ends as one told is: on Unix by the signal's default action.
+fn until_told(waits: impl FnOnce()) {
+    waits();
+    std::process::exit(SIGTERM);
+}
+
+/// Whether `status` is that of a stand-in told to quit.
+fn was_told(status: std::process::ExitStatus) -> bool {
+    #[cfg(unix)]
+    return std::os::unix::process::ExitStatusExt::signal(&status) == Some(SIGTERM);
+    #[cfg(windows)]
+    return status.code() == Some(SIGTERM);
+}
 
 /// What the stand-in does with a hello, from `STAND_IN` (and `STAND_IN_BUILD` for `build`).
 #[test]
 fn stand_in() {
     let Ok(mode) = std::env::var("STAND_IN") else { return };
-    let listener = UnixListener::bind(socket_path()).unwrap();
-    let (stream, _) = listener.accept().unwrap();
+    // Before it listens, as the service does.
+    #[cfg(windows)]
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    #[cfg(windows)]
+    let mut quit = runtime.block_on(async { quit::Quit::watch().unwrap() });
+    let listener = Listener::bind(&socket_path()).unwrap();
+    let stream = listener.accept().unwrap();
     let mut writer = stream.try_clone().unwrap();
     let mut lines = BufReader::new(stream).lines();
     match mode.as_str() {
@@ -43,11 +64,16 @@ fn stand_in() {
         }
         _ => {} // silent
     }
-    // Until told to quit: its default action ends it.
-    std::thread::sleep(Duration::from_secs(60));
+    #[cfg(unix)]
+    until_told(|| std::thread::sleep(Duration::from_secs(60)));
+    #[cfg(windows)]
+    until_told(|| {
+        runtime.block_on(quit.asked());
+    });
 }
 
 fn start(copy: &std::path::Path, mode: &str, build: &str) -> Child {
+    #[cfg(unix)]
     let _ = std::fs::remove_file(socket_path());
     let child = Command::new(copy)
         .args(["stand_in", "--exact", "--nocapture"])
@@ -56,11 +82,7 @@ fn start(copy: &std::path::Path, mode: &str, build: &str) -> Child {
         .stdin(Stdio::null())
         .spawn()
         .unwrap();
-    let until = Instant::now() + Duration::from_secs(15);
-    while !socket_path().exists() {
-        assert!(Instant::now() < until, "the stand-in never listened");
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    wait_until_listening(&socket_path());
     child
 }
 
@@ -79,7 +101,7 @@ fn wait_for(mut child: Child) -> std::process::ExitStatus {
 fn a_hello_refused_or_unanswered_is_told_to_quit_and_an_updated_build_is_not() {
     let dir = tempfile::tempdir().unwrap();
     let _log = fake::isolate(dir.path());
-    let copy = dir.path().join("phantom-service");
+    let copy = dir.path().join(proto::platform::SERVICE_EXE);
     std::fs::copy(std::env::current_exe().unwrap(), &copy).unwrap();
     // The client's own build, then the build installed since: only the hash counts.
     let exe = dir.path().join("installed");
@@ -89,7 +111,7 @@ fn a_hello_refused_or_unanswered_is_told_to_quit_and_an_updated_build_is_not() {
     for mode in ["refuse", "silent"] {
         let child = start(&copy, mode, "");
         assert_eq!(socket.run(&Do::Terminate), Observed::Signalled, "{mode}");
-        assert_eq!(wait_for(child).signal(), Some(SIGTERM), "{mode}: ended by SIGTERM");
+        assert!(was_told(wait_for(child)), "{mode}: told to quit");
     }
 
     std::fs::write(&exe, "installed since").unwrap();

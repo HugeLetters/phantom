@@ -236,6 +236,9 @@ fn main() -> Result<()> {
     // connection, start, restart or replace of one (from Cargo's build folder, only on a data dir it was told: #1088).
     let cli = Cli::parse();
     proto::build_folder::require_data_dir();
+    if let Some(why) = proto::platform::unfinished() {
+        anyhow::bail!(why);
+    }
 
     if let Command::Stop = cli.command {
         match Client::connect() {

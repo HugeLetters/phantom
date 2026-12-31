@@ -24,7 +24,6 @@ ALLOWED = {
     "gui/src/model/settings/app_icon.rs": "IconChange::Theme and ::Loaded, and AppIcon::shown, are the Dock's (macOS, Linux); the tests watch them",
     "gui/src/shortcuts.rs": "a dead_code allow: accelerator is the macOS menu bar's",
     # The service is being moved behind platform by #597 (#1153): each entry goes as that lands.
-    "service/src/main.rs": "#597: the service is Unix-only: its modules and main are cfg(unix), a stand-in main elsewhere (#1153)",
     "service/src/spawn_lock.rs": "#597: a dead_code allow, only macOS's tests spawn a child",
 }
 

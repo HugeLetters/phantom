@@ -1,8 +1,8 @@
 //! Windows. What the engine does with files is real: which file one is, opening, reading and writing it (`fs`), renames
 //! and flushed folders (`moves`), drives and what they hold (`volume`), the Recycle Bin (`bin`). So are the log's cap (`log`),
-//! being asked to quit (`quit`), keeping awake (`power`) and the private data folder. The rest, below, stands in for what
-//! `unix.rs`, `macos.rs` or `linux.rs` do, and fails as unsupported: the service doesn't run there yet
-//! (docs/platform-parity.md, "Windows gaps").
+//! being asked to quit (`quit`), keeping awake (`power`), the clients' connections (`socket`) and the private data folder. The
+//! rest, below, stands in for what `unix.rs`, `macos.rs` or `linux.rs` do, and fails as unsupported: the service doesn't run
+//! there for people yet (docs/platform-parity.md, "Windows gaps").
 
 use std::convert::Infallible;
 use std::io;
@@ -24,6 +24,7 @@ mod log;
 mod moves;
 mod power;
 mod quit;
+pub mod socket;
 #[cfg(test)]
 mod testing;
 #[cfg(test)]
@@ -101,8 +102,25 @@ pub fn raise_open_files() -> io::Result<Raised> {
     Ok(Raised { was: open_files_limit(), now: open_files_limit() })
 }
 
+/// Whatever the data folder's path, its pipe's name is as long.
 pub fn socket_path_fits(_path: &Path) -> io::Result<()> {
-    Err(unsupported("the service's socket"))
+    Ok(())
+}
+
+/// Leaves the folder this program was started in, which couldn't be renamed or deleted while it runs: for the top of the data
+/// folder's drive. The folders the environment names are written out first, as a relative one is one in the folder left.
+///
+/// # Safety
+/// No other thread may use the environment meanwhile.
+pub unsafe fn leave_start_folder() -> io::Result<()> {
+    for name in ["PHANTOM_DATA_DIR", "PHANTOM_DOWNLOAD_DIR"] {
+        if let Some(path) = std::env::var_os(name).filter(|path| !path.is_empty()) {
+            // SAFETY: nobody else uses it, by this function's own terms.
+            unsafe { std::env::set_var(name, std::path::absolute(path)?) };
+        }
+    }
+    let data = std::path::absolute(proto::files::data_dir())?;
+    std::env::set_current_dir(data.ancestors().last().unwrap_or(&data))
 }
 
 /// How many files the service holds open at most, by choice: a folder with one open in it can't be renamed.
@@ -116,56 +134,4 @@ pub fn exit_now(code: i32) -> ! {
     // SAFETY: the process's own pseudo handle.
     unsafe { TerminateProcess(GetCurrentProcess(), code as u32) };
     unreachable!("the process has ended")
-}
-
-/// The service's socket: none can be bound.
-pub mod socket {
-    use std::convert::Infallible;
-    use std::io;
-    use std::path::Path;
-    use std::pin::Pin;
-    use std::task::{Context, Poll};
-
-    use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
-
-    pub struct Listener(Infallible);
-    pub struct Stream(Infallible);
-    pub struct ReadHalf(Infallible);
-    pub struct WriteHalf(Infallible);
-
-    impl Listener {
-        pub fn bind(_path: impl AsRef<Path>) -> io::Result<Self> {
-            Err(super::unsupported("the service's socket"))
-        }
-
-        pub async fn accept(&self) -> io::Result<(Stream, ())> {
-            match self.0 {}
-        }
-    }
-
-    impl Stream {
-        pub fn into_split(self) -> (ReadHalf, WriteHalf) {
-            match self.0 {}
-        }
-    }
-
-    impl AsyncRead for ReadHalf {
-        fn poll_read(self: Pin<&mut Self>, _: &mut Context<'_>, _: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
-            match self.0 {}
-        }
-    }
-
-    impl AsyncWrite for WriteHalf {
-        fn poll_write(self: Pin<&mut Self>, _: &mut Context<'_>, _: &[u8]) -> Poll<io::Result<usize>> {
-            match self.0 {}
-        }
-
-        fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
-            match self.0 {}
-        }
-
-        fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
-            match self.0 {}
-        }
-    }
 }

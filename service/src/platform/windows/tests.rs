@@ -493,3 +493,53 @@ fn quit_window() -> windows_sys::Win32::Foundation::HWND {
         }
     }
 }
+
+fn pipe_name(of: &str) -> std::path::PathBuf {
+    format!(r"\\.\pipe\phantom-test-{of}-{}", std::process::id()).into()
+}
+
+/// Many clients at once, each its own connection, whether or not the ones before it were answered.
+#[tokio::test]
+async fn many_clients_have_the_pipe_at_once() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let path = pipe_name("many");
+    let listener = socket::Listener::bind(&path).unwrap();
+    let mut both = Vec::new();
+    for n in 0..20u8 {
+        let client = socket::connect(&path).await.unwrap();
+        both.push((n, client, listener.accept().await.unwrap().0.into_split()));
+    }
+    for (n, client, (_, writer)) in &mut both {
+        writer.write_all(&[*n]).await.unwrap();
+        assert_eq!(client.read_u8().await.unwrap(), *n);
+    }
+}
+
+/// The name taken first by a program that isn't this user's service: it isn't served through.
+#[tokio::test]
+async fn a_pipe_another_program_made_isnt_served_on() {
+    let path = pipe_name("taken");
+    let _taken = proto::platform::testing::Listener::bind_as_any_program(&path).unwrap();
+    let refused = socket::Listener::bind(&path).err().expect("refused");
+    assert_eq!(refused.kind(), std::io::ErrorKind::PermissionDenied);
+    assert!(refused.to_string().contains("another program has the pipe"), "{refused}");
+}
+
+/// Windows' own word on who may use the pipe: this user, and nobody else.
+#[tokio::test]
+async fn only_this_user_may_use_the_pipe() {
+    let path = pipe_name("rights");
+    let _listener = socket::Listener::bind(&path).unwrap();
+    let script = format!(
+        "$p = New-Object System.IO.Pipes.NamedPipeClientStream('.', '{}', [System.IO.Pipes.PipeDirection]::InOut); $p.Connect(5000); \
+         $p.GetAccessControl().GetSecurityDescriptorSddlForm('Owner, Access')",
+        path.file_name().unwrap().to_str().unwrap()
+    );
+    let out = Command::new("powershell").args(["-NoProfile", "-Command", &script]).output().unwrap();
+    let me = proto::platform::own::user().unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    // `LA`: how Windows shortens the built-in Administrator's.
+    let rights: Vec<&str> = said.trim().split('(').skip(1).collect();
+    assert_eq!(rights.len(), 1, "one right: {out:?}");
+    assert!(rights[0].starts_with("A;;") && (rights[0].contains(&me) || rights[0].ends_with(";LA)")), "mine: {said}");
+}

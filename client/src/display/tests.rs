@@ -67,7 +67,6 @@ fn each_thing_a_connection_cant_do_says_so() {
             "can't tell phantom-service (7) to quit: Permission denied (os error 13)",
         ),
         (tell(TellRefusal::UnsupportedHere), "unsupported here: telling which process the service is"),
-        (tell(TellRefusal::Unsupported), "unsupported on Windows: telling the service to quit"),
         (other_build("abc", "def").into(), "the running service is build abc; this Phantom starts build def"),
     ] {
         assert_eq!(said, words);

@@ -110,7 +110,6 @@ pub(super) fn tell_refusal(refusal: &TellRefusal) -> Sentence {
         }
         TellRefusal::CantSignal { pid, error } => format!("can't tell phantom-service ({pid}) to quit: {}", os_error(error)).into(),
         TellRefusal::UnsupportedHere => "unsupported here: telling which process the service is".into(),
-        TellRefusal::Unsupported => "unsupported on Windows: telling the service to quit".into(),
     }
 }
 

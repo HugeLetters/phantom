@@ -5,7 +5,6 @@
 //! a subscriber sees another client's change at once, and the change it made itself by its own
 //! id. An example rather than generated: it's the real service and its socket, with real restarts;
 //! the app's machine and the fake's generated tests check the order.
-#![cfg(unix)] // the service is Unix-only (docs/platform-parity.md, Windows gaps)
 #![allow(clippy::disallowed_methods, reason = "the test stands for the person, who removes folders as they like")]
 
 mod fake;
@@ -36,8 +35,7 @@ fn settings_changes_are_undone_newest_first() {
         r#"{"name":"seed_time","value":0}"#,
     ];
     for setting in out_of_range {
-        let mut socket = std::os::unix::net::UnixStream::connect(proto::files::socket_path()).unwrap();
-        socket.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+        let mut socket = proto::platform::testing::connect(&proto::files::socket_path()).unwrap();
         writeln!(socket, r#"{{"type":"set_setting","setting":{setting},"by":null}}"#).unwrap();
         let mut answer = String::new();
         BufReader::new(socket).read_line(&mut answer).unwrap();

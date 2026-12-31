@@ -1,7 +1,6 @@
 //! Streaming a file end to end through `client` (#126): the URL asked for plays, over a restart of the engine too,
 //! and ends with its torrent and with the service, which never logs it. An example rather than generated: it's
 //! the real service and its socket; the engine's tests read generated ranges.
-#![cfg(unix)] // the service is Unix-only (docs/platform-parity.md, Windows gaps)
 
 mod fake;
 
@@ -49,7 +48,7 @@ fn a_url_plays_until_its_torrent_or_the_service_goes() {
     client.shutdown().unwrap();
     assert_eq!(player.read_to_end(&mut Vec::new()).unwrap_or(0), 0, "ended");
     until_closed(&last);
-    while proto::files::socket_path().exists() {
+    while fake::serving() {
         assert!(stopping.elapsed() < Duration::from_secs(20), "the service goes on");
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -59,8 +58,22 @@ fn a_url_plays_until_its_torrent_or_the_service_goes() {
     for url in [&url, &last] {
         assert!(!log.contains(token(url)), "a URL is never logged");
     }
-    let kept = std::process::Command::new("grep").args(["-rl", token(&url)]).arg(dir.path()).output().unwrap();
-    assert!(kept.stdout.is_empty(), "nor saved: {kept:?}");
+    fake::exited();
+    assert_eq!(files_with(dir.path(), token(&url)), Vec::<std::path::PathBuf>::new(), "nor saved");
+}
+
+/// The files under `folder` that hold `text`.
+fn files_with(folder: &std::path::Path, text: &str) -> Vec<std::path::PathBuf> {
+    let mut found = Vec::new();
+    for item in std::fs::read_dir(folder).unwrap() {
+        let path = item.unwrap().path();
+        if path.is_dir() {
+            found.extend(files_with(&path, text));
+        } else if path.is_file() && std::fs::read(&path).unwrap().windows(text.len()).any(|at| at == text.as_bytes()) {
+            found.push(path);
+        }
+    }
+    found
 }
 
 /// A .torrent of one 16 KiB video that nobody seeds.

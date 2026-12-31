@@ -206,6 +206,8 @@ jobs:
         run: |
           echo "PHANTOM_DATA_DIR=$RUNNER_TEMP/phantom-data" >> "$GITHUB_ENV"
           echo "PHANTOM_DOWNLOAD_DIR=$RUNNER_TEMP/phantom-downloads" >> "$GITHUB_ENV"
+          # The service and `phantom` refuse to run for a person until they're finished there.
+          echo "PHANTOM_UNFINISHED_WINDOWS=1" >> "$GITHUB_ENV"
       # A real MSVC type-check: the source of truth for the "Windows gaps" of docs/platform-parity.md.
       - run: cargo check --workspace --all-targets
       # The crates with no platform code (the service only type-checks there). Their tests' absolute
@@ -216,11 +218,11 @@ jobs:
       - name: Drives of other kinds, for the tests
         if: steps.scope.outputs.scope == 'all'
         run: scripts/windows-test-drives.ps1
-      # All of the service's. What Windows can't do, or can't yet, is ignored test by test, with why
+      # All of the service's, and its clients' with it running. What Windows can't do, or can't yet, is ignored test by test, with why
       # (`cfg_attr(windows, ignore = …)`). Eight at a time: with more, a slow disk fails those that count seconds.
-      - name: The service's tests
+      - name: The service's and its clients' tests
         if: steps.scope.outputs.scope == 'all'
-        run: cargo nextest run --no-fail-fast -p service -j 8
+        run: cargo nextest run --no-fail-fast -p service -p client -p cli -j 8
 
   # Two jobs side by side: one after the other they were the slowest check by far.
   long-part:

@@ -9,7 +9,7 @@
 //! - **Place** ([`layout`]): where a torrent's files may be placed inside its own folder, no two at one
 //!   path and none where a folder on the way to another is.
 //!
-//! Wire format: one JSON object per line over a Unix socket at [`files::socket_path`]. Cap'n Proto and
+//! Wire format: one JSON object per line over a Unix socket (Windows: a named pipe) at [`files::socket_path`]. Cap'n Proto and
 //! QUIC were considered and rejected: the messages are tiny (a few KB per second) and both sides
 //! are on the same machine, so JSON's simplicity and debuggability win.
 

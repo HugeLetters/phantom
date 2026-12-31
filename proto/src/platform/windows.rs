@@ -1,7 +1,8 @@
 //! Windows' known folders (`directories`, which asks the shell): a person may have moved any of
 //! them, so none is built from the profile folder's path.
 
-use std::path::PathBuf;
+use std::os::windows::ffi::OsStrExt;
+use std::path::{Path, PathBuf};
 
 use directories::{BaseDirs, UserDirs};
 
@@ -22,9 +23,30 @@ pub(super) fn local_data() -> Option<PathBuf> {
     Some(BaseDirs::new()?.data_local_dir().to_owned())
 }
 
+/// The service's pipe for the data folder `dir`. Every build must name it alike, to find an older one's service.
+pub(super) fn pipe_of(dir: &Path) -> PathBuf {
+    // As Windows itself writes it: one name however its case, a link or a relative path leads there. A folder not made yet has
+    // no service.
+    let whole = std::fs::canonicalize(dir).or_else(|_| std::path::absolute(dir)).unwrap_or_else(|_| dir.to_owned());
+    let path: Vec<u8> = whole.as_os_str().encode_wide().flat_map(u16::to_le_bytes).collect();
+    format!(r"\\.\pipe\phantom-{:016x}", crate::fnv1a(&path)).into()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_has_one_pipe_however_its_written_and_another_folder_another() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("Data");
+        std::fs::create_dir(&data).unwrap();
+        let pipe = pipe_of(&data);
+        for same in [dir.path().join("dATA"), dir.path().join(r"Data\..\Data\"), std::fs::canonicalize(&data).unwrap()] {
+            assert_eq!(pipe_of(&same), pipe, "{}", same.display());
+        }
+        assert_ne!(pipe_of(dir.path()), pipe);
+    }
 
     #[test]
     fn the_folders_are_the_persons_own() {

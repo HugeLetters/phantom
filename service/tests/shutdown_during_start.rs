@@ -3,7 +3,7 @@
 //! returns the service stops and exits. Before, it waited unread until the engine was back.
 //! The start is held by `undo.json` made a FIFO: the engine's read of it waits for a writer.
 
-#![cfg(unix)] // the service is Unix-only (docs/platform-parity.md, Windows gaps)
+#![cfg(unix)] // Windows has no FIFO in a folder to hold the start by; what's decided is the same code there
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::OpenOptionsExt;

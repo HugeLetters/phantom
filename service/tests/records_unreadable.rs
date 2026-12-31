@@ -2,7 +2,6 @@
 //! moved into `records.unreadable.json` (nothing lost), and every client connected during that run is
 //! told each one's name (`None` when the name can't be read either), through a real service and
 //! its socket; the next start finds none and tells nobody. Nothing under the download dir changes.
-#![cfg(unix)] // the service is Unix-only (docs/platform-parity.md, Windows gaps)
 
 mod fake;
 

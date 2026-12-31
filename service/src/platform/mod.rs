@@ -26,6 +26,7 @@
 //! | What | How |
 //! |---|---|
 //! | [`socket`]: the service's socket (`run.rs`) | a Unix socket, tokio's |
+//! | [`leave_start_folder`]: letting go of the folder it was started in (`main.rs`) | nothing to do |
 //! | [`Quit`]: the process asked to quit (`run.rs`) | SIGTERM, SIGINT |
 //! | [`make_private`]: a folder only this user may reach (`run.rs`, the data dir) | mode 0700 |
 //! | [`rotate_stderr`]: `service.log`'s cap (`log.rs`) | the file renamed, a new one `dup2`ed over stderr |
@@ -57,6 +58,8 @@
 //!
 //! | What | How |
 //! |---|---|
+//! | [`socket`] | a named pipe, tokio's: this user's alone, and none of the network's |
+//! | [`leave_start_folder`] | the working folder moved to the top of the data folder's drive |
 //! | [`Assertion`] | a power request, for the system alone |
 //! | [`Quit`] | a hidden window's `WM_CLOSE` and `WM_ENDSESSION`; Ctrl+C, Ctrl+Break and the terminal closed |
 //! | [`make_private`] | the folder's own list of rights, passed on to what's in it: this user, the system, its administrators |

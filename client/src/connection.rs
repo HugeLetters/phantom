@@ -181,8 +181,6 @@ pub enum TellRefusal {
     CantSignal { pid: i32, error: OsError },
     /// This Unix can't say which process it is (neither Linux nor macOS).
     UnsupportedHere,
-    /// Windows has no process on a socket to tell.
-    Unsupported,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
