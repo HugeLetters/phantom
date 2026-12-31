@@ -48,7 +48,7 @@ fn view(s: &Window, cx: &mut Cx<Window>) -> El {
     let button = |key: &'static str| el().key(key).label(key).size(80.0, 24.0).focusable(true).on_press(|_: &mut Window| {});
     let trigger = button("bell").on_press(|s: &mut Window| s.popover = true);
     let parts = |ui: &Ui| {
-        let act = ui.button("act", "Act").tab_stop().on_press(|s: &mut Window| (s.popover, s.acted) = (false, s.acted + 1));
+        let act = ui.button("act", "Act").on_press(|s: &mut Window| (s.popover, s.acted) = (false, s.acted + 1));
         NoticeParts {
             width: 320.0,
             head: None,

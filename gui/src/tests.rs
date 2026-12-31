@@ -137,6 +137,7 @@ pub(crate) fn app_in(service: MemoryService, dark: bool) -> Runtime<Phantom> {
     let mut rt = Runtime::new(Phantom::new(Box::new(service)), views::view, (960.0, 540.0), env);
     rt.poll = Some(poll);
     rt.on_key = Some(on_key);
+    rt.set_tab_visits_controls(true); // as `main`'s `every_window`
     rt.frame(0.0);
     rt.frame(FRAME);
     rt
@@ -199,6 +200,9 @@ pub(crate) fn desk(service: MemoryService) -> Desk {
     let mut settings = Runtime::new(state, views::settings::view, crate::SETTINGS_SIZE, env);
     settings.poll = Some(crate::settings_poll);
     settings.on_key = Some(crate::settings_on_key);
+    // As `main`'s `every_window`.
+    main.set_tab_visits_controls(true);
+    settings.set_tab_visits_controls(true);
     let mut desk = Desk { main, settings, shown, focused: None };
     desk.frame(0.0);
     desk.frame(FRAME);

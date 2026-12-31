@@ -388,7 +388,6 @@ fn info(ui: &Ui, t: &TorrentInfo) -> El {
             let id = t.id;
             line.child(el().grow(1.0)).child(
                 ui.button("copy-magnet", display::app::copy())
-                    .tab_stop()
                     .on_press_tx(move |s: &mut Phantom, tx: &mut rune::Tx| copy_magnet(s, &[id], tx))
                     .build(),
             )

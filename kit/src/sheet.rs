@@ -130,7 +130,7 @@ impl Ui {
         options.iter().map(width).fold(0.0, f32::max).ceil()
     }
 
-    /// How wide [`Ui::sheet_switch`] is.
+    /// How wide [`Ui::switch`] is.
     pub fn switch_width(&self) -> f32 {
         44.0
     }
@@ -227,8 +227,7 @@ impl Ui {
     /// (`on_choose` with its index). A press on the button calls `on_toggle`, a press outside or
     /// Escape `on_close`. Keyed `key`: its button `<key>-trigger`, its list `<key>-menu-content/…`.
     /// `max_w`: the room the button has, its value cut with "…" past it (the tooltip and the list
-    /// read it whole). `first_focus`: first in the Tab order. Tab reaches it with Full Keyboard
-    /// Access off. Space opens it; Return does too where it `opens_on_return`, else it's the
+    /// read it whole). `first_focus`: first in the Tab order. Space opens it; Return does too where it `opens_on_return`, else it's the
     /// default button's.
     #[allow(clippy::too_many_arguments)]
     pub fn dropdown<S: 'static>(
@@ -338,8 +337,7 @@ impl Ui {
     /// which the body
     /// scrolls; up to `max_w` wide. Modal, keyed `<key>-sheet`, over a scrim. Escape calls
     /// `on_escape`, Done `on_done`, as does Return wherever the focus is (Done is the default
-    /// button), unless the focused control takes Return itself. Tab reaches Cancel and Done with
-    /// Full Keyboard Access off. It goes on `layer`, the window's overlays ([`Ui::root`]); its popups and
+    /// button), unless the focused control takes Return itself. It goes on `layer`, the window's overlays ([`Ui::root`]); its popups and
     /// menus are pushed after it.
     #[allow(clippy::too_many_arguments)]
     pub fn over_sheet<S: 'static>(
@@ -391,11 +389,10 @@ impl Ui {
                 let rule = rule.live_opacity(scrolls.smooth(Spring::new(0.15, 0.0)));
                 col().key("body-rule-pad").w_full().px(ui.spacing.s7).a11y_hidden().child(rule)
             });
-            let done = ui.button(format!("{key}-done"), "Done").primary().default_button().tab_stop().on_press(on_done).build();
+            let done = ui.button(format!("{key}-done"), "Done").primary().default_button().on_press(on_done).build();
             let mut buttons = super::DialogButtons::new(done).other_all(leading);
             if let Some(cancel) = on_cancel {
-                buttons =
-                    buttons.cancel(ui.button(format!("{key}-cancel"), "Cancel").tab_stop().on_press(move |s: &mut S| cancel(s)).build());
+                buttons = buttons.cancel(ui.button(format!("{key}-cancel"), "Cancel").on_press(move |s: &mut S| cancel(s)).build());
             }
             let body = col().key("body-and-rule").w_full().shrink().min_h(0.0).child(body).children(rule);
             SurfaceParts { body, body_pad: ui.spacing.s7, buttons: ui.dialog_buttons(buttons) }
@@ -609,8 +606,7 @@ impl Ui {
     }
 
     /// A section's title, keyed `<key>-title`; one that folds (`open` is `Some`) has a chevron and
-    /// is a highlight ([`Shape::Heading`]) pressed to open or close, keyed `<key>-section`, and Tab reaches it with
-    /// Full Keyboard Access off.
+    /// is a highlight ([`Shape::Heading`]) pressed to open or close, keyed `<key>-section`.
     pub fn section_title<S: 'static>(&self, key: &str, title: &str, open: Option<bool>, on_press: impl Fn(&mut S) + 'static) -> El {
         let k = &self.k;
         let mut head = row().gap(self.spacing.s3).center_y();
@@ -623,7 +619,7 @@ impl Ui {
         let left = col().key(key.clone()).w_full().pt(self.spacing.s6).pb(self.spacing.s4).child(head);
         match open {
             Some(open) => {
-                let left = super::tab_stop(left.role("button").label(title.to_owned()).expanded(open).focusable(true));
+                let left = left.role("button").label(title.to_owned()).expanded(open).focusable(true);
                 let fold = rune::TxHandler::new(move |s: &mut S, _: &mut rune::Tx| on_press(s));
                 self.highlight(key, Shape::Heading).takes_focus().on_select(fold).build(|_| left)
             }
@@ -670,10 +666,9 @@ impl Ui {
         self.halves_line("halves-header", left, right, HalvesOn::pages(looks), false)
     }
 
-    /// A row's Join or Split: a small button that joins or splits it. Tab reaches it with Full
-    /// Keyboard Access off.
+    /// A row's Join or Split: a small button that joins or splits it.
     pub fn join_toggle<S: 'static>(&self, key: String, label: &str, accessible: &str, on_press: impl Fn(&mut S) + 'static) -> El {
-        self.button(key, label).small().accessible(accessible).tab_stop().on_press(on_press).build()
+        self.button(key, label).small().accessible(accessible).on_press(on_press).build()
     }
 
     /// A halves row's Join or Split, keyed `<prefix>-split` while it's `joined` and `<prefix>-join`
@@ -789,19 +784,6 @@ impl Ui {
         on_toggle: impl Fn(&mut S) + 'static,
     ) -> El {
         self.toggle(key, label, on, ToggleKind::Switch).first_focus(first_focus).on_toggle(on_toggle).build()
-    }
-
-    /// [`Ui::switch`] that Tab reaches with Full Keyboard Access off, for a sheet's controls, which
-    /// all are Tab stops.
-    pub fn sheet_switch<S: 'static>(
-        &self,
-        key: impl Into<String>,
-        label: &str,
-        on: bool,
-        first_focus: bool,
-        on_toggle: impl Fn(&mut S) + 'static,
-    ) -> El {
-        self.toggle(key, label, on, ToggleKind::Switch).first_focus(first_focus).tab_stop().on_toggle(on_toggle).build()
     }
 
     /// A row of the App icon's list (a designed pair, or an icon), from the `parts` built with the row's

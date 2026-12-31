@@ -106,7 +106,6 @@ pub fn toolbar(s: &Phantom, ui: &Ui, band: Band, menu: Option<El>, overlays: &mu
     let add = ui
         .button("add", "Add")
         .primary()
-        .tab_stop()
         .disabled(away || link_problem(&s.magnet.text).is_some())
         .on_press(|s: &mut Phantom| submit_url(&mut *s.service, &s.magnet, &mut s.add_note, &mut s.screen.refocus_link, true))
         .on_press_disabled(|s: &mut Phantom| {
@@ -122,7 +121,6 @@ pub fn toolbar(s: &Phantom, ui: &Ui, band: Band, menu: Option<El>, overlays: &mu
     let help = display::app::add_file_help(&crate::shortcuts::hint(InApp::AddFile));
     let add_file = ui
         .button(InApp::AddFile.spec().id, InApp::AddFile.spec().name)
-        .tab_stop()
         .disabled(away)
         .help_keyed(help, KeyLine::new(display::app::ADD_FILE, crate::shortcuts::keycaps(InApp::AddFile)))
         .on_press_tx(add_torrent_file)

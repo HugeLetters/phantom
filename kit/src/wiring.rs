@@ -352,7 +352,6 @@ pub struct Wiring<P> {
     when_disabled: Option<TxHandler>,
     takes_focus: bool,
     first_focus: bool,
-    tab_stop: bool,
     default: bool,
     /// What the screen adds to the part ([`super::Button::on_part`]), put on as it's attached.
     on_part: RefCell<Option<OnPart>>,
@@ -380,7 +379,6 @@ pub(super) struct Parts {
     /// It takes the keyboard focus. Else only the pointer (and assistive technology) press it.
     pub takes_focus: bool,
     pub first_focus: bool,
-    pub tab_stop: bool,
     pub default: bool,
     pub on_part: Option<OnPart>,
 }
@@ -405,7 +403,7 @@ fn within(p: rune::PointerEvent) -> bool {
 
 impl<P: Part> Wiring<P> {
     pub(super) fn new(part: P, parts: Parts, tracked: Rc<RefCell<Tracked>>, locals: Locals) -> Wiring<P> {
-        let Parts { key, label, disabled, press, when_disabled, takes_focus, first_focus, tab_stop, default, on_part } = parts;
+        let Parts { key, label, disabled, press, when_disabled, takes_focus, first_focus, default, on_part } = parts;
         Wiring {
             part,
             key,
@@ -415,7 +413,6 @@ impl<P: Part> Wiring<P> {
             when_disabled,
             takes_focus,
             first_focus,
-            tab_stop,
             default,
             on_part: RefCell::new(on_part),
             tracked,
@@ -480,9 +477,6 @@ impl<P: Part> Wiring<P> {
         let mut part = self.added(self.says_dropdown(part));
         if !self.takes_focus {
             part = part.focusable(false);
-        }
-        if self.tab_stop {
-            part = super::tab_stop(part);
         }
         if self.default {
             part = part.default_button();
@@ -567,9 +561,6 @@ impl<P: Part> Wiring<P> {
     /// choice, the `chosen` option alone is that.
     pub(super) fn focusable(&self, el: El, chosen: bool) -> El {
         let mut el = el.focusable(self.takes_focus && !self.disabled).disabled(self.disabled);
-        if self.tab_stop {
-            el = super::tab_stop(el);
-        }
         if self.first_focus && chosen {
             el = el.tab_index(1);
         }
@@ -666,9 +657,6 @@ impl<P: Part> Wiring<P> {
         }
         if let (true, true, Some(press)) = (attach.press, enabled, self.press()) {
             part = part.on_press(press);
-        }
-        if self.tab_stop {
-            part = super::tab_stop(part);
         }
         if self.default {
             part = part.default_button();

@@ -30,8 +30,6 @@ pub struct Button<'a> {
     /// What a press on the button does while it's disabled.
     when_disabled: Option<TxHandler>,
     first_focus: bool,
-    /// Tab reaches it with Full Keyboard Access off ([`super::tab_stop`]).
-    tab_stop: bool,
     /// Return presses it wherever the focus is, unless the focused control takes Return itself.
     default: bool,
     /// What VoiceOver reads, when the label it shows doesn't say it (a glyph).
@@ -156,7 +154,6 @@ impl Ui {
             kit_press: None,
             when_disabled: None,
             first_focus: false,
-            tab_stop: false,
             default: false,
             accessible: None,
             fill: false,
@@ -321,13 +318,6 @@ impl Button<'_> {
         self
     }
 
-    /// Tab reaches it with Full Keyboard Access off, as it does a text field: for a button among
-    /// controls that are all Tab stops (a color's picker).
-    pub fn tab_stop(mut self) -> Self {
-        self.tab_stop = true;
-        self
-    }
-
     /// The window's or sheet's default button: Return presses it wherever the focus is, unless the
     /// focused control takes Return itself (a text field, a dropdown); Space still presses the
     /// focused control. Drawn as it is otherwise.
@@ -452,7 +442,6 @@ impl Button<'_> {
             when_disabled: self.when_disabled,
             takes_focus: !matches!(size, Size::Inline | Size::InRow(_)),
             first_focus: self.first_focus,
-            tab_stop: self.tab_stop,
             default: self.default,
             on_part: self.on_part,
         };

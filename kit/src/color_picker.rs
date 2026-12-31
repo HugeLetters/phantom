@@ -120,7 +120,7 @@ impl Ui {
         help: String,
         on_press: impl Fn(&mut S) + 'static,
     ) -> El {
-        let swatch = self.button(key, "").accessible(label).tab_stop().on_press(on_press);
+        let swatch = self.button(key, "").accessible(label).on_press(on_press);
         let swatch = swatch.on_part(move |part| part.description(help.clone()).help(help)).headless(|ui, button| {
             let (shows, flags) = (Pictured::Color(color), button.flags);
             let (active, pressed, focused) = (flags.hovered, flags.pressed, flags.focused);

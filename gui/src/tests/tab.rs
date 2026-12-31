@@ -109,9 +109,124 @@ fn tab_reaches_the_buttons_of_the_notices_popover() {
     }
 }
 
+/// The roles of what a person operates.
+const CONTROLS: [&str; 12] =
+    ["button", "checkbox", "switch", "radio", "tab", "textbox", "slider", "combobox", "link", "listbox", "grid", "table"];
+
+/// Focusable only to give up the focus it's handed (`Ui::focus_goes_nowhere`, the notices' panel).
+const SINKS: [&str; 2] = ["nowhere", "notices-rest"];
+
+fn presses<S: 'static>(rt: &mut Runtime<S>, shift: bool) -> String {
+    rt.key(KeyEvent { key: Key::Tab, mods: Mods { shift, ..Mods::default() } });
+    settle(rt);
+    focus_path(rt).unwrap_or_default()
+}
+
+/// One round of Tab and one of ⇧Tab over what `within` holds (the whole window with ""): each
+/// enabled control there is a stop, is inside one (a list's rows and their buttons) or is another
+/// of a choice's options, the stops go in the order they're read, and ⇧Tab goes back through them.
+/// Nothing is listed by hand, so a control added later is caught. The stops, in order.
+pub(super) fn whole_round<S: 'static>(rt: &mut Runtime<S>, within: &str) -> Vec<String> {
+    let mut stops: Vec<String> = Vec::new();
+    // The stops read before the one they follow: the round's end, alone.
+    let mut back = Vec::new();
+    loop {
+        let at = presses(rt, false);
+        assert!(!at.is_empty(), "Tab left the focus nowhere after {stops:?}");
+        let elements = rt.elements();
+        let find = |path: &str| elements.iter().find(|e| !e.exiting && e.path == path).expect("a stop is drawn");
+        let now = find(&at);
+        assert!(!now.disabled && !now.inert, "{at} is a stop, though it's off");
+        if let Some(before) = stops.last() {
+            let ([x, y, _, h], [next_x, next_y, _, next_h]) = (find(before).rect, now.rect);
+            let below = next_y >= y + h - 1.0;
+            let beside = next_y + next_h > y + 1.0 && next_y < y + h - 1.0 && next_x > x;
+            if !(below || beside) {
+                back.push(format!("{before} → {at}"));
+            }
+        }
+        if stops.first() == Some(&at) {
+            break;
+        }
+        assert!(!stops.contains(&at), "Tab goes round a part only, back to {at}: {stops:#?}");
+        stops.push(at);
+        assert!(stops.len() < 100, "Tab never comes round: {stops:#?}");
+    }
+    assert!(back.len() <= 1, "not in reading order: {back:#?}");
+    let elements = rt.elements();
+    let inside = |path: &str, of: &str| path == of || path.starts_with(&format!("{of}/"));
+    let missed: Vec<String> = elements
+        .iter()
+        .filter(|e| !e.exiting && !e.inert && !e.disabled && e.rect[2] > 0.0 && e.rect[3] > 0.0)
+        .filter(|e| e.focusable || CONTROLS.contains(&e.role))
+        .filter(|e| !e.key.as_deref().is_some_and(|k| SINKS.contains(&k)))
+        .filter(|e| e.path.contains(within))
+        .filter(|e| {
+            let choice = e.parent.map(|p| &elements[p]).filter(|p| ["radiogroup", "tablist"].contains(&p.role));
+            !stops.iter().any(|s| inside(&e.path, s) || inside(s, &e.path) || choice.is_some_and(|c| inside(s, &c.path)))
+        })
+        .map(|e| format!("{} ({})", e.path, e.role))
+        .collect();
+    assert!(missed.is_empty(), "Tab never reaches {missed:#?}\nit stops at {stops:#?}");
+    let mut reversed = vec![stops[0].clone()];
+    reversed.extend(stops[1..].iter().rev().cloned());
+    let went: Vec<String> = stops.iter().map(|_| presses(rt, true)).collect();
+    reversed.rotate_left(1);
+    assert_eq!(went, reversed, "⇧Tab goes back");
+    eprintln!("STOPS {within}: {:?}", stops.iter().map(|s| brief(s)).collect::<Vec<_>>());
+    stops
+}
+
+/// A path's keys, without the frames round them.
+fn brief(path: &str) -> String {
+    let keys: Vec<&str> = path.split('/').filter(|p| !p.starts_with('#')).collect();
+    keys[keys.len().saturating_sub(2)..].join("/")
+}
+
+/// Every control of the main window and of its popover and dialogs, whichever it has.
+#[test]
+fn tab_reaches_every_control_of_the_main_window_and_its_dialogs() {
+    let mut told = full();
+    told.update(|s, _| s.bar.tell(crate::notice::Notice::new("Told again".to_owned())));
+    settle(&mut told);
+    eprintln!("MAIN");
+    whole_round(&mut told, "");
+    tap(&mut told, "tab-info");
+    eprintln!("INFO");
+    whole_round(&mut told, "");
+    tap(&mut told, "notice-text");
+    eprintln!("NOTICES");
+    whole_round(&mut told, "");
+
+    let mut many = keyboard(with_an_album());
+    many.update(|s, _| {
+        use crate::model::opening::{OpenMany, What};
+        s.open_many = Some(OpenMany { what: What::Torrents, items: Vec::new() });
+    });
+    settle(&mut many);
+    eprintln!("OPEN MANY");
+    whole_round(&mut many, "");
+
+    let one = TorrentInfo { status: Status::Paused, ..torrent(0, "A") };
+    let mut clash = keyboard(MemoryService::new().with_torrents(vec![one]).holding("/Films"));
+    clash.update(|s, _| crate::model::moving::start(s, vec![0], proto::AbsolutePath::new("/Films").expect("a path")));
+    wait(&mut clash, 1.0);
+    settle(&mut clash);
+    eprintln!("CLASH");
+    whole_round(&mut clash, "");
+
+    let mut folders = super::folders::open(super::folders::pack(0), (960.0, 540.0));
+    folders.set_full_keyboard_access(false);
+    folders.set_tab_visits_controls(true);
+    settle(&mut folders);
+    // Its folder list is picked by the arrows from wherever the focus is, not a stop.
+    eprintln!("FOLDERS");
+    whole_round(&mut folders, "/buttons/");
+}
+
 /// The window's pixels inside `rect` (points) and a margin for a ring round it.
-fn pixels(rt: &mut Runtime<Phantom>, [x, y, w, h]: [f32; 4]) -> Vec<u8> {
-    let image = rt.capture_subtree_pixels("app").expect("the window draws on the CPU");
+pub(super) fn pixels<S: 'static>(rt: &mut Runtime<S>, root: &str, [x, y, w, h]: [f32; 4]) -> Vec<u8> {
+    let image = rt.capture_subtree_pixels(root).expect("the window draws on the CPU");
     let (width, height) = image.size();
     let (width, height, bytes) = (width as usize, height as usize, image.rgba());
     let px = |v: f32, most: usize| ((v.max(0.0) * 2.0) as usize).min(most);
@@ -139,11 +254,11 @@ fn every_stop_shows_that_it_has_the_focus() {
                 let at = tab(&mut rt, false);
                 let focused = rt.elements().into_iter().find(|e| e.focused && !e.exiting).expect("Tab keeps the focus");
                 let rect = focused.rect;
-                let shown = pixels(&mut rt, rect);
+                let shown = pixels(&mut rt, "app", rect);
                 let path = focused.path.clone();
                 rt.update(|_, tx| tx.blur());
                 settle(&mut rt);
-                let at_rest = pixels(&mut rt, rect);
+                let at_rest = pixels(&mut rt, "app", rect);
                 assert!(shown != at_rest, "{} (selected: {selected}): {at} shows no focus", style.id());
                 rt.update(move |_, tx| tx.focus(path.clone(), true));
                 settle(&mut rt);
