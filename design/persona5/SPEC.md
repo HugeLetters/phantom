@@ -752,7 +752,11 @@ window's right side, the two just meet.
 
 ### Type
 
-SF Compact Rounded throughout. The column headings are hand-set capitals.
+Drawn in SF Compact Rounded, which can't be bundled. The app has Open Runde Bold, set 7% smaller, since its letters are wider. The
+column headings are hand-set capitals, each letter a little up or down and turned.
+
+Text over the night has a dark edge, so it reads where a bright moon is behind it. Text on the flag, the lemon strip and tape
+has none.
 
 ### Toolbar
 
@@ -765,17 +769,29 @@ SF Compact Rounded throughout. The column headings are hand-set capitals.
     swells to 106%.
   - **Press:** the board shrinks to 94% and presses in.
   - **Disabled:** the board, primary or secondary, at 40%.
-- **Logo:** "Phantom" in bouncing, glowing green letters, drawn under the toolbar so a hovered
-  button passes over it.
+- **The field focused:** a lemon glow and a lemon edge. **Refused:** both red, and it shakes. **Off:** at 45%.
+- No logo: today's toolbar has no room for one.
+
+### Tabs
+
+A glowing lemon line under the tab shown, a pale star at its end. Another tab picked, the line slides there and the star turns. A
+tab has no press of its own.
 
 ### List
 
 - **Card:** fading smoke (about 78% at the bottom) with a lemon rim.
-- **Header:** a lemon strip.
-- **Rows:** sizes in pale lemon; percentages as bare numbers.
+- **Header:** a lemon strip, torn at both ends.
+  - **A title under the pointer:** a navy line runs out under it, a star at its end. **Pressed:** the line is thicker and the star turns.
+  - **Sorted by:** a soft navy triangle, which turns over as the way does.
+  - **Dragged:** the title is on a slip of cream tape that glides with its column, and lies down when let go.
+- **Rows:** sizes in pale lemon; percentages as bare numbers. Each row rests up to 7 points in, no two neighbors at nearly the
+  same place. A pale line at 16% lies under each.
+- **Speeds:** slanted figures on a near-black plate, underlined in their own color: cyan down, cream up.
+- **Short of space:** the word and a rounded triangle in lemon; both navy on the selection, the "!" lemon.
 - **Selection:** an opaque lemon flag with a swallowtail at the left and swaying edges, glowing.
   - **Inset:** the row's text moves in 8 points.
   - **Name:** plain black.
+  - **The keyboard's row, of several selected:** a lemon star in the swallowtail.
   - **Pale sliver:** a pale-lemon sliver sits under its right part.
 - **Hover:** the selection's own flag at a quarter strength, without the sliver; it stays through
   the press.
@@ -802,5 +818,5 @@ Paused and Fetching keep the navy track, with its pale rim and lemon marks.
 ### Footer
 
 - **Flag:** a cream frosted flag (`#fff6c8`, 78%) with a gentle sway.
-- **Moon:** the connection state, waxing from new to full over 2.5 s while connecting and dropping
+- **Moon:** the connection state: full when connected, half when something is off, waxing from new to full over 2.5 s while connecting and dropping
   straight to new (0.52 s) when the connection drops.
