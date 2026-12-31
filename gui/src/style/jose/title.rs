@@ -7,11 +7,10 @@ use kit::style::Sides;
 use kit::{Ground, Role, TextData, Ui};
 
 use super::backdrop::behind;
-use super::palette::INK;
+use super::palette::{INK, LEMON};
 use super::shapes::moved;
 
-/// The paper and the sheet under it: the second of four pairs, the user's to choose (`design-pass-desk/jose-r2`).
-const TITLE_PAPER: u32 = 0xffdf1d;
+/// The sheet under the lemon paper: it sets the title off from the column strip, which is lemon too.
 const TITLE_UNDER: u32 = 0xfffbe0;
 
 /// How far the drawing reaches past the name's box: left and right for the paper, over and under its line.
@@ -41,7 +40,7 @@ fn sheets(w: f32, h: f32) -> Shape {
     Shape::new()
         .fill(moved(&paper, 3.0, 5.0), Color::BLACK.alpha(0.35))
         .fill(under, Color::srgb(TITLE_UNDER))
-        .fill(paper, Color::srgb(TITLE_PAPER))
+        .fill(paper, Color::srgb(LEMON))
 }
 
 /// The title's `words`, already in their face and black, on the paper. It takes the words' room and no more.

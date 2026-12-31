@@ -835,8 +835,8 @@ A torrent's menu, a file's, the main menu, submenus and dropdown lists are one b
 
 ### Details title
 
-The torrent's name in black on cut gold paper (`#ffdf1d`) over a second, cream sheet (`#fffbe0`), the two sheets a little askew and the words level. The colors
-are the user's to choose (the second of four pairs). A long name is cut in its middle, the paper as wide as what shows. Renaming
+The torrent's name in black on cut lemon paper, the highlights' yellow (the user, 2026-12-31), over a second, cream sheet (`#fffbe0`), the two sheets a
+little askew and the words level. A long name is cut in its middle, the paper as wide as what shows. Renaming
 puts the name on the field's tape instead.
 
 ### Footer
