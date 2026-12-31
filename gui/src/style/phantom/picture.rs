@@ -27,12 +27,12 @@ pub fn picture(ui: &Ui, d: &PictureData) -> El {
     }
 }
 
-/// A color's swatch, in the look's corners; one set by hand carries a ring in the accent color, a small even gap off it.
+/// A color's swatch, in the look's corners; one set by hand has a check in its corner, as a chip in use does.
 fn color(ui: &Ui, c: Swatch, side: f32) -> El {
     let k = ui.tokens();
     let swatch = el().size(side, side).radius(k.radius.sm).fill(c.color).border(1.0, k.c.border_strong);
     let swatch = swatch.focus_ring(2.0, 1.0, k.c.border_focus);
-    if c.by_hand { swatch.outline(1.5, 2.0, k.c.bg_accent) } else { swatch }
+    if c.by_hand { swatch.child(super::chip::check(ui, side, k.c.bg_accent, k.c.bg_base)) } else { swatch }
 }
 
 /// The place for one more: a thin outline round a plus.

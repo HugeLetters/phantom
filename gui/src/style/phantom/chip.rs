@@ -1,8 +1,8 @@
-//! Phantom's chips (☀ ☾ ◐): the glyph over the look it stands for, in a hairline; in use, outlined in the look's accent.
+//! Phantom's chips (☀ ☾ ◐): the glyph over the look it stands for, in a hairline; in use, with a check in the look's accent.
 
 use rune::{Color, El, el, icon};
 
-use kit::{ButtonData, CHIP_REACH, Ground, HalfPicture, Ui, marked};
+use kit::{ButtonData, CHIP_REACH, Ground, HalfPicture, Icon, Ui, marked};
 
 /// How big a chip's glyph is.
 const GLYPH: f32 = 14.0;
@@ -13,10 +13,16 @@ const DISC: f32 = 12.0;
 /// How thick ◐'s outline is: the line weight of ☀ and ☾ (2 of their 24 units, at `GLYPH`).
 const STROKE: f32 = GLYPH / 12.0;
 
-/// How wide an in-use chip's outline is, and how far out from the chip.
-const IN_USE: f32 = 2.0;
-const IN_USE_GAP: f32 = 1.0;
-const _: () = assert!(IN_USE + IN_USE_GAP == CHIP_REACH, "the outline is as far out as the kit leaves room for");
+/// How big the check's disc is.
+const CHECK: f32 = 11.0;
+
+/// The check of what's in use, or set by hand: a disc over the bottom right corner of what's `side` points square, as far
+/// past it as the kit leaves room for. A ring means the keyboard's focus alone (#1503).
+pub(super) fn check(ui: &Ui, side: f32, fill: Color, ink: Color) -> El {
+    let at = side + CHIP_REACH - CHECK;
+    let sign = marked(icon(ui.icon(Icon::Check), CHECK - 1.0).color(ink), Ground::Main);
+    el().key("in-use").absolute(at, at).size(CHECK, CHECK).radius(CHECK / 2.0).fill(fill).center().child(sign)
+}
 
 pub fn chip(ui: &Ui, b: &ButtonData, picture: &HalfPicture) -> El {
     let k = ui.tokens();
@@ -59,12 +65,10 @@ pub fn chip(ui: &Ui, b: &ButtonData, picture: &HalfPicture) -> El {
     };
     // On the look's own page, whatever the chip is on.
     let face = marked(face.radius(k.radius.sm).clip_rounded(k.radius.sm), Ground::Main);
-    // A hairline over the look, so a chip the color of the window doesn't vanish; in use, an
-    // outline 2 pt wide in the half's accent, 1 pt out from the chip.
+    // A hairline over the look, so a chip the color of the window doesn't vanish.
     let edge = el().key("edge").absolute(0.0, 0.0).size(side, side).radius(k.radius.sm).border(1.0, c.border_base);
-    let ring = b
-        .selected
-        .then(|| el().key("in-use").absolute(0.0, 0.0).size(side, side).radius(k.radius.sm).outline(IN_USE, IN_USE_GAP, picture.accent));
-    let chip = el().size(side, side).radius(k.radius.sm).child(face).child(edge).children(ring).focus_ring(2.0, 1.0, c.border_focus);
+    let page = picture.pages.first().copied().unwrap_or(c.bg_base);
+    let check = b.selected.then(|| check(ui, side, picture.accent, page));
+    let chip = el().size(side, side).radius(k.radius.sm).child(face).child(edge).children(check).focus_ring(2.0, 1.0, c.border_focus);
     if b.selected { chip } else { chip.hover(c.hover).press(ui.colors().pressed_over_hover) }
 }
