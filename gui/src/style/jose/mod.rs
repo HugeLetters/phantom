@@ -3,9 +3,8 @@
 //!
 //! It goes in part by part. What's here is the sky behind its windows ([`sky`]) with what lies on it ([`backdrop`]), its letters ([`text`]),
 //! its lists' rows ([`flag`]), titles ([`column_title`]), bars ([`progress`]) and speeds ([`plate`]), its buttons ([`button`]), the link field
-//! ([`field`]), a panel's tabs ([`tabs`]) and its marks ([`mark`]); every other block, and every case these don't draw, is still its
-//! parent's, in these colors. It draws dark in Light and in
-//! Dark, and has no settings yet.
+//! ([`field`]), a panel's tabs ([`tabs`]), its marks ([`mark`]) and its icons ([`icons`]); every other block, and every case these don't
+//! draw, is still its parent's, in these colors. It draws dark in Light and in Dark, and has no settings yet.
 //!
 //! Only debug builds have it, until the user takes it: a build people install doesn't list it. Tests meet it only through
 //! `style::begun`.
@@ -18,6 +17,7 @@ mod dialog;
 mod field;
 mod flag;
 mod fonts;
+mod icons;
 mod mark;
 mod menu;
 mod nebula;
@@ -86,6 +86,7 @@ impl Style for Jose {
                 progress_bar: Rc::new(progress::bar),
                 surface: dialog::slot(&was.surface),
                 column_title: Rc::new(column_title::column_title),
+                icons: Rc::new(icons::icon),
                 segments: tabs::slot(&was.segments),
                 text: text::block(&was.text),
                 backdrop: Backdrop {
