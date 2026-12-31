@@ -368,9 +368,7 @@ fn warn_mark(s: &S, sel: bool) -> El {
                 let c = if sel { hex("#8a3c00") } else { hex("#ffb347") };
                 let lit = 0.35;
                 let mut m = Shape::new().fill(circle(9.0, 8.0, 7.0), c.alpha(0.25));
-                for q in moon_phase(9.0, 8.0, 7.0, lit) {
-                    m = m.fill(q, c);
-                }
+                m = m.fill_path(&moon_phase(9.0, 8.0, 7.0, lit), c);
                 e = e.child(layer(m, w, h));
             }
             // A ring that pulses slowly round a lemon "!".

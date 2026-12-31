@@ -8,6 +8,7 @@
 mod common;
 mod destructive;
 mod foundation;
+mod jose_round2;
 mod jose_shop;
 mod jose_today;
 mod motion;
@@ -16,8 +17,8 @@ mod noise;
 mod paint;
 mod phantom_thieves;
 mod shapes;
-mod status;
 mod slabs;
+mod status;
 mod themes;
 
 use rune::{AppSpec, Color, Cx, El, Tx, col, el, row, text};
@@ -391,7 +392,12 @@ fn main() {
             ("jose-today", |s| {
                 common::set_theme(Theme::JoseShop);
                 s.today = true;
-                s.selected = Some(if std::env::var("P5_VIEW").is_ok_and(|v| v == "list") { 2 } else { 1 });
+                s.selected = Some(match std::env::var("P5_VIEW").as_deref() {
+                    Ok("list") => 2,
+                    // The same torrent, in a list from Z to A.
+                    Ok("menu" | "title") => 3,
+                    _ => 1,
+                });
             }),
             ("jose-shop-parts", |s| {
                 common::set_theme(Theme::JoseShop);

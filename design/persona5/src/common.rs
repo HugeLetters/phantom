@@ -484,4 +484,3 @@ pub fn cols(s: &S) -> Vec<(&'static str, f32)> {
 
 pub const COLS: [(&str, f32); 7] =
     [("Progress", 150.0), ("Status", 116.0), ("Size", 70.0), ("Down", 78.0), ("Up", 78.0), ("Peers", 48.0), ("ETA", 44.0)];
-

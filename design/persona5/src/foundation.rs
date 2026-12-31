@@ -747,9 +747,7 @@ fn dialog_card(s: &S, n: u8) -> El {
                 sh = sh.fill(circle(x, y, 0.6 + noise(k * 3 + 3) * 0.9), jose_shop_pale().alpha(0.55 * tw));
             }
             // A lemon moon hanging on the card's bottom-left corner.
-            for q in moon_pieces(6.0, h - 8.0, 15.0, 0.4) {
-                sh = sh.fill(q, jose_shop_yellow().alpha(0.9));
-            }
+            sh = sh.fill_path(&moon_path(6.0, h - 8.0, 15.0, 0.4), jose_shop_yellow().alpha(0.9));
             let ring = card.iter().copied().chain(std::iter::once(card[0])).collect::<Vec<_>>();
             sh = sh.stroke(ring, 1.0, jose_shop_pale().alpha(0.8));
             layer(sh, w, h)
@@ -1437,11 +1435,8 @@ fn jose_card_r2(s: &S, n: u8, w: f32, h: f32) -> El {
         if k <= 0.01 {
             return (lemon, glow);
         }
-        for q in moon_pieces(x, y, r, turn) {
-            let q = grown(&q, x, y, k);
-            glow = glow.fill(inflate(&q, 2.0), jose_shop_yellow_glow().alpha(0.4));
-            lemon = lemon.fill(q, yellow);
-        }
+        glow = glow.fill_path(&crescent(x, y, r * k, turn, 2.0), jose_shop_yellow_glow().alpha(0.4));
+        lemon = lemon.fill_path(&moon_path(x, y, r * k, turn), yellow);
         (lemon, glow)
     };
     match n {

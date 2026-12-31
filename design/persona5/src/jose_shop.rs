@@ -65,11 +65,7 @@ pub(crate) fn jose_shop_bars(layers: &[(&S, &Torrent, f32)], bw: f32, h: f32) ->
     // Lemon marks vanish on the selection's cream track, so Paused and Fetching keep the navy
     // track there, with a pale rim.
     let keeps_navy = |t: &Torrent| matches!(t.kind, Kind::Paused | Kind::Fetching);
-    let dark: f32 = if sel {
-        layers.iter().filter(|(_, t, _)| keeps_navy(t)).map(|l| l.2).sum::<f32>().min(1.0)
-    } else {
-        0.0
-    };
+    let dark: f32 = if sel { layers.iter().filter(|(_, t, _)| keeps_navy(t)).map(|l| l.2).sum::<f32>().min(1.0) } else { 0.0 };
     let cream_sel = sel && dark < 0.5;
     // Fetching has no fill until it's given progress (as a general bar).
     let fill_w = |t: &Torrent| {
@@ -224,9 +220,7 @@ pub(crate) fn jose_shop_pattern(
             let mut x = 6.0;
             while x < fw - 2.0 {
                 let g = smooth(0.0, 10.0, fw - 2.0 - x);
-                for q in moon_pieces(x, cy, 3.5 * g.max(0.05), 0.3) {
-                    sh = sh.fill(q, jose_shop_yellow().alpha(0.5 * g));
-                }
+                sh = sh.fill_path(&moon_path(x, cy, 3.5 * g.max(0.05), 0.3), jose_shop_yellow().alpha(0.5 * g));
                 x += 10.0;
             }
         }
@@ -317,9 +311,7 @@ pub(crate) fn jose_shop_status(s: &S, w: f32) -> El {
     // A new moon draws no lit part at all: the limb's anti-aliased edge alone showed as a thin
     // yellow rim.
     if lit > 0.02 {
-        for q in moon_phase(9.0, 9.0, 6.0, lit) {
-            m = m.fill(q, jose_shop_yellow());
-        }
+        m = m.fill_path(&moon_phase(9.0, 9.0, 6.0, lit), jose_shop_yellow());
     }
     let left = row()
         .items_center()
@@ -532,9 +524,6 @@ pub(crate) fn jose_shop_sky(s: &S, w: f32, h: f32) -> El {
     let (reach, ha, hblur) = (1.06, 0.62, 4.0);
     let mut order: Vec<u32> = (0..140).collect();
     order.sort_by(|a, b| noise(a * 5 + 2).partial_cmp(&noise(b * 5 + 2)).unwrap().reverse());
-    // `P5_HEAP=blue`: behind the details pane of `jose-today` the heap is in the night's blue, a
-    // proposal, so its gold doesn't go olive under the pane's smoke.
-    let shade = (std::env::var("P5_HEAP").as_deref() == Ok("blue")).then(|| vec![[10.9, 253.8], [950.9, 248.2], [949.1, 552.2], [9.1, 557.8]]);
     for i in order {
         // Each item gets its own slot of the lane, nudged within it, and drifts at about the
         // same speed as the others, a touch apart.
@@ -553,31 +542,13 @@ pub(crate) fn jose_shop_sky(s: &S, w: f32, h: f32) -> El {
         let amp = 0.35;
         let v = noise(i * 5 + 9) - 0.5 + (0.5 - depth) * 0.6;
         let fill = if v > 0.0 { body.mix(light, v * amp) } else { body.mix(deep, -v * amp) };
-        // Pieces of the shape, as convex polygons (moons) or one (stars).
-        let shape_at = |rr: f32| -> Vec<Vec<[f32; 2]>> {
-            if moon {
-                moon_pieces(x, y, rr, spin)
-            } else {
-                let sh = star_soft(x, y, r, spin);
-                vec![grown(&sh, x, y, rr / r)]
-            }
-        };
-        for q in shape_at(r * reach) {
-            let shaded = shade.is_some() && y > 250.0 && y < 555.0 && x > 10.0 && x < 950.0;
-            hg = hg.fill(q, if shaded { hex("#3f7bff").alpha(0.5) } else { halo.alpha(ha) });
-        }
-        // In convex pieces: as one polygon, Rune's ear-clipper sometimes found no ear and
-        // fanned the moon into a full disk for a frame.
-        for q in shape_at(r) {
-            let dark = shade.as_ref().map(|p| clip_convex(&q, p)).filter(|p| p.len() >= 3);
-            // Gold only outside the pane, or it shows at the seams between the blue pieces.
-            let within = shade.is_some() && q.iter().all(|p| p[0] > 12.0 && p[0] < 948.0 && p[1] > 255.0 && p[1] < 547.0);
-            if !within {
-                sharp = sharp.fill(q, fill);
-            }
-            if let Some(p) = dark {
-                sharp = sharp.fill(p, hex("#4f86ff").mix(if v > 0.0 { hex("#b4d4ff") } else { hex("#2450c8") }, v.abs()));
-            }
+        if moon {
+            hg = hg.fill_path(&crescent(x, y, r, spin, r * (reach - 1.0)), halo.alpha(ha));
+            sharp = sharp.fill_path(&moon_path(x, y, r, spin), fill);
+        } else {
+            let sh = star_soft(x, y, r, spin);
+            hg = hg.fill(grown(&sh, x, y, reach), halo.alpha(ha));
+            sharp = sharp.fill(sh, fill);
         }
     }
     // White glints among the heap, twinkling; any of them flashes a four-point sparkle now and

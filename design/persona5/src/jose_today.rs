@@ -6,16 +6,21 @@
 //! - `P5_VIEW`: `window` (the default), `list` (no details pane, a row for every status),
 //!   `states` (one direction's buttons in every state), `bars` (one direction's toolbar in every
 //!   state, at its real size), `few` (no details pane, five rows), `menu`, `dialog`, `both`;
-//! - `P5_GROUND`: the menu's ground, 1 its own night sky, 2 glass, or the dialog's frame, 1 the
-//!   shop's sign, 2 the moonrise;
+//!   `title` (`under_menu`'s rows), and round 2's sheets: `focus`, `danger` (one destructive idea in every state) and
+//!   `danger-all` (the four of them; with `P5_LIVE=1` to point at and press);
+//! - `P5_GROUND`: the menu's ground, 1 its own night sky, 2 glass, or the dialog's frame, 1 the shop's sign, 2 the
+//!   moonrise, and round 2's: 3 hung from the moon, 4 over the heap, 5 the counter;
+//! - `P5_DANGER`: destructive's idea, 1 to 4, or 0 for round 1's red board;
+//! - `P5_STILL=1`: the focus comet stands still, as with Reduce Motion; `P5_RING=1`: round 1's focus;
 //! - `P5_MENU` and `P5_DIALOG`: when each is open in `both`, as `0.6-3.2`;
-//! - `P5_HEAP=blue`: the heap of moons behind the details pane in the night's blue;
+//! - `P5_GLASS`: the menu's and the dialog's glass, as `darkness,blur,#tint,smoke`; `P5_TITLE`: the details title's colors;
+//! - `P5_NOTEXT=1`: no words on the menu, the dialog and the buttons, to measure what's behind them;
 //! - `P5_SKY`: seconds the sky is ahead in `states`, so its comets miss the words;
 //! - `P5_DIR`: the buttons' direction, 1 board, 2 moon, 3 neon;
 //! - `P5_FORCE`: states held for a still, as `add:hover,add-file:focus`;
 //! - `P5_FOCUS`: a button that has the keyboard for a while, as `add-file:5.0-7.4`.
 
-use rune::{Color, El, Family, LineCap, Shape, TextStyle, el, row, text};
+use rune::{Color, El, Family, FillRule, LineCap, Path, Shape, TextStyle, el, row, text};
 
 use crate::common::*;
 use crate::jose_shop::{foot_flag, jose_shop_sky};
@@ -25,44 +30,44 @@ use crate::paint::*;
 use crate::shapes::*;
 use crate::themes::{heading, list_font, progress, step_offset};
 
-const W: f32 = 960.0;
-const H: f32 = 600.0;
+pub(crate) const W: f32 = 960.0;
+pub(crate) const H: f32 = 600.0;
 /// Today's row height.
-const ROW: f32 = 28.0;
+pub(crate) const ROW: f32 = 28.0;
 /// A button's face.
-const FACE: f32 = 30.0;
+pub(crate) const FACE: f32 = 30.0;
 
-type Pts = Vec<[f32; 2]>;
+pub(crate) type Pts = Vec<[f32; 2]>;
 
-fn env(k: &str) -> String {
+pub(crate) fn env(k: &str) -> String {
     std::env::var(k).unwrap_or_default()
 }
-fn dir() -> u8 {
+pub(crate) fn dir() -> u8 {
     env("P5_DIR").parse().unwrap_or(1)
 }
-fn navy() -> Color {
+pub(crate) fn navy() -> Color {
     hex("#0b1f5c")
 }
-fn glass() -> Color {
+pub(crate) fn glass() -> Color {
     hex("#020a2c")
 }
-fn alarm() -> Color {
+pub(crate) fn alarm() -> Color {
     hex("#ff5a6a")
 }
-fn comet_c() -> Color {
+pub(crate) fn comet_c() -> Color {
     hex("#8ff4ff")
 }
-fn at(e: El, x: f32, y: f32) -> El {
+pub(crate) fn at(e: El, x: f32, y: f32) -> El {
     e.pin(Some(x), Some(y), None, None)
 }
-fn width(t: &str, f: TextStyle) -> f32 {
+pub(crate) fn width(t: &str, f: TextStyle) -> f32 {
     rune::text::measure(t, &[], f, None).0
 }
-fn face(size: f32, weight: f32) -> TextStyle {
+pub(crate) fn face(size: f32, weight: f32) -> TextStyle {
     TextStyle::new(size, weight).family(Family::Named(jose_family()))
 }
 /// A pill with truly round ends.
-fn pill(w: f32, h: f32) -> Pts {
+pub(crate) fn pill(w: f32, h: f32) -> Pts {
     let r = h / 2.0;
     let end = |cx: f32, from: f32| {
         (0..=22).map(move |k| from + std::f32::consts::PI * k as f32 / 22.0).map(move |a| [cx + a.cos() * r, r + a.sin() * r])
@@ -70,17 +75,21 @@ fn pill(w: f32, h: f32) -> Pts {
     let q = std::f32::consts::FRAC_PI_2;
     end(w - r, -q).chain(end(r, q)).collect()
 }
-fn closed(p: &Pts) -> Pts {
+pub(crate) fn closed(p: &Pts) -> Pts {
     p.iter().copied().chain(std::iter::once(p[0])).collect()
 }
 
 pub fn view(s: &S) -> El {
     match env("P5_VIEW").as_str() {
         "states" => states(s),
+        "focus" => crate::jose_round2::focus_sheet(s),
+        "danger" => crate::jose_round2::danger_sheet(s),
+        "danger-all" => crate::jose_round2::danger_all(s),
         "bars" => bars(s),
         "list" => window(s, &every(), false),
         "few" => window(s, &five(), false),
-        "menu" => window(s, &five(), true).child(at(menu(s), 0.0, 0.0)),
+        "menu" => window(s, &under_menu(), true).child(at(menu(s), 0.0, 0.0)),
+        "title" => window(s, &under_menu(), true),
         "dialog" => window(s, &five(), true).child(at(dialog(s), 0.0, 0.0)),
         // A clip's window: the menu, then the dialog, each in its time.
         "both" => window(s, &five(), true).child(at(menu(s), 0.0, 0.0)).child(at(dialog(s), 0.0, 0.0)),
@@ -90,16 +99,16 @@ pub fn view(s: &S) -> El {
 
 // ------------------------------------------------------------------ the window
 
-fn t(name: &'static str, kind: Kind, status: &'static str, progress: f32, rest: [&'static str; 5]) -> Torrent {
+pub(crate) fn t(name: &'static str, kind: Kind, status: &'static str, progress: f32, rest: [&'static str; 5]) -> Torrent {
     let [size, down, up, peers, eta] = rest;
     Torrent { name, progress, kind, status, size, down, up, peers, eta }
 }
 
 /// A torrent of the list, and whether its disk is short of space.
-type Line = (Torrent, bool);
+pub(crate) type Line = (Torrent, bool);
 
 /// The app's demo torrents, sorted by name.
-fn five() -> Vec<Line> {
+pub(crate) fn five() -> Vec<Line> {
     vec![
         (t("archlinux-2026.11.01-x86_64.iso", Kind::Paused, "Paused", 0.25, ["1.2 GiB", "–", "–", "0", "–"]), false),
         (t("Big Buck Bunny (2008)", Kind::Downloading, "Downloading", 0.5, ["1.7 GiB", "20.0 MiB/s", "–", "12", "43s"]), false),
@@ -109,8 +118,13 @@ fn five() -> Vec<Line> {
     ]
 }
 
+/// The same from Z to A, so that the menu lies over the selected row, a full bar, the Files strip and the moons at once.
+pub(crate) fn under_menu() -> Vec<Line> {
+    five().into_iter().rev().collect()
+}
+
 /// A row for every status, and one short of space.
-fn every() -> Vec<Line> {
+pub(crate) fn every() -> Vec<Line> {
     let q = |size| [size, "–", "–", "0", "–"];
     vec![
         (t("debian-13.7.0-amd64-netinst.iso", Kind::Downloading, "Downloading", 0.72, ["756.0 MiB", "68.0 MiB/s", "–", "32", "3s"]), false),
@@ -131,7 +145,7 @@ fn every() -> Vec<Line> {
     ]
 }
 
-fn window(s: &S, lines: &[Line], details: bool) -> El {
+pub(crate) fn window(s: &S, lines: &[Line], details: bool) -> El {
     let sel = s.selected.unwrap_or(usize::MAX);
     let list_h = if details { 190.0 } else { 506.0 };
     let mut root = el().w(W).h(H).child(jose_shop_sky(s, W, H));
@@ -148,7 +162,7 @@ fn window(s: &S, lines: &[Line], details: bool) -> El {
 
 /// The toolbar: the link field, Add and Add file…, in the window's middle. `tag` keeps the
 /// states of several toolbars in one picture apart.
-fn toolbar(s: &S, link: &str, tag: &str) -> El {
+pub(crate) fn toolbar(s: &S, link: &str, tag: &str) -> El {
     let empty = link.is_empty();
     let add = button(s, &format!("add{tag}"), "Add", Role::Primary, empty);
     let file = button(s, &format!("add-file{tag}"), "Add file…", Role::Secondary, false);
@@ -164,7 +178,7 @@ fn toolbar(s: &S, link: &str, tag: &str) -> El {
 }
 
 /// The link field: the approved strip of torn cream tape, in today's height.
-fn link_field(w: f32, link: &str) -> El {
+pub(crate) fn link_field(w: f32, link: &str) -> El {
     let h = 28.0;
     let tape = moved(&tape_strip(w - 8.0, h, 41), 2.0, 0.0);
     let sh = Shape::new().fill(moved(&tape, 2.0, 4.0), Color::BLACK.alpha(0.45)).fill(tape, hex("#fff6c8").alpha(0.95));
@@ -180,7 +194,7 @@ fn link_field(w: f32, link: &str) -> El {
 
 /// The approved see-through card with its lemon rim. Its smoke thickens from `from` to `end` (0 to
 /// 1 down the card), where the heap of moons is behind text, and lets the sky through elsewhere.
-fn card(w: f32, h: f32, from: f32, end: f32, content: El) -> El {
+pub(crate) fn card(w: f32, h: f32, from: f32, end: f32, content: El) -> El {
     let sheet = jagged(0.0, 0.0, w, h, 1.2, 40.0, 77);
     let ring = closed(&sheet);
     let glow = Shape::new().stroke(ring.clone(), 4.0, jose_shop_yellow_glow().alpha(0.7));
@@ -207,7 +221,7 @@ fn card(w: f32, h: f32, from: f32, end: f32, content: El) -> El {
 }
 
 /// A table's column titles on the approved lemon strip: (title, width, right-aligned).
-fn titles(cols: &[(&str, f32, bool)], w: f32, left: f32) -> El {
+pub(crate) fn titles(cols: &[(&str, f32, bool)], w: f32, left: f32) -> El {
     let strip = moved(&tape_strip(w - 12.0, 23.0, 5), 6.0, 0.0);
     let glow = layer(Shape::new().fill(inflate(&strip, 3.0), jose_shop_yellow_glow().alpha(0.3)), w, 23.0).blur(5.0);
     let mut r = row().size(w, 23.0).items_center().pl(left);
@@ -222,10 +236,10 @@ fn titles(cols: &[(&str, f32, bool)], w: f32, left: f32) -> El {
 }
 
 /// Where a row's cells start, past the room a chosen row's swallowtail takes.
-const LEFT: f32 = 16.0;
-const TOGGLE: f32 = 28.0;
+pub(crate) const LEFT: f32 = 16.0;
+pub(crate) const TOGGLE: f32 = 28.0;
 
-fn list(s: &S, lines: &[Line], sel: usize) -> El {
+pub(crate) fn list(s: &S, lines: &[Line], sel: usize) -> El {
     let w = W - 20.0;
     let status = lines
         .iter()
@@ -260,7 +274,7 @@ fn list(s: &S, lines: &[Line], sel: usize) -> El {
 }
 
 /// The approved selection flag, in today's row height: a swallowtail at the left, swaying edges.
-fn flag(t: f32, w: f32, h: f32) -> Pts {
+pub(crate) fn flag(t: f32, w: f32, h: f32) -> Pts {
     let sway = |x: f32, k: f32| (t * 2.2 + x * 0.012 + k).sin() * 2.0;
     let bow = |x: f32| 1.2 - 2.6 * (1.0 - (2.0 * (x / w).clamp(0.0, 1.0) - 1.0).powi(2));
     let n = 14;
@@ -272,7 +286,7 @@ fn flag(t: f32, w: f32, h: f32) -> Pts {
     pts
 }
 
-fn torrent_row(s: &S, i: usize, t: &Torrent, warn: bool, selected: bool, cols: &[(&str, f32, bool)], w: f32) -> El {
+pub(crate) fn torrent_row(s: &S, i: usize, t: &Torrent, warn: bool, selected: bool, cols: &[(&str, f32, bool)], w: f32) -> El {
     let key = format!("row-{i}");
     let (ha, sa, seed) = row_amounts(s, &key, matches!(look(s, &key, false), Look::Hover | Look::Press), selected, i as u32 + 5);
     let shown = sa > 0.5;
@@ -341,7 +355,7 @@ fn torrent_row(s: &S, i: usize, t: &Torrent, warn: bool, selected: bool, cols: &
 }
 
 /// ▶ for what's paused, ❚❚ for the rest: stand-ins until the icons' own round.
-fn toggle(t: &Torrent, ink: Color) -> El {
+pub(crate) fn toggle(t: &Torrent, ink: Color) -> El {
     let sh = if t.kind == Kind::Paused {
         Shape::new().fill(round_poly(&[[2.0, 0.5], [12.5, 6.5], [2.0, 12.5]], 2.2), ink)
     } else {
@@ -352,7 +366,7 @@ fn toggle(t: &Torrent, ink: Color) -> El {
 }
 
 /// The approved sign of a disk short of space: a rounded lemon triangle, navy on the flag.
-fn short_of_space(sel: bool) -> El {
+pub(crate) fn short_of_space(sel: bool) -> El {
     let (w, h) = (17.0, 15.0);
     let tri = round_poly(&[[w / 2.0, 0.5], [w - 0.5, h - 0.5], [0.5, h - 0.5]], 2.2);
     let (c, ink) = if sel { (navy(), jose_shop_yellow()) } else { (jose_shop_yellow(), navy()) };
@@ -361,7 +375,7 @@ fn short_of_space(sel: bool) -> El {
 }
 
 /// A speed on the shop's counter plate, as wide as its figure.
-fn plate(s: &S, v: &str, down: bool) -> El {
+pub(crate) fn plate(s: &S, v: &str, down: bool) -> El {
     let c = if down { hex("#7fe7ff") } else { hex("#fff3c4") };
     let f = figures(13.5).italic();
     let (pw, ph) = (width(v, f).ceil() + 15.0, 21.0);
@@ -371,12 +385,10 @@ fn plate(s: &S, v: &str, down: bool) -> El {
 }
 
 /// The status bar: the approved cream flag and its moon, with today's words.
-fn footer(s: &S, w: f32) -> El {
+pub(crate) fn footer(s: &S, w: f32) -> El {
     let (h, f) = (26.0, face(13.5, 700.0));
     let mut m = Shape::new().fill(circle(9.0, 9.0, 7.4), navy());
-    for q in moon_phase(9.0, 9.0, 5.9, 1.0) {
-        m = m.fill(q, jose_shop_yellow());
-    }
+    m = m.fill_path(&moon_phase(9.0, 9.0, 5.9, 1.0), jose_shop_yellow());
     let band: Pts = foot_flag(s, w - 6.0, h).into_iter().map(|p| [p[0] + 3.0, p[1] + 1.0]).collect();
     let glow = Shape::new().fill(inflate(&band, 2.0), hex("#fff6c8").alpha(0.25));
     let words = |t: &str| text(t.to_owned()).font(f).color(navy());
@@ -399,7 +411,7 @@ fn footer(s: &S, w: f32) -> El {
 // ------------------------------------------------------------------ the details pane
 
 /// A file: its name, progress, size and priority.
-const FILES: [(&str, f32, &str, &str); 8] = [
+pub(crate) const FILES: [(&str, f32, &str, &str); 8] = [
     ("Big Buck Bunny (2008) 1080p.mkv", 0.63, "1.4 GiB", "Normal"),
     ("Big Buck Bunny (2008) 2160p.mkv", 0.0, "4.1 GiB", "Off"),
     ("Making of/Interview with the director.mp4", 0.0, "312.0 MiB", "Normal"),
@@ -410,7 +422,13 @@ const FILES: [(&str, f32, &str, &str); 8] = [
     ("Subtitles/Italiano.srt", 1.0, "49.0 KiB", "Normal"),
 ];
 
-fn pane(s: &S) -> El {
+/// The details title's paper and the sheet under it; `P5_TITLE` tries others, as `#ffec1f,#ffc21a`.
+pub(crate) fn title_colors() -> [Color; 2] {
+    let v = env("P5_TITLE");
+    v.split_once(',').map_or([hex("#ffdf1d"), hex("#fffbe0")], |(a, b)| [hex(a), hex(b)])
+}
+
+pub(crate) fn pane(s: &S) -> El {
     let w = W - 20.0;
     let name = "Big Buck Bunny (2008)";
     let f = face(17.5, 700.0);
@@ -420,8 +438,8 @@ fn pane(s: &S) -> El {
     let under = vec![[-1.0, 8.0], [tw + 10.0, 5.0], [tw + 5.0, 33.0], [9.0, 34.5]];
     let sh = Shape::new()
         .fill(moved(&paper_sheet, 3.0, 5.0), Color::BLACK.alpha(0.35))
-        .fill(under, hex("#ffb62e"))
-        .fill(paper_sheet, hex("#fffbd6"));
+        .fill(under, title_colors()[1])
+        .fill(paper_sheet, title_colors()[0]);
     let title = el()
         .size(tw + 12.0, 36.0)
         .child(layer(sh, tw + 12.0, 40.0))
@@ -480,7 +498,7 @@ fn pane(s: &S) -> El {
 
 /// The tabs, the second of the two he likes: a glowing lemon line with a star at its end, sliding
 /// to the chosen tab, the star turning as it goes.
-fn tabs(s: &S, info: bool, w: f32) -> El {
+pub(crate) fn tabs(s: &S, info: bool, w: f32) -> El {
     let f = face(14.0, 700.0);
     let (a, b) = (width("Files", f), width("Info", f));
     let (x0, x1) = (4.0, 4.0 + a + 26.0);
@@ -514,14 +532,14 @@ fn tabs(s: &S, info: bool, w: f32) -> El {
 // ------------------------------------------------------------------ the buttons
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Role {
+pub(crate) enum Role {
     Primary,
     Secondary,
     Destructive,
 }
 
 /// One number easing toward `goal` on a spring, by key.
-fn amount(s: &S, key: &str, goal: f32, w: f32, z: f32) -> f32 {
+pub(crate) fn amount(s: &S, key: &str, goal: f32, w: f32, z: f32) -> f32 {
     thread_local! {
         static STATE: std::cell::RefCell<std::collections::HashMap<String, [f32; 3]>> = Default::default();
     }
@@ -541,81 +559,131 @@ fn amount(s: &S, key: &str, goal: f32, w: f32, z: f32) -> f32 {
 }
 
 /// The state `P5_FORCE` holds `key` in, if any.
-fn forced(key: &str) -> Option<String> {
+pub(crate) fn forced(key: &str) -> Option<String> {
     env("P5_FORCE").split(',').find_map(|p| p.split_once(':').filter(|(k, _)| *k == key).map(|(_, v)| v.to_owned()))
 }
 
-fn look(s: &S, key: &str, off: bool) -> Look {
+pub(crate) fn look(s: &S, key: &str, off: bool) -> Look {
     match forced(key).as_deref() {
-        Some("hover") => Look::Hover,
-        Some("press") => Look::Press,
+        Some(f) if f.contains("hover") => Look::Hover,
+        Some(f) if f.contains("press") => Look::Press,
         Some("off") => Look::Disabled,
         Some(_) => Look::Idle,
         None => s.look(key, off),
     }
 }
 
-fn focused(s: &S, key: &str) -> bool {
-    if forced(key).as_deref() == Some("focus") {
+pub(crate) fn focused(s: &S, key: &str) -> bool {
+    if forced(key).is_some_and(|f| f.contains("focus")) {
         return true;
     }
-    let e = env("P5_FOCUS");
-    let Some((k, span)) = e.split_once(':') else { return false };
-    let Some((a, b)) = span.split_once('-') else { return false };
-    k == key && s.t >= a.parse().unwrap_or(0.0) && s.t < b.parse().unwrap_or(0.0)
+    env("P5_FOCUS").split(',').any(|e| {
+        let Some((k, span)) = e.split_once(':') else { return false };
+        let Some((a, b)) = span.split_once('-') else { return false };
+        k == key && s.t >= a.parse().unwrap_or(0.0) && s.t < b.parse().unwrap_or(0.0)
+    })
 }
 
-fn label_font() -> TextStyle {
+thread_local! {
+    /// The buttons that ask "Sure?" now: pressed once, not twice.
+    static ASKING: std::cell::RefCell<std::collections::HashSet<String>> = Default::default();
+}
+pub(crate) fn asking(key: &str) -> bool {
+    forced(key).is_some_and(|f| f.contains("ask")) || ASKING.with(|a| a.borrow().contains(key))
+}
+
+pub(crate) fn label_font() -> TextStyle {
     face(15.0, 600.0)
 }
-fn neon_font() -> TextStyle {
+pub(crate) fn neon_font() -> TextStyle {
     face(15.5, 600.0).tracking(0.6)
 }
-fn button_w(label: &str) -> f32 {
+pub(crate) fn button_w(label: &str) -> f32 {
     let f = if dir() == 3 { neon_font() } else { label_font() };
     (width(label, f) + 34.0).ceil()
 }
 
 /// What a direction draws a button from: its size, its role, its seed and its amounts.
-struct B<'a> {
-    label: &'a str,
+pub(crate) struct B<'a> {
+    pub label: &'a str,
     /// On a dialog, whose ground is as dark as a secondary board's glass: that glass is lighter there.
-    dialog: bool,
-    role: Role,
-    w: f32,
-    seed: u32,
-    hov: f32,
-    prs: f32,
-    dis: f32,
-    foc: f32,
+    pub dialog: bool,
+    pub role: Role,
+    pub w: f32,
+    pub seed: u32,
+    pub hov: f32,
+    pub prs: f32,
+    pub dis: f32,
+    pub foc: f32,
+    /// Destructive's idea, 1 to 4 (`jose_round2`); 0 is round 1's red board.
+    pub idea: u8,
+    /// It asks "Sure?", 0 to 1.
+    pub ask: f32,
+    /// The comet stands still: Reduce Motion.
+    pub still: bool,
+    /// Round 1's focus, a ring round the button.
+    pub ring: bool,
 }
 
-fn button(s: &S, key: &str, label: &str, role: Role, off: bool) -> El {
+/// The idea destructive buttons are drawn in: `P5_DANGER`, or the recommended one.
+pub(crate) fn idea() -> u8 {
+    env("P5_DANGER").parse().unwrap_or(3)
+}
+
+pub(crate) fn button(s: &S, key: &str, label: &str, role: Role, off: bool) -> El {
+    button_in(s, key, label, role, off, idea())
+}
+
+/// How wide a button is; a destructive one has the room its idea and its "Sure?" need.
+pub(crate) fn wide(label: &str, role: Role, idea: u8) -> f32 {
+    button_w(label) + if role == Role::Destructive { crate::jose_round2::room(idea) } else { 0.0 }
+}
+
+pub(crate) fn button_in(s: &S, key: &str, label: &str, role: Role, off: bool, idea: u8) -> El {
     let off = off || forced(key).as_deref() == Some("off");
     let [hov, prs, dis] = button_amounts(s, key, look(s, key, off));
     let foc = amount(s, &format!("focus-{key}"), focused(s, key) as u8 as f32, 18.0, 0.8).max(0.0);
+    let ask = asking(key);
     let name = key.trim_end_matches(|c: char| c.is_ascii_digit() || c == '#');
     let b = B {
-        label,
+        label: if ask { "Sure?" } else { label },
         dialog: key.starts_with("d-"),
         role,
-        w: button_w(label),
+        w: wide(label, role, idea),
         seed: key_seed(name),
         hov: hov.clamp(0.0, 1.1),
         prs: prs.clamp(0.0, 1.0),
         dis: dis.clamp(0.0, 1.0),
         foc,
+        idea,
+        ask: amount(s, &format!("ask-{key}"), ask as u8 as f32, 20.0, 0.6).clamp(0.0, 1.15),
+        still: env("P5_STILL") == "1",
+        ring: env("P5_RING") == "1",
     };
     let e = match dir() {
         2 => moon(s, &b),
         3 => neon(s, &b),
         _ => board(s, &b),
     };
-    if off { e.key(key.to_owned()) } else { interactive(e, key.to_owned(), |_| {}) }
+    if off {
+        return e.key(key.to_owned());
+    }
+    // One that's first in its row (`x…`) asks on the first press, and is back at rest on the second.
+    let (asks, name) = (key.starts_with("x"), key.to_owned());
+    interactive(e, key.to_owned(), move |_| {
+        if asks {
+            ASKING.with(|a| {
+                let mut a = a.borrow_mut();
+                if !a.remove(&name) {
+                    a.insert(name.clone());
+                }
+            });
+        }
+    })
 }
 
 /// `p`'s outline as points `step` apart, from its first point round.
-fn walk(p: &Pts, step: f32) -> Pts {
+pub(crate) fn walk(p: &Pts, step: f32) -> Pts {
     let ring = closed(p);
     let len: f32 = ring.windows(2).map(|q| (q[1][0] - q[0][0]).hypot(q[1][1] - q[0][1])).sum();
     let n = (len / step).round().max(4.0) as usize;
@@ -637,8 +705,13 @@ fn walk(p: &Pts, step: f32) -> Pts {
     out
 }
 
+/// [`rounded`], as the buttons' frames are.
+pub(crate) fn dense(w: f32, h: f32, r: f32) -> Pts {
+    rounded(w, h, r)
+}
+
 /// A rim `width` thick along `p`, in convex pieces that meet along the corners.
-fn rim(p: &Pts, width: f32) -> Vec<Pts> {
+pub(crate) fn rim(p: &Pts, width: f32) -> Vec<Pts> {
     let (out, inn) = (inflate(p, width / 2.0), inflate(p, -width / 2.0));
     let n = p.len();
     let past = |a: [f32; 2], b: [f32; 2]| {
@@ -649,7 +722,7 @@ fn rim(p: &Pts, width: f32) -> Vec<Pts> {
     (0..n).map(|i| (i, (i + 1) % n)).map(|(i, j)| vec![out[i], past(out[i], out[j]), past(inn[i], inn[j]), inn[i]]).collect()
 }
 
-fn sparkle(sh: Shape, x: f32, y: f32, l: f32, c: Color) -> Shape {
+pub(crate) fn sparkle(sh: Shape, x: f32, y: f32, l: f32, c: Color) -> Shape {
     let t = l * 0.2;
     sh.fill(vec![[x - l, y], [x, y - t], [x + l, y], [x, y + t]], c).fill(vec![[x, y - l], [x + t, y], [x, y + l], [x - t, y]], c)
 }
@@ -657,7 +730,10 @@ fn sparkle(sh: Shape, x: f32, y: f32, l: f32, c: Color) -> Shape {
 /// 1, the shop's board, as approved: a cream rim round navy glass (a secondary one its glass
 /// alone), a lemon sheet with wandering corners coming in under the pointer, the rim black where
 /// the sheet is behind it. New: the keyboard's comet, and a destructive one.
-fn board(s: &S, b: &B) -> El {
+pub(crate) fn board(s: &S, b: &B) -> El {
+    if b.role == Role::Destructive && b.idea > 0 {
+        return crate::jose_round2::danger(s, b);
+    }
     let (w, h) = (b.w, FACE);
     let e = b.hov;
     let k = e.min(1.0);
@@ -717,7 +793,9 @@ fn board(s: &S, b: &B) -> El {
             }
         }
     }
-    let rim_a = if b.role == Role::Secondary { k } else { 1.0 };
+    // The keyboard's comet takes the rim's place, so the cream of it goes.
+    let gone = if b.ring { 0.0 } else { b.foc.min(1.0) };
+    let rim_a = if b.role == Role::Secondary { k } else { 1.0 } * (1.0 - gone);
     for q in rim(&frame, 3.0) {
         sh = sh.fill(q.clone(), rim_c.mix(cream, if danger { k } else { 0.0 }).alpha(rim_a));
         // A little over the cream, so none of it shows between the pieces.
@@ -728,7 +806,12 @@ fn board(s: &S, b: &B) -> El {
     }
     // The keyboard: a comet of the shop's sky flies round the board, its tail nearly closing the ring.
     let (mut tail, mut soft) = (Shape::new(), Shape::new());
-    if b.foc > 0.01 {
+    if b.foc > 0.01 && !b.ring {
+        // On the rim's own line; a secondary at rest has none, so along its plate's edge, inside it.
+        let edge = if b.role == Role::Secondary { 1.5 * (1.0 - k) } else { 0.0 };
+        let track = inflate(&dense(w - 4.0, h - 4.0, 2.5), -edge);
+        (soft, tail) = crate::jose_round2::comet_ring(&moved(&track, 2.0, 2.0), s.t, b.foc, k, b.still);
+    } else if b.foc > 0.01 {
         let out = 5.0;
         let track = walk(&moved(&round_poly(&rounded(w + 2.0 * out, h + 2.0 * out, 8.0), 1.0), -out, -out), 3.0);
         let n = track.len();
@@ -746,7 +829,7 @@ fn board(s: &S, b: &B) -> El {
         tail = sparkle(tail, x, y, 8.0 * b.foc, hex("#ffffff"));
     }
     let ink = cream.mix(black(), k);
-    let word = text(b.label.replace('…', "...")).font(label_font()).color(ink);
+    let word = text(b.label.replace('…', "...")).font(label_font()).color(self::ink(ink));
     let sway = (s.t * 1.3 + noise(b.seed) * 6.0).sin() * 0.008;
     let (hs, hl) = (1.0 + 0.06 * e, -1.0 * e);
     let (scale, lift) = (hs + (0.94 - hs) * b.prs, hl + (1.5 - hl) * b.prs);
@@ -767,7 +850,7 @@ fn board(s: &S, b: &B) -> El {
 
 /// `label` once per ink, each cut to its span of the button, so a change of color sweeps across
 /// it instead of fading.
-fn swept(b: &B, f: TextStyle, spans: &[(f32, f32, Color)]) -> El {
+pub(crate) fn swept(b: &B, f: TextStyle, spans: &[(f32, f32, Color)]) -> El {
     let mut e = el().size(b.w, FACE);
     for &(x0, x1, c) in spans {
         let (x0, x1) = (x0.clamp(0.0, b.w), x1.clamp(0.0, b.w));
@@ -780,7 +863,7 @@ fn swept(b: &B, f: TextStyle, spans: &[(f32, f32, Color)]) -> El {
 /// 2, the moon: a button is a moon at some phase. A secondary one shows a thin crescent and waxes
 /// to full under the pointer, a primary one is full already and shines, a press is an eclipse, and
 /// one that's off is new. Destructive is a blood moon.
-fn moon(s: &S, b: &B) -> El {
+pub(crate) fn moon(s: &S, b: &B) -> El {
     let (w, h) = (b.w, FACE);
     let r = h / 2.0;
     let danger = b.role == Role::Destructive;
@@ -879,7 +962,7 @@ fn moon(s: &S, b: &B) -> El {
 /// 3, the neon sign: the shop's glowing titles on its near-black counter plates. A secondary one
 /// is its word over a lit line, a primary one has the tube all round. The pointer sends the light
 /// round the plate and the letters up; a press floods the plate; one that's off isn't lit.
-fn neon(s: &S, b: &B) -> El {
+pub(crate) fn neon(s: &S, b: &B) -> El {
     let (w, h) = (b.w, FACE);
     let e = b.hov.min(1.0);
     let on = 1.0 - b.dis;
@@ -977,15 +1060,15 @@ fn neon(s: &S, b: &B) -> El {
 
 // ------------------------------------------------------------------ the sheets
 
-const STATES: [(&str, &str); 5] =
+pub(crate) const STATES: [(&str, &str); 5] =
     [("rest", "At rest"), ("hover", "Pointed at"), ("press", "Pressed"), ("focus", "Keyboard focus"), ("off", "Off")];
 
-fn caption(t: &str, size: f32) -> El {
+pub(crate) fn caption(t: &str, size: f32) -> El {
     text(t.to_owned()).font(face(size, 600.0)).color(hex("#ffffff"))
 }
 
 /// One direction: its three roles in its five states, on the shop's sky.
-fn states(s: &S) -> El {
+pub(crate) fn states(s: &S) -> El {
     let name = match dir() {
         2 => "2 · The moon",
         3 => "3 · The neon sign",
@@ -1020,7 +1103,21 @@ fn states(s: &S) -> El {
             let [hov, prs, dis] = button_amounts(s, &key, hold);
             let foc = if *state == "focus" { 1.0 } else { 0.0 };
             let w = button_w(label);
-            let b = B { label, dialog: false, role: *role, w, seed: key_seed(&format!("{label}{j}")), hov, prs, dis, foc };
+            let b = B {
+                label,
+                dialog: false,
+                role: *role,
+                w,
+                seed: key_seed(&format!("{label}{j}")),
+                hov,
+                prs,
+                dis,
+                foc,
+                idea: 0,
+                ask: 0.0,
+                still: false,
+                ring: true,
+            };
             let e = match dir() {
                 2 => moon(s, &b),
                 3 => neon(s, &b),
@@ -1033,7 +1130,7 @@ fn states(s: &S) -> El {
 }
 
 /// One direction's toolbar in every state, at its real size.
-fn bars(s: &S) -> El {
+pub(crate) fn bars(s: &S) -> El {
     const LINK: &str = "magnet:?xt=urn:btih:dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c";
     let mut root = el().w(W).h(H).child(jose_shop_sky(s, W, H));
     let rows = [
@@ -1053,62 +1150,62 @@ fn bars(s: &S) -> El {
 
 // ------------------------------------------------------------------ the menu
 
-static CHECK_I: rune::Icon = rune::Icon {
+pub(crate) static CHECK_I: rune::Icon = rune::Icon {
     name: "jose-check",
     view: 24.0,
     body: r#"<path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M20 6 9 17l-5-5"/>"#,
 };
-static PAUSE_I: rune::Icon = rune::Icon {
+pub(crate) static PAUSE_I: rune::Icon = rune::Icon {
     name: "jose-pause",
     view: 24.0,
     body: r#"<rect x="5.5" y="4" width="4.6" height="16" rx="1.8" fill="currentColor"/><rect x="13.9" y="4" width="4.6" height="16" rx="1.8" fill="currentColor"/>"#,
 };
-static OPEN_I: rune::Icon = rune::Icon {
+pub(crate) static OPEN_I: rune::Icon = rune::Icon {
     name: "jose-open",
     view: 24.0,
     body: r#"<path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/>"#,
 };
-static REVEAL_I: rune::Icon = rune::Icon {
+pub(crate) static REVEAL_I: rune::Icon = rune::Icon {
     name: "jose-reveal",
     view: 24.0,
     body: r#"<path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M3 18V6a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>"#,
 };
-static MOVE_I: rune::Icon = rune::Icon {
+pub(crate) static MOVE_I: rune::Icon = rune::Icon {
     name: "jose-move",
     view: 24.0,
     body: r#"<path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M4 12h15M13 6l6 6-6 6"/>"#,
 };
-static RENAME_I: rune::Icon = rune::Icon {
+pub(crate) static RENAME_I: rune::Icon = rune::Icon {
     name: "jose-rename",
     view: 24.0,
     body: r#"<path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M4 20l1-5L16 4l4 4L9 19z"/>"#,
 };
-static COPY_I: rune::Icon = rune::Icon {
+pub(crate) static COPY_I: rune::Icon = rune::Icon {
     name: "jose-copy",
     view: 24.0,
     body: r#"<rect fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" width="12" height="12" x="8.5" y="8.5" rx="2.5"/><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M4 15.500a2 2 0 0 1-.5-1.500V6a2.500 2.500 0 0 1 2.500-2.500h8a2 2 0 0 1 1.500.5"/>"#,
 };
-static REMOVE_I: rune::Icon = rune::Icon {
+pub(crate) static REMOVE_I: rune::Icon = rune::Icon {
     name: "jose-remove",
     view: 24.0,
     body: r#"<path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M4 6h16M4 12h9M4 18h9M17 15h4"/>"#,
 };
-static TRASH_I: rune::Icon = rune::Icon {
+pub(crate) static TRASH_I: rune::Icon = rune::Icon {
     name: "jose-trash",
     view: 24.0,
     body: r#"<path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>"#,
 };
-static CLOSE_I: rune::Icon = rune::Icon {
+pub(crate) static CLOSE_I: rune::Icon = rune::Icon {
     name: "jose-close",
     view: 24.0,
     body: r#"<path fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" d="M18.5 5.5 5.5 18.500M5.500 5.500l13 13"/>"#,
 };
 
 /// A menu's item: its key, icon, words, keys, whether it opens a submenu. `None` is a line.
-type Item = Option<(&'static str, Option<&'static rune::Icon>, &'static str, &'static [&'static str], bool)>;
+pub(crate) type Item = Option<(&'static str, Option<&'static rune::Icon>, &'static str, &'static [&'static str], bool)>;
 
 /// The row menu as the app has it.
-const ROW_MENU: [Item; 12] = [
+pub(crate) const ROW_MENU: [Item; 12] = [
     Some(("m-pause", Some(&PAUSE_I), "Pause", &["Space"], false)),
     Some(("m-check", Some(&CHECK_I), "Check", &[], false)),
     None,
@@ -1122,45 +1219,87 @@ const ROW_MENU: [Item; 12] = [
     Some(("m-remove", Some(&REMOVE_I), "Remove (keep files)", &["⌫"], false)),
     Some(("m-delete", Some(&TRASH_I), "Delete (files to the Trash)", &["⌘", "⌫"], false)),
 ];
-const MOVE_TO: [Item; 5] = [
+pub(crate) const MOVE_TO: [Item; 5] = [
     Some(("s-downloads", None, "Downloads", &[], false)),
     Some(("s-films", None, "Films", &[], false)),
     Some(("s-isos", None, "Isos", &[], false)),
     None,
     Some(("s-other", None, "Other…", &[], false)),
 ];
-const M_ROW: f32 = 28.0;
-const M_LINE: f32 = 11.0;
-const M_PAD: f32 = 8.0;
+pub(crate) const M_ROW: f32 = 28.0;
+pub(crate) const M_LINE: f32 = 11.0;
+pub(crate) const M_PAD: f32 = 8.0;
 
-fn menu_height(items: &[Item]) -> f32 {
+pub(crate) fn menu_height(items: &[Item]) -> f32 {
     2.0 * M_PAD + items.iter().map(|i| if i.is_some() { M_ROW } else { M_LINE }).sum::<f32>()
 }
 
 /// How far something opened at `P5_OPEN` seconds and closed at `P5_CLOSE` is: since when it's
 /// open, and how much of it is left as it goes.
-fn opened(s: &S, what: &str) -> Option<(f32, f32)> {
+pub(crate) fn opened(s: &S, what: &str) -> Option<(f32, f32)> {
     let at = env(&format!("P5_{what}"));
     let (from, to) = at.split_once('-').map_or((0.0, 99.0), |(a, b)| (a.parse().unwrap_or(0.0), b.parse().unwrap_or(99.0)));
     let left = 1.0 - ((s.t - to) / 0.12).clamp(0.0, 1.0);
     (s.t >= from && left > 0.0).then_some((s.t - from, left))
 }
 
+/// The glass of the menu and the dialog: how dark its tint is, how far it blurs what's behind (points), the tint, and
+/// how much thicker the smoke right behind the words is. `P5_GLASS` is all four, as `0.45,4,#1b2f8f,0.6`.
+#[derive(Clone)]
+pub(crate) struct Glass {
+    pub dark: f32,
+    pub blur: f32,
+    pub tint: Color,
+    pub smoke: f32,
+}
+
+pub(crate) fn glass_now() -> Glass {
+    let v = env("P5_GLASS");
+    let p: Vec<&str> = v.split(',').collect();
+    let n = |k: usize, d: f32| p.get(k).and_then(|x| x.parse().ok()).unwrap_or(d);
+    Glass { dark: n(0, 0.45), blur: n(1, 4.0), tint: hex(p.get(2).filter(|t| t.len() == 7).unwrap_or(&"#1b2f8f")), smoke: n(3, 0.6) }
+}
+
+/// Ink for words, or none with `P5_NOTEXT=1`: the same picture without them, to measure what's behind.
+pub(crate) fn ink(c: Color) -> Color {
+    static BARE: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| env("P5_NOTEXT") == "1");
+    if *BARE { c.alpha(0.0) } else { c }
+}
+
+/// `card`'s shadow, fallen `dx`, `dy` away, with none of it under the card itself: it would darken the glass.
+pub(crate) fn outside(card: &Pts, dx: f32, dy: f32, a: f32) -> Shape {
+    let p = Path::new().polygon(moved(&inflate(card, 1.0), dx, dy)).polygon(inflate(card, 1.5));
+    Shape::new().fill_path_with(&p, FillRule::EvenOdd, Color::BLACK.alpha(a))
+}
+
+/// The thicker smoke behind one line of words, `x0` to `x1` in a row `h` high: full under them, thinning out over the
+/// next 60 points, so that no edge of it shows on a yellow row.
+pub(crate) fn smoke_band(x0: f32, x1: f32, h: f32, a: f32) -> El {
+    let mut sh = Shape::new();
+    let n = 9;
+    // Each of the bands takes the same share of what the ones under it let through.
+    let share = 1.0 - (1.0 - a).powf(1.0 / n as f32);
+    for k in 0..n {
+        let u = k as f32 / (n - 1) as f32;
+        let (more, up) = (4.0 + 56.0 * u, 3.0 * (1.0 - u));
+        sh = sh.fill(vec![[x0, up], [x1 + more, up], [x1 + more - 8.0, h - up], [x0, h - up]], glass().alpha(share));
+    }
+    layer(sh, x1 + 70.0, h).blur(4.0)
+}
+
 /// The menu's ground, `n`: 1 a window into the night, its own sky, stars and comet, a moon hooked
 /// on its corner; 2 the buttons' glass, the window glowing through it.
-fn menu_ground(s: &S, n: u8, w: f32, h: f32, hook: bool, seed: u32) -> El {
+pub(crate) fn menu_ground(s: &S, n: u8, w: f32, h: f32, hook: bool, seed: u32) -> El {
     let card = rounded(w, h, 9.0);
     let ring = closed(&card);
-    let shadow = Shape::new().fill(moved(&card, 3.0, 6.0), Color::BLACK.alpha(0.55));
+    // Round 1's shadow lay under the glass too and darkened it by 55% more; the glass has it only round itself.
+    let shadow = if n == 2 { outside(&card, 3.0, 6.0, 0.6) } else { Shape::new().fill(moved(&card, 3.0, 6.0), Color::BLACK.alpha(0.55)) };
     let glow = Shape::new().stroke(ring.clone(), 5.0, jose_shop_yellow_glow().alpha(0.75));
     let mut e = el().size(w, h).child(layer(shadow, w, h).blur(9.0));
     if hook {
         // Behind the panel: a crescent holding its corner, a star or two with it.
-        let (mut m, mut mg) = (Shape::new(), Shape::new());
-        for q in moon_pieces(w - 4.0, h - 2.0, 25.0, 2.5) {
-            mg = mg.fill(inflate(&q, 2.0), jose_shop_yellow_glow().alpha(0.5));
-            m = m.fill(q, hex("#ffec1f"));
-        }
+        let mg = Shape::new().fill_path(&crescent(w - 4.0, h - 2.0, 25.0, 2.5, 2.0), jose_shop_yellow_glow().alpha(0.5));
+        let mut m = Shape::new().fill_path(&moon_path(w - 4.0, h - 2.0, 25.0, 2.5), hex("#ffec1f"));
         for (x, y, r, a) in [(w + 14.0, h - 34.0, 8.0, 0.4), (w - 40.0, h + 10.0, 6.5, -0.3)] {
             m = m.fill(star_soft(x, y, r, a + s.t * 0.2), hex("#fff27a"));
         }
@@ -1186,8 +1325,8 @@ fn menu_ground(s: &S, n: u8, w: f32, h: f32, hook: bool, seed: u32) -> El {
     let body = if n == 2 {
         el().size(w, h)
             .clip_rounded(9.0)
-            .backdrop_blur(9.0)
-            .child(layer(Shape::new().fill(card.clone(), glass().alpha(0.66)), w, h))
+            .backdrop_blur(glass_now().blur)
+            .child(layer(Shape::new().fill(card.clone(), glass_now().tint.alpha(glass_now().dark)), w, h))
             .child(at(dust((w * h / 1500.0) as u32, 0.7), 0.0, 0.0))
     } else {
         let bands = ["#020a30", "#03123f", "#051c54", "#08286b", "#0d3583", "#124298"];
@@ -1217,7 +1356,7 @@ fn menu_ground(s: &S, n: u8, w: f32, h: f32, hook: bool, seed: u32) -> El {
 }
 
 /// A key on its own small counter plate.
-fn key_plate(k: &str) -> El {
+pub(crate) fn key_plate(k: &str) -> El {
     let f = face(11.5, 600.0);
     let w = (width(k, f) + 9.0).max(19.0).ceil();
     let r = round_poly(&vec![[1.0, 0.5], [w, 1.0], [w - 1.0, 17.5], [0.0, 17.0]], 2.5);
@@ -1228,12 +1367,13 @@ fn key_plate(k: &str) -> El {
         LineCap::Round,
         jose_shop_yellow().alpha(0.85),
     );
-    el().size(w, 18.0).center().child(layer(sh, w, 18.0)).child(text(k.to_owned()).font(f).color(hex("#fffcd0")).mb(2.0))
+    el().size(w, 18.0).center().child(layer(sh, w, 18.0)).child(text(k.to_owned()).font(f).color(ink(hex("#fffcd0"))).mb(2.0))
 }
 
-fn menu_panel(s: &S, n: u8, items: &[Item], w: f32, sub_open: bool, hook: bool, seed: u32) -> El {
+pub(crate) fn menu_panel(s: &S, n: u8, items: &[Item], w: f32, sub_open: bool, hook: bool, seed: u32) -> El {
     let h = menu_height(items);
     let mut e = el().size(w, h).child(menu_ground(s, n, w, h, hook, seed));
+    let smoke = if n == 2 { glass_now().smoke } else { 0.0 };
     let mut y = M_PAD;
     for item in items {
         let Some((key, icon, words, keys, opens)) = *item else {
@@ -1264,9 +1404,9 @@ fn menu_panel(s: &S, n: u8, items: &[Item], w: f32, sub_open: bool, hook: bool, 
         let line = |ink: Color, accent: Color| {
             let mut r = row().w(w).h(M_ROW).items_center().pl(if icon.is_some() { 16.0 } else { 18.0 }).pr(12.0).gap(3.0);
             if let Some(i) = icon {
-                r = r.child(row().w(23.0).child(rune::icon(i, 14.5).color(ink)));
+                r = r.child(row().w(23.0).child(rune::icon(i, 14.5).color(self::ink(ink))));
             }
-            r = r.child(text(words).font(face(14.0, 600.0)).color(ink)).child(el().grow(1.0));
+            r = r.child(text(words).font(face(14.0, 600.0)).color(self::ink(ink))).child(el().grow(1.0));
             for c in keys {
                 r = r.child(key_plate(c));
             }
@@ -1280,8 +1420,14 @@ fn menu_panel(s: &S, n: u8, items: &[Item], w: f32, sub_open: bool, hook: bool, 
         let cut = ((w + 7.0) * k - 6.0).clamp(0.0, w);
         let span = |x0: f32, x1: f32, l: El| at(el().size((x1 - x0).max(0.0), M_ROW).clip_rounded(0.0).child(at(l, -x0, 0.0)), x0, 0.0);
         let cut = if k > 0.98 { w } else { cut };
+        let long = (if icon.is_some() { 45.0 } else { 18.0 }) + width(words, face(14.0, 600.0)) + 8.0;
+        let mut smoky = el().size(w, M_ROW).child(smoke_band(8.0, long, M_ROW, smoke));
+        if opens {
+            smoky = smoky.child(layer(Shape::new().fill(circle(w - 16.5, M_ROW / 2.0, 11.0), glass().alpha(smoke)), w, M_ROW).blur(3.5));
+        }
         let r = el()
             .size(w, M_ROW)
+            .child(at(smoky, 0.0, 0.0))
             .child(layer(glow, w, M_ROW).blur(6.0))
             .child(layer(bg, w, M_ROW))
             .child(span(0.0, cut, line(black(), black())))
@@ -1294,10 +1440,11 @@ fn menu_panel(s: &S, n: u8, items: &[Item], w: f32, sub_open: bool, hook: bool, 
 }
 
 /// The row menu, open by the selected row, with Move to's submenu when `P5_FORCE` holds one of its items.
-fn menu(s: &S) -> El {
+pub(crate) fn menu(s: &S) -> El {
     let Some((age, left)) = opened(s, "MENU") else { return el().size(W, H).inert() };
-    let n = env("P5_GROUND").parse().unwrap_or(1);
-    let (mx, my, mw) = (372.0, 142.0, 292.0);
+    let n = env("P5_GROUND").parse().unwrap_or(2);
+    // Its first item right over the selected row, its middle over the Files strip, its foot over bars and moons.
+    let (mx, my, mw) = (604.0, 160.0, 292.0);
     let sub = forced("sub").is_some();
     let k = 0.9 + 0.1 * snap(age, 0.26);
     let a = (age / 0.09).clamp(0.0, 1.0) * left;
@@ -1313,7 +1460,11 @@ fn menu(s: &S) -> El {
 // ------------------------------------------------------------------ the dialog
 
 /// Night falls over the window: the scrim, with the sky's stars coming out over it.
-fn nightfall(s: &S, a: f32) -> El {
+pub(crate) fn nightfall(s: &S, a: f32) -> El {
+    night(s, a, 0.68)
+}
+/// [`nightfall`], `dark` deep. Under a dialog of glass it's lighter, or there's nothing left to see through the glass.
+pub(crate) fn night(s: &S, a: f32, dark: f32) -> El {
     let (mut halo, mut core) = (Shape::new(), Shape::new());
     for i in 0..170u32 {
         let q = 3300 + i * 5;
@@ -1324,7 +1475,7 @@ fn nightfall(s: &S, a: f32) -> El {
         core = core.fill(circle(x, y, 0.6 + 1.3 * big), hex("#ffffff").alpha(tw * (0.4 + 0.6 * big)));
     }
     el().size(W, H)
-        .child(layer(Shape::new().fill(vec![[0.0, 0.0], [W, 0.0], [W, H], [0.0, H]], hex("#010624").alpha(0.68)), W, H))
+        .child(layer(Shape::new().fill(vec![[0.0, 0.0], [W, 0.0], [W, H], [0.0, H]], hex("#010624").alpha(dark)), W, H))
         .child(layer(halo, W, H).blur(3.0))
         .child(layer(core, W, H))
         .opacity(a)
@@ -1332,9 +1483,12 @@ fn nightfall(s: &S, a: f32) -> El {
 }
 
 /// The clash question, as the app asks it, on option `n`: 1 the shop's sign, 2 the moonrise.
-fn dialog(s: &S) -> El {
+pub(crate) fn dialog(s: &S) -> El {
     let Some((age, left)) = opened(s, "DIALOG") else { return el().size(W, H).inert() };
     let n: u8 = env("P5_GROUND").parse().unwrap_or(1);
+    if n > 2 {
+        return crate::jose_round2::dialog(s, n, age, left);
+    }
     let (w, h) = (590.0, 196.0);
     let (x, y) = ((W - w) / 2.0, 196.0);
     let ease = |t: f32| 1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3);
@@ -1365,7 +1519,7 @@ fn dialog(s: &S) -> El {
         30.0,
         py,
     ));
-    let b = |key: &str, label: &str, role: Role| (button(s, key, label, role, false), button_w(label));
+    let b = |key: &str, label: &str, role: Role| (button(s, key, label, role, false), wide(label, role, idea()));
     let (mut lx, mut rx) = (28.0, w - 28.0);
     for (key, label, role) in [("d-replace", "Replace", Role::Destructive), ("d-use", "Use existing", Role::Secondary)] {
         let (el_, bw) = b(key, label, role);
@@ -1388,7 +1542,7 @@ fn dialog(s: &S) -> El {
 /// 1, the shop's sign at its largest: the board of the buttons, its cream rim and glass, with a
 /// lemon sheet across its head that carries the title. The rim turns black where the sheet is
 /// behind it, the sheet's corners wander, and its orange back sheet shows at the edges.
-fn sign(s: &S, w: f32, h: f32, age: f32) -> El {
+pub(crate) fn sign(s: &S, w: f32, h: f32, age: f32) -> El {
     let ease = |t: f32| 1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3);
     let card = moved(&rounded(w - 6.0, h - 6.0, 8.0), 3.0, 3.0);
     let shadow = Shape::new().fill(moved(&card, 4.0, 9.0), Color::BLACK.alpha(0.6));
@@ -1397,10 +1551,9 @@ fn sign(s: &S, w: f32, h: f32, age: f32) -> El {
     let (mut back, mut back_glow) = (Shape::new(), Shape::new());
     let mk = pop(0.1);
     if mk > 0.01 {
-        for q in moon_pieces(10.0, h - 10.0, 62.0 * mk, 0.75 + (s.t * 0.5).sin() * 0.04 - 0.8 * (1.0 - mk)) {
-            back_glow = back_glow.fill(inflate(&q, 3.0), jose_shop_yellow_glow().alpha(0.5));
-            back = back.fill(q, hex("#ffec1f"));
-        }
+        let turn = 0.75 + (s.t * 0.5).sin() * 0.04 - 0.8 * (1.0 - mk);
+        back_glow = back_glow.fill_path(&crescent(10.0, h - 10.0, 62.0 * mk, turn, 3.0), jose_shop_yellow_glow().alpha(0.5));
+        back = back.fill_path(&moon_path(10.0, h - 10.0, 62.0 * mk, turn), hex("#ffec1f"));
     }
     for (k, (x, y, r, turn)) in
         [(w + 8.0, h - 18.0, 25.0, 0.25), (w - 34.0, h + 9.0, 15.0, -0.3), (w + 26.0, h - 58.0, 11.0, 0.6), (74.0, h + 14.0, 10.0, 0.2)]
@@ -1481,7 +1634,7 @@ fn sign(s: &S, w: f32, h: f32, age: f32) -> El {
 
 /// 2, the moonrise: a full moon comes up behind the question, which is a counter plate cut black
 /// against it, its title over a lit line.
-fn moonrise(s: &S, w: f32, h: f32, age: f32) -> El {
+pub(crate) fn moonrise(s: &S, w: f32, h: f32, age: f32) -> El {
     let ease = |t: f32| 1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3);
     let rise = ease((age - 0.02) / 0.5);
     let (cx, cy, r) = (w * 0.5, h * 0.5 + 6.0 + 90.0 * (1.0 - rise), 186.0);

@@ -2,6 +2,8 @@
 
 use std::f32::consts::PI;
 
+use rune::Path;
+
 use crate::noise::*;
 
 /// A strip `w` × `h` of tape, its short ends torn.
@@ -192,20 +194,20 @@ pub fn clip_convex(poly: &[[f32; 2]], clip: &[[f32; 2]]) -> Vec<[f32; 2]> {
     out
 }
 
-/// A moon `lit` (0 new, 1 full) lit from the right, as horizontal slices between the limb and
-/// the terminator: each slice is convex, so it always fills as drawn.
-pub(crate) fn moon_phase(cx: f32, cy: f32, r: f32, lit: f32) -> Vec<Vec<[f32; 2]>> {
+/// A moon `lit` (0 new, 1 full) lit from the right, as one outline: the limb, then the terminator back.
+pub(crate) fn moon_phase(cx: f32, cy: f32, r: f32, lit: f32) -> Path {
     let k = 1.0 - 2.0 * lit.clamp(0.0, 1.0);
-    let n = 16;
-    let at = |i: usize| -std::f32::consts::FRAC_PI_2 + std::f32::consts::PI * i as f32 / n as f32;
-    (0..n)
-        .map(|i| {
-            // Each slice runs a quarter point into the next, so no seam shows between them.
-            let (a0, a1) = (at(i), at(i + 1));
-            let (y0, y1) = (cy + r * a0.sin() - 0.25, cy + r * a1.sin() + 0.25);
-            vec![[cx + r * a0.cos(), y0], [cx + r * a1.cos(), y1], [cx + k * r * a1.cos(), y1], [cx + k * r * a0.cos(), y0]]
-        })
-        .collect()
+    let n = arc_steps(r);
+    let at = |i: usize| -PI / 2.0 + PI * i as f32 / n as f32;
+    let limb = (0..=n).map(|i| [cx + r * at(i).cos(), cy + r * at(i).sin()]);
+    let back = (1..n).rev().map(|i| [cx + k * r * at(i).cos(), cy + r * at(i).sin()]);
+    Path::new().polygon(limb.chain(back).collect::<Vec<_>>())
+}
+
+/// How many straight steps an arc of about half a turn or more takes at radius `r`, so none of them is further than a
+/// fortieth of a point from the curve: under a tenth of a pixel at 2x.
+fn arc_steps(r: f32) -> usize {
+    ((PI / (2.0 * (1.0 - 0.025 / r.max(0.5)).acos())).ceil() as usize * 2).clamp(12, 160)
 }
 
 /// Whether `p` is inside the convex polygon `poly` (either winding).
@@ -318,31 +320,27 @@ pub(crate) fn star_soft(x: f32, y: f32, r: f32, turn: f32) -> Vec<[f32; 2]> {
     round_poly(&pts, r * 0.22)
 }
 
-/// [`moon_c`] as a strip of small convex quads from horn to horn, each overlapping the next a
-/// little so no seam shows. Every piece is convex, so it always fills as drawn.
-pub(crate) fn moon_pieces(cx: f32, cy: f32, r: f32, turn: f32) -> Vec<Vec<[f32; 2]>> {
-    let (ri, d) = (0.8 * r, 0.4 * r);
-    let xo = (r * r - ri * ri + d * d) / (2.0 * d);
-    let ao = (xo / r).clamp(-1.0, 1.0).acos();
-    let ai = ((xo - d) / ri).clamp(-1.0, 1.0).acos();
+/// A crescent of radius `r` as one outline, horn to horn along the outside and back along the inside. `turn` 0 opens it
+/// to the right.
+///
+/// Round 1 drew it as 24 quads side by side: their straight outer sides were up to 0.7 points off the circle at the
+/// dialog's size, and the soft edge of each overlapped the next one's, a notch at every joint.
+pub(crate) fn moon_path(cx: f32, cy: f32, r: f32, turn: f32) -> Path {
+    crescent(cx, cy, r, turn, 0.0)
+}
+
+/// [`moon_path`] grown by `d` all round, for its glow.
+pub(crate) fn crescent(cx: f32, cy: f32, r: f32, turn: f32, d: f32) -> Path {
+    let (ro, ri, gap) = (r + d, (0.8 * r - d).max(0.01), 0.4 * r);
+    let xo = (ro * ro - ri * ri + gap * gap) / (2.0 * gap);
+    let ao = (xo / ro).clamp(-1.0, 1.0).acos();
+    let ai = ((xo - gap) / ri).clamp(-1.0, 1.0).acos();
     let (c, sn) = (turn.cos(), turn.sin());
-    let at = |[x, y]: [f32; 2]| [cx + x * c - y * sn, cy + x * sn + y * c];
-    let outer = |u: f32| {
-        let a = ao + (std::f32::consts::TAU - 2.0 * ao) * u;
-        at([a.cos() * r, a.sin() * r])
-    };
-    let inner = |u: f32| {
-        let a = ai + (std::f32::consts::TAU - 2.0 * ai) * u;
-        at([d + a.cos() * ri, a.sin() * ri])
-    };
-    let n = 24;
-    let pad = 0.2 / n as f32;
-    (0..n)
-        .map(|k| {
-            let (u0, u1) = (((k as f32) / n as f32 - pad).max(0.0), ((k + 1) as f32 / n as f32 + pad).min(1.0));
-            vec![outer(u0), outer(u1), inner(u1), inner(u0)]
-        })
-        .collect()
+    let at = |x: f32, y: f32| [cx + x * c - y * sn, cy + x * sn + y * c];
+    let n = arc_steps(ro);
+    let outer = (0..=n).map(|k| ao + (2.0 * PI - 2.0 * ao) * k as f32 / n as f32).map(|a| at(a.cos() * ro, a.sin() * ro));
+    let inner = (1..n).rev().map(|k| ai + (2.0 * PI - 2.0 * ai) * k as f32 / n as f32).map(|a| at(gap + a.cos() * ri, a.sin() * ri));
+    Path::new().polygon(outer.chain(inner).collect::<Vec<_>>())
 }
 
 /// `pts` scaled by `k` about (`x`, `y`).
