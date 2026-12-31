@@ -146,19 +146,17 @@ pub type Fitted = Vec<(Column, Option<f32>)>;
 /// word), Name's, while `name_flex` (it wasn't sized), the least it gets, [`NAME_MIN`]: it then
 /// takes what's left, else it's a width like the others'. Room left over stays empty.
 pub fn fit(width: f32, order: &ColumnOrder, hidden: &BTreeSet<Column>, name_flex: bool, widths: impl Fn(Column) -> f32) -> Fitted {
-    let mut shown: Vec<Column> = order.columns().iter().copied().filter(|c| !hidden.contains(c)).collect();
+    // Each measured once: Status's is the widest of every torrent's.
+    let mut shown: Vec<(Column, f32)> = order.columns().iter().filter(|c| !hidden.contains(c)).map(|c| (*c, widths(*c))).collect();
     if shown.is_empty() {
-        shown.push(order.columns()[0]);
+        let first = order.columns()[0];
+        shown.push((first, widths(first)));
     }
-    let need = |shown: &[Column]| shown.iter().map(|c| widths(*c)).sum::<f32>();
-    while shown.len() > 1 && need(&shown) > width {
+    while shown.len() > 1 && shown.iter().map(|(_, w)| w).sum::<f32>() > width {
         shown.pop();
     }
     let sole = shown.len() == 1;
-    shown
-        .into_iter()
-        .map(|c| (c, (!(c == Column::Name && name_flex)).then(|| if sole { widths(c).min(width) } else { widths(c) })))
-        .collect()
+    shown.into_iter().map(|(c, w)| (c, (!(c == Column::Name && name_flex)).then_some(if sole { w.min(width) } else { w }))).collect()
 }
 
 /// Where a column dragged along the header lands: `spans` are the columns shown with their widths,
