@@ -121,6 +121,29 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         in_jose(&s.looks);
         model::moving::start(s, vec![5], archive("/Films"));
     }),
+    // What floats in it (#1324). The bar's notices, which a press opens in its popover: one with its button, several with an
+    // error among them, twenty-four, a receipt, a reason, a long name.
+    ("jose-notice", |s| in_jose_too(s, "removed")),
+    ("jose-notice-mixed", |s| in_jose_too(s, "mixed")),
+    ("jose-notice-many", |s| in_jose_too(s, "many-errors")),
+    ("jose-notice-plain", |s| {
+        s.service = Box::new(demo_service());
+        s.bar.tell(model::settings::reset_notice(&["app_icon".into()], "gui.json").expect("a reset"));
+        in_jose(&s.looks);
+    }),
+    ("jose-notice-reason", |s| in_jose_too(s, "notice-delete-no-trash")),
+    ("jose-notice-long", |s| {
+        listed(s, demo_service());
+        s.table.select("0");
+        named_move_failed(s, LONG_NAME, "/Volumes/Backup/Films");
+        in_jose(&s.looks);
+    }),
+    // What tooltips are about: long names, every status, a path in the pane.
+    ("jose-names", |s| {
+        s.service = Box::new(long_list());
+        s.table.select("3");
+        in_jose(&s.looks);
+    }),
     // Phantom Thieves' rows coming and going (#1512), by name, so that one added lands among the others.
     ("thieves-rows", |s| {
         let mib = MIB;
@@ -1884,6 +1907,13 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
     ("settings-jose", |s| {
         in_jose(&s.looks);
         settings_scene(s, Tab::General, demo_settings(false));
+    }),
+    // The color picker, which has no tail, over the App icon's colors.
+    ("settings-jose-picker", |s| {
+        settings_scene(s, Tab::Appearance, demo_settings(false));
+        in_jose(&s.looks);
+        model::settings::customize::open(s);
+        split_open(s, theme::Appearance::Light);
     }),
     ("settings-thieves", |s| {
         in_thieves(&s.looks);

@@ -29,7 +29,7 @@ struct Glass {
 const GLASS: Glass = Glass { dark: 0.45, blur: 4.0, tint: 0x1b2f8f, smoke: 0.6 };
 
 /// Its corners' radius.
-const CORNER: f32 = 9.0;
+pub(super) const CORNER: f32 = 9.0;
 /// How many seconds it takes to leave.
 pub const CLOSES: f32 = 0.12;
 /// How long it takes to settle once open.
@@ -375,16 +375,16 @@ pub fn keys_size(shortcut: &str) -> (f32, f32) {
 
 /// `shortcut`, each of its keys on a small plate of its own.
 pub fn keys(shortcut: &str) -> El {
+    keys_on(shortcut, Color::srgb(PLATE).alpha(0.86))
+}
+
+/// [`keys`] on plates of `plate`'s color: a lighter one shows on a tooltip, which is as dark as theirs.
+pub fn keys_on(shortcut: &str, plate: Color) -> El {
     row().gap(KEY_GAP).center_y().children(keys_of(shortcut).into_iter().map(|key| {
         let w = key_wide(key);
         let face_of = soft(&[[1.0, 0.5], [w, 1.0], [w - 1.0, 17.5], [0.0, 17.0]], 2.5);
-        let shape = Shape::new().fill(face_of, Color::srgb(PLATE).alpha(0.86)).line(
-            [4.0, 14.6],
-            [w - 4.0, 14.6],
-            1.0,
-            LineCap::Round,
-            Color::srgb(LEMON).alpha(0.85),
-        );
+        let shape =
+            Shape::new().fill(face_of, plate).line([4.0, 14.6], [w - 4.0, 14.6], 1.0, LineCap::Round, Color::srgb(LEMON).alpha(0.85));
         let drawn = canvas(shape).size(w, KEY_TALL).pin(Some(0.0), Some(0.0), None, None).inert();
         let letters = text(key.to_owned()).font(face(KEY)).color(Color::srgb(0xfffcd0)).mb(2.0);
         el().size(w, KEY_TALL).center().child(drawn).child(letters)

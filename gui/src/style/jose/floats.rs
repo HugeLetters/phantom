@@ -1,0 +1,166 @@
+//! What floats over a window but for its menus ([`super::menu`]): tooltips ([`super::tip`]), the notices' popover and the
+//! color picker ([`super::popover`]). Here is what they share: how one comes, and their letters. Menus, their keys and the
+//! glass are [`super::menu`]'s.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use rune::{Color, El, Live, Shape, text};
+
+use kit::{BackdropData, Cut, Figures, Ground, Moves, Moving, Plain, Role, TextData, TextSize, Tokens, Tone, Ui};
+
+use super::backdrop::behind;
+use super::fonts::{face, figures};
+use super::palette::{CREAM, ERROR, LEMON, PALE};
+use super::shapes::ease;
+use super::sway::swaying;
+
+/// Where a float's content is while it comes, and how much of it shows.
+#[derive(Clone, Copy)]
+pub struct Pose {
+    pub shows: f32,
+    pub by: [f32; 2],
+}
+
+impl Pose {
+    pub const REST: Pose = Pose { shows: 1.0, by: [0.0; 2] };
+}
+
+/// A float on its way in: how long ago it came, and its content's place by then.
+#[derive(Clone)]
+pub struct Comes {
+    still: bool,
+    lasts: f32,
+    pose: Option<fn(f32) -> Pose>,
+    began: Option<f64>,
+    pub secs: f32,
+    shows: Live<f32>,
+    by: Live<[f32; 2]>,
+}
+
+impl Default for Comes {
+    fn default() -> Comes {
+        Comes { still: false, lasts: 0.0, pose: None, began: None, secs: 0.0, shows: Live::new(1.0), by: Live::new([0.0; 2]) }
+    }
+}
+
+impl Moves for Comes {
+    fn step(&mut self, now: f64) -> bool {
+        self.secs = if self.still { self.lasts } else { ((now - *self.began.get_or_insert(now)) as f32).min(self.lasts) };
+        let over = self.secs >= self.lasts;
+        let pose = self.pose.filter(|_| !over).map_or(Pose::REST, |pose| pose(self.secs));
+        // Never quite 0: Rune takes what's at 0 as hidden, and the focus would miss it.
+        self.shows.set(pose.shows.clamp(0.001, 1.0));
+        self.by.set(pose.by);
+        !over
+    }
+}
+
+/// A float being drawn: how it comes, and how far it's gone.
+pub struct Coming {
+    way: Rc<RefCell<Moving<Comes>>>,
+    gone: f32,
+    lasts: f32,
+}
+
+impl Coming {
+    /// The float `d`, which takes `lasts` seconds to come, its content as `pose` has it that long in. With Reduce Motion
+    /// it's there at once.
+    pub fn new(ui: &Ui, d: &BackdropData, lasts: f32, pose: fn(f32) -> Pose) -> Coming {
+        let still = ui.reduced_motion();
+        let way = ui.moves::<Comes>(d.key, |c| (c.still, c.lasts, c.pose) = (still, lasts, Some(pose)));
+        Coming { way, gone: d.gone, lasts }
+    }
+
+    /// `el` where it is now.
+    pub fn carried(&self, el: El) -> El {
+        let way = self.way.borrow();
+        el.instant_changes().live_offset(&way.by).live_opacity(&way.shows)
+    }
+
+    /// What `draw` draws behind it from its size, the time, how many seconds in it is and how far gone, swaying while it
+    /// `sways`. Once it has come, `secs` is past anything it waits for.
+    pub fn drawn(&self, ui: &Ui, sways: bool, draw: impl Fn([f32; 2], f64, At, Shape) -> Shape + 'static) -> El {
+        let (way, gone, lasts) = (self.way.clone(), self.gone, self.lasts);
+        behind(swaying(
+            ui,
+            move || sways,
+            move |size, t, shape| {
+                let secs = way.borrow().secs;
+                draw(size, t, At { secs: if secs >= lasts { 99.0 } else { secs }, gone }, shape)
+            },
+        ))
+    }
+}
+
+/// When a drawing is.
+#[derive(Clone, Copy)]
+pub struct At {
+    pub secs: f32,
+    pub gone: f32,
+}
+
+impl At {
+    /// How far something is that starts `from` seconds in and takes `takes`, eased.
+    pub fn along(self, from: f32, takes: f32) -> f32 {
+        ease(from, from + takes, self.secs)
+    }
+}
+
+/// Whether a note says why something isn't allowed: it has the error's sign before its words. (The kit doesn't tell yet.)
+pub fn refuses(el: &El) -> bool {
+    el.children.iter().any(|line| line.children.len() == 2)
+}
+
+/// The tokens of what floats: on a panel, `raised`.
+pub fn raised(mut raised: Tokens) -> Tokens {
+    let ty = &mut raised.kit.ty;
+    ty.text_small = face(13.6).lh(ty.text_small.line_height);
+    ty.text_small_medium = face(15.0).lh(ty.text_small_medium.line_height);
+    ty.ui_compact = face(14.0).lh(ty.ui_compact.line_height);
+    raised.kit.c.text_strong = Color::srgb(LEMON);
+    raised
+}
+
+/// Whether the letters of `d` are set here.
+pub fn sets(ui: &Ui) -> bool {
+    matches!(ui.ground(), Ground::Raised | Ground::Slip)
+}
+
+/// The face and the ink of `d` on what floats; `line`, how tall its parent's line is.
+pub fn plain(ui: &Ui, d: &TextData, line: f32) -> Plain {
+    let font = match d.role {
+        Role::Text if ui.ground() == Ground::Slip => face(14.0),
+        Role::Text => face(15.0),
+        Role::Heading => face(12.5),
+        Role::Detail if d.size == TextSize::Small => face(12.5),
+        Role::Value if d.figures == Figures::Free => face(13.5),
+        Role::Value => figures(13.5),
+        _ => face(13.6),
+    };
+    let ink = match d.tone {
+        Tone::Error => ERROR,
+        Tone::Warning => LEMON,
+        _ if d.quiet || matches!(d.role, Role::Detail) => PALE,
+        _ => CREAM,
+    };
+    Plain { font: font.lh(d.line.unwrap_or(line)), ink: Color::srgb(ink) }
+}
+
+/// `shown`, on what floats. A tooltip of several lines has a title: the first, in lemon.
+pub fn draw(ui: &Ui, d: &TextData, shown: &str, plain: Plain) -> El {
+    let Plain { font, ink } = plain;
+    let set = |words: &str, ink: Color| {
+        let words = text(words.to_owned()).font(font).color(ink);
+        match d.cut {
+            Cut::Never => words,
+            Cut::Wrap => words.wrap(),
+            Cut::End => words.truncate(),
+            Cut::Middle | Cut::Path => words.truncate_middle(),
+        }
+    };
+    if let (Ground::Slip, Some((title, rest))) = (ui.ground(), shown.split_once('\n')) {
+        return rune::col().items_start().child(set(title, Color::srgb(LEMON))).child(set(rest, ink));
+    }
+    if d.role == Role::Value && d.cut == Cut::Never { ui.signed(shown, font, ink) } else { set(shown, ink) }
+}
