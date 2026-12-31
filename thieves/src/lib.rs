@@ -36,6 +36,7 @@ mod segments;
 pub mod shapes;
 mod slabs;
 mod speed;
+mod sprung;
 mod stars;
 mod surface;
 mod text;

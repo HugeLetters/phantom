@@ -15,6 +15,7 @@ use rune::{Color, El, Shape, el, icon};
 use super::button::{self, Amounts, layer};
 use super::palette::Palette;
 use super::shapes::{Leaned, inflate, key_seed, moved, noise, turned};
+use super::sprung::Springs;
 use kit::style::oklab::contrast;
 use kit::wiring::Flags;
 use kit::{ButtonData, ButtonWiring, Ground, HalfPicture, Icon, PictureOf, Spring, Ui};
@@ -88,12 +89,19 @@ pub(super) fn draw(pal: Palette, ui: &Ui, b: &ButtonData, wiring: &ButtonWiring,
     let s = picture.side;
     // In use a press does nothing, so none shows.
     let flags = Flags { pressed: b.flags.pressed && !b.selected, ..b.flags };
-    let at_once = ui.reduced_motion();
-    let (amounts, seed) = button::amounts(ui, &ButtonData { flags, ..*b });
-    let Amounts { hov, prs, foc, .. } = amounts;
+    let hit = area(&card(b.key, s), s);
+    let drawn = move |s: &Springs, b: &ButtonData, a, _| pictured(pal, s, b, b.picture.expect("a chip's picture"), a);
+    let part = button::posed(ui, &ButtonData { flags, ..*b }, wiring, [hit, hit], [s, s], SWELL[usize::from(b.selected)], drawn);
+    el().size(s, s).child(part.pin(Some(hit.x), Some(hit.y), None, None))
+}
+
+/// The card, and how much it swells under the pointer.
+fn pictured(pal: Palette, springs: &Springs, b: &ButtonData, picture: &HalfPicture, amounts: Amounts) -> (El, f32) {
+    let (ui, s) = (springs.ui, picture.side);
+    let Amounts { hov, prs, foc, at_once, .. } = amounts;
     let (e, foc) = (hov.clamp(0.0, 1.0), foc.clamp(0.0, 1.0));
     let taken = f32::from(u8::from(b.selected));
-    let on = if at_once { taken } else { ui.spring(b.key, "in use", taken, if b.selected { TAKEN } else { LEFT }).max(0.0) };
+    let on = if at_once { taken } else { springs.spring("in use", taken, if b.selected { TAKEN } else { LEFT }).max(0.0) };
     let between = |[free, taken]: [f32; 2]| free + (taken - free) * on.min(1.0);
     let red_ground = ui.ground() == Ground::Chosen;
 
@@ -151,9 +159,7 @@ pub(super) fn draw(pal: Palette, ui: &Ui, b: &ButtonData, wiring: &ButtonWiring,
         .child(layer(back, s, s))
         .child(layer(faced, s, s))
         .child(signs.pin(Some(0.0), Some(0.0), None, None).instant_changes().inert());
-    let hit = area(&card, s);
-    let part = button::posed(ui, b, wiring, amounts, seed, [hit, hit], [s, s], between(SWELL), drawn);
-    el().size(s, s).child(part.pin(Some(hit.x), Some(hit.y), None, None))
+    (drawn, between(SWELL))
 }
 
 /// ◐'s filled half inside its ring, in `color`, in a chip `s` wide.
