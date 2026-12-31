@@ -46,7 +46,8 @@ fn scene(s: vec2<f32>, at: vec2<f32>) -> vec3<f32> {
     let soft = max(fwidth(d), 1.0 / fine) * 0.75;
     let moon = ease(soft, -soft, d);
 
-    var c = water_color(s.y / 600.0);
+    // In a low window it's as dark at the foot as in any.
+    var c = water_color(s.y / min(window.y / unit, 600.0));
     // The moon's glow, and light the water scatters in front of it, which stays round whatever the surface does.
     let from = max(length(to.glow) - radius, 0.0) / radius;
     c = mix(c, tone(GLOW), 0.6 * (0.55 * exp(-from / 0.55) + 0.30 * exp(-from / 1.7)));

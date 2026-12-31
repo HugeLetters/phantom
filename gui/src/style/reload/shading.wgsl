@@ -2,7 +2,7 @@
 // the moon, noise, and what keeps the light down under a list. It's put before each of their shaders.
 //
 // `at` is in points from the window's top left. `s` is in units of the scene, from the window's top RIGHT corner: one is
-// `unit` points, so the scene grows with the window and a wider one shows more of it on the left. A signed
+// `unit` points; a wider window shows more of it on the left, and a higher one more at its foot. A signed
 // distance is in units too, below 0 inside.
 //
 // Everything that moves goes round a whole number of times in LOOP seconds, and noise repeats every 32 cells, so the loop
@@ -10,9 +10,10 @@
 
 const TAU: f32 = 6.2831853;
 const LOOP: f32 = 512.0;
-// The moon is whole in any window, and as large in it as it may be: the scene is as large as the largest window of this
-// shape that fits, in points.
-const FITS: vec2<f32> = vec2<f32>(720.0, 600.0);
+// The scene is GROWN times its drawn size in any window with room for it, so the moon is the same in all of them. In one that
+// shows less of the scene than FITS, which the moon needs round it, it's as much smaller.
+const GROWN: f32 = 1.5;
+const FITS: vec2<f32> = vec2<f32>(384.0, 420.0);
 // The moon's middle, and its radius.
 const MOON: vec3<f32> = vec3<f32>(-192.0, 146.0, 132.0);
 
@@ -41,7 +42,7 @@ fn placed(uv: vec2<f32>, top: f32, high: f32) -> vec2<f32> {
 
 // Sets up the scene for the window; the pixel at `at` in units of it.
 fn set_scene(at: vec2<f32>) -> vec2<f32> {
-    unit = min(window.x / FITS.x, window.y / FITS.y);
+    unit = min(GROWN, min(window.x / FITS.x, window.y / FITS.y));
     fine = unit * u_rune.scale;
     return vec2<f32>(at.x - window.x, at.y) / unit;
 }
