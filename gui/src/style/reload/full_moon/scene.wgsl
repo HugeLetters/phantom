@@ -8,11 +8,36 @@
 fn scene(s: vec2<f32>, at: vec2<f32>) -> vec3<f32> {
     let q = s - MOON.xy;
     let near_moon = q.x > -REACH;
+    let top = s.y < ENDS;
     var w = Waves(vec2<f32>(0.0), vec2<f32>(0.0));
     var to = Seen(q, q, q);
-    if (near_moon) {
-        w = waves(s);
-        to = seen(s, w);
+    var inside = vec2<f32>(-1.0);
+    if (aided) {
+        // Further from the moon than this the fine slope isn't looked at.
+        let close = near_moon && length(q) < MOON.z * WHOLE;
+        let f = fields(s, near_moon, close || top);
+        if (top) {
+            inside = f.rest.zw;
+            if (edge_near(inside)) { inside = patches(s); }
+        }
+        if (near_moon) {
+            w.slope = f.waves.xy;
+            if (close) { w.fine_slope = f.rest.xy; }
+            to = seen(s, w, f.waves.z);
+            // All that's on the moon and its loose pieces, and near their edges, is worked out here: the train too, which
+            // moves an edge more than it seems.
+            let from_edge = length(to.outline) - MOON.z;
+            if (from_edge < 2.0 * max(fwidth(from_edge), 1.0 / fine) + MOON_NEAR) {
+                w = waves(s, 0.0);
+                to = seen(s, w, train_at(s));
+            }
+        }
+    } else {
+        if (top) { inside = patches(s); }
+        if (near_moon) {
+            w = waves(s, 0.0);
+            to = seen(s, w, train_at(s));
+        }
     }
     let r = length(q);
     let radius = MOON.z;
@@ -34,7 +59,7 @@ fn scene(s: vec2<f32>, at: vec2<f32>) -> vec3<f32> {
     c = mix(c, tone(LIT), ease(0.18, 1.05, lean) * near * 0.58);
     c = mix(c, tone(UNLIT), ease(0.18, 1.05, -lean) * near * 0.42);
 
-    c = surface(c, s);
+    c = surface(c, s, inside);
 
     let far = ease(radius * 1.2, radius * 3.4, r);
     if (moon > 0.0) { c = mix(c, face(to.markings, rim, far), moon * (1.0 - 0.35 * far)); }
@@ -45,6 +70,12 @@ fn scene(s: vec2<f32>, at: vec2<f32>) -> vec3<f32> {
 fn fs_main(in: RuneShaderIn) -> @location(0) vec4<f32> {
     let at = placed(in.uv, rune_param(5u), rune_param(6u));
     let s = set_scene(at);
+    here = vec2<i32>(in.uv * u_rune.pixel_size);
+    let found = helped(here / COARSE);
+    // A point that isn't a whole number of pixels may put the helper's columns elsewhere.
+    aided = found.w == 1.0 && found.z == THERE && fract(u_rune.scale) == 0.0;
+    further = i32(found.y);
+    floats = !aided || found.x > 0.0;
     set_clock(rune_param(0u));
     quick = rune_param(3u) > 0.5;
     // Set in any case: not every graphics chip starts it at 0.

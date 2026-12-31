@@ -91,7 +91,7 @@ fn shard(c: vec3<f32>, p: vec2<f32>, angle: f32, r: f32, wide: f32, kind: f32, s
 // Lays all of it over `c`, at `s` in units and `at` in points; `open` is how much of the moon isn't here: nothing floats
 // across it.
 fn afloat(under_it: vec3<f32>, s: vec2<f32>, at: vec2<f32>, open: f32) -> vec3<f32> {
-    if (open <= 0.0) { return under_it; }
+    if (open <= 0.0 || !floats) { return under_it; }
     var c = under_it;
     let wide = window.x / unit;
     let x = at.x / unit;
@@ -135,3 +135,30 @@ fn afloat(under_it: vec3<f32>, s: vec2<f32>, at: vec2<f32>, open: f32) -> vec3<f
 
 // How much of a shape of radius `r` shows: nothing the size of a letter lies under a list.
 fn fits_under(r: f32) -> f32 { return 1.0 - under * ease(13.0, 8.0, r); }
+
+// Whether anything is afloat here: what the helper found for this pixel's square, or yes if there's no helper.
+var<private> floats: bool;
+
+// Whether anything afloat may be within `half` points of `at`, either way: the helper asks for each square of pixels.
+fn afloat_near(s: vec2<f32>, at: vec2<f32>, half: f32) -> bool {
+    let wide = window.x / unit;
+    let x = at.x / unit;
+    let h = half / unit + 0.01;
+    let round_trip = TAU * turn;
+    var any = false;
+    for (var i = 0; i < RISING; i++) {
+        let b = BUBBLE[i];
+        let layer = u32(abs(b.w)) - 1u;
+        let p = vec2<f32>(x - across(b.x, wide) - sign(b.w) * rune_param(SWAYS + layer), s.y - rune_param(RISEN + u32(i)));
+        if (max(abs(p.x), abs(p.y)) <= 3.0 * b.y + 2.0 + h) { any = true; }
+    }
+    let two = vec2<f32>(sin(round_trip * 5.0), cos(round_trip * 7.0));
+    for (var i = 0; i < SHARDS; i++) {
+        let g = SHARD[3 * i];
+        let sways = SHARD[3 * i + 2];
+        let p = vec2<f32>(x - across(g.x, wide) - dot(sways.xy, two), s.y - rune_param(HANGS + u32(i)));
+        // A corner of the square is that much further than its side.
+        if (length(p) <= 2.2361 * g.y + 1.4143 * h) { any = true; }
+    }
+    return any;
+}

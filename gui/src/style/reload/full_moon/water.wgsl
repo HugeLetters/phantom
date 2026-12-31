@@ -58,6 +58,75 @@ fn sloped_noise(p: vec2<f32>, n: u32) -> vec3<f32> {
     return 1.5 * vec3<f32>(av + u.x * (bv - av) + u.y * (cv - av) + u.x * u.y * twist, slope);
 }
 
+// ---- the helper's picture (helper.wgsl, shading.wgsl)
+//
+// The waves and the surface's patches change slowly from left to right. The helper works them out for every pixel down and
+// only every few units across, in columns, and the scene draws a smooth curve through the four nearest. That's good enough
+// for the light on the water, and not for where an edge is: near the moon's outline, a loose piece of it or a patch's edge
+// the scene works them out itself, as it does everywhere if it has no helper.
+//
+// From its left the helper's picture has: a pixel for each square of the scene's, which says whether anything floats there
+// (afloat.wgsl), how many columns `further` is, and THERE; COLUMNS points of columns, from just left of where the waves
+// begin to the window's right edge, with the waves' slope and the train; then columns of the same kind from the window's
+// left edge, with the waves' fine slope and how far inside a patch of each tone the pixel is.
+
+// How many points wide the first columns are (mod.rs has the same).
+const COLUMNS: f32 = 128.0;
+// What the helper says where it's there and holds numbers as they are: a picture of 8 bits a color can't.
+const THERE: f32 = 1.5;
+// How near an edge may be, as the curve has it, for the pixel to be worked out in full: the moon's or a loose piece's, in
+// units, and a patch's, in its own measure.
+const MOON_NEAR: f32 = 6.0;
+const EDGE_NEAR: f32 = 0.1;
+
+// Whether there's a helper to read.
+var<private> aided: bool;
+// How many columns left of the first kind the second begins: at the window's left edge.
+var<private> further: i32;
+
+// Units from one column to the next.
+fn pitch() -> f32 { return (REACH - MOON.x) / (COLUMNS * u_rune.scale - 4.0); }
+
+// How many pixels wide the squares are in the helper's picture, and the first columns.
+fn squares_wide() -> i32 { return i32((ceil(window.x / f32(COARSE)) + 1.0) * u_rune.scale); }
+fn columns_wide() -> i32 { return i32(COLUMNS * u_rune.scale); }
+
+// How many columns left of the first kind the second begins, as the helper works it out.
+fn columns_further() -> f32 { return max(ceil((window.x / unit + MOON.x - REACH) / pitch()), 0.0); }
+
+// How far across the column `i` is, in units.
+fn column_at(i: i32) -> f32 { return MOON.x - REACH + f32(i - 1) * pitch(); }
+
+// A curve through the four columns from `px` on, weighed by `w`.
+fn curve(px: vec2<i32>, w: vec4<f32>) -> vec4<f32> {
+    return w.x * helped(px) + w.y * helped(px + vec2<i32>(1, 0)) + w.z * helped(px + vec2<i32>(2, 0)) + w.w * helped(px + vec2<i32>(3, 0));
+}
+
+struct Fields {
+    // The waves' slope, and the train.
+    waves: vec4<f32>,
+    // Their fine slope, and how far inside a patch of each tone it is.
+    rest: vec4<f32>,
+}
+
+// What the helper has for the pixel at `s`: the waves if it's `near_moon`, the rest if `more`.
+fn fields(s: vec2<f32>, near_moon: bool, more: bool) -> Fields {
+    let x = (s.x - MOON.x + REACH) / pitch() + 1.0;
+    let column = floor(x);
+    let t = x - column;
+    let w = vec4<f32>(((-0.5 * t + 1.0) * t - 0.5) * t, (1.5 * t - 2.5) * t * t + 1.0, ((-1.5 * t + 2.0) * t + 0.5) * t, (0.5 * t - 0.5) * t * t);
+    let first = vec2<i32>(squares_wide() + i32(column) - 1, here.y);
+    var f: Fields;
+    if (near_moon) { f.waves = curve(first, w); }
+    if (more) { f.rest = curve(first + vec2<i32>(columns_wide() + further, 0), w); }
+    return f;
+}
+
+// How far the ripples that pass over the moon in trains have come, 0 to 1: calm between them.
+fn train_at(s: vec2<f32>) -> f32 {
+    return 0.5 + 0.5 * sloped_noise(s / vec2<f32>(420.0, 150.0) + gone(vec2<f32>(0.0, -1.0), vec2<f32>(1.0, -1.0)), 33u).x;
+}
+
 // ---- the waves
 
 struct Waves {
@@ -70,8 +139,9 @@ struct Waves {
 // loop has no seam.
 fn gone(calm: vec2<f32>, lively: vec2<f32>) -> vec2<f32> { return select(calm, lively, quick) * seconds / 16.0; }
 
-// The waves at `s`: three sizes of them, each going its own way.
-fn waves(s: vec2<f32>) -> Waves {
+// The waves at `s`: three sizes of them, each going its own way. Their fine slope is worked out as far as it's looked at,
+// and `beyond` units further.
+fn waves(s: vec2<f32>, beyond: f32) -> Waves {
     let t = seconds / 16.0;
     var p = s / WAVE;
     // A slow bend first, so no wave runs straight.
@@ -85,7 +155,7 @@ fn waves(s: vec2<f32>) -> Waves {
     let c_slope = c.yz * turn_c;
     var w: Waves;
     w.slope = a.yz + 0.42 * b_slope + 0.11 * c_slope;
-    if (length(s - MOON.xy) < MOON.z * WHOLE) {
+    if (length(s - MOON.xy) < MOON.z * WHOLE + beyond) {
         let stirs = 2.0 * ease(-0.32, 0.32, sloped_noise(p * vec2<f32>(0.43, 0.40) + gone(vec2<f32>(1.0, -1.0), vec2<f32>(2.0, -1.0)), 24u).x) - 1.0;
         w.fine_slope = 0.20 * WIDEST * a.yz + (0.55 * b_slope + 0.13 * FINEST * c_slope) * (1.0 + PATCHY * stirs);
     }
@@ -125,7 +195,7 @@ fn water_color(y: f32) -> vec3<f32> {
 
 // ---- the moon
 
-// Where the pixel's ray lands, from the moon's middle: for its outline, and for its markings.
+// Where the pixel's ray lands, from the moon's middle: for its outline, and for its markings. `train` is `train_at` here.
 struct Seen {
     outline: vec2<f32>,
     markings: vec2<f32>,
@@ -133,13 +203,11 @@ struct Seen {
     glow: vec2<f32>,
 }
 
-fn seen(s: vec2<f32>, w: Waves) -> Seen {
+fn seen(s: vec2<f32>, w: Waves, train: f32) -> Seen {
     let q = s - MOON.xy;
     let r = length(q);
     let radius = MOON.z;
     let slope = mix(w.fine_slope, w.slope, ease(radius * (1.0 - 0.2 * OUTLINE), radius * WHOLE, r));
-    // Ripples pass over the moon in trains, calm between them.
-    let train = 0.5 + 0.5 * sloped_noise(s / vec2<f32>(420.0, 150.0) + gone(vec2<f32>(0.0, -1.0), vec2<f32>(1.0, -1.0)), 33u).x;
     let much = mix(0.26, 0.55, ease(0.15, 0.85, train));
     let loose = mix(BESIDE, BELOW, ease(-radius * 0.2, radius * 0.95, q.y));
     let off = ease(radius * 1.02, radius * 1.7, r);
