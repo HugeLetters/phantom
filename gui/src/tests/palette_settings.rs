@@ -472,7 +472,10 @@ fn the_choice_under_the_pointer_is_previewed_before_the_highlighted_one() {
     d.wait(PREVIEW_AFTER + 0.1);
     night_dark(&d, "as the highlight moves");
     d.main.pointer_leave();
-    d.settle();
+    d.wait(PREVIEW_AFTER + 0.1);
+    night_dark(&d, "until a key is pressed");
+    press(&mut d, Key::Up);
+    press(&mut d, Key::Down);
     d.wait(PREVIEW_AFTER + 0.1);
     assert_eq!((half(&d, Appearance::Light), half(&d, Appearance::Dark)), (round, small), "Night ☀, highlighted");
 }

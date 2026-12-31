@@ -23,7 +23,7 @@ const DEEP: &str = "Season 1/Extras/Subs/en/Forced/Signs and Songs";
 
 /// A season pack: `poster.jpg` first (the file that moves), two seasons, one of them six folders
 /// deep, and `more` folders (`More 00`…) at the top, to make the list scroll.
-fn pack(more: usize) -> MemoryService {
+pub(super) fn pack(more: usize) -> MemoryService {
     pack_in(ROOT, more)
 }
 
@@ -60,7 +60,7 @@ fn holding(root: &str, paths: Vec<String>) -> MemoryService {
 }
 
 /// Move to Folder… of `poster.jpg`, open, in a window of `size`.
-fn open(service: MemoryService, size: (f32, f32)) -> Runtime<Phantom> {
+pub(super) fn open(service: MemoryService, size: (f32, f32)) -> Runtime<Phantom> {
     let mut rt = selected(service, 0, 1);
     file_pick(&mut rt, 0, MOVE_TO_FOLDER);
     rt.set_viewport(size, 2.0);
@@ -69,7 +69,7 @@ fn open(service: MemoryService, size: (f32, f32)) -> Runtime<Phantom> {
 }
 
 const WIDE: (f32, f32) = (960.0, 600.0);
-const SMALL: (f32, f32) = (640.0, 320.0);
+pub(super) const SMALL: (f32, f32) = (640.0, 320.0);
 
 fn press(rt: &mut Runtime<Phantom>, key: Key, mods: Mods) {
     rt.key(KeyEvent { key, mods });

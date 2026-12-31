@@ -2,6 +2,8 @@
 
 use rune::{ElementInfo, Key, KeyEvent, Mods, Runtime};
 
+use super::files::selected;
+use super::folders::{SMALL, open, pack};
 use super::*;
 use crate::model::palette::{PREVIEW_AFTER, highlighted, row_key};
 use crate::model::settings::Tab;
@@ -127,47 +129,127 @@ fn the_picked_row_stays_in_view_as_the_appearance_changes() {
     }
 }
 
-/// The pointer on a row a way down it, in a list scrolled that far: the row is under it still in the look previewed, and
-/// that's the one shown for as long as the pointer rests. From taller rows at the list's top there's nothing to scroll by,
-/// so there another row comes under it; that one is pointed at once the pointer moves.
+/// The pointer rests on a row, in lists scrolled or not and going to taller rows or lower ones: its theme is previewed, and
+/// that's the one shown for as long as the pointer rests, whichever row the new look puts under it. That one is previewed
+/// once the pointer moves over it. The list stays about where it was scrolled, the picked row far out of sight or not.
 #[test]
 fn a_pointer_at_rest_previews_one_theme() {
     let (phantom, dark_hour) = (theme(&PHANTOM, &PHANTOM), theme(&DARK_HOUR, &DARK_HOUR));
-    let cases = [(&phantom, 3, 0.0), (&phantom, 5, 30.0), (&phantom, 17, 400.0), (&dark_hour, 8, 100.0), (&dark_hour, 14, 400.0)];
-    let at_the_top = (&dark_hour, 6, 0.0);
-    for (current, row, down) in cases.into_iter().chain([at_the_top]) {
+    let phantoms = [(3, 0.0), (5, 30.0), (17, 400.0)].map(|(row, down)| (&phantom, row, down));
+    let dark_hours = [(6, 0.0), (8, 100.0), (14, 400.0)].map(|(row, down)| (&dark_hour, row, down));
+    let mut others = 0;
+    for (current, row, down) in phantoms.into_iter().chain(dark_hours) {
         for part in [0.1, 0.5, 0.9] {
             let mut d = themes_step(Which::Main, current.clone());
-            let [[x, y, ..], _] = places(&d, Which::Main, 0);
-            d.main.wheel(x + 60.0, y + 60.0, -down);
+            let [[x, top, ..], _] = places(&d, Which::Main, 0);
+            d.main.wheel(x + 60.0, top + 60.0, -down);
             d.wait(0.6);
             let [_, [_, y, _, h]] = places(&d, Which::Main, row);
             let y = y + part * h;
+            // In one move, from outside the panel.
             d.main.pointer_move(x + 60.0, y);
-            d.wait(PREVIEW_AFTER + 0.1);
-            let (case, was) = (format!("row {row}, {down} down, {part} of it"), shown(&d));
+            d.wait(PREVIEW_AFTER - 0.1);
+            let case = format!("row {row}, {down} down, {part} of it");
+            assert!(!shown(&d).1, "{case}: waiting");
+            d.wait(0.2);
+            let was = shown(&d);
             assert!(was.1 && was.0 != current.dark.style.id(), "{case}: previewed");
             for _ in 0..300 {
                 d.frame(FRAME);
-                assert_eq!((d.main.state.palette.pointed(), shown(&d)), (Some(row), was), "{case}");
+                assert_eq!(shown(&d), was, "{case}");
             }
-            let under = |d: &Desk, row| {
-                let [_, [_, top, _, h]] = places(d, Which::Main, row);
-                (top..top + h).contains(&y)
-            };
-            if down > 0.0 || current == &phantom {
-                assert!(under(&d, row), "{case}: it's under the pointer");
-            } else if part == 0.5 {
-                assert!(under(&d, row + 1), "{case}: the next one is");
+            let under = (0..28).find(|row| {
+                drawn(&d.main).iter().any(|e| e.key.as_deref() == Some(&row_key(*row)) && e.rect[1] <= y && y < e.rect[1] + e.rect[3])
+            });
+            let under = under.unwrap_or_else(|| panic!("{case}: a row is under the pointer"));
+            assert!(under.abs_diff(row) <= 1, "{case}: the list stayed about there, not {under}");
+            others += usize::from(under != row);
+            // Each theme has a row for both halves, its Light one and its Dark one.
+            let looks_so = |row: usize| if (row / 3).is_multiple_of(2) || row % 3 == 1 { "phantom" } else { "dark-hour" };
+            if current == &phantom {
                 d.main.pointer_move(x + 61.0, y);
-                d.frame(FRAME);
-                assert_eq!(d.main.state.palette.pointed(), Some(row + 1), "{case}");
-                d.main.pointer_move(5.0, 590.0);
-                d.frame(FRAME);
-                assert_eq!(d.main.state.palette.pointed(), None, "{case}");
+                d.wait(PREVIEW_AFTER + 0.1);
+                assert_eq!(shown(&d).0, looks_so(under), "{case}: the row there now, {under}");
             }
         }
     }
+    assert!(others > 0, "in some, another row came under the pointer");
+}
+
+/// The palette opens under a pointer at rest: that's no row picked, so the keys' row is previewed. Once the pointer has
+/// moved over the list, the row under it is, also after the list was scrolled or typed over; off the list, nothing is, until
+/// a key is pressed. Return picks the highlighted row all along.
+#[test]
+fn the_pointer_counts_once_it_moves() {
+    let dark = |d: &Desk| shown(d) == DARK_HOURS;
+    let mut d = themes_step(Which::Main, theme(&PHANTOM, &PHANTOM));
+    let [_, [x, y, _, h]] = places(&d, Which::Main, 3);
+    let mut d = {
+        d.main.pointer_move(5.0, 590.0);
+        key(&mut d, Key::Escape);
+        key(&mut d, Key::Escape);
+        d.settle();
+        // On a Dark Hour row, once the step is open.
+        d.main.pointer_move(x + 60.0, y + h / 2.0);
+        d.key(shortcuts::keys(InApp::Palette)[0].event());
+        d.settle();
+        "themes".chars().for_each(|c| key(&mut d, Key::Text(c.to_string())));
+        key(&mut d, Key::Enter);
+        d
+    };
+    d.wait(2.0 * PREVIEW_AFTER);
+    assert!(!shown(&d).1, "open under the pointer");
+    key(&mut d, Key::Down);
+    d.wait(PREVIEW_AFTER + 0.1);
+    assert_eq!(shown(&d).0, "phantom", "Theme 0's Light half, the picked one");
+    d.main.pointer_move(x + 61.0, y + h / 2.0);
+    d.wait(PREVIEW_AFTER + 0.1);
+    assert!(dark(&d), "the pointer moved, on the same row");
+    key(&mut d, Key::Down);
+    d.wait(PREVIEW_AFTER + 0.1);
+    assert!(dark(&d), "a key goes on, the pointer still there");
+    // Off the panel: what's shown stays, and the next key's row is previewed.
+    d.main.pointer_move(5.0, 590.0);
+    d.wait(2.0 * PREVIEW_AFTER);
+    assert!(dark(&d), "off the list");
+    key(&mut d, Key::Up);
+    d.wait(PREVIEW_AFTER + 0.1);
+    assert_eq!(shown(&d).0, "phantom", "the key's");
+    // Across the list and off again in less than it takes.
+    d.main.pointer_move(x + 60.0, y + h / 2.0);
+    d.wait(1.0);
+    d.main.pointer_leave();
+    d.wait(2.0 * PREVIEW_AFTER);
+    assert_eq!(shown(&d).0, "phantom", "it left");
+}
+
+/// A pointer resting far down a list that typing makes shorter: the list scrolls back under it, and no theme is previewed
+/// that's neither under it nor picked. Return applies the first match, as it says there.
+#[test]
+fn typing_under_a_resting_pointer_previews_the_row_there_now() {
+    let mut d = themes_step(Which::Main, theme(&PHANTOM, &PHANTOM));
+    let [[x, top, _, height], _] = places(&d, Which::Main, 0);
+    d.main.wheel(x + 60.0, top + 60.0, -10_000.0);
+    d.wait(0.6);
+    let y = top + height - 40.0;
+    d.main.pointer_move(x + 60.0, y);
+    d.wait(0.1);
+    // The Light halves are nine, of 28 rows.
+    key(&mut d, Key::Text("☀".into()));
+    d.wait(PREVIEW_AFTER + 0.2);
+    let list = crate::model::palette::listed(&d.main.state);
+    let half = |i: usize| list[i].label.clone();
+    assert_eq!((list.len(), half(7), highlighted(&d.main.state)), (9, "Theme 7 ☀".into(), 0));
+    let [_, [_, at, _, h]] = places(&d, Which::Main, 7);
+    assert!((at..at + h).contains(&y), "Theme 7's is under the pointer now");
+    let light = |d: &Desk| {
+        let looks = d.main.state.looks.borrow();
+        (looks.previewed().unwrap_or(looks.theme()).light.style.id(), looks.previewed().is_some())
+    };
+    assert_eq!(light(&d), DARK_HOURS, "Theme 7's Light half");
+    key(&mut d, Key::Enter);
+    d.settle();
+    assert_eq!(light(&d), PHANTOMS, "Theme 0's, highlighted");
 }
 
 /// Opening the step previews nothing, however long its first row is highlighted: nobody picked it. Then a row has to be
@@ -269,7 +351,9 @@ fn every_list_stays_scrolled_as_the_look_changes() {
         }
         let (x, y) = d.settings.find(page).expect(page);
         d.settings.wheel(x, y, -60.0);
-        // Rune's own debug check of its paint cache fails here with the pointer over a list as the looks turn.
+        // With a row lit under the pointer, Rune's check of the paint it kept fails in a debug build: as many elements go at
+        // once, its list of live canvases is left out of order (`TreeState::apply_slot_remap_table`). Without the check, a few
+        // frames are off by one level of 255.
         d.main.pointer_leave();
         d.wait(1.0);
         let styles: [&'static dyn AppStyle; 5] = [&DARK_HOUR, &PHANTOM, &THIEVES, &DARK_HOUR, &PHANTOM];
@@ -291,6 +375,29 @@ fn every_list_stays_scrolled_as_the_look_changes() {
             let kept = near(now.0[0], before.0[0]) && near(now.0[1], before.0[1]) && near(now.1, before.1);
             assert!(kept, "to {}, the editor open: {editor}: {before:?}, then {now:?}", style.id());
             d.wait(0.5);
+        }
+    }
+}
+
+/// A torrent's Info, and a dialog's list.
+#[test]
+fn info_and_a_dialogs_list_stay_scrolled_as_the_look_changes() {
+    let mut info = selected(pack(0), 0, 0);
+    info.state.prefs.set_tab(crate::model::layout::PaneTab::Info);
+    info.set_viewport((960.0, 400.0), 2.0);
+    settle(&mut info);
+    for (mut rt, list) in [(info, "info"), (open(pack(14), SMALL), "folders-body")] {
+        let (x, y) = rt.find(list).expect(list);
+        rt.wheel(x, y, -30.0);
+        settle(&mut rt);
+        for style in [&DARK_HOUR as &'static dyn AppStyle, &THIEVES, &PHANTOM] {
+            let before = rt.scroll_offset_f64(list).expect(list).1;
+            assert!(before > 1.0, "{list}: {before}");
+            rt.update(|s, _| s.looks.borrow_mut().preview(Some(&theme(style, style))));
+            rt.frame(FRAME);
+            let now = rt.scroll_offset_f64(list).expect(list).1;
+            assert!((now - before).abs() < 20.0 && now > 1.0, "{list}, to {}: {before}, then {now}", style.id());
+            settle(&mut rt);
         }
     }
 }

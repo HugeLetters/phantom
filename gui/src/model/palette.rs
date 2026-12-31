@@ -141,9 +141,12 @@ pub struct Palette {
     recent: Vec<Kind>,
     /// The saved themes, as Settings had them when the palette opened (it owns them).
     saved: Vec<SavedTheme>,
-    /// The row the pointer rests on, if any: its choice is the one to preview, never the highlighted one, also as
-    /// the text or the highlight changes.
+    /// The row under the pointer, if any. Once the pointer has moved over the list ([`Self::pointed`]), its choice is the one
+    /// to preview, never the highlighted one, also as the text or the highlight changes.
     hover: Option<usize>,
+    /// The row the pointer last moved over: one that only came under it, as the list moved or opened there, previews
+    /// nothing. None since the list opened, or once a key is pressed with no row under the pointer.
+    pointed: Option<usize>,
     /// When the choice under the pointer, or else the highlighted one, is previewed, on the window's clock
     /// ([`PREVIEW_AFTER`]); none while that waits for nothing.
     preview_at: Option<f64>,
@@ -169,11 +172,6 @@ type Pin = Kind;
 impl Palette {
     pub fn is_open(&self) -> bool {
         self.state != State::Closed
-    }
-
-    /// The row the pointer rests on, if any.
-    pub fn pointed(&self) -> Option<usize> {
-        self.hover
     }
 
     /// Which command is highlighted, of those listed: the first since the text last changed.
@@ -1164,7 +1162,7 @@ pub fn open<H: Host>(s: &mut H) {
     p.query = TextEdit::new("");
     p.query.focused = true;
     p.then(Event::Open);
-    p.hover = None;
+    (p.hover, p.pointed) = (None, None);
     let first = listed(s).first().map(Entry::pin);
     s.palette_mut().on = first;
     s.opened();
@@ -1192,7 +1190,7 @@ pub fn dismiss<H: Host>(s: &mut H, _: &mut Tx) {
 pub fn close<H: Host>(s: &mut H) {
     let p = s.palette_mut();
     p.sub = None;
-    p.hover = None;
+    (p.hover, p.pointed) = (None, None);
     preview_none(s);
     let p = s.palette_mut();
     p.then(Event::Close);
@@ -1205,7 +1203,7 @@ pub fn back<H: Host>(s: &mut H, tx: &mut Tx) {
     match s.palette_mut().sub.take() {
         Some(sub) => {
             let p = s.palette_mut();
-            p.hover = None;
+            (p.hover, p.pointed) = (None, None);
             p.query = TextEdit::new(sub.before);
             p.query.focused = true;
             p.state = State::Open { at: 0 };
@@ -1276,6 +1274,8 @@ pub const PREVIEW_AFTER: f64 = 1.5;
 fn preview_later<H: Host>(s: &mut H, tx: &Tx) {
     let p = s.palette_mut();
     let themes = p.sub.as_ref().is_some_and(|sub| sub.of == SettingRef::Themes);
+    // A key's, with no row under the pointer.
+    p.pointed = p.pointed.filter(|_| p.hover.is_some());
     p.preview_at = themes.then(|| tx.clock() + PREVIEW_AFTER);
 }
 
@@ -1294,23 +1294,34 @@ pub fn follow<H: Host>(s: &mut H, now: f64, tx: &mut Tx) -> bool {
         return false;
     }
     s.palette_mut().preview_at = None;
-    let list = listed(s);
-    let at = s.palette().hover.filter(|i| *i < list.len()).unwrap_or_else(|| highlighted(s));
-    s.show_preview(list.get(at).and_then(|e| candidate(s, e)).as_ref());
+    let at = match s.palette() {
+        Palette { pointed: None, .. } => highlighted(s),
+        Palette { hover: Some(i), .. } => *i,
+        // The pointer has left the row it waited on, and no key was pressed since.
+        _ => return false,
+    };
+    s.show_preview(listed(s).get(at).and_then(|e| candidate(s, e)).as_ref());
     true
 }
 
-/// The pointer came to rest on the `row`-th entry listed, or on none: that choice is the one to preview, or, with none,
-/// the highlighted one again.
-pub fn hover<H: Host>(s: &mut H, row: Option<usize>, tx: &mut Tx) {
-    if s.palette().hover != row {
-        s.palette_mut().hover = row;
-        preview_later(s, tx);
-    }
+/// The pointer came onto the `i`-th entry listed (`on`), or left it, also as the list moves under it: noted only.
+pub fn hover<H: Host>(s: &mut H, i: usize, on: bool) {
+    let p = s.palette_mut();
+    p.hover = if on { Some(i) } else { p.hover.filter(|h| *h != i) };
 }
 
-/// The text changed: the highlight is on the first match again, the one to preview unless the pointer rests on a
-/// row. The new list is under the pointer as the old one was, so the row there now is.
+/// The pointer itself moved, over the `i`-th entry listed: that choice is the one to preview, if it wasn't yet.
+pub fn point<H: Host>(s: &mut H, i: usize, tx: &mut Tx) {
+    let p = s.palette_mut();
+    if (p.pointed, p.hover) == (Some(i), Some(i)) {
+        return tx.live_only();
+    }
+    (p.pointed, p.hover) = (Some(i), Some(i));
+    preview_later(s, tx);
+}
+
+/// The text changed: the highlight is on the first match again, the one to preview unless the pointer has moved
+/// over the list: then the row under it now is.
 pub fn edited<H: Host>(s: &mut H, tx: &mut Tx) {
     preview_later(s, tx);
 }
@@ -1361,7 +1372,7 @@ fn done<H: Host>(s: &mut H, pick: Pick, tx: &mut Tx) {
     if pick == Pick::Keep {
         let p = s.palette_mut();
         p.sub = None;
-        p.hover = None;
+        (p.hover, p.pointed) = (None, None);
         preview_none(s);
         s.opened();
         let p = s.palette_mut();
@@ -1475,7 +1486,8 @@ fn enter<H: Host>(s: &mut H, of: SettingRef, name: String, tx: &mut Tx) {
     let n = s.palette().sub.as_ref().map_or(0, |sub| choices_count(s, sub));
     tx.announce(client::display::app::choices_of(&name, n), rune::LiveRegion::Polite);
     tx.scroll_into_view(row_key(at));
-    s.palette_mut().hover = None;
+    let p = s.palette_mut();
+    (p.hover, p.pointed) = (None, None);
     preview_none(s);
 }
 

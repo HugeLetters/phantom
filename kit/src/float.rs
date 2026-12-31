@@ -119,17 +119,17 @@ impl Ui {
     /// it from its top: every look puts its own boxes round what's in a window, so with another look all of them are new,
     /// and so is the picture a float leaves as. `key`: its own in the window. It's kept while the view builds the box.
     pub fn stays_scrolled(&self, viewport: El, key: &str) -> El {
-        self.stays_scrolled_by(viewport, key, (), |at, (), _| at)
+        self.stays_scrolled_by(viewport, key, (), |at, ()| at)
     }
 
     /// [`Ui::stays_scrolled`] for a box whose rows aren't as tall in every look: `place` is told how far it was scrolled,
-    /// the `by` of the look it was so in and the time on the window's clock, and says how far it's to be in this one.
+    /// and the `by` of the look it was so in, and says how far it's to be in this one.
     pub(super) fn stays_scrolled_by<M: Copy + Default + 'static>(
         &self,
         viewport: El,
         key: &str,
         by: M,
-        place: impl Fn([f32; 2], M, f64) -> [f32; 2] + 'static,
+        place: impl Fn([f32; 2], M) -> [f32; 2] + 'static,
     ) -> El {
         let was = self.local::<Scrolled<M>>(&format!("{key}\u{0}scrolled"));
         // By its key Rune finds the first of that name, which may be the picture of the one that leaves.
@@ -140,7 +140,7 @@ impl Ui {
             .chain_scroll_offset(move |now| *seen.borrow_mut() = Scrolled { at: now.offset, by })
             .on_mount_any(move |tx| {
                 let was = was.borrow();
-                match place(was.at, was.by, tx.clock()) {
+                match place(was.at, was.by) {
                     // As it comes.
                     [0.0, 0.0] => tx.live_only(),
                     [x, y] => tx.scroll_to_instant(path.borrow().clone(), x, y),

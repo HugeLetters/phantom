@@ -64,10 +64,12 @@ sheet's preview is unchanged.
 - Opening the list previews nothing, however long its first row is highlighted: nobody picked it yet. ↑, ↓, typing or the
   pointer moving onto a row starts the wait.
 - Return applies at once. Escape, leaving the list and closing the palette put the look back at once.
-- The pointer's row goes before the highlighted one.
-- In another look the rows may be taller. The picked row stays in view, and a row under the pointer stays under it. Where the
-  list can't scroll that far (at its top, going to lower rows) another row comes under the pointer, and is pointed at only
-  once the pointer moves, so one theme doesn't preview the next.
+- The pointer counts once it moves over a row: one that comes under it while it rests (the list opens there, is scrolled, or
+  another look has other rows there) starts no wait, so one theme doesn't preview the next. From then on the pointer's row goes
+  before the highlighted one. Off the list, what's shown stays until a key is pressed.
+- In another look the rows may be taller. The list stays about where it was scrolled, and the picked row whole in view if it
+  was.
+
 ## Keyboard
 
 - ↑ ↓ move (wrapping round), Return picks. ⌘Return does nothing.
