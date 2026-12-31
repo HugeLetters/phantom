@@ -94,8 +94,8 @@ pub(super) fn word_width(b: &ButtonData, size: f32) -> f32 {
 fn board(ui: &Ui, b: &ButtonData, [h, pad, size]: [f32; 3], leads: bool) -> El {
     let (a, seed) = (amounts(ui, b), seed_of(b.key));
     let k = a.over.min(1.0);
-    let dialog = on_dialog(ui);
-    let look = Look { over: a.over, held: a.held, leads, dialog, seed, comet: focus::comet(ui, b) };
+    let look = look(ui, b, a, leads);
+    let dialog = look.dialog;
     let drawing = swaying(ui, move || k > 0.003 || look.comet.shows(), move |size, t, shape| drawn(look, t, size, shape));
     let ink = Color::srgb(CREAM).mix(Color::srgb(INK), k);
     let word = text(b.label.to_owned()).font(face(size)).color(ink);
@@ -119,17 +119,31 @@ fn board(ui: &Ui, b: &ButtonData, [h, pad, size]: [f32; 3], leads: bool) -> El {
 }
 
 #[derive(Clone, Copy)]
-struct Look {
+pub(super) struct Look {
     over: f32,
     held: f32,
     leads: bool,
     dialog: bool,
     seed: u32,
     comet: Comet,
+    /// How far from its left a fire has eaten it.
+    burnt: f32,
+}
+
+/// How the board of `b`, as far as `a`, looks.
+pub(super) fn look(ui: &Ui, b: &ButtonData, a: Amounts, leads: bool) -> Look {
+    Look { over: a.over, held: a.held, leads, dialog: on_dialog(ui), seed: seed_of(b.key), comet: focus::comet(ui, b), burnt: f32::MIN }
+}
+
+impl Look {
+    /// What a fire has left of it, `burnt` points in from its left. Its comet is gone.
+    pub(super) fn left(self, burnt: f32) -> Look {
+        Look { comet: self.comet.unseen(), burnt, ..self }
+    }
 }
 
 /// The board, `w` × `h`, at `t` seconds.
-fn drawn(b: Look, t: f64, [w, h]: [f32; 2], mut shape: Shape) -> Shape {
+pub(super) fn drawn(b: Look, t: f64, [w, h]: [f32; 2], mut shape: Shape) -> Shape {
     let k = b.over.min(1.0);
     let (cream, ink) = (Color::srgb(CREAM), Color::srgb(INK));
     let frame = moved(&rounded(w - 4.0, h - 4.0, 2.5), 2.0, 2.0);
@@ -140,7 +154,12 @@ fn drawn(b: Look, t: f64, [w, h]: [f32; 2], mut shape: Shape) -> Shape {
     let corners = sheet(b, t, [w, h], 1.0 - 0.5 * come);
     let sheet = soft(&inflate(&corners, -(5.0 - 1.4 * b.held) * come), 2.5);
     shape = focus::run(shape, b.comet, t, [&frame, &soft(&inflate(&corners, -0.6), 5.0)], b.over, b.held);
-    if k > 0.003 {
+    let far = w + h;
+    let left = |piece: Outline| {
+        if b.burnt < -h { piece } else { clipped(&piece, &[[b.burnt, -h], [far, -h], [far, 2.0 * h], [b.burnt, 2.0 * h]]) }
+    };
+    let sheet = left(sheet);
+    if k > 0.003 && sheet.len() >= 3 {
         shape = shape.fill(sheet.clone(), Color::srgb(LEMON).alpha(k));
     }
     let shown = 1.0 - come;
@@ -148,9 +167,9 @@ fn drawn(b: Look, t: f64, [w, h]: [f32; 2], mut shape: Shape) -> Shape {
     if strong <= 0.003 {
         return shape;
     }
-    for piece in rim(&frame, RIM) {
+    for piece in rim(&frame, RIM).into_iter().map(left).filter(|piece| piece.len() >= 3) {
         // A little over the cream, so none of it shows between the pieces.
-        let inside = if k > 0.003 { clipped(&inflate(&piece, 0.3), &sheet) } else { Outline::new() };
+        let inside = if k > 0.003 && sheet.len() >= 3 { clipped(&inflate(&piece, 0.3), &sheet) } else { Outline::new() };
         shape = shape.fill(piece, cream.alpha(strong));
         if inside.len() >= 3 {
             shape = shape.fill(inside, ink.alpha(k * shown));

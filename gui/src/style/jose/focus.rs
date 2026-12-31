@@ -30,6 +30,7 @@ pub struct Comet {
     pub come: f32,
     going: bool,
     still: bool,
+    unseen: bool,
 }
 
 pub fn comet(ui: &Ui, b: &ButtonData) -> Comet {
@@ -37,12 +38,17 @@ pub fn comet(ui: &Ui, b: &ButtonData) -> Comet {
     let on = b.flags.focused && !b.flags.disabled && (ui.runs() || ui.still());
     let to = f32::from(u8::from(on));
     let come = if ui.reduced_motion() { to } else { ui.spring(b.key, "focus", to, if on { COMES } else { GOES }) };
-    Comet { come: come.clamp(0.0, 1.0), going: !on, still: ui.still() }
+    Comet { come: come.clamp(0.0, 1.0), going: !on, still: ui.still(), unseen: false }
 }
 
 impl Comet {
     pub fn shows(self) -> bool {
-        self.come > 0.003
+        !self.unseen && self.come > 0.003
+    }
+
+    /// It has come, and isn't drawn.
+    pub fn unseen(self) -> Comet {
+        Comet { unseen: true, ..self }
     }
 
     /// Where its head is on a ring of `n` points, at `t` seconds: at the top right corner, where a ring begins, if it stands still.

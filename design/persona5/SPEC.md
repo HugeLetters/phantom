@@ -773,11 +773,12 @@ has none.
     - **Coming and going:** the comet lays its ring in one lap as the focus comes, and draws it in as the focus leaves.
     - **Under the pointer:** the lemon sheet leans half as much and is laid over the comet, 5 points smaller all round, with the sky in
       the gap between. There's no black: the comet is where the rim was.
+    - **Destructive:** the plain lemon ring for now, on the falling star at rest and on fire.
     - **Pressed:** the gap closes a little and the star flares.
     - **Reduce Motion:** the ring is there at once and the star waits at the top right corner.
   - **Destructive:** a falling star. At rest a secondary board with a small red comet burning under the word. Pointed at, the
     button is the comet, on fire, the word black; held down, the fire is orange. One that asks first is a plain board until it's
-    pressed, and catches fire from that comet as it starts asking. The word keeps its place, and the flames stay within the gap
+    pressed, and then the fire spreads over its lemon sheet from the left. The word keeps its place, and the flames stay within the gap
     to the button's neighbor. Its comet and flames move on the sky's beat, and stand still under Reduce Motion.
 - **Disabled:** the board, primary or secondary, at 40%.
 - **The field focused:** a lemon glow and a lemon edge. **Refused:** it shakes, with no red on it: the note under it says why. **Off:** at 45%.
