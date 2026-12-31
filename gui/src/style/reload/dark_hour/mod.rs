@@ -3,7 +3,9 @@
 //! picture builds no view, and a window that isn't in front draws none.
 //!
 //! `scene.wgsl` lays a picture together from what's in `night.wgsl` and `moon.wgsl`. Each is worked out whole, and kept until
-//! the next: what never changes in it is too little to be worth a picture of its own.
+//! the next: what never changes in it is too little to be worth a picture of its own. Feathers, flakes and stars are in few
+//! places and cost a pixel much to look for: `helper.wgsl` finds where they may be, once for each square of pixels, in a small
+//! picture drawn just before ([`helper`]), and a pixel looks only for those its square may have.
 //!
 //! The veil a list lies on is part of the picture: the shader dims the scene to one dark green ramp and holds it under a limit
 //! ([`Shares::limit`]); by day it fades it to a pale one and holds it over that.
@@ -18,7 +20,7 @@ use std::sync::LazyLock;
 use rune::{El, ShaderSpec, ShaderUniforms};
 
 use super::palette::{self, Look, Palette};
-use super::scenery::{LOOP, SHADING, behind, drawn, moment_at, size, turning};
+use super::scenery::{LOOP, SHADING, behind, drawn, helper, moment_at, size, squares, turning};
 use kit::Ui;
 
 /// Seconds from one picture to the next.
@@ -29,11 +31,14 @@ const START: f32 = 20.0 / 512.0;
 /// How many values the shader is given before the colors.
 pub(super) const BEFORE: usize = 6;
 
-static SHADER: LazyLock<ShaderSpec> = LazyLock::new(|| ShaderSpec::new(source()));
+static SHADER: LazyLock<ShaderSpec> = LazyLock::new(|| ShaderSpec::new(source(include_str!("scene.wgsl"))));
+/// It says where feathers, flakes and stars may be ([`helper`]).
+static HELPER: LazyLock<ShaderSpec> = LazyLock::new(|| ShaderSpec::new(source(include_str!("helper.wgsl"))));
 
-fn source() -> String {
+/// A shader of the scenery's: all that's in it, and `last`, which draws.
+fn source(last: &str) -> String {
     let places = palette::places(Look::DarkHour, BEFORE);
-    [SHADING, &places, include_str!("night.wgsl"), include_str!("moon.wgsl"), include_str!("scene.wgsl")].concat()
+    [SHADING, &places, include_str!("night.wgsl"), include_str!("moon.wgsl"), last].concat()
 }
 
 /// The scenery of the window keyed `key`, with the veil if a list lies on it.
@@ -42,10 +47,13 @@ pub fn dark_hour(ui: &Ui, key: &str, list: bool, pal: &Rc<Palette>) -> El {
     behind(turning(ui, &format!("{key}\u{0}dark hour"), [LOOP, PICTURE], move |at| {
         let at = moment_at(START, reduced, at);
         let yes = |is| f32::from(u8::from(is));
-        drawn(size, &SHADER, |part| {
+        let values = |part| {
             let all = ShaderUniforms::new().f32(at).f32(yes(list)).f32(pal.shares.limit).f32(yes(pal.light)).vec2(part);
             debug_assert_eq!(all.len(), BEFORE);
             pal.given(all)
+        };
+        drawn(size, &SHADER, values, |top, strip| {
+            Some(helper(strip.map(squares), &HELPER, ShaderUniforms::new().f32(at).f32(top).vec2(size)))
         })
     }))
 }
@@ -55,12 +63,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_loop_in_the_shader_ends() {
-        crate::style::tests::every_loop_ends(&source(), 9, 40);
+    fn every_loop_in_the_shaders_ends() {
+        for last in [include_str!("scene.wgsl"), include_str!("helper.wgsl")] {
+            crate::style::tests::every_loop_ends(&source(last), 15, 40);
+        }
     }
 
     #[test]
     fn the_shader_goes_round_in_the_same_time() {
-        assert!(source().contains(&format!("const LOOP: f32 = {LOOP:.1};")));
+        assert!(source("").contains(&format!("const LOOP: f32 = {LOOP:.1};")));
     }
 }

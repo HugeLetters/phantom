@@ -117,14 +117,21 @@ fn strips([w, h]: [f32; 2]) -> Vec<(f32, Option<f32>)> {
 }
 
 /// What the shader `spec` draws in a window of `size` points, as large as it. `values` is what the shader is given for a strip
-/// of it: where that begins, and how high the window is, or 0 and 0 for the whole window. Where no shader runs there's
-/// nothing, and the window's own ground shows.
-pub(super) fn drawn(size: [f32; 2], spec: &ShaderSpec, values: impl Fn([f32; 2]) -> ShaderUniforms) -> El {
+/// of it: where that begins, and how high the window is, or 0 and 0 for the whole window. `helper` is the strip's [`helper`], if
+/// the shader has one: it's told where the strip begins and how large it is. Where no shader runs there's nothing, and the
+/// window's own ground shows.
+pub(super) fn drawn(
+    size: [f32; 2],
+    spec: &ShaderSpec,
+    values: impl Fn([f32; 2]) -> ShaderUniforms,
+    helper: impl Fn(f32, [f32; 2]) -> Option<El>,
+) -> El {
     let strips = strips(size);
     let whole = strips.len() == 1;
     el().w_full().h_full().children(strips.into_iter().map(|(top, high)| {
         let part = if whole { [0.0; 2] } else { [top, size[1]] };
         let shaded = el().w_full().h_full().shader(ElementShader::new(spec).uniforms(values(part)));
+        let shaded = shaded.children(helper(top, [size[0], high.unwrap_or(size[1] - top)]));
         let side = Some(0.0);
         let strip = match high {
             Some(high) => el().pin(side, Some(top), side, None).h(high),
@@ -132,6 +139,22 @@ pub(super) fn drawn(size: [f32; 2], spec: &ShaderSpec, values: impl Fn([f32; 2])
         };
         strip.instant_changes().child(shaded).cache()
     }))
+}
+
+/// Pixels along the side of a square of a scenery's that a helper has one pixel for (`shading.wgsl` has the same).
+const COARSE: f32 = 16.0;
+
+/// How many points of a helper have a pixel for each square of `points` of a strip: one more than the strip's share, so that its
+/// last square has one however many pixels a point is.
+pub(super) fn squares(points: f32) -> f32 {
+    (points / COARSE).ceil() + 1.0
+}
+
+/// A strip's helper, of `size` points: a small picture that `spec` draws from `values` just before the strip's own shader
+/// draws, which finds it under its picture, from its top left corner (`shading.wgsl`). What costs a pixel much to work out,
+/// and is in few places or changes slowly from one pixel to the next, is worked out here for a few of them.
+pub(super) fn helper([w, h]: [f32; 2], spec: &ShaderSpec, values: ShaderUniforms) -> El {
+    el().pin(Some(0.0), Some(0.0), None, None).w(w).h(h).instant_changes().shader(ElementShader::new(spec).uniforms(values))
 }
 
 /// A drawing in `inks`, as large as what it's put in, behind it, taking no pointer: the same element each time the view is built,
@@ -169,6 +192,11 @@ mod tests {
     fn fits(w: f32, h: f32, scale: f32) -> bool {
         let side = |points: f32| (points * scale / 64.0).ceil() * 64.0;
         side(w) * side(h) * 8.0 <= 32.0 * 1024.0 * 1024.0
+    }
+
+    #[test]
+    fn the_shaders_have_squares_as_large_as_a_helper_is_laid_out_for() {
+        assert!(SHADING.contains(&format!("const COARSE: i32 = {COARSE};")));
     }
 
     /// Without it every frame of a large window shades all of its scenery again: 8 ms of the graphics chip's time, at 1728 by

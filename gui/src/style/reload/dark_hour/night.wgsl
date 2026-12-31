@@ -70,11 +70,13 @@ fn soft_wisp(p: vec2<f32>, n: u32) -> f32 { return noise(p, n) * 0.50 + noise(fi
 
 // ---- the sky
 
+// The dice repeat every 32 cells: other dice for each such square of them, or a large window has the same sky twice.
+fn star_dice(id: vec2<i32>) -> u32 { return u32(((id.x >> 5u) & 7) * 3 + ((id.y >> 5u) & 7) * 29) * 8u; }
+
 fn stars(p: vec2<f32>) -> f32 {
     let g = p / 17.0;
     let id = vec2<i32>(floor(g));
-    // The dice repeat every 32 cells: other dice for each such square, or a large window has the same sky twice.
-    let n = u32(((id.x >> 5u) & 7) * 3 + ((id.y >> 5u) & 7) * 29) * 8u;
+    let n = star_dice(id);
     if (dice2(id, 71u + n).x > 0.34) { return 0.0; }
     let z = dice2(id, 72u + n);
     let bright = (0.35 + 0.65 * z.x * z.x) * (0.7 + 0.3 * sin(TAU * (turn * 2.0 * floor(40.0 + 60.0 * z.y) + z.x)));
@@ -92,7 +94,7 @@ fn sky(s: vec2<f32>) -> vec3<f32> {
         c = mix(color(SKY), color(SKY + 1u), ease(0.0, 0.45, y));
         c = mix(c, color(SKY + 2u), ease(0.35, 1.0, y));
         let clear = ease(0.0, 60.0, d) * (1.0 - ease(0.50, 0.80, y));
-        if (clear > 0.0) { c += color(STARS) * (255.0 / 200.0) * stars(s * smaller) * clear * 0.85; }
+        if (clear > 0.0 && (near & STARS_NEAR) != 0u) { c += color(STARS) * (255.0 / 200.0) * stars(s * smaller) * clear * 0.85; }
         let away = max(d, 0.0);
         c = mix(c, color(GLOW), 0.50 * exp(-away / 26.0) + 0.26 * exp(-away / 90.0) + 0.14 * exp(-away / 260.0));
     }
@@ -270,9 +272,107 @@ fn flakes(p: vec2<f32>, w: Wind) -> f32 {
 // How much of the pixel what the wind carries hides. It leaves `fine` in units of its own: nothing with an edge comes
 // after it.
 fn blown(s: vec2<f32>) -> f32 {
+    if ((near & (LARGE_NEAR | SMALL_NEAR | FLAKES_NEAR)) == 0u) { return 0.0; }
     fine /= blown_smaller;
     let p = s * blown_smaller;
-    return max(max(feathers(p, large_feathers()), feathers(p, small_feathers())), flakes(p, few_flakes()));
+    var most = 0.0;
+    if ((near & LARGE_NEAR) != 0u) { most = feathers(p, large_feathers()); }
+    if ((near & SMALL_NEAR) != 0u) { most = max(most, feathers(p, small_feathers())); }
+    if ((near & FLAKES_NEAR) != 0u) { most = max(most, flakes(p, few_flakes())); }
+    return most;
+}
+
+// ---- what may be where: helper.wgsl finds it for each square of pixels, so that most pixels look for none of it
+
+// What may be in a square: large feathers, small ones, flakes, stars.
+const LARGE_NEAR: u32 = 1u;
+const SMALL_NEAR: u32 = 2u;
+const FLAKES_NEAR: u32 = 4u;
+const STARS_NEAR: u32 = 8u;
+// Which of them may be in this pixel's square.
+var<private> near: u32;
+
+// As the helper found; all of them where it isn't there.
+fn near_here() -> u32 {
+    let found = helped(here / COARSE);
+    if (found.w != 1.0) { return 15u; }
+    return u32(found.x * 15.0 + 0.5);
+}
+
+// Whether a feather of `w` may be within `reach` of `p`: a pixel so far away looks in the cells one further, either way.
+fn feather_near(p: vec2<f32>, w: Wind, reach: f32) -> bool {
+    var any = false;
+    let g = in_cells(p, w);
+    let b = vec2<i32>(floor(g - 1.5));
+    for (var j = 0; j < 4; j++) {
+        for (var i = 0; i < 4; i++) {
+            let id = b + vec2<i32>(i, j);
+            if (dice(id, w.n) > w.keep) { continue; }
+            let o = dice2(id, w.n + 1u);
+            let z = dice2(id, w.n + 2u);
+            let size = w.cell * (0.075 + 0.10 * z.x * z.x);
+            let phase = TAU * (turn * 2.0 * floor(18.0 + 14.0 * z.y) + z.x);
+            let from = (g - vec2<f32>(id) - 0.08 - 0.84 * o - vec2<f32>(0.11 * sin(phase), 0.05 * sin(2.0 * phase))) * w.cell;
+            if (!clear_of(from, size, reach)) { any = true; }
+        }
+    }
+    return any;
+}
+
+fn flake_near(p: vec2<f32>, w: Wind, reach: f32) -> bool {
+    var any = false;
+    let g = in_cells(p, w);
+    let b = vec2<i32>(floor(g - 1.5));
+    for (var j = 0; j < 4; j++) {
+        for (var i = 0; i < 4; i++) {
+            let id = b + vec2<i32>(i, j);
+            let kept = dice(id, w.n) / w.keep;
+            if (kept > 1.13) { continue; }
+            let o = dice2(id, w.n + 1u);
+            let z = dice2(id, w.n + 2u);
+            let size = w.cell * (0.035 + 0.075 * z.x * z.x);
+            let place = (vec2<f32>(id) + 0.5 - w.drift * seconds / 4.0) * w.cell / blown_smaller;
+            let ribbon = 175.0 + 95.0 * sin(place.x / 230.0 + TAU * turn * 12.0) + place.x * 0.10;
+            if (kept > 0.18 + 0.95 * bump(place.y, ribbon, 105.0)) { continue; }
+            let phase = TAU * (turn * 2.0 * floor(40.0 + 50.0 * z.y) + z.x);
+            let from = (g - vec2<f32>(id) - 0.05 - 0.90 * o - vec2<f32>(0.10 * sin(phase), 0.13 * cos(phase))) * w.cell;
+            if (!clear_of(from, size, reach)) { any = true; }
+        }
+    }
+    return any;
+}
+
+// Whether a star may be within `reach` of `p`, which is less than half a cell of theirs.
+fn star_near(p: vec2<f32>, reach: f32) -> bool {
+    var any = false;
+    let g = p / 17.0;
+    let b = vec2<i32>(floor(g - reach / 17.0));
+    for (var j = 0; j < 2; j++) {
+        for (var i = 0; i < 2; i++) {
+            let id = b + vec2<i32>(i, j);
+            let n = star_dice(id);
+            if (dice2(id, 71u + n).x > 0.34) { continue; }
+            let r = (0.35 + 0.75 * sq(dice2(id, 72u + n).x)) / 17.0;
+            if (length(g - vec2<f32>(id) - 0.2 - 0.6 * dice2(id, 73u + n)) < r + 0.045 + reach / 17.0) { any = true; }
+        }
+    }
+    return any;
+}
+
+// What may be in the square of pixels whose middle is at `s`. It leaves `fine` as `blown` does.
+fn near_square(s: vec2<f32>) -> u32 {
+    // From its middle to a corner.
+    let reach = 0.7072 * f32(COARSE) / fine;
+    // In a window so small a square is as large as a cell: anything may be anywhere.
+    if (reach * blown_smaller > 13.0 || reach * smaller > 8.0) { return 15u; }
+    var found = 0u;
+    if (star_near(s * smaller, reach * smaller)) { found |= STARS_NEAR; }
+    fine /= blown_smaller;
+    let p = s * blown_smaller;
+    if (feather_near(p, large_feathers(), reach * blown_smaller)) { found |= LARGE_NEAR; }
+    if (feather_near(p, small_feathers(), reach * blown_smaller)) { found |= SMALL_NEAR; }
+    if (flake_near(p, few_flakes(), reach * blown_smaller)) { found |= FLAKES_NEAR; }
+    return found;
 }
 
 // ---- under the list

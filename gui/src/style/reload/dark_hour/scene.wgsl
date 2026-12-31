@@ -22,6 +22,8 @@ fn scene(s: vec2<f32>) -> vec3<f32> {
 fn fs_main(in: RuneShaderIn) -> @location(0) vec4<f32> {
     let at = placed(in.uv, rune_param(4u), rune_param(5u));
     let s = set_night(at);
+    here = vec2<i32>(in.uv * u_rune.pixel_size);
+    near = near_here();
     set_clock(rune_param(0u));
     // Set in any case: not every graphics chip starts it at 0.
     under = 0.0;

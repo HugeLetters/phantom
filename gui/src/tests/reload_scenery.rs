@@ -24,7 +24,8 @@ fn in_look(rt: &mut Runtime<Phantom>, look: &'static Reload, water: Option<&'sta
 /// What the scenery is drawn from: how far through its loop it is, and whether a list lies on it.
 pub(super) fn drawn<S: 'static>(rt: &Runtime<S>) -> [f32; 2] {
     // The window's; letters that shutter have one of their own.
-    let all: Vec<_> = rt.element_shaders().iter().filter(|s| s.logical_size[1] == rt.viewport().1).collect();
+    let window = rt.viewport();
+    let all: Vec<_> = rt.element_shaders().iter().filter(|s| s.logical_size == [window.0, window.1]).collect();
     assert_eq!(all.len(), 1, "one picture as large as the window");
     [all[0].params[0][0], all[0].params[0][1]]
 }
@@ -86,6 +87,29 @@ fn moves_in_the_window_in_front_alone(look: &'static Reload, water: Option<&'sta
     let at = drawn(&main.rt);
     assert_eq!(main.pass(60.0), 0, "behind another window: no frame in a minute");
     assert_eq!(drawn(&main.rt), at);
+}
+
+/// Each strip of Dark Hour has a helper, a small picture drawn just before it at the same moment of the loop: it says where
+/// feathers, flakes and stars may be, a pixel for every 16 of the strip's each way, so that few pixels look for them. Without
+/// it the pictures are the same, and at 1728 by 1080 points cost the graphics chip a fifth more.
+#[test]
+fn each_strip_of_dark_hour_has_its_helper() {
+    let squares = |points: f32| (points / 16.0).ceil() + 1.0;
+    for (w, h, strips) in [(960.0, 600.0, 1), (1728.0, 1080.0, 2)] {
+        let mut rt = app_in(MemoryService::new().with_torrents(vec![torrent(0, "a")]).paused(), true);
+        in_look(&mut rt, &DARK_HOUR, None);
+        rt.set_viewport((w, h), 2.0);
+        (0..3).for_each(|_| settle(&mut rt));
+        let (scenes, helpers): (Vec<_>, Vec<_>) = rt.element_shaders().iter().partition(|s| s.logical_size[0] == w);
+        assert_eq!([scenes.len(), helpers.len()], [strips; 2], "at {w} by {h}");
+        let mut top = 0.0;
+        for (scene, helper) in scenes.iter().zip(&helpers) {
+            let high = scene.logical_size[1];
+            assert_eq!(helper.logical_size, [squares(w), squares(high)], "{w} by {h}");
+            assert_eq!(helper.params[0], [scene.params[0][0], top, w, h], "the same moment, and where the strip is");
+            top += high;
+        }
+    }
 }
 
 /// Each picture of the scenery drawn in the next `frames`, `each` run before every one: the window's clock, and how many seconds

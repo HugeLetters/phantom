@@ -78,12 +78,13 @@ pub fn full_moon(ui: &Ui, key: &str, list: bool, pal: &Rc<Palette>, water: Water
     behind(turning(ui, &format!("{key}\u{0}full moon"), [LOOP, water.picture()], move |at| {
         let at = moment_at(START, reduced, at);
         let yes = |is| f32::from(u8::from(is));
-        drawn(size, &SHADER, |part| {
+        let values = |part| {
             let all = ShaderUniforms::new().f32(at).f32(yes(list)).f32(pal.shares.limit).f32(yes(quick)).f32(yes(pal.light));
             let all = afloat::at(at, size).fold(all.vec2(part), ShaderUniforms::f32);
             debug_assert_eq!(all.len(), BEFORE);
             pal.given(all)
-        })
+        };
+        drawn(size, &SHADER, values, |_, _| None)
     }))
 }
 
