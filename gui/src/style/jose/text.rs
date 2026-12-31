@@ -165,13 +165,17 @@ pub fn edged(words: El) -> El {
     words.text_shadow(0.0, 0.0, 2.0, smoke).text_shadow(0.0, 0.5, 6.0, smoke.alpha(0.85))
 }
 
-/// `words` letter by letter, each knocked up or down and turned a little, its own way.
+/// `words` letter by letter, each knocked up or down and turned a little, its own way. Rune draws a turned letter in a pass of
+/// its own, so they're kept as one picture.
 pub fn by_hand(words: &str, font: TextStyle, ink: Color) -> El {
     let seed = seed_of(words);
-    row().center_y().children(words.chars().enumerate().map(|(i, letter)| {
-        let n = seed.wrapping_mul(31).wrapping_add(i as u32 * 7);
-        let off = |n: u32| 2.0 * noise(n) - 1.0;
-        let letter = text(letter.to_string()).font(font).color(ink);
-        letter.offset(0.0, off(n) * KNOCKED).rotate(off(n + 1) * TURNED).instant_changes()
-    }))
+    row()
+        .center_y()
+        .children(words.chars().enumerate().map(|(i, letter)| {
+            let n = seed.wrapping_mul(31).wrapping_add(i as u32 * 7);
+            let off = |n: u32| 2.0 * noise(n) - 1.0;
+            let letter = text(letter.to_string()).font(font).color(ink);
+            letter.offset(0.0, off(n) * KNOCKED).rotate(off(n + 1) * TURNED).instant_changes()
+        }))
+        .cache()
 }
