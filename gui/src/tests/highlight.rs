@@ -102,13 +102,14 @@ fn draws_its_own(style: &'static dyn AppStyle) -> bool {
     crate::style::tests::draws_its_own(style, |blocks| &blocks.highlight)
 }
 
-/// Whether `style` draws the Highlight of `case` itself: Jose's shop has the lists' rows, the pane's tabs, a choice's segments and
-/// the command palette's rows, and leaves the rest to Phantom's.
+/// Whether `style` draws the Highlight of `case` itself: Jose's shop has the lists' rows, the pane's tabs, a choice's segments, the
+/// command palette's rows and a sheet's tiles, and leaves the rest to Phantom's.
 fn draws(style: &'static dyn AppStyle, case: Case) -> bool {
     let lists = case.1 == Ground::Panel && matches!(case.0, Shape::Row | Shape::Tab);
     let palette = case.1 == Ground::Raised && case.0 == Shape::Item;
     let choices = case.0 == Shape::Segment;
-    draws_its_own(style) && (style.id() != "joses-shop" || lists || palette || choices)
+    let tiles = case.0 == Shape::Row && case.1 == Ground::Secondary && case.2.is_none();
+    draws_its_own(style) && (style.id() != "joses-shop" || lists || palette || choices || tiles)
 }
 
 fn every_style() -> impl Iterator<Item = &'static dyn AppStyle> {

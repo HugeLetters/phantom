@@ -1,10 +1,9 @@
-//! The link field ([SPEC: Toolbar](../../../../design/persona5/SPEC.md#toolbar-1)): a strip of cream tape, its ends torn, hung a hair askew over its shadow,
+//! A field ([SPEC: Toolbar](../../../../design/persona5/SPEC.md#toolbar-1)): a strip of cream tape, its ends torn, hung a hair askew over its shadow,
 //! with black letters. With the keyboard it's lit: a lemon glow round it and a lemon edge. Refused, it shakes its head.
 //! Off, it's all faint.
 //!
 //! In a chosen row the tape is pasted flat on the row's flag. In place of the details pane's title, whose torrent is being
-//! renamed, it hangs as the link field does, in the title's letters. Any other field (Settings', a dialog's, the palette's)
-//! is the parent's.
+//! renamed, it hangs as the link field does, in the title's letters. The palette's is [`super::finder`]'s.
 
 use rune::{Color, El, LineCap, Live, Shape, canvas_with, row, text};
 
@@ -14,7 +13,7 @@ use kit::{Editor, FieldData, FieldWiring, Glide, Ground, Moves, PLACEHOLDER_INSE
 use super::backdrop::behind;
 use super::fonts::face;
 use super::palette::{INK, LEMON, LEMON_GLOW, NAVY, TAPE};
-use super::shapes::{Outline, glow, moved, tape, turned};
+use super::shapes::{Outline, halo, moved, tape, turned};
 use super::text::on_flag;
 
 const HEIGHT: f32 = 28.0;
@@ -64,8 +63,8 @@ pub fn field(ui: &Ui, d: &FieldData, editor: Editor, wiring: &FieldWiring, paren
     if ui.ground() == Ground::Slip {
         return super::finder::field(ui, d, editor);
     }
-    // Rename's field over the details title is the one field on a panel that's the shop's.
-    if !in_row && ui.ground() != Ground::Main && d.key != "rename-field" {
+    // One in a chosen item that isn't on the flag.
+    if !in_row && ui.ground() == Ground::Chosen {
         return parent(ui, d, editor, wiring);
     }
     let f = d.flags;
@@ -74,10 +73,12 @@ pub fn field(ui: &Ui, d: &FieldData, editor: Editor, wiring: &FieldWiring, paren
         if ui.reduced_motion() { to } else { ui.spring(d.key, name, to, LIGHT).clamp(0.0, 1.0) }
     };
     let lit = amount("lit", f.focused && !f.disabled);
-    let frame = if in_row { canvas_with(move |size, _| pasted(size)) } else { canvas_with(move |size, _| hung(size, lit)) };
+    // On a card its right end is in line with what else ends there.
+    let right = if ui.ground() == Ground::Main { PAST[1] } else { 0.0 };
+    let frame = if in_row { canvas_with(move |size, _| pasted(size)) } else { canvas_with(move |size, _| hung(size, right, lit)) };
     let hint = Color::srgb(HINT);
     let editor = editor.font(face(SIZE)).ink(Color::srgb(INK)).selection(Color::srgb(MARKED)).plain_after(ui, d.prefix, hint);
-    let h = d.height.unwrap_or(HEIGHT);
+    let h = d.height.unwrap_or(if ui.ground() == Ground::Raised { kit::FIELD_HEIGHT } else { HEIGHT });
     let mut field = row().w_full().h(h).child(behind(frame)).child(editor.h(h));
     if f.empty && !d.placeholder.is_empty() {
         let words = text(d.placeholder.to_owned()).font(face(SIZE)).color(hint).truncate();
@@ -95,14 +96,14 @@ pub fn field(ui: &Ui, d: &FieldData, editor: Editor, wiring: &FieldWiring, paren
     if f.disabled { field.opacity(0.45) } else { field }
 }
 
-/// The tape over the window, in the field's `w` × `h` box.
-fn hung([w, h]: [f32; 2], lit: f32) -> Shape {
-    let [left, right] = PAST;
+/// The tape over what it hangs on, in the field's `w` × `h` box and `right` past it.
+fn hung([w, h]: [f32; 2], right: f32, lit: f32) -> Shape {
+    let left = PAST[0];
     let strip = moved(&tape(w + left + right, h, 41), -left, 0.0);
     let strip: Outline = turned(&strip, -ASKEW.min(LEVEL / (w / 2.0)), [w / 2.0, h / 2.0]);
     let mut shape = Shape::new().fill(moved(&strip, 2.0, 4.0), Color::BLACK.alpha(0.45));
     if lit > 0.003 {
-        shape = glow(shape, &strip, 9.0, Color::srgb(LEMON_GLOW), 0.7 * lit);
+        shape = halo(shape, &strip, 9.0, Color::srgb(LEMON_GLOW), 0.7 * lit);
     }
     shape = shape.fill(strip.clone(), Color::srgb(TAPE).alpha(0.95 + 0.05 * lit));
     if lit > 0.003 {

@@ -926,6 +926,16 @@ Every dialog the app opens, and every sheet of Settings, is one of the shop's si
   shows no brighter than `#9696c8`, each channel by itself: that dims the heap to what words read on, and leaves the night as it is.
 - **Contrast:** over the brightest behind a card a small text is at least 4.5:1 to it, and what's off 3:1, by the text's color
   (`#c0c4d2` for what's off) and never by a thicker tint.
+- **Section titles:** lemon, at 15.5 points. Over a card, straight on the night, each letter is a little up or down and turned, as a column's
+  title, on a dark strip with a swallowtail, so a moon under it never meets its letters.
+- **A title that folds:** a small lemon arrow before it. Pointed at, a lemon line runs out under its word, a star at its end.
+- **Fields:** the paste field's torn tape, its right end in line with the switches'. 24 points high in the color picker, 28 elsewhere.
+- **Chips (☀ ☾ ◐):** a small moon of the look it stands for, its sign in that look's ink, in a cream ring. Pointed at, the ring is lemon and
+  glows. **In use:** a lemon star in front of the lower right corner, with a gap cut round it, so it's told from a white moon as well as
+  from a black one.
+- **The same star** marks a color set by hand, and, pinned on its upper right corner, the App icon in use.
+- **Swatches:** a full moon of the color, flat, in a cream ring; lemon and glowing while pointed at or its picker is open.
+- **App icons' tiles:** panes of blue glass with a faint edge, lit under the pointer; the one in use has a glowing lemon edge.
 
 ### Footer
 
@@ -948,6 +958,8 @@ Every dialog the app opens, and every sheet of Settings, is one of the shop's si
 - **Comet:** the rim itself. It leaves the notice as the popover's tail, runs up the left side and along the top, wide enough
   to cover the edge and corners, and stops at the top right corner as a star that swells once and rests. The color picker has
   no tail: its comet starts at the bottom left.
+- **Color picker:** its square and bar are in cream rims cut by hand. On both the picked color is a disc of that color in a cream ring, a dark
+  line on either side of it, so it shows on any color.
 
 ### Command palette
 

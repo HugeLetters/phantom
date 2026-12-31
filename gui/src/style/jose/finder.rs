@@ -186,7 +186,7 @@ pub fn heading(words: &str, font: TextStyle, ink: Color) -> El {
     let label = if long > HAND_SET {
         rune::text(capitals).font(font).color(ink).truncate_middle().min_w(0.0).shrink()
     } else {
-        by_hand(&capitals, font, ink)
+        by_hand(&capitals, font, ink, false)
     };
     let drawn = canvas_with(|[w, h], _| {
         let strip = moved(&turned(&tape(w + 24.0, h + 2.0, 31), -0.012, [w / 2.0, h / 2.0]), -12.0, -1.0);
