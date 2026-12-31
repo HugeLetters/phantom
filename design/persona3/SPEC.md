@@ -165,7 +165,7 @@ only in the window in front.
   Renaming happens over it, in the style's field.
 - **It opens** with a splash, 0.53 s in all: 8 drawings, 15 a second. In Full Moon a wave comes from the left and reaches out over
   the list; in Dark Hour a gust of small black feathers with a flat green light behind it. The list's rows stay until the splash
-  covers them.
+  covers them. The foam and the feathers are new each time; how far the front has come, and when, is always the same.
 - **Then** the title bar slides in (0.26 s, its edge a little later), and the bright strip shoots out from under its end.
 - It's played each time the pane opens, not for another torrent in an open pane, and not as the window opens.
 - **It closes** in place, eaten away by two circles in 0.33 s while the bar and the strip pull back. A press meanwhile goes to the
@@ -185,7 +185,7 @@ only in the window in front.
   floats up in lumps, opens to clear bubbles and is gone by about 1.2 s. The foam is new each time and keeps off the buttons and
   the words.
 - **Dark Hour's opening:** a flock of black feathers dives to the panel's middle, swings round it and flies out, and uncovers the
-  panel through the gap it leaves. Gone by 0.7 s.
+  panel through the gap it leaves. Gone by 0.7 s. The feathers are new each time; the flock's way and the gap stay the same.
 - **Closing:** two circles with bright rims eat it away in 0.24 s, and the dimming goes with it. Under it the window is live from
   the first frame.
 - A dialog that asks its next question doesn't open again.

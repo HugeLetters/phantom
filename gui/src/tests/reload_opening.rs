@@ -6,7 +6,7 @@ use rune::{Key, KeyEvent, Mods, Runtime};
 use super::{FRAME, MemoryService, on_screen, torrent, wait};
 use crate::model::Phantom;
 use crate::style::phantom::PHANTOM;
-use crate::style::reload::{BOTH, DARK_HOUR, FULL_MOON, Reload};
+use crate::style::reload::{BOTH, DARK_HOUR, FULL_MOON, Reload, SEED};
 use crate::style::theme::Appearance;
 use crate::style::{Style, ThemeHalf};
 
@@ -172,15 +172,19 @@ fn an_opening_without_a_height_ends_too() {
     }
 }
 
-/// Each opening has foam of its own.
+/// Each opening has foam or feathers of its own, but for one that's given a seed.
 #[test]
-fn it_never_foams_the_same_twice() {
-    let foam = || {
-        let mut rt = asked(&FULL_MOON, false);
-        frames(&mut rt, 15);
-        pixels(&mut rt)
-    };
-    assert!(foam() != foam());
+fn it_never_opens_the_same_twice() {
+    for look in BOTH {
+        let art = |seed: Option<u32>| {
+            SEED.set(seed);
+            let mut rt = asked(look, false);
+            frames(&mut rt, 15);
+            pixels(&mut rt)
+        };
+        assert!(art(None) != art(None), "{look}");
+        assert!(art(Some(7)) == art(Some(7)), "{look}");
+    }
 }
 
 /// The window may change its size as it opens.

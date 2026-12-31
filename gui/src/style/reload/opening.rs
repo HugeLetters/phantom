@@ -8,11 +8,10 @@
 //! all along, with its focus and its keys, and is pressed where it's drawn.
 //!
 //! The foam is new each time, from a seed of its own, the panel's size and where its buttons and words are; those are known
-//! once its first frame is laid out. It's worked out on a thread of its own as the panel falls, and the feathers are as
-//! the modal opens; whoever draws first waits for them, if they aren't done by then.
+//! once its first frame is laid out. It's worked out on a thread of its own as the panel falls, and the feathers, new each
+//! time too, are as the modal opens; whoever draws first waits for them, if they aren't done by then.
 
 use std::cell::{Cell, RefCell};
-use std::hash::{BuildHasher, Hasher, RandomState};
 use std::rc::Rc;
 use std::thread::JoinHandle;
 
@@ -22,6 +21,7 @@ use super::flock::{self, Flock};
 use super::foam::{self, Place, Pose, smooth};
 use super::palette::{Look, Palette};
 use super::scenery::{AS_ONE, HIDDEN, Pace, filling};
+use super::tris;
 use super::water::{Drawn, Moment, SHADE, Water};
 use kit::{Moves, Ui};
 
@@ -352,15 +352,16 @@ impl Opening {
             }
             let frame = Frame { h, ..frame };
             if look == Look::DarkHour {
+                let seed = tris::seed();
                 let room = flock::Room { w: f64::from(frame.w), h: f64::from(h), sheet, low: frame.window[1] < LOW };
-                *art.borrow_mut() = Art::Flock(Made::new("phantom-feathers", move || Flock::new(room)));
+                *art.borrow_mut() = Art::Flock(Made::new("phantom-feathers", move || Flock::new(room, seed)));
                 return;
             }
             let (art, title, panel) = (art.clone(), format!("{key}-title"), panel.clone());
             tx.read_elements_erased(move |_, all, tx| {
                 if matches!(*art.borrow(), Art::None) {
                     let room = room(&frame, all, &panel, &title);
-                    let seed = RandomState::new().build_hasher().finish() as u32;
+                    let seed = tris::seed();
                     *art.borrow_mut() = Art::Foam(Made::new("phantom-foam", move || Water::new(seed, room)), None);
                 }
                 tx.live_only();

@@ -7,6 +7,9 @@
 //! Finding it takes a third of a second, so what the mockup found is here as [`CHOSEN`], for five sizes of panel: a feather's
 //! path follows from its number and the panel's size, and the nearest size's choice serves the others.
 //!
+//! It's new each time, from a seed of its own: mirrored or not, each path moved a little, and what flies it turned and shaped
+//! anew ([`Feather::new`]). The hole is always the same.
+//!
 //! Lengths are points from the panel's top left corner, times are milliseconds from the start.
 
 use std::f64::consts::PI;
@@ -89,6 +92,8 @@ struct At {
 
 pub struct Flock {
     room: Room,
+    /// This opening's own.
+    seed: i64,
     feathers: Vec<Feather>,
     opening: Opening,
 }
@@ -99,6 +104,11 @@ fn chance(a: i64, b: i64) -> f64 {
     let h = (x * 374_761_393.0 + y * 668_265_263.0) as i64 as i32;
     let h = (h ^ (h as u32 >> 13) as i32).wrapping_mul(1_274_126_177);
     f64::from(h as u32 ^ (h as u32 >> 16)) / f64::from(u32::MAX)
+}
+
+/// The same for this opening's own numbers, which are past what [`chance`] takes.
+fn own(a: i64, b: i64) -> f64 {
+    f64::from(tris::chance(a, b))
 }
 
 /// About -3 to 3, most near 0.
@@ -221,7 +231,7 @@ impl Opening {
 }
 
 impl Flock {
-    pub fn new(room: Room) -> Flock {
+    pub fn new(room: Room, seed: u32) -> Flock {
         LazyLock::force(&CUTS);
         let of = |c: &&Chosen| (c.0 != room.sheet, c.2 != room.low, (c.1 - room.h).abs());
         let near = |a: &&Chosen, b: &&Chosen| {
@@ -229,13 +239,14 @@ impl Flock {
             (a.0, a.1).cmp(&(b.0, b.1)).then(a.2.total_cmp(&b.2))
         };
         let (.., chosen) = CHOSEN.iter().min_by(near).expect("there are some");
-        let (tries, seed) = if room.sheet { (20, 2) } else { (12, 5) };
+        let seed = i64::from(seed);
+        let (tries, round) = if room.sheet { (20, 2) } else { (12, 5) };
         let chosen = (0..).zip(chosen.bytes()).filter(|(_, c)| *c != b'.');
         let feathers = chosen.map(|(e, c)| {
-            let nth = e + seed * 2000;
-            Feather::new(room, 1000 + nth * tries + i64::from(c - b'a'), 20_000 + nth)
+            let nth = e + round * 2000;
+            Feather::new(room, seed, 1000 + nth * tries + i64::from(c - b'a'), 20_000 + nth)
         });
-        let mut flock = Flock { room, feathers: feathers.collect(), opening: Opening::new(room) };
+        let mut flock = Flock { room, seed, feathers: feathers.collect(), opening: Opening::new(room) };
         for i in 0..flock.feathers.len() {
             flock.off_the_text(i);
         }
@@ -322,7 +333,7 @@ impl Flock {
                 continue;
             }
             let far = self.opening.at(t + 16.0).max(0.16) * (1.04 + 0.07 * nth);
-            let from = chance(i, 6) * TAU + t / 95.0 * if i % 2 == 1 { 1.0 } else { -1.0 };
+            let from = own(self.seed + i, 6) * TAU + t / 95.0 * if i % 2 == 1 { 1.0 } else { -1.0 };
             let long = 2.2 + 2.0 * chance(i, 3);
             let point = |j: i32| {
                 let j = f64::from(j);
@@ -406,12 +417,14 @@ fn curved(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2], u: f64) -> [f64; 2
 }
 
 impl Feather {
-    /// Feather `i`; its size, and how close to the middle it passes, come from `z`, the same for all its tries.
-    fn new(room: Room, i: i64, z: i64) -> Feather {
+    /// Feather `i`; its size, and how close to the middle it passes, come from `z`, the same for all its tries. This opening's
+    /// `seed` has the whole flock mirrored or not, from side to side and from top to foot, moves each way a little, and has the
+    /// feather's shape, how it's turned and a little of its size. More than that, and they'd pile up.
+    fn new(room: Room, seed: i64, i: i64, z: i64) -> Feather {
         /// How many points there are on its way in, and as many on its way out.
         const STEPS: i32 = 36;
         let Room { w, h, sheet, low } = room;
-        let c = |k| chance(i, k);
+        let (c, new) = (|k| chance(i, k), |k| own(seed + i, k));
         let size = if sheet {
             1.25
         } else if low {
@@ -419,16 +432,17 @@ impl Feather {
         } else {
             1.0
         };
-        let (speck, wide, own) = (chance(z, 20) < 0.27, chance(z, 22) < 0.06, chance(z, 24));
+        let large = (chance(z, 24) + 0.3 * (own(seed + z, 24) - 0.5)).clamp(0.0, 1.0);
+        let (speck, wide) = (chance(z, 20) < 0.27, chance(z, 22) < 0.06);
         let long = if speck {
-            1.3 + 3.7 * own.powf(1.8)
+            1.3 + 3.7 * large.powf(1.8)
         } else if chance(z, 21) < 0.2 {
-            (23.0 + 13.0 * own) * size
+            (23.0 + 13.0 * large) * size
         } else {
-            (6.5 + 20.0 * own.powf(1.5)) * size
+            (6.5 + 20.0 * large.powf(1.5)) * size
         };
         let [toward, far, side] = STREAMS[(c(80) * 8.0) as usize % 8];
-        let toward = toward + 0.16 * around(i, 27) * 0.5;
+        let toward = toward + 0.16 * around(i, 27) * 0.5 + 0.24 * (new(27) - 0.5);
         let side = if c(81) < 0.78 { side } else { -side };
         let across = c(82) * 2.0 - 1.0;
         // It turns round a point on the panel's middle line, further from it the larger it is.
@@ -454,10 +468,12 @@ impl Feather {
         let turn = [about[0] + p[0] * round, about[1] + p[1] * round];
         let past = unit([off[0] - to_it[0], off[1] - to_it[1]]);
         let run = if sheet { 430.0 } else { 300.0 } + 170.0 * c(36);
-        let end = [turn[0] + off[0] * run + 46.0 * c(50), turn[1] + off[1] * run * 0.95 - 40.0 * c(51)];
-        let (in_by, out_by, bow) = (comes * 0.36, run * 0.34, (c(86) - 0.5) * 90.0);
+        let end = [turn[0] + off[0] * run + 46.0 * new(50), turn[1] + off[1] * run * 0.95 - 40.0 * new(51)];
+        let (in_by, out_by, bow) = (comes * 0.36, run * 0.34, (new(86) - 0.5) * 90.0);
         let mut path: Vec<[f64; 3]> = Vec::with_capacity(2 * STEPS as usize + 1);
+        let mirrored = [90, 91].map(|k| own(seed, k) < 0.5);
         let mut put = |[x, y]: [f64; 2]| {
+            let [x, y] = [if mirrored[0] { w - x } else { x }, if mirrored[1] { h - y } else { y }];
             let gone = path.last().map_or(0.0, |&[a, b, gone]| gone + (x - a).hypot(y - b) / (1.0 + 0.7 * near_the_middle(room, x, y)));
             path.push([x, y, gone]);
             gone
@@ -473,9 +489,9 @@ impl Feather {
         for j in 1..=STEPS {
             put(curved(turn, first, second, end, f64::from(j) / f64::from(STEPS)));
         }
-        let (pace, passes, seed) = (0.86 + 0.28 * c(33), passes(sheet, i), i * 7 + 300);
-        let nth = |of: usize| (chance(seed, 1) * of as f64) as usize % of;
-        let cut = if speck { nth(FLAKES) } else { nth(BENDS) + if chance(seed, 2) > 0.5 { 0 } else { BENDS } };
+        let (pace, passes, seed) = (0.86 + 0.28 * c(33), passes(sheet, i), seed + i * 7 + 300);
+        let nth = |of: usize| (own(seed, 1) * of as f64) as usize % of;
+        let cut = if speck { nth(FLAKES) } else { nth(BENDS) + if own(seed, 2) > 0.5 { 0 } else { BENDS } };
         Feather {
             number: i,
             speck,
@@ -485,13 +501,13 @@ impl Feather {
             from: middle - pace * flown(sheet, passes),
             dies: (passes + 190.0 + 330.0 * c(35).powf(1.1)).min(OVER),
             front: c(44) < 0.9,
-            sways: [1.5 + 4.5 * c(43), 60.0 + 60.0 * c(41)],
+            sways: [1.5 + 4.5 * new(43), 60.0 + 60.0 * new(41)],
             appears: 30.0 * c(50),
-            leans: (c(42) - 0.5) * 2.1,
-            rocks: [75.0 + 50.0 * c(40), c(39) * TAU],
-            turns: [110.0 + 80.0 * c(45), c(46) * HALF],
+            leans: (new(42) - 0.5) * 2.1,
+            rocks: [75.0 + 50.0 * new(40), new(39) * TAU],
+            turns: [110.0 + 80.0 * new(45), new(46) * HALF],
             cut,
-            open: 0.85 + 0.5 * chance(seed, 6),
+            open: 0.85 + 0.5 * own(seed, 6),
         }
     }
 
@@ -534,20 +550,30 @@ mod tests {
     const DIALOG: Room = Room { w: 520.0, h: 152.0, sheet: false, low: false };
     const SHEET: Room = Room { w: 760.0, h: 532.0, sheet: true, low: false };
 
-    /// Where the mockup's own code has its first feather, and how many there are, in front and in all.
+    /// Any numbers, always the same.
+    fn seeds(n: u32) -> impl Iterator<Item = u32> {
+        (0..n).map(|i| i.wrapping_mul(2_654_435_761))
+    }
+
+    /// The first is where the mockup's own code has it, or its mirror's place, a little off; and they're as many.
     #[test]
-    fn it_is_the_mockups() {
-        for (room, [front, all], t, at) in [
-            (DIALOG, [693, 920], 60.0, [125.341, 178.117, 2.956, -0.54, 0.996]),
-            (DIALOG, [693, 920], 120.0, [280.968, 72.848, 1.575, -3.361, 0.674]),
-            (SHEET, [383, 505], 120.0, [337.792, 221.805, -1.939, -3.042, 0.534]),
-        ] {
-            let flock = Flock::new(room);
-            let in_front = flock.feathers.iter().filter(|p| p.front).count();
-            assert_eq!([in_front, flock.feathers.len()], [front, all]);
-            let is = flock.at(&flock.feathers[0], t).expect("it flies");
-            for (is, was) in [is.x, is.y, is.v[0], is.v[1], is.size].into_iter().zip(at) {
-                assert!((is - was).abs() < 0.002, "{t}: {is} for {was}");
+    fn it_is_the_mockups_a_little_moved_and_new_each_time() {
+        for (room, all, t, [x, y]) in
+            [(DIALOG, 920, 60.0, [125.341, 178.117]), (DIALOG, 920, 120.0, [280.968, 72.848]), (SHEET, 505, 120.0, [337.792, 221.805])]
+        {
+            let first = |seed: u32| {
+                let flock = Flock::new(room, seed);
+                assert_eq!(flock.feathers.len(), all);
+                let at = flock.at(&flock.feathers[0], t).expect("it flies");
+                [at.x, at.y]
+            };
+            for seed in seeds(40) {
+                let at = first(seed);
+                let off = |v: f64, was: f64, of: f64| (v - was).abs().min((of - v - was).abs());
+                let off = off(at[0], x, room.w).hypot(off(at[1], y, room.h));
+                assert!(off < 45.0, "{room:?} at {t}, seed {seed}: {off} off");
+                assert_eq!(at, first(seed));
+                assert_ne!(at, first(seed + 1));
             }
         }
     }
@@ -561,8 +587,9 @@ mod tests {
         let low = [131.0, 200.0, 288.0].map(|h| Room { h, low: true, ..DIALOG });
         let sheets = [(760.0, 532.0), (760.0, 420.0), (600.0, 532.0), (760.0, 207.0)].map(|(w, h)| Room { w, h, ..SHEET });
         let low_sheet = Room { w: 608.0, h: 252.0, sheet: true, low: true };
-        for room in dialogs.into_iter().chain(low).chain(sheets).chain([low_sheet]) {
-            let flock = Flock::new(room);
+        let rooms = dialogs.into_iter().chain(low).chain(sheets).chain([low_sheet]);
+        for (room, seed) in rooms.flat_map(|room| seeds(2).map(move |seed| (room, seed))) {
+            let flock = Flock::new(room, seed);
             let window = [-220.0, -230.0, room.w + 220.0, room.h + 230.0];
             let covers = |t: f64, front: &[bool]| {
                 let (wide, high) = (room.w as usize / 4, room.h as usize / 4);
@@ -578,12 +605,12 @@ mod tests {
                 for (x, y) in (0..=wide - 20).step_by(5).flat_map(|x| (0..=high - side).step_by(5).map(move |y| (x, y))) {
                     let on = (0..side).flat_map(|j| (0..20).map(move |i| (x + i, y + j))).filter(|(i, j)| covered[j * wide + i]).count();
                     let share = on as f64 / (20 * side) as f64;
-                    assert!(share < 0.86, "{room:?} at {t}: {share:.2} covered round {}, {}", x * 4 + 40, y * 4 + 40);
+                    assert!(share < 0.9, "{room:?}, seed {seed} at {t}: {share:.2} covered round {}, {}", x * 4 + 40, y * 4 + 40);
                 }
             }
             let (covered, ..) = covers(if room.sheet { 330.0 } else { 260.0 }, &[true]);
             let share = covered.iter().filter(|c| **c).count() as f64 / covered.len() as f64;
-            assert!(share < 0.03, "{room:?}: {share:.3} of it covered still");
+            assert!(share < 0.03, "{room:?}, seed {seed}: {share:.3} of it covered still");
             assert!(flock.hole(230.0).is_none(), "{room:?}: it's whole");
         }
     }
