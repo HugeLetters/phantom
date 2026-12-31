@@ -95,15 +95,15 @@ fn between(style: &'static dyn AppStyle, name: &str, card: &str) -> Vec<f32> {
     rows.windows(2).map(|w| w[1][0] - w[0][1]).collect()
 }
 
-/// A card's rows, and those under a head row, lie as the style says, however little room it leaves them.
+/// A card's rows lie as the style says, however little room it leaves them; those of a card that's one list have no
+/// room between them, only the style's line.
 #[test]
 fn a_cards_rows_lie_as_the_style_says() {
     static TOUCH: Altered = Altered(|b| b.spacing.card_rows = CardRows::Gap(0.0));
     static APART: Altered = Altered(|b| b.spacing.card_rows = CardRows::Gap(5.0));
-    static JOINED: Altered = Altered(|b| b.spacing.under_head = Some(Sides::default()));
-    let looks = [(&PHANTOM as &'static dyn AppStyle, [1.0, 1.0]), (&TOUCH, [0.0, 0.0]), (&APART, [5.0, 5.0]), (&JOINED, [1.0, 0.0])];
-    for (style, [plain, headed]) in looks {
-        for (name, card, gap) in [("settings-network", "service-card", plain), ("thieves-settings-themes", "themes-card", headed)] {
+    let looks = [(&PHANTOM as &'static dyn AppStyle, [1.0, 1.0]), (&TOUCH, [0.0, 0.0]), (&APART, [5.0, 0.0])];
+    for (style, [plain, joined]) in looks {
+        for (name, card, gap) in [("settings-network", "service-card", plain), ("thieves-settings-themes", "themes-card", joined)] {
             let gaps = between(style, name, card);
             assert!(!gaps.is_empty() && gaps.iter().all(|g| (g - gap).abs() < 0.01), "{card}, {gap}: {gaps:?}");
         }

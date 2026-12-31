@@ -24,7 +24,7 @@ fn backdrop(ui: &Ui, d: &BackdropData, el: El) -> El {
             if d.backing == Backing::Card && d.beside.is_none() { el.border(1.0, ui.colors().border_on_page) } else { el }
         }
         Backing::Row
-        | Backing::UnderHead { .. }
+        | Backing::Joined { .. }
         | Backing::Panel(PanelPlace::Foot)
         | Backing::Header
         | Backing::Cut { .. }

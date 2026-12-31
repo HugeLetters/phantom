@@ -81,10 +81,6 @@ pub struct Spacing {
     pub note: f32,
     /// What's between two of a card's rows (Settings).
     pub card_rows: CardRows,
-    /// The rows under a card's head row ([`crate::Ui::headed_card`]) are joined, for a style that draws them as one:
-    /// they touch, with nothing between them, the head painted over them. It's how far they step in at the left and the
-    /// right, and the room over the first and under the last. `None`: they lie as any card's.
-    pub under_head: Option<Sides>,
     /// The room over the main window's status bar, for a style whose panels and plates draw past their boxes there.
     /// Phantom's has none.
     pub foot: f32,
@@ -162,7 +158,6 @@ impl Spacing {
             tail: 6.0,
             note: 320.0,
             card_rows: CardRows::Hairline,
-            under_head: None,
             foot: 0.0,
             foot_ends: 0.0,
             page_top: 0.0,
@@ -181,7 +176,8 @@ impl Spacing {
 pub enum CardRows {
     /// A line a point tall, as the style draws one ([`crate::Backing::Rule`]).
     Hairline,
-    /// So much room and no line, for a style that draws each row on a background of its own.
+    /// So much room and no line, for a style that draws each row on a background of its own; none in a card whose rows
+    /// are one list ([`crate::Ui::joined_card`]).
     Gap(f32),
 }
 

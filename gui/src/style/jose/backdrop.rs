@@ -37,7 +37,7 @@ pub fn backdrop(ui: &Ui, d: &BackdropData, el: El, floats: &DrawBackdrop) -> El 
         }
         Backing::Panel(PanelPlace::Foot) => el.child(foot(ui)),
         Backing::Card => el.fill(smoke.alpha(CARD)).child(rim(ui, d.key, false)),
-        Backing::Row | Backing::UnderHead { .. } | Backing::Cut { .. } => el,
+        Backing::Row | Backing::Joined { .. } | Backing::Cut { .. } => el,
         Backing::ScrollThumb => menu::thumb(el),
         Backing::Header => el.child(behind(canvas_with(|size, _| column_title::strip(size)))),
         Backing::Rule if ui.ground() == Ground::Raised => menu::rule(el),

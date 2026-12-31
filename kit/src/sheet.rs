@@ -410,20 +410,21 @@ impl Ui {
         self.card_of(key, rows, false)
     }
 
-    /// [`Ui::card`] whose first row is a head and the others hang under it, by the look's
-    /// [`crate::style::Spacing::under_head`]. Rows that are equals go in a [`Ui::card`].
-    pub fn headed_card<R: IntoIterator<Item = El>>(&self, key: &str, rows: impl FnOnce(&Ui) -> R) -> El {
+    /// [`Ui::card`] whose rows are one list: a look that sets a card's rows apart by room
+    /// ([`crate::style::CardRows::Gap`]) leaves none, and draws each as a part of one shape
+    /// ([`Backing::Joined`]). With a line between its rows it's a [`Ui::card`].
+    pub fn joined_card<R: IntoIterator<Item = El>>(&self, key: &str, rows: impl FnOnce(&Ui) -> R) -> El {
         self.card_of(key, rows, true)
     }
 
-    fn card_of<R: IntoIterator<Item = El>>(&self, key: &str, rows: impl FnOnce(&Ui) -> R, headed: bool) -> El {
+    fn card_of<R: IntoIterator<Item = El>>(&self, key: &str, rows: impl FnOnce(&Ui) -> R, joined: bool) -> El {
         let ui = self.on(Ground::Panel);
         // On a page whose rows are cut off in the look's shape, the keyboard brings the whole row into view, not
         // only its control.
         let whole = self.cuts_page() && self.ground() == Ground::Main;
         let rows =
             rows(&ui).into_iter().enumerate().map(|(i, r)| (if whole { whole_in_view(format!("{key}-row-{i}"), r) } else { r }, false));
-        ui.card_of_lines(key, rows, headed)
+        ui.card_of_lines(key, rows, joined)
     }
 
     /// [`Ui::card`] whose lines may be headers (`(line, true)`): a section's or a group's, with nothing
@@ -435,13 +436,11 @@ impl Ui {
         self.card_of_lines(key, lines, false)
     }
 
-    /// `headed`: the lines after the first hang under it.
-    fn card_of_lines(&self, key: &str, lines: impl IntoIterator<Item = (El, bool)>, headed: bool) -> El {
+    /// `joined`: the lines are one list ([`Ui::joined_card`]); none of them is a header.
+    fn card_of_lines(&self, key: &str, lines: impl IntoIterator<Item = (El, bool)>, joined: bool) -> El {
         let k = &self.k;
         let lines: Vec<(El, bool)> = lines.into_iter().collect();
         let count = lines.len();
-        let joined = if headed { self.spacing.under_head } else { None };
-        let room = joined.unwrap_or_default();
         let (first, last) = (lines.first().is_some_and(|l| l.1), lines.last().is_some_and(|l| l.1));
         // A header sits on a band of the window's color across the whole card, as in the one-style
         // layout ([`Ui::halves_card`]); rows keep the card's padding.
@@ -454,25 +453,19 @@ impl Ui {
             if header {
                 card = card.child(col().w_full().px(self.spacing.s2).fill(k.c.page).child(line));
             } else {
-                if !header_before && joined.is_none() {
-                    card = card.child(match self.spacing.card_rows {
-                        CardRows::Gap(gap) => el().w_full().h(gap).a11y_hidden(),
+                if !header_before {
+                    match self.spacing.card_rows {
+                        CardRows::Gap(_) if joined => {}
+                        CardRows::Gap(gap) => card = card.child(el().w_full().h(gap).a11y_hidden()),
                         CardRows::Hairline => {
-                            col().w_full().px(self.spacing.s2 + self.spacing.s4).child(self.line(&format!("{key}-rule-{i}"), None))
+                            let rule = self.line(&format!("{key}-rule-{i}"), None);
+                            card = card.child(col().w_full().px(self.spacing.s2 + self.spacing.s4).child(rule));
                         }
-                    });
+                    }
                 }
+                let backing = if joined { Backing::Joined { first: i == 0, last: i + 1 == count } } else { Backing::Row };
                 let row = col().w_full().px(self.spacing.s2).child(line);
-                let (row, backing) = if headed && i > 0 {
-                    let (first, last) = (i == 1, i + 1 == count);
-                    let row = row.pl(self.spacing.s2 + room.left).pr(self.spacing.s2 + room.right);
-                    let row = row.pt(if first { room.top } else { 0.0 }).pb(if last { room.bottom } else { 0.0 });
-                    (row, Backing::UnderHead { first, last })
-                } else {
-                    (row, Backing::Row)
-                };
-                let row = self.backdrop(&format!("{key}-{i}"), backing, false, row);
-                card = card.child(if joined.is_some() && i == 0 { row.paint_order(1) } else { row });
+                card = card.child(self.backdrop(&format!("{key}-{i}"), backing, false, row));
             }
             header_before = header;
         }

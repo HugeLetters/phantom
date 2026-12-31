@@ -146,12 +146,12 @@ starburst, its cut window corners and the torn sheet round the list are gone. Co
 - **Status bar:** a black band out to the window's sides and foot, its rim one unbroken line that falls gently
   from left to right, with no step (the user, 2026-12-28).
 - **Settings' rows:** a black plate each in the same rim, cut on the slant, a little different for each.
-- **Rows under a head row** (Settings ▸ Appearance: the saved themes and Save as…'s line, under Current theme) have no
-  plates (the user, 2026-12-26). They lie on one black field 26 points further in, that comes out from behind the head's
-  plate. Its sides lean as a plate's and step back at every row, so they're toothed; the rim runs round the outside
-  only, and the list's grey line (`#333333`) lies between two rows. The head keeps its closed plate. Rows that are
-  equals (General, Network), cards of one row and the theme editor keep a plate each. So do Edit App icon's. With the
-  theme in both halves a plate runs across them.
+- **A list's rows** (Settings ▸ Appearance: Current theme, the saved themes and Save as…'s line) have no plates of
+  their own (the user, 2026-12-31: "all rows as equals"). They lie on one black field, each as far in as the others
+  and as tall, their columns in line. Its sides lean as a plate's and step back at every row, so they're toothed; the
+  rim runs round the outside only, and the list's grey line (`#333333`) lies between two rows. Other rows (General,
+  Network), cards of one row and the theme editor keep a plate each. So do Edit App icon's. With the theme in both
+  halves a plate runs across them.
 - **Settings' tabs:** a black plate each, stepping up and down in one off-white edge, with no line between two.
   The one shown is red. On a panel (Files and Info) tabs have no plate and no line under them.
 - **Settings scrolled:** rows go under the tabs and are cut along a slanted edge that comes out of the tabs to both sides

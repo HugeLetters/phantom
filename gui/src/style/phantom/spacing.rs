@@ -34,7 +34,7 @@ mod tests {
         assert_eq!((t.setting_row, t.halves_cell, t.join_cell, t.field_text), (36.0, 44.0, 46.0, 8.0));
         assert_eq!((t.menu_pad, t.menu_bleed, t.menu_rule), (2.0, 0.0, [2.0, 0.0]));
         assert_eq!((t.under_toolbar, t.foot, t.page_top), (0.0, 0.0, 0.0));
-        assert_eq!((t.field_margin, t.card_rows, t.under_head), (Sides::default(), CardRows::Hairline, None));
+        assert_eq!((t.field_margin, t.card_rows), (Sides::default(), CardRows::Hairline));
         assert_eq!(t.button_margin, Sides { left: 8.0, top: 6.0, right: 8.0, bottom: 6.0 });
         let kit = rune_kit::TableStyle::from_kit(&rune_kit::Kit::neutral(false));
         assert_eq!((t.row, t.table_header, t.cell_pad), (kit.row_height, kit.header_height, kit.cell_pad), "the kit's table");

@@ -1,7 +1,7 @@
 //! The Phantom Thieves' backgrounds ([SPEC: Ground and window](../../design/persona5/SPEC.md#ground-and-window)): a torn
 //! poster behind each window, a dark red wall under one off-white shard and one black; the list and the
 //! details pane black sheets of one paper ([`super::paper`]), torn from each other along the gap; Settings' rows
-//! a plate each, but for those under a head row, which share a field.
+//! a plate each, but for a list's (the themes'), which share a field.
 //!
 //! Only the poster's stars move ([`super::stars`]), and what floats as it comes and goes ([`super::float`]). The
 //! rest asks for no frame: each is one element kept by its key ([`kept`]), its shape cut
@@ -14,7 +14,6 @@ use super::palette::Palette;
 use super::paper::{Edge, Outline, Paper, RIM as PAPER_RIM, Side, depth};
 use super::shapes::{inflate, key_seed, moved, noise};
 use super::stars::{covers, stars};
-use kit::style::Sides;
 use kit::{BackdropData, Backing, Ground, PanelPlace, Ui};
 
 /// A plate's rim: how far its off-white, and the black edge round that, reach past it.
@@ -67,7 +66,7 @@ pub fn backdrop(pal: Palette, ui: &Ui, d: &BackdropData, el: El) -> El {
             el.child(kept(pal, ui, d.key, move |w, h| plated(pal, Shape::new(), &row(w, h, seed), pal.black)))
         }
         // Its place is in the key: a theme saved or deleted changes which row is the last.
-        Backing::UnderHead { first, last } => {
+        Backing::Joined { first, last } => {
             el.child(kept(pal, ui, &format!("{}\u{0}{first} {last}", d.key), move |w, h| tooth(pal, w, h, first, last)))
         }
     }
@@ -200,60 +199,53 @@ fn row(w: f32, h: f32, seed: u32) -> [[f32; 2]; 4] {
     [[6.0, 1.0], [w - 2.0, 1.0 + 1.5 * noise(seed)], [w - 8.0, h - 2.0], [-1.0, h - 1.0 - 1.5 * noise(seed.wrapping_add(1))]]
 }
 
-/// Where the rows under a head row stand on their field: 26 points in from the head's, clear of the head's plate and of
-/// the field's foot.
-pub(super) const UNDER_HEAD: Sides = Sides { left: 26.0, top: 7.0, right: 0.0, bottom: 3.0 };
-/// Where the field's sides are at a row's foot: in from the left of the row's box, and from its right.
-const TOOTH: [f32; 2] = [14.0, 8.0];
-/// How far they lean right over a point up: as a plate's do ([`row`]).
+/// Where a joined row's field has its sides at the row's foot: in from the left of the row's box, and from its right,
+/// as a plate's ([`row`]).
+const TOOTH: [f32; 2] = [0.0, 8.0];
+/// How far they lean right over a point up: as a plate's do.
 const LEAN: [f32; 2] = [0.164, 0.142];
-/// How far they lean over a whole row at most: a name wrapped over many lines stays clear of them.
+/// How far they lean over a whole row at most.
 const DEEP: f32 = 12.0;
-/// How far the first row's part goes up behind the head's plate.
-const BEHIND: f32 = 20.0;
 
-/// A row's part of the black field the rows under a head row lie on, over its `w` × `h` box. Its sides lean as a
-/// plate's do and step back at the next row, so the field's are toothed. Only its outside has a rim: the parts' blacks
-/// meet, each drawn once, with the list's line between two.
+/// A joined row's part of the black field its card's rows lie on, over its `w` × `h` box. Its sides lean as a plate's
+/// do and step back at the next row, so the field's are toothed. Only its outside has a rim: the parts' blacks meet, each
+/// drawn once, with the list's line between two.
 fn tooth(pal: Palette, w: f32, h: f32, first: bool, last: bool) -> Shape {
     let [rim, edge] = RIM;
     let foot = [TOOTH[0], w - TOOTH[1]];
     let [left, right] = [0, 1].map(|side| move |y: f32| foot[side] + LEAN[side].min(DEEP / h) * (h - y));
-    let top = if first { -BEHIND } else { 0.0 };
     let mut shape = Shape::new();
+    if first {
+        let [x0, x1] = [left(0.0), right(0.0)];
+        shape = shape
+            .rect(between([x0 - edge, -edge], [x1 + edge, 1.0]), pal.black)
+            .rect(between([x0 - rim, -rim], [x1 + rim, 1.0]), pal.paper);
+    }
     if last {
         shape = shape
             .rect(between([foot[0] - edge, h - 1.0], [foot[1] + edge, h + edge]), pal.black)
             .rect(between([foot[0] - rim, h - 1.0], [foot[1] + rim, h + rim]), pal.paper);
     }
-    // The step back in at the left, under the row above.
     if !first {
+        // The step back in at the left, under the row above, and out at the right.
         shape = shape
             .rect(between([foot[0] - edge, -1.0], [left(0.0), edge]), pal.black)
-            .rect(between([foot[0] - rim, -1.0], [left(0.0), rim]), pal.paper);
+            .rect(between([foot[0] - rim, -1.0], [left(0.0), rim]), pal.paper)
+            .rect(between([foot[1] + rim, -edge], [right(0.0) + edge, 1.0]), pal.black)
+            .rect(between([foot[1], -rim], [right(0.0) + rim, 1.0]), pal.paper);
     }
-    // The step out at the right: from under the head too.
-    shape = shape
-        .rect(between([foot[1] + rim, -edge], [right(0.0) + edge, 1.0]), pal.black)
-        .rect(between([foot[1], -rim], [right(0.0) + rim, 1.0]), pal.paper);
     // A little under the next row, which is drawn over it: where a row's height isn't whole pixels, its last one would
     // let the poster through.
     let end = if last { h } else { h + 1.0 };
-    // Under the step, but the first's goes on up behind the head.
-    let from = |y: f32| if first { top } else { y };
+    // Under the step, but the first has none.
+    let from = |y: f32| if first { 0.0 } else { y };
     shape = shape
         .fill(band(left, [-edge, 0.5 - rim], [from(rim), h]), pal.black)
-        .fill(band(left, [-rim, 1.0], [from(0.0), h]), pal.paper)
-        .fill(band(right, [rim - 0.5, edge], [-edge, h]), pal.black)
-        .fill(band(right, [-1.0, rim], [-rim, h]), pal.paper)
+        .fill(band(left, [-rim, 1.0], [0.0, h]), pal.paper)
+        .fill(band(right, [rim - 0.5, edge], [from(-edge), h]), pal.black)
+        .fill(band(right, [-1.0, rim], [from(-rim), h]), pal.paper)
         .cut(vec![[left(0.0), 0.0], [right(0.0), 0.0], [right(end), end], [left(end), end]], pal.black);
-    if first {
-        // The head's plate ends in line with the right side, so only the left's corner shows from behind it.
-        let half = w / 2.0;
-        shape.fill(vec![[left(top), top], [half, top], [half, 1.0], [left(0.0) - 0.1, 1.0]], pal.black)
-    } else {
-        shape.rect(between([left(0.0), -0.5], [foot[1], 0.5]), pal.row_line)
-    }
+    if first { shape } else { shape.rect(between([left(0.0), -0.5], [foot[1], 0.5]), pal.row_line) }
 }
 
 /// How far past the rows' sides an edge that cuts them is drawn, left and right: over all a chosen row's band reaches on

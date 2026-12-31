@@ -19,9 +19,8 @@ pub enum Backing {
     Card,
     /// One of a card's rows, inside its card.
     Row,
-    /// One of the rows under a card's head row ([`Ui::headed_card`]), and whether it's the first of them and the last.
-    /// The head is a [`Backing::Row`].
-    UnderHead {
+    /// One of the rows of a card whose rows are one list ([`Ui::joined_card`]), and whether it's the first and the last.
+    Joined {
         first: bool,
         last: bool,
     },

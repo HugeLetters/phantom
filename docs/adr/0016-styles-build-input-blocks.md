@@ -545,14 +545,13 @@ does everything: between rows on a panel, on a dialog, in a float. Where a line 
 half's look draws its own part, and is told the look of the other (`BackdropData::beside`), so that two halves of one style can
 agree on a color that reads on both. One look in both halves has that look's own card, told the same.
 
-**Rows under a head row.** A card whose first row the others belong to (the themes' card: the current theme, then the
-saved ones) is a `ui.headed_card`, not a `ui.card`, so the view says which it is and a style never guesses it.
+**Rows that are one list.** A card whose rows are one list (the themes' card: the current theme, then the saved ones)
+is a `ui.joined_card`, not a `ui.card`, so the view says which it is and a style never guesses it.
 
-- The rows after the head are `Backing::UnderHead { first, last }`; the head, and every row of a plain card, is
-  `Backing::Row`.
-- `Spacing::under_head` joins them, for a style that draws them as one shape from behind the head (Phantom Thieves'
-  toothed field): they touch, with no gap and no hairline, and the head is painted over them. It's how far they step in on
-  each side, and the room over the first and under the last. Phantom's is `None`: its headed card is its card.
+- Its rows are `Backing::Joined { first, last }`; every row of a plain card is `Backing::Row`.
+- A style that sets a card's rows apart by room (`CardRows::Gap`, Phantom Thieves') leaves none in it, so its rows touch
+  and can be drawn as one shape (the toothed field). One with a line between rows (`CardRows::Hairline`) draws it as any
+  card.
 - A row's place changes as one comes or goes, so a slot that keeps a row's drawing keeps it by its place too.
 
 Phantom's own slot fills them as before; a row, a panel at the foot and a list's header have nothing of
