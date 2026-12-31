@@ -20,6 +20,7 @@ mod field;
 mod finder;
 mod flag;
 mod floats;
+mod focus;
 mod fonts;
 mod icons;
 mod mark;
