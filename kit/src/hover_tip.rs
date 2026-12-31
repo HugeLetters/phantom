@@ -133,16 +133,27 @@ impl Ui {
         (super::signed_size(words, font, None).0 - rune::text::measure(words, &[], font, None).0).max(0.0).ceil()
     }
 
+    /// How much wider than Rune's box, `w` wide, the tooltip that lists `lines` is: a look may draw a key wider than its
+    /// letters, which Rune sized the box for.
+    fn keys_room(&self, lines: &[KeyLine], w: f32) -> f32 {
+        let ui = &*self.on(super::Ground::Slip);
+        let wide =
+            |line: &KeyLine| ui.text(Role::Text, &line.does).width() + KEYS_AFTER + ui.text(Role::Key, &shortcut(&line.keys)).width();
+        let widest = lines.iter().map(wide).fold(0.0, f32::max);
+        if widest > 0.0 { (widest.ceil() + 2.0 * self.spacing.s5 - w).max(0.0) } else { 0.0 }
+    }
     /// The tooltip that's open, over all that's on `layer`, in a look that draws its own.
     pub(super) fn hover_tip(&self, layer: &mut Vec<El>) {
         let hovered = self.locals.hover();
         hovered.ours.set(self.draws_tooltips());
         let Some(Open { words, at: [x, y, w, _] }) = hovered.open.borrow().clone().filter(|_| self.draws_tooltips()) else { return };
         // Wider about the same middle: the window's edge has [`ROOM`] to spare.
-        let more = self.signs_room(&words);
-        let (x, w) = (x - more / 2.0, w + more);
-        let key = format!("hover-tip-{}", hovered.count.get());
         let lines = hovered.keyed.borrow().get(&words).cloned();
+        let more = self.signs_room(&words).max(self.keys_room(lines.as_deref().unwrap_or_default(), w));
+        let (left, w) = (x - more / 2.0, w + more);
+        // What grew stays in the window, going to the side that has the room.
+        let x = if more > 0.0 { self.window_size().map_or(left, |(all, _)| left.min(all - w - ROOM).max(ROOM)) } else { x };
+        let key = format!("hover-tip-{}", hovered.count.get());
         let body = |ui: &Ui| ui.tip_body("hover-tip", ui.tip_lines(&words, lines.as_deref()), w);
         self.floats::<()>(Floating { key: &key, kind: Float::Tip, at: At::Box { x, y, w } }, Close::Itself, body, layer);
     }
