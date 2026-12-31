@@ -19,11 +19,12 @@ fn open(size: (f32, f32)) -> Runtime<Phantom> {
         path: format!("/srv/Season/Episode {n}.mkv").into(),
         of: Some(n),
         unfinished: None,
-        how: platform::Show::Open,
+        how: crate::platform::Show::Open,
     };
-    rt.state.open_many =
-        Some(crate::model::opening::OpenMany { what: crate::model::opening::What::Torrents, items: (1..=12).map(item).collect() });
-    rt.rebuild();
+    rt.update(move |s, _| {
+        s.open_many =
+            Some(crate::model::opening::OpenMany { what: crate::model::opening::What::Torrents, items: (1..=12).map(item).collect() })
+    });
     wait(&mut rt, 1.5);
     rt
 }
