@@ -200,12 +200,11 @@ impl Look {
 
 /// Every style there is.
 pub fn styles() -> &'static [&'static dyn AppStyle] {
-    // Phantom Thieves (#1012) and Persona 3 Reload's two (#12), begun, in every build: the work in progress shows as it
-    // goes.
+    // Phantom Thieves (#1012), Persona 3 Reload's two (#12) and Jose's shop (#1324), begun, in every build: the work in
+    // progress shows as it goes.
     #[cfg(all(not(test), not(debug_assertions)))]
-    static STYLES: [&dyn AppStyle; 4] = [&phantom::PHANTOM, &thieves::THIEVES, &reload::FULL_MOON, &reload::DARK_HOUR];
-    // In debug builds only: a second style to see the editor's two lists with (#87), and Jose's shop (#1324), begun, until
-    // the user takes it.
+    static STYLES: [&dyn AppStyle; 5] = [&phantom::PHANTOM, &thieves::THIEVES, &reload::FULL_MOON, &reload::DARK_HOUR, &jose::JOSE];
+    // In debug builds only: a second style to see the editor's two lists with (#87).
     #[cfg(all(not(test), debug_assertions))]
     static STYLES: [&dyn AppStyle; 6] =
         [&phantom::PHANTOM, &standin::STAND_IN, &thieves::THIEVES, &reload::FULL_MOON, &reload::DARK_HOUR, &jose::JOSE];
@@ -227,7 +226,7 @@ thread_local! {
     pub static BEGUN_LISTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// The styles begun but not whole (#1012, #12, #1324): the builds that have them list them in [`styles`], tests don't,
+/// The styles begun but not whole (#1012, #12, #1324): every build lists them in [`styles`], tests don't,
 /// since their generated Settings steps read a button's label as one text, and a style's name
 /// must fit Settings' Style dropdown. What every style must pass, they pass too.
 #[cfg(test)]
