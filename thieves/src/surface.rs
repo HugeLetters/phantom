@@ -18,6 +18,7 @@ use super::lettering::{self, Base, Glyph};
 use super::palette::Palette;
 use super::shapes::{cover, inflate, moved, noise, turned};
 use super::slabs::{Content, Quad, ROOM, Recipe, slabs};
+use super::sprung::{Springs, sprung};
 use super::{button, fonts};
 use kit::wiring::Flags;
 use kit::{Room, ScrimData, Spring, Surface, SurfaceData, SurfaceParts, SurfaceWiring, Tokens, Ui};
@@ -270,9 +271,9 @@ fn draw(pal: Palette, ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: 
     let h = if height.get() > 0.0 { height.get() } else { frame.around_body() };
     let recipe = Recipe::seeded(seed);
     let quads = frame.slabs(&recipe, h);
-    let mut mark = None;
+    let mut closing = None;
     let close = wiring.close(|flags| {
-        mark = Some(Mark::of(ui, flags));
+        closing = Some(flags);
         el().size(HIT, HIT)
     });
     // Placed with its behaviour on it: the wiring keeps an element round what it's given.
@@ -292,10 +293,14 @@ fn draw(pal: Palette, ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: 
         .child(el().h(frame.gaps[1]))
         .child(parts.buttons)
         .opacity(shown);
-    let slabs = slabs_drawn(pal, frame.clone(), recipe, seed, u, &leaves, mark);
+    let (scale, framed) = (leaves.scale, frame.clone());
+    // Drawn again alone as the × lights up.
+    let slabs = sprung(ui, &format!("{key}\u{0}slabs"), el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)), move |s| {
+        slabs_drawn(pal, framed.clone(), recipe, seed, u, &leaves, closing.map(|flags| Mark::of(s, flags)))
+    });
     let panel = wiring.panel(panel.child(slabs).children(reach(key, &quads, wiring)).child(content));
 
-    let k = within(0.55 + 0.45 * snap(u), &quads, frame.at(h), frame.win) * leaves.scale;
+    let k = within(0.55 + 0.45 * snap(u), &quads, frame.at(h), frame.win) * scale;
     wiring.shows(shown);
     let whole = el()
         .key(format!("{key}-layer"))
@@ -416,7 +421,6 @@ fn slabs_drawn(pal: Palette, frame: Rc<Frame>, recipe: Recipe, seed: u32, u: f32
     })
     .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
     .opacity(alpha)
-    .inert()
 }
 
 /// The slabs' own areas, for the pointer: a box leaned as each is.
@@ -490,9 +494,9 @@ struct Mark {
 }
 
 impl Mark {
-    fn of(ui: &Ui, f: Flags) -> Mark {
+    fn of(s: &Springs, f: Flags) -> Mark {
         let on = f32::from(u8::from(f.hovered || f.pressed));
-        let lit = if ui.reduced_motion() { on } else { ui.spring("close", "lit", on, LIT).clamp(0.0, 1.0) };
+        let lit = if s.ui.reduced_motion() { on } else { s.spring("lit", on, LIT).clamp(0.0, 1.0) };
         Mark { lit, focused: f.focused, pressed: f.pressed }
     }
 
