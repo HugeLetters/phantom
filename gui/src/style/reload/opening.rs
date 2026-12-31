@@ -445,7 +445,7 @@ impl Stage<'_> {
     }
 
     fn layer(&self, key: &'static str, opaque: f32) -> El {
-        filling(el()).key(key).layer_opacity(opaque.clamp(HIDDEN, AS_ONE)).inert().a11y_hidden()
+        filling(el()).key(key).layer_opacity(opaque.max(HIDDEN)).inert().a11y_hidden()
     }
 
     fn foam(&self) -> Layers {
@@ -464,7 +464,7 @@ impl Stage<'_> {
                 let cut = part(|d, s| d.$layer.cut(s)).blend_mode(BlendMode::DstOut);
                 let balls = part(|d, s| d.$layer.balls(s));
                 let light = part(|d, s| d.$layer.light(s));
-                self.layer($key, self.opaque).child(shadows).child(balls).child(cut).child(light)
+                self.layer($key, self.opaque.min(AS_ONE)).child(shadows).child(balls).child(cut).child(light)
             }};
         }
         let bubbles = self.layer("bubbles", self.opaque).child(part(|d, _| d.bubbles.put()));
@@ -505,9 +505,8 @@ impl Stage<'_> {
             Some(None) => shape.rect([0.0, 0.0, frame.w, frame.h], Color::BLACK),
             None => shape,
         });
-        // What's not uncovered yet is erased from the panel: all of it but the hole.
-        let cover = filling(el()).key("cover").blend_mode(BlendMode::DstOut).inert().a11y_hidden();
-        let cover = cover.child(filling(el()).fill(Color::BLACK)).child(hole.blend_mode(BlendMode::DstOut));
+        // Only what's in the hole is left of the panel. The mark hangs out of it, so nothing past its sides is cleared.
+        let cover = filling(el()).key("cover").clip_rounded(0.0).blend_mode(BlendMode::DstIn).inert().a11y_hidden().child(hole);
         let behind = self.layer("feathers behind", self.opaque).child(light).child(feathers(false));
         (vec![behind], vec![self.layer("feathers", self.opaque).child(feathers(true))], Some(cover))
     }

@@ -213,6 +213,22 @@ fn a_reload_pane_opens_in_as_few_layers_as_it_takes() {
     }
 }
 
+/// Feathers in one opaque color need no picture of their own, and the panel is uncovered by one drawing no larger than itself.
+#[test]
+fn a_dark_hour_dialog_opens_in_as_few_layers_as_it_takes() {
+    const SIZE: (f32, f32) = (1200.0, 800.0);
+    let mut rt = window_in("thieves", reload::BOTH[1], SIZE);
+    open_dialog(&mut rt);
+    let mut most = 0;
+    for _ in 0..30 {
+        rt.frame(FRAME);
+        let as_one = |i: &&Instance| i.params[1] == KIND_LAYER && (i.fill[3] < 1.0 || !i.layer_blend_mode().is_normal());
+        let large = |i: &&Instance| area(i, SIZE).is_some_and(|area| area >= 0.05);
+        most = most.max(rt.instances.iter().filter(as_one).filter(large).count());
+    }
+    assert!((1..=3).contains(&most), "{most} layers");
+}
+
 /// A window too large for Rune to keep a picture of its scenery has most of it kept: the rest is shaded on every frame of
 /// what else moves.
 #[test]
