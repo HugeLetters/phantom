@@ -1,7 +1,7 @@
 //! The grounds: the sky behind each window, and over it cards of navy smoke in a lemon rim, a hand's cut in their edges. The
 //! list's is thin in the middle, so the sky shows; what has more to read on it is thicker. What floats is the parent's.
 
-use rune::{Color, El, Shape, ShapeGradient, canvas_with, el};
+use rune::{BlendMode, Color, El, Shape, ShapeGradient, canvas_with, el};
 
 use super::column_title;
 use super::menu;
@@ -18,8 +18,11 @@ use kit::{BackdropData, Backing, Float, Ground, PanelPlace, Ui};
 const LIST: &[(f32, f32)] = &[(0.0, 0.46), (0.3, 0.31), (0.6, 0.16), (0.8, 0.16), (1.0, 0.53)];
 const WHOLE: &[(f32, f32)] = &[(0.0, 0.46), (0.3, 0.31), (0.5, 0.21), (0.6, 0.34), (0.8, 0.71), (1.0, 0.71)];
 const DETAILS: &[(f32, f32)] = &[(0.0, 0.46), (0.12, 0.4), (0.27, 0.56), (0.42, 0.71), (1.0, 0.71)];
-/// Under a card of Settings.
-const CARD: f32 = 0.86;
+/// Under a card of Settings: the night shows through it.
+pub(super) const CARD: f32 = 0.38;
+/// The most each channel of what's behind a card shows. The night is darker but for its stars; the heap is dimmed to what words can be
+/// read on, wherever the card is scrolled to.
+pub(super) const BRIGHTEST: u32 = 0x9696c8;
 
 /// The Backdrop's slot; the parent's, `floats`, draws what floats.
 pub fn backdrop(ui: &Ui, d: &BackdropData, el: El, floats: &DrawBackdrop) -> El {
@@ -37,8 +40,14 @@ pub fn backdrop(ui: &Ui, d: &BackdropData, el: El, floats: &DrawBackdrop) -> El 
             el.child(smoke).child(rim(ui, d.key, !d.bleeds))
         }
         Backing::Panel(PanelPlace::Foot) => el.child(foot(ui)),
-        Backing::Card => el.fill(smoke.alpha(CARD)).child(rim(ui, d.key, false)),
-        Backing::Row | Backing::Joined { .. } | Backing::Cut { .. } => el,
+        // A theme's editor's rows lie on the sheet's own glass.
+        Backing::Card if d.beside.is_some() => el,
+        Backing::Card => {
+            let dimmed = rune::el().fill(Color::srgb(BRIGHTEST)).blend_mode(BlendMode::Darken);
+            let smoke = rune::el().fill(smoke.alpha(CARD));
+            el.child(behind(dimmed).paint_order(-3)).child(behind(smoke).paint_order(-2)).child(rim(ui, d.key, false))
+        }
+        Backing::Row | Backing::Joined { .. } | Backing::Heading | Backing::Cut { .. } => el,
         Backing::ScrollThumb => menu::thumb(el),
         Backing::Header => el.child(behind(canvas_with(|size, _| column_title::strip(size)))),
         Backing::Rule if ui.ground() == Ground::Raised => menu::rule(el),

@@ -47,6 +47,6 @@ pub fn backdrop(ui: &Ui, d: &BackdropData, el: El, pal: &Rc<Palette>, water: Wat
             let el = if matches!(kind, Float::Menu { .. }) { el.border(1.0, pal.modal.edge) } else { el };
             notice::fading(ui, d, el)
         }
-        Backing::Rule | Backing::Search => parents(ui, d, el),
+        Backing::Rule | Backing::Heading | Backing::Search => parents(ui, d, el),
     }
 }

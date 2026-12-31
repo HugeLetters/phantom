@@ -764,7 +764,8 @@ has none.
 ### Toolbar
 
 - **Paste field:** a strip of torn tape in cream (`#fff6c8`) at 93%, soft shadow, navy hint text.
-- **Buttons:** a board, title case.
+- **Buttons:** a board, title case. It's the same on a card, a sheet, a dialog and what floats, its word at 14 points at most there. An
+  icon alone (Zoom's − and +) is on one too.
   - **Primary (Add):** a cream rim (3.2 points) round deep-navy glass at 58%.
   - **Secondary (the rest):** the glass alone; the rim comes in with the hover.
   - **Hover:** a lemon sheet morphs in over the board, its corners wandering. The glass fades out,
@@ -786,7 +787,9 @@ has none.
     button is the comet, on fire, the word black; held down, the fire is orange. One that asks first is a plain board until it's
     pressed, and then the fire spreads over its lemon sheet from the left. The word keeps its place, and the flames stay within the gap
     to the button's neighbor. Its comet and flames move on the sky's beat, and stand still under Reduce Motion.
-- **Disabled:** the board, primary or secondary, at 40%.
+- **Dropdown:** the secondary board with a lemon end on a slant, which holds a dark triangle. Under the pointer the lemon sheet comes in and
+  the end is black, its triangle lemon. While its list is open it stays lit, the triangle pointing up.
+- **Disabled:** the board, primary or secondary, at 45%, its word at 60%, so that it reads over the heap.
 - **The field focused:** a lemon glow and a lemon edge. **Refused:** it shakes, with no red on it: the note under it says why. **Off:** at 45%.
 - No logo: today's toolbar has no room for one.
 
@@ -902,16 +905,27 @@ puts the name on the field's tape instead: torn and askew as the paste field's, 
 
 ### Dialog
 
-Every dialog the app opens is one of the shop's signs (`design-pass-desk/jose-r2`, a). Settings' sheets aren't drawn yet.
+Every dialog the app opens, and every sheet of Settings, is one of the shop's signs (`design-pass-desk/jose-r2`, a; sheets: the user,
+2026-12-31).
 
 - **Sign:** the menus' glass, with the same numbers, in a cream rim with a lemon glow. The window behind is dimmed by 45%.
 - **Moon:** a gold crescent over the sign, which hangs from it on two cords, a star at each end of them. In a low window the moon
   shrinks, and then it's gone.
 - **Title:** black on a lemon sheet that cuts through the rim on a slant, over a peach one; the rim is black where the lemon is
   behind it. A name the question starts with is on a small line of its own over the rest; a long name is cut in its middle.
+- **A sheet of Settings:** as wide as its rows ask, up to 24 points from the window's sides, its title on one line of 24 points and no ×. Its
+  rows and headings lie on the glass, with no card or band; only where a theme's halves are two styles is the shop's half a card. Its moon has the room under the window's title band. The lemon sheet's left end
+  stays 3 points inside the window however it waves.
 - **Coming and going:** it swings on its moon as it's hung, and drops and fades as it goes.
 - **While open:** the two sheets wave slowly and the stars bob, each at its own pace. The words and buttons stay still.
 - **Reduce Motion:** it's there at once and nothing on it moves.
+
+### Settings
+
+- **Cards:** the lists' lemon rim, over a mild tint of the same smoke (38%), so the night shows through (the user, 2026-12-31). What's behind
+  shows no brighter than `#9696c8`, each channel by itself: that dims the heap to what words read on, and leaves the night as it is.
+- **Contrast:** over the brightest behind a card a small text is at least 4.5:1 to it, and what's off 3:1, by the text's color
+  (`#c0c4d2` for what's off) and never by a thicker tint.
 
 ### Footer
 

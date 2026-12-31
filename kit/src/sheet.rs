@@ -435,12 +435,11 @@ impl Ui {
 
     /// `joined`: the lines are one list ([`Ui::joined_card`]); none of them is a header.
     fn card_of_lines(&self, key: &str, lines: impl IntoIterator<Item = (El, bool)>, joined: bool) -> El {
-        let k = &self.k;
         let lines: Vec<(El, bool)> = lines.into_iter().collect();
         let count = lines.len();
         let (first, last) = (lines.first().is_some_and(|l| l.1), lines.last().is_some_and(|l| l.1));
-        // A header sits on a band of the window's color across the whole card, as in the one-style
-        // layout ([`Ui::halves_card`]); rows keep the card's padding.
+        // A header's background goes across the whole card, as in the one-style layout ([`Ui::halves_card`]);
+        // rows keep the card's padding.
         let mut card = col().key(key).w_full();
         if !first {
             card = card.child(el().w_full().h(self.spacing.s2).a11y_hidden());
@@ -448,7 +447,8 @@ impl Ui {
         let mut header_before = true;
         for (i, (line, header)) in lines.into_iter().enumerate() {
             if header {
-                card = card.child(col().w_full().px(self.spacing.s2).fill(k.c.page).child(line));
+                let head = col().w_full().px(self.spacing.s2).child(line);
+                card = card.child(self.backdrop(&format!("{key}-{i}"), Backing::Heading, false, head));
             } else {
                 if !header_before {
                     match self.spacing.card_rows {
@@ -523,28 +523,31 @@ impl Ui {
         };
         // On one page the left half draws over the right one, whose page would cut off what of the
         // left control reaches past the seam: a joined one's end, a hovered one's swell.
-        self.halves_line(key, left, right, HalvesOn::pages(looks), HalvesOn::one_page(looks))
+        self.halves_line(key, left, right, looks, false, HalvesOn::one_page(looks))
     }
 
-    /// A line of the editor in two halves, `left` on `pages[0]` and `right` on `pages[1]`: each its look's
-    /// own window or card, a [`Ground::Panel`] wherever the sheet is. Each is
+    /// A line of the editor in two halves, each on the page of its of the `looks` ([`HalvesOn::pages`]): a
+    /// [`Ground::Panel`] wherever the sheet is. A `heading`'s have the look's background for one too. Each is
     /// grown to the line's height so the seam runs through unbroken; keyed `key`, its halves
     /// `<key>-left` and `<key>-right`. `left_over`: the left half draws over the right one.
-    fn halves_line(&self, key: &str, left: El, right: El, pages: [rune::Color; 2], left_over: bool) -> El {
-        let half = |content: El, page: rune::Color, which: &str, cell: usize| {
-            col()
-                .key(format!("{key}-{which}"))
+    fn halves_line(&self, key: &str, left: El, right: El, looks: [&Ui; 2], heading: bool, left_over: bool) -> El {
+        let pages = HalvesOn::pages(looks);
+        let half = |content: El, which: &str, cell: usize| {
+            let key = format!("{key}-{which}");
+            let half = col()
+                .key(key.clone())
                 .grow(1.0)
                 .min_w(0.0)
                 .px(self.spacing.s4)
-                .fill(page)
+                .fill(pages[cell])
                 .justify_start()
                 .grid_cell(cell)
-                .child(marked(content, Ground::Panel))
+                .child(marked(content, Ground::Panel));
+            if heading { looks[cell].backdrop(&key, Backing::Heading, false, half) } else { half }
         };
-        let left = half(left, pages[0], "left", 0);
+        let left = half(left, "left", 0);
         let left = if left_over { left.paint_order(1) } else { left };
-        row().key(key.to_owned()).w_full().equal_columns(2).child(left).child(half(right, pages[1], "right", 1))
+        row().key(key.to_owned()).w_full().equal_columns(2).child(left).child(half(right, "right", 1))
     }
 
     /// The editor's rows in one card, split down the middle ([`Ui::halves_row`]): between each, a line across
@@ -583,7 +586,7 @@ impl Ui {
         light.drawn(data, card)
     }
 
-    /// A section's header across both halves of the editor, each on its half's window color:
+    /// A section's header across both halves of the editor, each a [`Backing::Heading`] of its look's:
     /// [`Ui::section_title`] in the left half.
     pub fn section_header<S: 'static>(
         &self,
@@ -593,9 +596,8 @@ impl Ui {
         looks: [&Ui; 2],
         on_press: impl Fn(&mut S) + 'static,
     ) -> El {
-        let [light, dark] = looks;
-        let left = light.section_title(key, title, open, on_press);
-        self.halves_line(&format!("{key}-header"), left, col().w_full(), [light.k.c.page, dark.k.c.page], false)
+        let left = looks[0].section_title(key, title, open, on_press);
+        self.halves_line(&format!("{key}-header"), left, col().w_full(), looks, true, false)
     }
 
     /// A section's title, keyed `<key>-title`; one that folds (`open` is `Some`) has a chevron and
@@ -620,12 +622,10 @@ impl Ui {
         }
     }
 
-    /// A group's name inside a section ("Text", "Surfaces"), across both halves on their window
-    /// colors, keyed `<key>`.
+    /// A group's name inside a section ("Text", "Surfaces"), across both halves as a section's header, keyed `<key>`.
     pub fn group_header(&self, key: &str, name: &str, looks: [&Ui; 2]) -> El {
-        let [light, dark] = looks;
-        let left = light.group_title(&format!("{key}-name"), name);
-        self.halves_line(key, left, col().w_full(), [light.k.c.page, dark.k.c.page], false)
+        let left = looks[0].group_title(&format!("{key}-name"), name);
+        self.halves_line(key, left, col().w_full(), looks, true, false)
     }
 
     /// A group's name inside a section, keyed `key`: a small [`Role::Heading`].
@@ -656,7 +656,7 @@ impl Ui {
     pub fn halves_header(&self, light: El, dark: El, looks: [&Ui; 2]) -> El {
         let left = row().w_full().gap(self.spacing.s6).child(el().w(HALF_LABEL)).child(light.grow(1.0).min_w(0.0));
         let right = row().w_full().gap(self.spacing.s6).child(dark.grow(1.0).min_w(0.0)).child(el().w(looks[1].spacing.join_cell));
-        self.halves_line("halves-header", left, right, HalvesOn::pages(looks), false)
+        self.halves_line("halves-header", left, right, looks, false, false)
     }
 
     /// A row's Join or Split: a small button that joins or splits it.

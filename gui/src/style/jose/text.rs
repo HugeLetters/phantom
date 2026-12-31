@@ -11,7 +11,7 @@ use kit::{Cut, Figures, Ground, Plain, Role, TextData, TextSize, TextSlot, Tone,
 use super::floats;
 use super::fonts::{face, figures};
 use super::menu;
-use super::palette::{BLOOD, INK, LEMON, NAVY, SMOKE, UNKNOWN};
+use super::palette::{BLOOD, INK, LEMON, NAVY, OFF, SMOKE};
 use super::plate;
 use super::shapes::{noise, seed_of};
 use super::title;
@@ -110,7 +110,9 @@ fn ink(ui: &Ui, d: &TextData) -> Color {
     }
     match d.tone {
         _ if d.role == Role::Column => Color::srgb(NAVY),
-        _ if off || (d.tone == Tone::Muted && over_night(ui)) => Color::srgb(UNKNOWN),
+        // A small text said quietly is still to be read.
+        Tone::Muted if d.role == Role::Detail => c.text_muted,
+        _ if off || (d.tone == Tone::Muted && over_night(ui)) => Color::srgb(OFF),
         Tone::Warning if over_night(ui) => Color::srgb(LEMON),
         // Figures lie back a little in a list, as a quiet text does.
         Tone::Normal if d.quiet || d.figures == Figures::Column || d.role == Role::Detail => c.text_muted,
@@ -178,4 +180,34 @@ pub fn by_hand(words: &str, font: TextStyle, ink: Color) -> El {
             letter.offset(0.0, off(n) * KNOCKED).rotate(off(n + 1) * TURNED).instant_changes()
         }))
         .cache()
+}
+
+#[cfg(test)]
+mod tests {
+    use kit::style::oklab::{contrast, over};
+
+    use super::super::backdrop::{BRIGHTEST, CARD};
+    use super::super::button;
+    use super::*;
+
+    /// Whatever a card of Settings is scrolled over, a moon or a star, its words read, and what's off is still told.
+    #[test]
+    fn words_on_a_card_read_over_the_brightest_behind_it() {
+        let ui = crate::style::Look::build(&crate::style::ThemeHalf::defaults(&super::super::JOSE)).ui;
+        let ui = ui.on(Ground::Panel);
+        let most = Color::srgb(BRIGHTEST);
+        for seen in [Color::WHITE, Color::srgb(0xffec1f)] {
+            let dimmed = Color { r: seen.r.min(most.r), g: seen.g.min(most.g), b: seen.b.min(most.b), a: 1.0 };
+            let behind = over(Color::srgb(SMOKE).alpha(CARD), dimmed);
+            for tone in [Tone::Normal, Tone::Muted, Tone::Warning] {
+                let by = contrast(ui.text(Role::Detail, "Never").tone(tone).ink(), behind);
+                assert!(by >= 4.5, "{tone:?} over {seen:?}: {by}");
+            }
+            let off = contrast(ui.off(true).text(Role::Text, "Motion").ink(), behind);
+            assert!(off >= 3.0, "off over {seen:?}: {off}");
+            let glass = over(Color::srgb(SMOKE).alpha(button::GLASS * button::OFF), behind);
+            let word = contrast(over(button::ink(0.0, 1.0), glass), glass);
+            assert!(word >= 3.0, "a button that's off over {seen:?}: {word}");
+        }
+    }
 }

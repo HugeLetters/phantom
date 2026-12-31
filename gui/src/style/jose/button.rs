@@ -1,9 +1,10 @@
-//! The shop's board ([SPEC: Buttons](../../../../design/persona5/SPEC.md#buttons-1)): a cream rim round navy glass for the button its group
-//! leads with, the glass alone for any other. Under the pointer a lemon sheet comes in behind the word, its corners wandering, and
+//! The shop's board ([SPEC: Buttons](../../../../design/persona5/SPEC.md#buttons-1)), the same wherever it lies: a cream rim round navy glass
+//! for the button its group leads with, the glass alone for any other. Under the pointer a lemon sheet comes in behind the word, its corners wandering, and
 //! the rim is black where the sheet is behind it. A press sinks it.
 //!
-//! A row's own button is its icon, bare on the row. Every other kind (one that takes something away or asks first, a dropdown, one with a
-//! picture or an icon alone, a word in a line) is the parent's until its own design is in, with the parent's focus ring.
+//! A row's own button is its icon, bare on the row. One that takes something away is [`super::destructive`]'s, and a dropdown
+//! [`super::dropdown`]'s. Every other kind (one with a picture, a word in a line) is the parent's until its own design is in, with the
+//! parent's focus ring.
 
 use rune::{Color, El, Shape, el, icon, row, text};
 
@@ -13,6 +14,7 @@ use kit::{After, ButtonData, ButtonWiring, Emphasis, Ground, Icon, Size, Spring,
 
 use super::backdrop::behind;
 use super::destructive;
+use super::dropdown::dropdown;
 use super::focus::{self, Comet};
 use super::fonts::face;
 use super::palette::{CREAM, INK, LEMON, SMOKE};
@@ -23,12 +25,19 @@ use super::text::{edged, on_flag};
 const HOVER: Spring = Spring { omega: 17.0, zeta: 0.62 };
 const LEAVE: Spring = Spring { omega: 16.0, zeta: 1.0 };
 const PRESS: Spring = Spring { omega: 24.0, zeta: 1.0 };
-const OFF: Spring = Spring { omega: 13.0, zeta: 1.0 };
+const DIMS: Spring = Spring { omega: 13.0, zeta: 1.0 };
 
 /// A board's height, the room either side of its word, and the word's size.
 const REGULAR: [f32; 3] = [30.0, 17.0, 15.0];
 const SMALL: [f32; 3] = [24.0, 12.0, 13.0];
 const RIM: f32 = 3.0;
+/// The largest word on a board that lies on something: it's no larger than what else is there.
+const LAID: f32 = 14.0;
+pub(super) const GLASS: f32 = 0.58;
+/// How much of a board's drawing is left where it's off.
+pub(super) const OFF: f32 = 0.45;
+/// An icon alone on a board, and the room either side of it.
+const SIGN: [f32; 2] = [14.0, 9.0];
 /// A row's icon.
 const GLYPH: f32 = 16.0;
 
@@ -37,12 +46,15 @@ pub fn button(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, parent: &Button) -
     if let (Size::InRow(size), Some(glyph)) = (b.size, b.icon) {
         return in_row(ui, b, glyph, size);
     }
+    if let Some(open) = b.opens {
+        return dropdown(ui, b, open);
+    }
     let sizes = match b.size {
         Size::Regular => REGULAR,
         Size::Small => SMALL,
         _ => return parent(ui, b, wiring),
     };
-    let plain = b.opens.is_none() && b.picture.is_none() && b.icon.is_none() && !b.label.is_empty();
+    let plain = b.picture.is_none() && (b.icon.is_some() || !b.label.is_empty());
     // One that asks first is as wide as the wider of its words; with something after them it's the parent's to size.
     let plain = plain && (b.asks.is_none() || b.after.is_none());
     match b.emphasis {
@@ -53,7 +65,7 @@ pub fn button(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, parent: &Button) -
             }
             board(ui, b, sizes, false)
         }
-        Emphasis::Destructive if plain => destructive::falling_star(ui, b, sizes, on_dialog(ui), seed_of(b.key)),
+        Emphasis::Destructive if plain => destructive::falling_star(ui, b, sizes, seed_of(b.key)),
         _ => parent(ui, b, wiring),
     }
 }
@@ -75,13 +87,32 @@ pub(super) fn amounts(ui: &Ui, key: &str, f: Flags) -> Amounts {
     Amounts {
         over: go("over", over, if over { HOVER } else { LEAVE }).clamp(0.0, 1.1),
         held: go("held", f.pressed && !f.disabled, PRESS).clamp(0.0, 1.0),
-        off: go("off", f.disabled, OFF).clamp(0.0, 1.0),
+        off: go("off", f.disabled, DIMS).clamp(0.0, 1.0),
     }
 }
 
-/// On a dialog, as dark as the glass, a board's glass is lighter.
-fn on_dialog(ui: &Ui) -> bool {
-    matches!(ui.ground(), Ground::Secondary | Ground::Raised)
+/// How large a word of `size` is where its board lies.
+pub(super) fn word_size(ui: &Ui, size: f32) -> f32 {
+    if ui.ground() == Ground::Main { size } else { size.min(LAID) }
+}
+
+/// `label` on a board as far as `a`: cream on the glass, black on the lemon.
+pub(super) fn word(ui: &Ui, label: &str, size: f32, a: Amounts) -> El {
+    let k = a.over.min(1.0);
+    let word = text(label.to_owned()).font(face(size)).color(ink(k, a.off));
+    let glazed = matches!(ui.ground(), Ground::Secondary | Ground::Raised);
+    if k < 0.5 && !glazed { edged(word) } else { word }
+}
+
+/// A word's ink on a board, `k` of the way to the lemon and `off` of the way to off: fainter then, and still read over the heap.
+pub(super) fn ink(k: f32, off: f32) -> Color {
+    let ink = Color::srgb(CREAM).mix(Color::srgb(INK), k);
+    ink.alpha(1.0 - 0.4 * off)
+}
+
+/// A board's `drawing`, fainter than its word where it's off.
+pub(super) fn off(drawing: El, a: Amounts) -> El {
+    drawing.opacity(1.0 - (1.0 - OFF) * a.off)
 }
 
 /// How wide the word of `b` is set at `size`: of one that asks first, the wider of its two, so asking never resizes it.
@@ -93,25 +124,26 @@ pub(super) fn word_width(b: &ButtonData, size: f32) -> f32 {
 /// `leads`: it's the one with a rim.
 fn board(ui: &Ui, b: &ButtonData, [h, pad, size]: [f32; 3], leads: bool) -> El {
     let (a, seed) = (amounts(ui, b.key, b.flags), seed_of(b.key));
-    let k = a.over.min(1.0);
+    let (k, size) = (a.over.min(1.0), word_size(ui, size));
     let look = look(ui, b, a, leads);
-    let dialog = look.dialog;
     let drawing = swaying(ui, move || k > 0.003 || look.comet.shows(), move |size, t, shape| drawn(look, t, size, shape));
-    let ink = Color::srgb(CREAM).mix(Color::srgb(INK), k);
-    let word = text(b.label.to_owned()).font(face(size)).color(ink);
-    let word = if k < 0.5 && !dialog { edged(word) } else { word };
+    let ink = ink(k, a.off);
+    let (word, wide, pad) = match b.icon {
+        Some(glyph) => (icon(ui.icon(glyph), SIGN[0]).color(ink), SIGN[0], SIGN[1]),
+        None => (word(ui, b.label, size, a), rune::text::advance(b.label, face(size)), pad),
+    };
     let after = match b.after {
         Some(After::Icon(glyph)) => Some(icon(ui.icon(glyph), size).color(ink)),
-        Some(After::Keys(keys)) => Some(text(keys.to_owned()).font(face(size - 3.0)).color(ink.alpha(0.75))),
+        Some(After::Keys(keys)) => Some(text(keys.to_owned()).font(face(size - 3.0)).color(ink.alpha(0.75 * ink.a))),
         None => None,
     };
-    let content = row().w_full().h(h).center().gap(ui.spacing().s3).px(pad).child(behind(drawing)).child(word).children(after);
+    let content = row().w_full().h(h).center().gap(ui.spacing().s3).px(pad).child(off(behind(drawing), a)).child(word).children(after);
     let (scale, lift) = (1.0 + 0.06 * a.over, -a.over);
     let (scale, lift) = (scale + (0.94 - scale) * a.held, lift + (1.5 - lift) * a.held);
     // Each hangs a little askew, its own way; one as wide as its room hangs straight.
-    let askew = if b.fill { 0.0 } else { (1.6 / (rune::text::advance(b.label, face(size)) + 2.0 * pad)).min(0.025) };
+    let askew = if b.fill { 0.0 } else { (1.6 / (wide + 2.0 * pad)).min(0.025) };
     let askew = if noise(seed) < 0.5 { askew } else { -askew };
-    let content = content.offset(0.0, lift).scale(scale).rotate(askew).opacity(1.0 - 0.55 * a.off).instant_changes();
+    let content = content.offset(0.0, lift).scale(scale).rotate(askew).instant_changes();
     // What moves is inside; what takes the pointer stays.
     let content = if b.asks.is_some() && !b.fill { content.w(word_width(b, size) + 2.0 * pad) } else { content };
     let button = el().radius(4.0).no_focus_ring().child(content);
@@ -123,16 +155,15 @@ pub(super) struct Look {
     over: f32,
     held: f32,
     leads: bool,
-    dialog: bool,
     seed: u32,
-    comet: Comet,
+    pub(super) comet: Comet,
     /// How far from its left a fire has eaten it.
     burnt: f32,
 }
 
 /// How the board of `b`, as far as `a`, looks.
 pub(super) fn look(ui: &Ui, b: &ButtonData, a: Amounts, leads: bool) -> Look {
-    Look { over: a.over, held: a.held, leads, dialog: on_dialog(ui), seed: seed_of(b.key), comet: focus::comet(ui, b), burnt: f32::MIN }
+    Look { over: a.over, held: a.held, leads, seed: seed_of(b.key), comet: focus::comet(ui, b), burnt: f32::MIN }
 }
 
 impl Look {
@@ -142,13 +173,22 @@ impl Look {
     }
 }
 
+/// The outline of a board in its box.
+pub(super) fn board_shape([w, h]: [f32; 2]) -> Outline {
+    moved(&rounded(w - 4.0, h - 4.0, 2.5), 2.0, 2.0)
+}
+
+/// `shape` with a board's glass on it, `shown` of it.
+pub(super) fn glazed(shape: Shape, size: [f32; 2], shown: f32) -> Shape {
+    shape.fill(board_shape(size), Color::srgb(SMOKE).alpha(GLASS * shown))
+}
+
 /// The board, `w` × `h`, at `t` seconds.
 pub(super) fn drawn(b: Look, t: f64, [w, h]: [f32; 2], mut shape: Shape) -> Shape {
     let k = b.over.min(1.0);
     let (cream, ink) = (Color::srgb(CREAM), Color::srgb(INK));
-    let frame = moved(&rounded(w - 4.0, h - 4.0, 2.5), 2.0, 2.0);
-    let glass = if b.dialog { Color::srgb(0x1d3f96).alpha(0.8) } else { Color::srgb(SMOKE).alpha(0.58) };
-    shape = shape.fill(frame.clone(), glass.alpha(glass.a * (1.0 - k)));
+    let frame = board_shape([w, h]);
+    shape = glazed(shape, [w, h], 1.0 - k);
     // Focused, the comet runs where the sheet's edge was, and the sheet, leaning less, is within it.
     let come = b.comet.come;
     let corners = sheet(b, t, [w, h], 1.0 - 0.5 * come);

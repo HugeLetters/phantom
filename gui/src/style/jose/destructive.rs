@@ -8,11 +8,11 @@ use rune::{Color, El, LineCap, Shape, el, row, text};
 
 use kit::{ButtonData, Spring, Ui};
 
-use super::button::{self, amounts, word_width};
+use super::button::{self, amounts, glazed, ink, off, word_size, word_width};
 use super::focus;
 use super::fonts::face;
-use super::palette::{CREAM, ERROR, INK, SMOKE};
-use super::shapes::{Outline, circle, ease, glow, moved, noise, rounded, soft, star};
+use super::palette::ERROR;
+use super::shapes::{Outline, circle, ease, glow, noise, soft, star};
 use super::sway::swaying;
 
 /// How it catches fire where it was a plain board a moment ago.
@@ -39,7 +39,6 @@ struct Look {
     board: Option<button::Look>,
     /// How far the keyboard's focus has come.
     lit: f32,
-    dialog: bool,
     seed: u32,
 }
 
@@ -51,13 +50,13 @@ pub fn unlit(ui: &Ui, key: &str) {
 }
 
 /// The destructive button, `h` high with `pad` either side of its word.
-pub fn falling_star(ui: &Ui, b: &ButtonData, [h, pad, size]: [f32; 3], dialog: bool, seed: u32) -> El {
-    let a = amounts(ui, b.key, b.flags);
+pub fn falling_star(ui: &Ui, b: &ButtonData, [h, pad, size]: [f32; 3], seed: u32) -> El {
+    let (a, size) = (amounts(ui, b.key, b.flags), word_size(ui, size));
     // One that has just asked catches from the fuse, under the pointer that pressed it.
     let caught = if b.asks.is_some() && !ui.reduced_motion() { ui.spring(b.key, "caught", 1.0, CATCH) } else { 1.0 };
     let catching = caught < 0.97 && a.over > 0.003;
     let board = catching.then(|| button::look(ui, b, a, false));
-    let look = Look { hot: a.over * caught, held: a.held, board, lit: focus::comet(ui, b).come, dialog, seed };
+    let look = Look { hot: a.over * caught, held: a.held, board, lit: focus::comet(ui, b).come, seed };
     let k = look.hot.min(1.0);
     let drawing = swaying(ui, || true, move |size, t, shape| drawn(look, t, size, shape));
     let board = board.map(|board| {
@@ -73,16 +72,16 @@ pub fn falling_star(ui: &Ui, b: &ButtonData, [h, pad, size]: [f32; 3], dialog: b
         super::backdrop::behind(left).opacity(1.0 - ease(0.8, 0.97, caught))
     });
     // It changes only past halfway, so it's never close to the ground it leaves or comes to. On the lemon board it's black already.
-    let ink = Color::srgb(CREAM).mix(Color::srgb(INK), ((a.over.min(1.0) - 0.35) / 0.3).clamp(0.0, 1.0));
+    let ink = ink(((a.over.min(1.0) - 0.35) / 0.3).clamp(0.0, 1.0), a.off);
     // Raised off the comet under it. One that asks first was the plain board a moment ago: its word stays where it was.
     let (under, before) = if b.asks.is_some() { (0.0, 0.0) } else { (size * 0.16, 2.0) };
     let word = text(b.label.to_owned()).font(face(size)).color(ink).mb(under).ml(before);
     let width = word_width(b, size) + 2.0 * pad;
-    let content = row().h(h).center().children(board).child(super::backdrop::behind(drawing)).child(word);
+    let content = row().h(h).center().children(board).child(off(super::backdrop::behind(drawing), a)).child(word);
     let content = if b.fill { content.w_full() } else { content.w(width) };
     let (scale, lift) = (1.0 + 0.04 * a.over, -a.over);
     let (scale, lift) = (scale + (0.95 - scale) * a.held, lift + (1.0 - lift) * a.held);
-    let content = content.offset(0.0, lift).scale(scale).rotate(-0.018 * k).opacity(1.0 - 0.55 * a.off).instant_changes();
+    let content = content.offset(0.0, lift).scale(scale).rotate(-0.018 * k).instant_changes();
     let button = el().radius(4.0).no_focus_ring().child(content);
     if b.fill { button.w_full() } else { button }
 }
@@ -93,9 +92,7 @@ fn drawn(b: Look, t: f64, [w, h]: [f32; 2], mut shape: Shape) -> Shape {
     if b.board.is_some() {
         return comet(shape, b, t, [w, h]);
     }
-    let frame = moved(&rounded(w - 4.0, h - 4.0, 2.5), 2.0, 2.0);
-    let glass = if b.dialog { Color::srgb(0x1d3f96).alpha(0.8) } else { Color::srgb(SMOKE).alpha(0.58) };
-    shape = shape.fill(frame, glass.alpha(glass.a * (1.0 - k) * (1.0 - b.lit)));
+    shape = glazed(shape, [w, h], (1.0 - k) * (1.0 - b.lit));
     if k > 0.003 || b.lit > 0.003 {
         return comet(shape, b, t, [w, h]);
     }
@@ -177,7 +174,7 @@ fn comet(mut shape: Shape, b: Look, t: f64, [w, h]: [f32; 2]) -> Shape {
         shape = glow(shape, &fire(1.0, 5.0), 5.0, red, flicker * k * (1.0 - lit));
     }
     if lit > 0.003 {
-        let glass = Color::srgb(if b.dialog { 0x17348a } else { 0x0a1a4a }).alpha(if b.board.is_some() { 0.0 } else { lit });
+        let glass = Color::srgb(0x0a1a4a).alpha(if b.board.is_some() { 0.0 } else { lit });
         // Not over the lemon board, which it would turn green.
         let strong = if b.board.is_some() { hot.min(1.0).powi(4) } else { 1.0 };
         shape = rim(shape, flames(b, t, [w, h], [2.9, 8.8, lit * hot.max(1.0)]), 4.8 + 0.8 * b.held, glass, strong);
