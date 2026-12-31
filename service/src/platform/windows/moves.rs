@@ -79,7 +79,7 @@ pub fn sync_own_dir(dir: &Path) -> io::Result<()> {
 
 fn flush(dir: &Path, flags: u32) -> io::Result<()> {
     // A flush needs write or append access (`NtFlushBuffersFileEx`). Append, on a folder the right to make one in it, is
-    // all a drive's top gives a plain user.
+    // all the top of `C:` gives a plain user.
     let dir = OpenOptions::new().access_mode(FILE_APPEND_DATA).custom_flags(flags).open(dir)?;
     if !dir.metadata()?.is_dir() {
         return Err(io::ErrorKind::NotADirectory.into());
