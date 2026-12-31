@@ -41,7 +41,7 @@ fn a_file_made_where_one_was_deleted_never_has_its_number() {
         born.insert(there.created().unwrap());
         std::fs::remove_file(&at).unwrap();
     }
-    println!("{} numbers, {} creation times", seen.len(), born.len());
+    assert_eq!(born.len(), 1, "one creation time for all");
 }
 
 /// Another program may read, write, rename and delete a file Phantom has open. One deleted so has no name left, and its
@@ -85,7 +85,6 @@ fn a_file_deleted_the_old_way_holds_its_name_until_its_let_go_of() {
     drop(theirs);
     let looked = fs::symlink_metadata(&a).map(|m| m.nlink());
     let made = OpenOptions::new().write(true).create_new(true).open_no_follow(&a).map(drop);
-    println!("while it's held: looked {looked:?}, made {made:?}");
     assert_eq!(fs::opened(&held).unwrap().nlink(), 0, "no name left");
     assert_eq!(why(&looked.unwrap_err()), Some(Why::Denied), "not nothing there, so not a missing file");
     assert_eq!(why(&made.unwrap_err()), Some(Why::Denied));
@@ -102,7 +101,6 @@ fn a_folder_with_an_open_file_in_it_cant_be_renamed() {
     std::fs::write(pack.join("sub").join("a"), b"a").unwrap();
     let held = File::open(pack.join("sub").join("a")).unwrap();
     let (ours, theirs) = (rename_excl(&pack, &moved), std::fs::rename(&pack, &moved));
-    println!("ours {ours:?}, std's {theirs:?}");
     assert_eq!(ours.unwrap_err().raw_os_error(), Some(ERROR_ACCESS_DENIED as i32));
     assert!(theirs.is_err());
     drop(held);
@@ -163,9 +161,8 @@ fn a_file_a_filter_reads_is_opened_whole() {
     std::fs::write(&a, &bytes).unwrap();
     let is = fs::metadata(&a).unwrap().ino();
     let packed = Command::new("compact").args(["/c", "/exe:lzx"]).arg(&a).output().unwrap();
-    println!("{}", String::from_utf8_lossy(&packed.stdout));
+    assert!(packed.status.success(), "{packed:?}");
     let there = fs::symlink_metadata(&a).unwrap();
-    println!("attributes {:#x}, {} blocks", std::os::windows::fs::MetadataExt::file_attributes(&*there), there.blocks());
     assert!(there.is_file());
     assert_eq!((there.ino(), there.len()), (is, 200_000));
     let mut read = Vec::new();
@@ -184,10 +181,8 @@ fn a_writes_time_is_seen_while_its_file_is_open() {
     let mut before = (fs::opened(&writer).unwrap().modified().unwrap(), fs::metadata(&a).unwrap().modified().unwrap());
     for n in 0..5u8 {
         std::thread::sleep(Duration::from_millis(50));
-        let began = std::time::SystemTime::now();
         writer.write_all_at(&[n + 1; 100], 0).unwrap();
         let now = (fs::opened(&writer).unwrap().modified().unwrap(), fs::metadata(&a).unwrap().modified().unwrap());
-        println!("write {n}: handle {}, path {}, began {:?} before", now.0 > before.0, now.1 > before.1, now.0.duration_since(began));
         assert!(now.0 > before.0 && now.1 > before.1, "write {n} isn't seen: {before:?} {now:?}");
         before = now;
     }
@@ -195,9 +190,9 @@ fn a_writes_time_is_seen_while_its_file_is_open() {
     assert_eq!(fs::metadata(&a).unwrap().modified().unwrap(), before.1, "closing it changes nothing");
 }
 
-/// How finely writes are told apart.
+/// How finely writes are told apart: not by NTFS's 100 ns but by Windows' clock, whose step [`tick`] takes as none.
 #[test]
-fn two_writes_have_two_times() {
+fn two_writes_within_a_step_of_the_clock_have_one_time() {
     let dir = folder();
     let a = dir.path().join("a");
     let file = File::options().write(true).create_new(true).open(&a).unwrap();
@@ -206,9 +201,10 @@ fn two_writes_have_two_times() {
         file.write_all_at(&n.to_le_bytes(), 0).unwrap();
         times.push(fs::opened(&file).unwrap().modified().unwrap());
     }
-    let same = times.windows(2).filter(|w| w[0] == w[1]).count();
-    let step = times.windows(2).filter_map(|w| w[1].duration_since(w[0]).ok()).filter(|d| !d.is_zero()).min();
-    println!("{same} of 1999 writes have the time of the one before; the least step is {step:?}");
+    let steps = || times.windows(2).map(|w| w[1].duration_since(w[0]).expect("never an earlier one"));
+    assert!(steps().any(|step| step.is_zero()), "finer than the clock was thought to be");
+    let step = steps().filter(|step| !step.is_zero()).min();
+    assert!(step.is_none_or(|step| step < Duration::from_millis(20)), "{step:?}");
 }
 
 #[test]
@@ -225,7 +221,6 @@ fn a_hole_takes_no_room() {
     file.write_all_at(&[1; 1000], 40 << 20).unwrap();
     file.sync_all().unwrap();
     let there = fs::opened(&file).unwrap();
-    println!("{} bytes of {}", there.blocks() * 512, there.len());
     assert!(there.len() == 50 << 20 && (1000..1 << 20).contains(&(there.blocks() * 512)));
 }
 
@@ -273,12 +268,10 @@ fn a_folder_says_whether_it_tells_cases_apart() {
     let wsl = dir.path().join("wsl");
     std::fs::create_dir(&wsl).unwrap();
     let set = Command::new("fsutil").args(["file", "setCaseSensitiveInfo"]).arg(&wsl).arg("enable").output().unwrap();
-    println!("{set:?}");
-    if set.status.success() {
-        assert_eq!(cases(&wsl), Some(true));
-        std::fs::create_dir(wsl.join("in")).unwrap();
-        assert_eq!(cases(&wsl.join("in")), Some(true), "as the folder it's made in");
-    }
+    assert!(set.status.success(), "{set:?}");
+    assert_eq!(cases(&wsl), Some(true));
+    std::fs::create_dir(wsl.join("in")).unwrap();
+    assert_eq!(cases(&wsl.join("in")), Some(true), "as the folder it's made in");
     assert_eq!(cases(&dir.path().join("none")), None);
 }
 
@@ -332,8 +325,8 @@ fn names_windows_would_change_are_refused() {
         let at = Path::new(r"C:\folder").join(name);
         assert_eq!(std::path::absolute(&at).unwrap(), at, "Windows reads it as it is");
     }
-    for name in ["CON", "con.txt", "NUL", "a.", "a ", "COM1"] {
-        println!("{name:?} is {:?}", std::path::absolute(Path::new(r"C:\folder").join(name)));
+    for (name, read) in [("a.", r"C:\folder\a"), ("a ", r"C:\folder\a"), ("NUL", r"\\.\NUL")] {
+        assert_eq!(std::path::absolute(Path::new(r"C:\folder").join(name)).unwrap(), Path::new(read), "{name:?} is another to Windows");
     }
 }
 
@@ -359,15 +352,10 @@ fn a_drive_is_told_by_its_path() {
 fn a_folders_disk_is_where_its_files_are() {
     let dir = folder();
     let there = disk(dir.path(), crate::platform::Fresh::Now).unwrap();
-    println!("{there:?}");
     assert!(there.mount.to_string_lossy().ends_with(r":\"), "{there:?}");
     let link = dir.path().join("link");
     junction(dir.path(), &link);
     assert_eq!(disk(&link, crate::platform::Fresh::Now).map(|d| d.mount), Some(there.mount));
-    for letter in 'A'..='Z' {
-        let root = PathBuf::from(format!(r"{letter}:\"));
-        println!("{letter}: {:?} {:?} {:?}", disk(&root, crate::platform::Fresh::Now), fs_kind(&root), drive(&root).map(|d| d.connected));
-    }
 }
 
 /// Drives of other kinds, where CI made some (`PHANTOM_TEST_DRIVES`, each root after a `;`): one whose files can't be told
@@ -381,12 +369,14 @@ fn a_drive_that_doesnt_number_its_files_for_good_is_refused() {
         let a = root.join("a");
         std::fs::write(&a, b"a").unwrap();
         let there = fs::metadata(&a);
-        println!("{root:?}: {kind}, {there:?}, {:?}, {:?}", tick(root), disk(root, crate::platform::Fresh::Now));
-        println!("rename {:?}, flush {:?}, taken {:?}", rename_excl(&a, &root.join("b")), sync_dir(root), {
-            std::fs::write(&a, b"a").unwrap();
-            rename_excl(&a, &root.join("b"))
-        });
-        println!("cases {:?}, largest {:?}", cases(root), largest_file(root));
+        // A rename replaces nothing there either.
+        let _ = std::fs::remove_file(root.join("b"));
+        rename_excl(&a, &root.join("b")).unwrap();
+        std::fs::write(&a, b"a").unwrap();
+        assert_eq!(why(&rename_excl(&a, &root.join("b")).unwrap_err()), Some(Why::Taken), "{kind}");
+        assert_eq!(largest_file(root), (kind == "msdos").then_some(u64::from(u32::MAX)));
+        assert_eq!(tick(root).is_zero(), kind == "ntfs");
+        assert_eq!(disk(root, crate::platform::Fresh::Now).unwrap().mount.to_path_buf(), root);
         assert_eq!(kind == "ntfs", there.is_ok(), "{kind}");
         if let Err(e) = there {
             assert_eq!(why(&e), Some(Why::CantDo), "{e}");

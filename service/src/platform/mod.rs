@@ -1,6 +1,6 @@
 //! The few things the service asks of the OS that differ between macOS and Linux. Each is a thin function; what's done
-//! with its answer stays in the module that asks. Windows only type-checks: `windows.rs` stands in
-//! for each, and fails as unsupported (docs/platform-parity.md, "Windows gaps").
+//! with its answer stays in the module that asks. On Windows what's asked of files is real, below the tables, and
+//! `windows.rs` stands in for the rest, which fails as unsupported (docs/platform-parity.md, "Windows gaps").
 //!
 //! | What | macOS | Linux |
 //! |---|---|---|
@@ -37,6 +37,19 @@
 //! | [`Listener`]: watching folders for changes (`engine/files.rs`) | FSEvents, through notify | inotify, asked for only what's used: no opens, no writes (#931) |
 //! | [`put`]: a move within a drive that never replaces (`engine/trash.rs`, an undo's put back) | [`rename_excl`], else a file by hard link, a folder renamed where nothing is |
 //! | [`exit_now`]: the process ended at once (`run.rs`, a stuck stop) | `_exit` |
+//!
+//! What Windows does with files (`windows/`); each says why there:
+//!
+//! | What | How |
+//! |---|---|
+//! | [`fs`]: which file is which | the volume's serial number and `FILE_ID_INFO`'s id, asked of a handle; a drive with none that fits 64 bits (FAT, exFAT, ReFS) is refused |
+//! | [`fs`]: opening one never through a link | `FILE_FLAG_OPEN_REPARSE_POINT`, then the reparse tag; shared to read, write and delete |
+//! | [`rename_excl`], [`put`] | `MoveFileExW`, to replace and copy nothing, written through |
+//! | [`sync_dir`] | `FlushFileBuffers` on the folder |
+//! | [`disk`], [`drive_at`], [`drive`] | the volume the folder's files are on; the drive's letter or share in the path |
+//! | [`fs_kind`], [`tick`], `largest_file` | `GetVolumeInformationW`; none for NTFS, else 2 s; FAT's |
+//! | `cases` | the folder's own flag (`FileCaseSensitiveInfo`) |
+//! | `windows_names`, `composed` | every drive; as it is |
 //!
 //! An [`Assertion`] (from `prevent_idle_sleep`) is let go by `release` only, on both: one dropped
 //! is held until the process ends. Which [`Hold`] to ask for, and what to do when it's refused, is
