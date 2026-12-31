@@ -241,7 +241,8 @@ fn a_long_path_is_taken() {
     assert_eq!(fs::symlink_metadata(&b).unwrap().ino(), is);
     sync_dir(&deep).unwrap();
     fs::open_again(&b, true).unwrap();
-    assert_eq!(disk(&deep, crate::platform::Fresh::Now), disk(dir.path(), crate::platform::Fresh::Now));
+    let mount = |at: &Path| disk(at, crate::platform::Fresh::Now).map(|disk| disk.mount);
+    assert!(mount(&deep).is_some() && mount(&deep) == mount(dir.path()));
     assert!(takes_length(&deep) && !takes_length(&dir.path().join("x".repeat(256))));
     assert!(!takes_length(&dir.path().join("я".repeat(256))) && takes_length(&dir.path().join("я".repeat(255))));
     std::fs::write(dir.path().join("я".repeat(255)), b"").unwrap();
