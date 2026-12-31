@@ -15,7 +15,7 @@ use crate::style::jose::JOSE;
 use crate::style::setting::{Setting, Values};
 use crate::style::theme::Appearance;
 use crate::style::thieves::THIEVES;
-use crate::style::{AppStyle, Built, CardRows, Look, Sides, Style, ThemeHalf, phantom::PHANTOM};
+use crate::style::{AppStyle, Built, CardRows, Look, Style, ThemeHalf, phantom::PHANTOM};
 use crate::ui::{Backdrop, BackdropData, Backing, Ground, PanelPlace, Ui, WindowPlace};
 
 thread_local! {
@@ -87,7 +87,9 @@ fn both_windows_draw_their_backgrounds_through_the_slot() {
     assert_eq!(of(&settings, "settings-sheet"), (Backing::Window(WindowPlace::Settings), Ground::Main));
     for card in ["themes-card", "app-icon-card", "zoom-card"] {
         assert_eq!(of(&settings, card), (Backing::Card, Ground::Panel));
-        assert_eq!(of(&settings, &format!("{card}-0")), (Backing::Row, Ground::Panel));
+        // With no saved theme, the themes' one row is the first and the last.
+        let row = if card == "themes-card" { Backing::Joined { first: true, last: true } } else { Backing::Row };
+        assert_eq!(of(&settings, &format!("{card}-0")), (row, Ground::Panel));
     }
 }
 
@@ -275,64 +277,15 @@ fn nothing_covers_a_rows_background_in_a_themes_editor() {
     }
 }
 
-/// Phantom whose rows under a head step in.
-struct Hanging;
-
-static HANGING: Hanging = Hanging;
-
-const UNDER: Sides = Sides { left: 30.0, top: 6.0, right: 10.0, bottom: 4.0 };
-
-impl AppStyle for Hanging {}
-
-impl Style for Hanging {
-    fn id(&self) -> &'static str {
-        "hanging"
-    }
-    fn name(&self) -> &'static str {
-        "Hanging"
-    }
-    fn settings(&self) -> &'static [Setting] {
-        PHANTOM.settings()
-    }
-    fn build(&self, settings: &Values, parent: crate::style::Parent) -> Built {
-        let mut built = RIMMED.build(settings, parent);
-        built.spacing.card_rows = CardRows::Gap(CARD_GAP);
-        built.spacing.under_head = Some(UNDER);
-        built
-    }
-}
-
-/// The rows under a head row step in and touch, and are told their places. The head, a card of one row and rows that are
-/// equals are as without.
+/// The rows of a card that are one list, the themes', are told their places; another card's aren't.
 #[test]
-fn only_the_rows_under_a_head_step_in() {
-    let mut rt = settings_window(scene(SETTINGS, "thieves-settings-themes"), &HANGING);
-    let told = drawn(&mut rt);
+fn a_joined_cards_rows_are_told_their_places() {
+    let told = drawn(&mut settings_window(scene(SETTINGS, "thieves-settings-themes"), &RIMMED));
     let backing = |key: &str| told.get(key).unwrap_or_else(|| panic!("{key}")).0;
-    assert_eq!(backing("themes-card-0"), Backing::Row);
-    for (i, first, last) in [(1, true, false), (2, false, false), (3, false, true)] {
-        assert_eq!(backing(&format!("themes-card-{i}")), Backing::UnderHead { first, last });
+    for (i, first, last) in [(0, true, false), (1, false, false), (2, false, false), (3, false, true)] {
+        assert_eq!(backing(&format!("themes-card-{i}")), Backing::Joined { first, last });
     }
     assert_eq!(backing("app-icon-card-0"), Backing::Row);
-    // Each line's box, and its row's.
-    let elements = rt.elements();
-    let rows: Vec<_> = ["look_preset", "preset-0", "preset-1", "preset-2"]
-        .map(|key| {
-            let line = elements.iter().find(|e| !e.exiting && e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("{key}"));
-            (line.rect, elements[line.parent.expect("a row")].rect)
-        })
-        .to_vec();
-    let head = rows[0].0;
-    for (i, pair) in rows.windows(2).enumerate() {
-        assert_eq!(pair[0].1[1] + pair[0].1[3], pair[1].1[1], "rows {i} and {} touch", i + 1);
-        let line = pair[1].0;
-        assert_eq!((line[0], line[2]), (head[0] + UNDER.left, head[2] - UNDER.left - UNDER.right));
-        let (over, under) = (if i == 0 { UNDER.top } else { 0.0 }, if i == 2 { UNDER.bottom } else { 0.0 });
-        assert_eq!((pair[1].1[3], line[1] - pair[1].1[1]), (line[3] + over + under, over));
-    }
-    let [equals, without] =
-        [&HANGING as &'static dyn AppStyle, &ROOMY].map(|style| places(&mut settings_window(scene(SETTINGS, "settings-network"), style)));
-    assert_eq!(equals, without, "rows that are equals");
 }
 
 /// The pane is laid out with the style's divider: the list, the divider and the pane fill the body, which starts

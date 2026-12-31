@@ -1901,7 +1901,7 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
         settings_scene(s, Tab::Appearance, demo_settings(false));
         in_thieves(&s.looks);
     }),
-    // The saved themes on their field under the current one's row (#1012): three, and more than fit.
+    // The themes' rows on their one field (#1012): three saved, and more than fit.
     ("thieves-settings-themes", |s| thieves_themes(s, 3)),
     ("thieves-settings-themes-12", |s| thieves_themes(s, 12)),
     // Its own sheet, with its settings (#1439, #1690).

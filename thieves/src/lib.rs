@@ -201,7 +201,6 @@ impl Style for Thieves {
                 foot: 10.0,
                 page_top: 12.0,
                 card_rows: CardRows::Gap(9.0),
-                under_head: Some(backdrop::UNDER_HEAD),
                 cell_pad: CELL_PAD,
                 row_step: highlight::ROW_STEP,
                 join_cell: button::JOIN,

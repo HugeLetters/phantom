@@ -1,4 +1,4 @@
-//! Phantom Thieves draws the rows under a card's head row, the saved themes', as one black field
+//! Phantom Thieves draws the rows of a card that's one list, the themes', on one black field
 //! (design/persona5/SPEC.md, Ground and window): nothing shows through where two rows meet, and the field is right
 //! from the first frame after a theme comes or goes.
 
@@ -90,10 +90,10 @@ fn bytes(color: rune::Color) -> [u8; 3] {
     rest
 }
 
-/// From under the head's plate to the field's foot there's black and, where two rows meet, the list's line, at every
-/// zoom, on a screen of either density.
+/// From the field's head to its foot there's black and, where two rows meet, the list's line, at every zoom, on a screen
+/// of either density.
 #[test]
-fn the_rows_under_the_head_lie_on_one_black_field() {
+fn the_themes_rows_lie_on_one_black_field() {
     let zooms = (-2..=5).map(|zoom| (1.0, zoom)).chain([(2.0, -1), (2.0, 0)]).map(|(scale, zoom)| ((640.0, 420.0), scale, zoom));
     let sizes = [(640.0, 320.0), (640.0, 600.0), (961.0, 601.0)].map(|size| (size, 1.0, 0));
     for seen in zooms.chain(sizes) {
@@ -101,10 +101,10 @@ fn the_rows_under_the_head_lie_on_one_black_field() {
         let shot = picture(&mut rt);
         let rows = rows(&rt);
         assert_eq!(rows.len(), 4);
-        let [x, y, ..] = rows[1];
+        let [x, y, ..] = rows[0];
         let foot = rows[3][1] + rows[3][3];
         // Clear of the sides' teeth, before the names.
-        let seen_part = part(&rt, &shot, [x + 28.0, x + 35.0], [y + 5.0, foot - 1.0]);
+        let seen_part = part(&rt, &shot, [x + 9.0, x + 11.0], [y + 1.0, foot - 1.0]);
         let (black, line) = (bytes(Palette::default().black), bytes(Palette::default().row_line));
         let mut lit = 0.0;
         for (at, pixels) in seen_part.iter().enumerate() {
@@ -117,19 +117,19 @@ fn the_rows_under_the_head_lie_on_one_black_field() {
             }
             lit += f32::from(pixels[0][0] - black[0]) / f32::from(line[0] - black[0]);
         }
-        // Two lines a point thick, as much of each as shows in the window.
-        let shown = rows[2..].iter().filter(|row| row[1] + 1.0 < rt.elements()[0].rect[3]).count() as f32;
+        // Three lines a point thick, as much of each as shows in the window.
+        let shown = rows[1..].iter().filter(|row| row[1] + 1.0 < rt.elements()[0].rect[3]).count() as f32;
         let thick = lit / density(&rt, &shot);
         assert!((thick - shown).abs() < 0.35 * shown.max(1.0), "{seen:?}: {shown} lines, {thick} points in all");
     }
 }
 
-/// Both sides of the field, from the head's foot to under the last row: the teeth, the lines' ends, the foot's corners.
+/// Both sides of the field, from over its first row to under its last: the teeth, the lines' ends, the corners.
 fn sides(rt: &mut Runtime<SettingsWindow>) -> Vec<Vec<[u8; 3]>> {
     let shot = picture(rt);
     let rows = rows(rt);
-    let ([x, y, w, h], last) = (rows[0], rows[rows.len() - 1]);
-    let down = [y + h - 4.0, last[1] + last[3] + 8.0];
+    let ([x, y, w, _], last) = (rows[0], rows[rows.len() - 1]);
+    let down = [y - 6.0, last[1] + last[3] + 8.0];
     let mut all = part(rt, &shot, [x - 6.0, x + 35.0], down);
     all.extend(part(rt, &shot, [x + w - 9.0, x + w + 6.0], down));
     all
