@@ -56,10 +56,15 @@ fn patches(s: vec2<f32>) -> vec2<f32> {
     );
 }
 
-// Lays the surface over `c`. Under a list it's quieter, behind the names of its columns.
-fn surface(under_it: vec3<f32>, s: vec2<f32>) -> vec3<f32> {
-    var inside = vec2<f32>(-1.0);
-    if (s.y < ENDS) { inside = patches(s); }
+// Whether an edge of a patch is so near that `inside`, read off the helper's curve, won't do for it.
+fn edge_near(inside: vec2<f32>) -> bool {
+    let soft = vec2<f32>(length(vec2<f32>(dpdx(inside.x), dpdy(inside.x))), length(vec2<f32>(dpdx(inside.y), dpdy(inside.y))));
+    return any(abs(inside) < 2.0 * soft + EDGE_NEAR);
+}
+
+// Lays the surface over `c`, `inside` its patches as `patches` has it. Under a list it's quieter, behind the names of its
+// columns.
+fn surface(under_it: vec3<f32>, s: vec2<f32>, inside: vec2<f32>) -> vec3<f32> {
     let patch_here = vec2<f32>(flat_edge(inside.x), flat_edge(inside.y)) * 0.86 * mix(1.0, 0.5, under);
     // One flat blue between the patches.
     var c = mix(under_it, tone(SURFACE), 0.85 * ease(110.0, 0.0, s.y));

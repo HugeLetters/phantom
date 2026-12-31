@@ -6,6 +6,10 @@
 //! then what floats in it (`afloat.wgsl`), in the colors it's given. Each is worked out whole, and kept until
 //! the next.
 //!
+//! The waves and the surface's patches cost a pixel the most, and change slowly from left to right: `helper.wgsl` works them
+//! out in columns a few units apart, in a small picture drawn just before ([`helper`]), and says where something floats. The
+//! scene reads the light on the water off that, and works out in full only what's on or near an edge (`water.wgsl`).
+//!
 //! Everything in it steps together, the moon's edge too. How often, and how lively the water is, is the person's
 //! ([`Water`]). In Fast and Slow a step can be seen, which is wanted there: the water looks drawn rather than real.
 //!
@@ -24,7 +28,7 @@ use std::sync::LazyLock;
 use rune::{El, ShaderSpec, ShaderUniforms};
 
 use super::palette::{self, Look, Palette};
-use super::scenery::{LOOP, SHADING, behind, drawn, moment_at, size, turning};
+use super::scenery::{FITS, LOOP, SHADING, behind, drawn, helper, moment_at, size, squares, turning};
 use kit::Ui;
 
 /// How far through the loop a window's first picture is, and the still one: the picture that was approved.
@@ -55,17 +59,36 @@ impl Water {
 /// How many values the shader is given before the colors.
 pub(super) const BEFORE: usize = 7 + afloat::COUNT;
 
-static SHADER: LazyLock<ShaderSpec> = LazyLock::new(|| ShaderSpec::new(source()));
+/// How many columns the helper's picture has first, a pixel each, and how many units of the scene they're for: from where
+/// the waves begin to the window's right edge (`water.wgsl` has both, the second as REACH less MOON's place across).
+const COLUMNS: f32 = 256.0;
+const WAVES: f32 = 752.0;
 
-fn source() -> String {
+/// How many points of the helper's picture are for columns, in a window of `size` points: the first, and as many again and
+/// more for a window wider than the waves (`water.wgsl`), and a point over, so that it's wide enough whichever way a part of a
+/// column is rounded. A point for each column: room for them all where a point is a pixel, and spare where it's more. Where
+/// it's less, or the window is narrower than all that, the helper's shader leaves its picture empty and the scene does without.
+fn columns(size: [f32; 2]) -> f32 {
+    let wide = size[0] / (size[0] / FITS[0]).min(size[1] / FITS[1]);
+    2.0 * COLUMNS + ((wide - WAVES).max(0.0) * COLUMNS / WAVES).ceil() + 1.0
+}
+
+static SHADER: LazyLock<ShaderSpec> = LazyLock::new(|| ShaderSpec::new(source(include_str!("scene.wgsl"))));
+/// It has the waves and the surface's patches in columns, and where something floats ([`helper`]).
+static HELPER: LazyLock<ShaderSpec> = LazyLock::new(|| ShaderSpec::new(source(include_str!("helper.wgsl"))));
+
+/// A shader of the scenery's: all that's in it, and `last`, which draws.
+fn source(last: &str) -> String {
     [
         SHADING,
         &afloat::places(BEFORE - afloat::COUNT),
         &palette::places(Look::FullMoon, BEFORE),
+        // The helper has no colors: where they'd begin it's given the window's size.
+        &format!("const HELPED: u32 = {BEFORE}u;\n"),
         include_str!("water.wgsl"),
         include_str!("surface.wgsl"),
         include_str!("afloat.wgsl"),
-        include_str!("scene.wgsl"),
+        last,
     ]
     .concat()
 }
@@ -78,12 +101,18 @@ pub fn full_moon(ui: &Ui, key: &str, list: bool, pal: &Rc<Palette>, water: Water
     behind(turning(ui, &format!("{key}\u{0}full moon"), [LOOP, water.picture()], move |at| {
         let at = moment_at(START, reduced, at);
         let yes = |is| f32::from(u8::from(is));
-        drawn(size, &SHADER, |part| {
+        let values = |part| {
             let all = ShaderUniforms::new().f32(at).f32(yes(list)).f32(pal.shares.limit).f32(yes(quick)).f32(yes(pal.light));
             let all = afloat::at(at, size).fold(all.vec2(part), ShaderUniforms::f32);
             debug_assert_eq!(all.len(), BEFORE);
-            pal.given(all)
-        })
+            all
+        };
+        drawn(
+            size,
+            &SHADER,
+            |part| pal.given(values(part)),
+            |top, strip| Some(helper([squares(strip[0]) + columns(size), strip[1]], &HELPER, values([top, size[1]]).vec2(size))),
+        )
     }))
 }
 
@@ -92,7 +121,31 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_loop_in_the_shader_ends() {
-        crate::style::tests::every_loop_ends(&source(), 2, 40);
+    fn every_loop_in_the_shaders_ends() {
+        for last in [include_str!("scene.wgsl"), include_str!("helper.wgsl")] {
+            crate::style::tests::every_loop_ends(&source(last), 4, 40);
+        }
+    }
+
+    #[test]
+    fn the_helper_is_laid_out_as_its_shaders_read_it() {
+        let shader = source("");
+        assert!(shader.contains(&format!("const COLUMNS: f32 = {COLUMNS:.1};")));
+        assert!(shader.contains("const REACH: f32 = 560.0;") && shader.contains("const MOON: vec3<f32> = vec3<f32>(-192.0, "));
+        assert_eq!(WAVES, 560.0 + 192.0);
+    }
+
+    /// The helper's shader counts its columns in pixels, as `water.wgsl` has it: those for the waves, those left of them in
+    /// a window wider than they are, and one over. A picture cut short of them would put stripes across the water.
+    #[test]
+    fn the_helper_has_room_for_its_columns_wherever_a_point_is_a_pixel_at_least() {
+        let pitch = WAVES / (COLUMNS - 4.0);
+        for size in [[640.0, 320.0], [960.0, 600.0], [1013.0, 707.0], [1728.0, 1080.0], [3000.0, 700.0]] {
+            let wide = size[0] / (size[0] / FITS[0]).min(size[1] / FITS[1]);
+            let read = 2.0 * COLUMNS + ((wide - WAVES) / pitch).ceil().max(0.0) + 1.0;
+            for scale in [1.0, 1.1, 1.25, 1.5, 2.0, 2.2, 3.0, 4.0] {
+                assert!((columns(size) * scale).floor() >= read, "{size:?} at {scale}");
+            }
+        }
     }
 }

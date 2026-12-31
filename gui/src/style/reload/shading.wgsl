@@ -46,6 +46,17 @@ fn set_scene(at: vec2<f32>) -> vec2<f32> {
     return vec2<f32>(at.x - window.x, at.y) / unit;
 }
 
+// ---- the helper: a small picture a scene's shader has under its own, from its top left corner, worked out just before it
+// by a shader of its own (scenery.rs). A pixel of it is for a square of the scene's pixels.
+
+// Pixels along such a square's side (scenery.rs has the same).
+const COARSE: i32 = 16;
+// The scene's pixel this is, from its top left.
+var<private> here: vec2<i32>;
+
+// The helper's pixel `px`; nothing where there's no helper.
+fn helped(px: vec2<i32>) -> vec4<f32> { return textureLoad(t_src, px - vec2<i32>(floor(u_rune.layer_offset)), 0); }
+
 fn hex(c: u32) -> vec3<f32> {
     return vec3<f32>(f32((c >> 16u) & 255u), f32((c >> 8u) & 255u), f32(c & 255u)) / 255.0;
 }
