@@ -15,6 +15,7 @@ use rune::{Color, ColorGamut, El, FillRule, Image, Live, Path, Pixels, Shape, ca
 
 use super::palette::Palette;
 use super::shapes::{clip_convex, inflate, key_seed, moved, noise, turned};
+use super::sprung::{Springs, sprung};
 use kit::{Art, Glide, Icon, InAppearance, Moves, PictureData, Pictured, Spring, Swatch, Ui};
 
 type Pts = Vec<[f32; 2]>;
@@ -225,14 +226,21 @@ pub const PICKER_APART: f32 = 31.0 - COLOR[0] / 2.0;
 /// pointer it has the cyan and red copies, with the keyboard the cyan one, and while its picker is open its paper is
 /// red, as a pressed button's. One set by hand has a pencil on a small tag at its corner.
 fn color(pal: Palette, ui: &Ui, d: &PictureData, c: &Swatch) -> El {
+    let ([w, h], c) = (COLOR, *c);
+    let doing = (d.active || d.open, d.pressed || d.open, d.focused);
+    el().size(w, h).child(sprung(ui, d.key, el().size(w, h), move |s| colored(pal, s, &c, doing))).no_focus_ring()
+}
+
+/// A color's card, which is lit, pressed and focused as it says.
+fn colored(pal: Palette, s: &Springs, c: &Swatch, (lit, pressed, focused): (bool, bool, bool)) -> El {
+    let ui = s.ui;
     let spring = |name, on: bool, spring: Spring| {
         let to = f32::from(u8::from(on));
-        if ui.reduced_motion() { to } else { ui.spring(d.key, name, to, spring) }
+        if ui.reduced_motion() { to } else { s.spring(name, to, spring) }
     };
-    let lit = d.active || d.open;
     let hovered = spring("hovered", lit, if lit { PARTS } else { CLOSES }).max(0.0);
-    let pressed = spring("pressed", d.pressed || d.open, CLOSES).clamp(0.0, 1.0);
-    let focused = spring("focused", d.focused, PARTS).max(0.0) * (1.0 - hovered.min(1.0));
+    let pressed = spring("pressed", pressed, CLOSES).clamp(0.0, 1.0);
+    let focused = spring("focused", focused, PARTS).max(0.0) * (1.0 - hovered.min(1.0));
     let by_hand = spring("by hand", c.by_hand, PARTS).max(0.0);
     let (name, lean) = if c.dark { ("dark", -COLOR_LEAN) } else { ("light", COLOR_LEAN) };
     let card = Card::new(key_seed(name), COLOR_K, 0.6 * lean);
@@ -251,7 +259,7 @@ fn color(pal: Palette, ui: &Ui, d: &PictureData, c: &Swatch) -> El {
     let pencil = (by_hand > 0.01).then(|| pencil(pal, ui, card.paper[2], by_hand));
     let drawn = el().size(CARD * COLOR_K, CARD * COLOR_K).child(over(canvas(s), &card)).children(pencil);
     let [w, h] = COLOR;
-    el().size(w, h).child(at(drawn.inert(), w / 2.0 - card.mid[0], h / 2.0 - card.mid[1])).no_focus_ring()
+    el().size(w, h).child(at(drawn, w / 2.0 - card.mid[0], h / 2.0 - card.mid[1]))
 }
 
 /// The tag over a card's lower right `corner`, `come` of the way there: a pencil, on black.

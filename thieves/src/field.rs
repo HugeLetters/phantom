@@ -36,6 +36,7 @@ use kit::style::Sides;
 use super::fonts;
 use super::palette::Palette;
 use super::shapes::{inflate, loose, moved};
+use super::sprung::sprung;
 use kit::{Editor, FieldData, FieldWiring, Ground, Spring, Ui};
 
 /// The springs: focus comes as the button's hover does; the refusal snaps in, as the press does;
@@ -101,22 +102,19 @@ pub fn slab(pal: Palette, ui: &Ui, d: &FieldData, editor: Editor, _: &FieldWirin
     let f = d.flags;
     let of = if ui.ground() == Ground::Chosen { &IN_ROW } else { &OPEN };
     let h = d.height.unwrap_or(HEIGHT);
-    let foc = ui.spring(d.key, "focused", f32::from(u8::from(f.focused && !f.disabled)), FOCUS).clamp(0.0, 1.0);
-    // The red copy slides, so under Reduce Motion it's there or gone at once. Focus and off only fade colors.
-    let refused = f32::from(u8::from(f.refused));
-    let refd = if ui.reduced_motion() { refused } else { ui.spring(d.key, "refused", refused, REFUSE).clamp(0.0, 1.0) };
     let off = ui.spring(d.key, "disabled", f32::from(u8::from(f.disabled)), OFF).clamp(0.0, 1.0);
-    let frame = canvas_with(move |[cw, ch], _| {
-        let (w, h) = (cw - 2.0 * ROOM, ch - 2.0 * ROOM);
-        let parts = frame(pal, of, w, h, refd, foc, off);
-        let mut s = Shape::new();
-        for (pts, color) in parts {
-            s = s.fill(moved(&pts, ROOM, ROOM), color);
-        }
-        s
-    })
-    .pin(Some(-ROOM), Some(-ROOM), Some(-ROOM), Some(-ROOM))
-    .inert();
+    let frame = sprung(ui, d.key, el().pin(Some(-ROOM), Some(-ROOM), Some(-ROOM), Some(-ROOM)), move |s| {
+        let foc = s.spring("focused", f32::from(u8::from(f.focused && !f.disabled)), FOCUS).clamp(0.0, 1.0);
+        // The red copy slides, so under Reduce Motion it's there or gone at once. Focus and off only fade colors.
+        let refused = f32::from(u8::from(f.refused));
+        let refd = if s.ui.reduced_motion() { refused } else { s.spring("refused", refused, REFUSE).clamp(0.0, 1.0) };
+        let framed = canvas_with(move |[cw, ch], _| {
+            let (w, h) = (cw - 2.0 * ROOM, ch - 2.0 * ROOM);
+            let parts = frame(pal, of, w, h, refd, foc, off);
+            parts.into_iter().fold(Shape::new(), |s, (pts, color)| s.fill(moved(&pts, ROOM, ROOM), color))
+        });
+        framed.pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+    });
     let on_slip = ui.ground() == Ground::Slip;
     let font = if on_slip { TextStyle::new(ON_SLIP, 700.0).family(Family::Named(fonts::ROUNDED)) } else { face(12.5) };
     // Off, the text takes the grey of a button's red letters, and the placeholder one a quarter of
