@@ -10,7 +10,8 @@
 #    #1206 merged with its macOS tests red, #1249 with them cancelled (only "pass" and "skipping"
 #    buckets count). CI skips the macOS tests of a PR that needs no Mac (scripts/without-mac.sh).
 #    With --visual, only for a PR of the interface or docs alone (scripts/ci-scope.sh), it waits for
-#    none: just one that failed stops it (the user, 2026-12-30). Master's CI runs them after.
+#    none: just one that failed stops it (the user, 2026-12-30). If it touches kit/, which every
+#    screen and style draws with, the Linux tests must have passed (the user, 2026-12-31). Master's CI runs them after.
 # 2. It's merged onto the latest origin/master in a scratch worktree. A conflict stops here:
 #    rebase the PR.
 # 3. `cargo clippy -D warnings` on the whole workspace (it checks all `cargo check` does), then
@@ -59,6 +60,7 @@ if [ -n "$visual" ]; then
 	paths=$(gh pr diff "$pr" --repo "$repo" --name-only | sed -E 's#^(client/src/display/.*|scripts/check-style-seam\.sh)$#gui/&#')
 	[ "$("$main/scripts/ci-scope.sh" <<<"$paths")" != all ] || { echo "PR $pr touches more than the interface and docs: land it without --visual"; exit 1; }
 	red=$(echo "$checks" | awk -F'\t' '$1 == "fail"')
+	if grep -q '^kit/' <<<"$paths" && ! grep -q $'^pass\tLinux tests\t' <<<"$checks"; then red="Linux tests"; fi
 else
 	red=$(echo "$checks" | awk -F'\t' '$1 != "pass" && $1 != "skipping"')
 	[ -n "$checks" ] || red=none

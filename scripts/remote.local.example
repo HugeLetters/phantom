@@ -20,5 +20,5 @@ nice=10
 # Which of the Mac's slots stays on the efficiency cores, so it never slows down what the person does. It's
 # taken only when the others are busy, and its runs get three times their seconds. None if left out.
 #mac_slow_slot=2
-# After how many seconds of waiting for the worker a run may take a free slot of the Mac. Never if left out.
+# After how many seconds of waiting for the worker a run may take a free slot of the Mac; a big one never does. Never if left out.
 #mac_overflow=600

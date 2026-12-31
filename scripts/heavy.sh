@@ -54,7 +54,8 @@
 # every run stays on the Mac. mac_slots= there changes how many slots the Mac has: for the machine, not
 # for one run, since a run that may only use slot 1 would hold up those behind it while slot 2 is free.
 # mac_overflow=600 there lets a run that has waited 600 s for the worker take a free slot of the Mac (for a
-# night, say, when nobody uses it: big runs otherwise wait behind every small one). Never if left out.
+# night, say, when nobody uses it), unless it's big (is_big): that would hold the slot for the best part
+# of an hour. Never if left out.
 #   PHANTOM_HEAVY_WHERE=mac|remote   force one (remote refuses a Mac-only command or an unpushed tree)
 #   PHANTOM_HEAVY_LOCK, _QUEUE       the Mac slots' lock path prefix (/tmp/phantom-heavy; slot N is
 #                                    <prefix>.N) and the queues' folder (/tmp/phantom-heavy.queues); tests
@@ -204,16 +205,27 @@ normalise() {
 
 # Whether a run is big, read from its command, as docs/research/build-and-test-speed.md does (change 3):
 # release or `perf`, a render, a benchmark, the long profile or a set case count, the model, race or
-# oracle tests, or a whole suite with no filter. A wrong guess only changes the run's turn.
+# oracle tests, or a whole suite: no filter, or one that names only the GUI's or the service's package. A
+# wrong guess changes the run's turn, and whether it may leave the worker for the Mac.
 is_big() {
+    whole() { [[ $1 =~ (package|deps)\(=?(gui|service)\) && ! $1 =~ (test|binary|kind)\( ]]; }
     local a prev= sub= filtered=
     [[ -z ${PROPTEST_CASES:-} ]] || return 0
     [[ $* =~ PROPTEST_CASES=|render|stills|films|bench|model_tests|race_tests|oracle ]] && return 0
     for a; do
-        case $prev in --profile | --cargo-profile | -P) [[ $a =~ ^(release|perf|long)$ ]] && return 0 ;; esac
+        case $prev in
+        --profile | --cargo-profile | -P) [[ $a =~ ^(release|perf|long)$ ]] && return 0 ;;
+        -E | --filterset | --filter-expr)
+            whole "$a" || filtered=yes
+            prev=$a
+            continue
+            ;;
+        esac
         case $a in
         --release | -r | --profile=release | --profile=perf | --profile=long | --cargo-profile=release | --cargo-profile=perf) return 0 ;;
-        -E* | --filterset* | --filter-expr* | -p* | --package* | --test | --test=* | --bin | --bin=* | --lib | --doc | --example | --example=*)
+        -E | --filterset | --filter-expr) ;;
+        -E* | --filterset=* | --filter-expr=*) whole "$a" || filtered=yes ;;
+        -p* | --package* | --test | --test=* | --bin | --bin=* | --lib | --doc | --example | --example=*)
             filtered=yes ;;
         -*) ;;
         nextest | test) if [[ -z $sub ]]; then sub=$a; else filtered=yes; fi ;;
@@ -630,8 +642,8 @@ while :; do
         fi
     fi
     # A worker with busy slots means waiting for it, not the Mac's slot, unless mac_overflow= says how
-    # long: then the run also tries the Mac each pass, keeping its time in both queues.
-    [[ -n $busy && -n $mac_overflow && $where != remote ]] && (($(date +%s) - came >= mac_overflow)) && busy=
+    # long: then a run that isn't big also tries the Mac each pass, keeping its time in both queues.
+    [[ -n $busy && -n $mac_overflow && -z $big && $where != remote ]] && (($(date +%s) - came >= mac_overflow)) && busy=
     if [[ -z $busy ]]; then
         if [[ -z $mac_ready ]]; then
             mac_ready=yes
