@@ -21,6 +21,7 @@ mod hover_tips;
 mod icon_button;
 mod joined_card;
 mod jose_dialog;
+mod jose_focus;
 mod jose_icons;
 mod jose_list;
 mod jose_menu;

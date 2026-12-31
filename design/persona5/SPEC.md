@@ -768,6 +768,13 @@ has none.
     the rim turns black where it crosses the sheet, the label goes black, and the board lifts and
     swells to 106%.
   - **Press:** the board shrinks to 94% and presses in.
+  - **Keyboard focus:** a cyan comet with a white star of four points runs round the board in place of its rim, once every 2 s. The
+    board keeps its size.
+    - **Coming and going:** the comet lays its ring in one lap as the focus comes, and draws it in as the focus leaves.
+    - **Under the pointer:** the lemon sheet leans half as much and is laid over the comet, 5 points smaller all round, with the sky in
+      the gap between. There's no black: the comet is where the rim was.
+    - **Pressed:** the gap closes a little and the star flares.
+    - **Reduce Motion:** the ring is there at once and the star waits at the top right corner.
   - **Destructive:** a falling star. At rest a secondary board with a small red comet burning under the word. Pointed at, the
     button is the comet, on fire, the word black; held down, the fire is orange. One that asks first is a plain board until it's
     pressed, and catches fire from that comet as it starts asking. The word keeps its place, and the flames stay within the gap

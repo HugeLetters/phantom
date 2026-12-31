@@ -816,6 +816,9 @@ fn pixels_around<S: 'static>(rt: &mut Runtime<S>, rect: [f32; 4], margin: f32) -
 fn in_every_style_a_focused_control_draws_otherwise_than_an_unfocused_one() {
     for style in every_style() {
         let mut rt = in_style(style);
+        // Nothing else moves, so only the focus changes what's drawn.
+        rt.set_system_reduced_motion(true);
+        super::settle(&mut rt);
         for (key, rect) in wired(&rt) {
             rt.update(|_, tx| tx.blur());
             super::wait(&mut rt, 0.5);
