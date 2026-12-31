@@ -380,7 +380,8 @@ boxed one are one rich text, which gives way in its box.
 
 ### Icons
 
-Two glyphs bypass the style's icons: the dialog's × and the dropdown's chevron. A style can't redraw them.
+Two glyphs bypass the style's icons: the dialog's × and the dropdown's chevron. rune-kit draws them from the style's tokens
+(`glyph.close`, `glyph.chevron_down`, `glyph.chevron_up`), so a style redraws them there, as Jose's shop does with its own icons.
 
 The sort mark is two icons, `SortAscending` and `SortDescending`: `ui.table` hands them to rune-kit's table in place of
 its own chevrons, in the same 14-point box, so a style's mark moves no title. Phantom's are the kit's.

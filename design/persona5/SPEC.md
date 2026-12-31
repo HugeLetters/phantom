@@ -776,6 +776,21 @@ has none.
 - **The field focused:** a lemon glow and a lemon edge. **Refused:** it shakes, with no red on it: the note under it says why. **Off:** at 45%.
 - No logo: today's toolbar has no room for one.
 
+### Icons
+
+Cut from the shop's own petals and moons (the user, 2026-12-31). Each icon is one solid shape with its sign cut through, so the ground shows in it,
+and takes the color the screen gives it (`gui/src/style/jose/icons.rs`).
+
+- **Lines** are petals or strips of the shop's flag: ×, +, −, ☰, Pause, a bin's slits.
+- **Rounds** are moons: Undo's arrow, the magnifier's rim, the moon on a folder. Done is a flower, Light a daisy.
+- **Sheets** are receipts, torn at the foot: Check, Cancel check, Add file….
+- **Arrows** are comets, their tails thinner than their heads.
+- **Stars** are Error's sign and small lights: beside Dark's moon, over Info's i, on a drive, in Actual Size. Never on a file or a folder, where one
+  would read as a favorite.
+- **Light and dark together** is three of the daisy's petals beside half a moon: at 12 points more petals run together.
+- **Warning** is the rounded triangle of a torrent short of space.
+- **A dialog's ×** and **a dropdown's arrow** are the same icons.
+
 ### Tabs
 
 A glowing lemon line under the tab shown, a pale star at its end. Another tab picked, the line slides there and the star turns. A
