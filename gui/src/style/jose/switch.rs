@@ -37,7 +37,7 @@ pub fn switch(ui: &Ui, key: &str, on: bool, f: Flags) -> El {
     let turn = set(ui, key, "turn", on, TURN);
     let sign = Sign::at(turn, set(ui, key, "hang", on, HANG));
     let [w, h] = SIGN;
-    let content = el().size(w, h).child(behind(canvas_with(move |_, _| sign.drawn(a)))).child(sign.word());
+    let content = el().size(w, h).child(behind(canvas_with(move |_, _| sign.drawn(a)))).child(sign.word(key));
     el().size(w, h).radius(5.0).focus_ring(2.0, 2.5, ui.tokens().c.border_focus).child(posed(a, content))
 }
 
@@ -133,16 +133,18 @@ impl Sign {
         shape.fill(star(NAIL, 3.6, 0.0), Color::srgb(LEMON))
     }
 
-    /// What it says, squeezed with its face.
-    fn word(self) -> El {
+    /// What the switch `key` says, squeezed with its face. Each side's word is an element of its own: a color changing on one eases,
+    /// under Reduce Motion too.
+    fn word(self, key: &str) -> El {
         let (says, ink) = if self.lit() { ("ON", INK) } else { ("OFF", CREAM) };
         let (wide, _) = self.showing();
         let [w, h] = SIGN;
         let middle = self.place(&[[0.0, 0.0]])[0];
         let (sin, cos) = self.tilt.sin_cos();
-        let says = text(says.to_owned()).font(face(13.5)).color(Color::srgb(ink).alpha(ease(0.1, 0.4, wide)));
+        let word = text(says.to_owned()).font(face(13.5)).color(Color::srgb(ink)).opacity(ease(0.1, 0.4, wide));
+        let word = word.key(format!("{key}-{says}"));
         let pose = [cos * wide, sin * wide, -sin, cos, middle[0] - w / 2.0, middle[1] - h / 2.0];
-        row().size(w, h).center().transform_matrix(pose).child(says.instant_changes()).absolute(0.0, 0.0).inert()
+        row().size(w, h).center().transform_matrix(pose).child(word).absolute(0.0, 0.0).inert().instant_changes()
     }
 }
 
