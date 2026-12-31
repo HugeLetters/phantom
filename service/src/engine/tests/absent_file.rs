@@ -180,7 +180,7 @@ async fn a_file_made_with_nothing_had_and_deleted_is_missing_files_with_its_dest
 /// Still fetching its info, nothing of its files is known: it doesn't matter where its drive is.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_torrent_fetching_its_info_is_not_missing_files_when_its_destination_is_back() {
-    let temp = temp();
+    let temp = temp_taken_out();
     let dir = temp.path();
     let engine = engine(dir).await;
     let downloads = dir.join("downloads");
@@ -351,7 +351,7 @@ async fn info_arrived(engine: &Engine, id: u64) {
 async fn a_torrent_never_seen_on_its_destination_downloads_when_the_drive_is_first_back() {
     side_by_side(2, [false, true], |magnet| async move {
         let case = format!("magnet {magnet}");
-        let temp = temp();
+        let temp = temp_taken_out();
         let dir = temp.path();
         let (_seeder, torrent, hash, port) = peer_only(dir).await;
         let engine = engine(dir).await;
@@ -379,7 +379,7 @@ async fn a_torrent_never_seen_on_its_destination_downloads_when_the_drive_is_fir
 /// The drive pulled right after the add: nothing had of its files, and none made.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_torrent_whose_drive_is_pulled_right_after_the_add_goes_on_when_it_is_back() {
-    let temp = temp();
+    let temp = temp_taken_out();
     let dir = temp.path();
     let (_seeder, torrent, _, _) = peer_only(dir).await;
     let engine = engine(dir).await;

@@ -5040,7 +5040,7 @@ async fn undo_after_some_files_left_the_trash_goes_ahead_with_the_folder_that_is
 #[tokio::test(flavor = "multi_thread")]
 async fn undo_while_the_destination_is_away_is_refused_and_dropped() {
     for delete in [false, true] {
-        let dir = temp();
+        let dir = temp_taken_out();
         let engine = engine(dir.path()).await;
         let downloads = dir.path().join("downloads");
         let id = add(&engine, &downloads, complete_torrent(dir.path()).await, false).await.unwrap().id;

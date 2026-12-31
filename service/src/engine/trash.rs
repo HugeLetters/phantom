@@ -576,7 +576,15 @@ impl Bin for Folder {
             let no_name = |c: char| std::path::is_separator(c) || (cfg!(windows) && matches!(c, ':' | '?'));
             let name = format!("{n}%{}", path.to_string_lossy().trim_start_matches('/').replace(no_name, "%"));
             let to = self.dir.join(name);
-            std::fs::rename(path, &to).map_err(|e| KeptWhy::Failed { detail: e.to_string() })?;
+            // Windows renames no folder while a file in it is open, if only to look at it for a moment.
+            let mut tries = if cfg!(windows) { 100 } else { 0 };
+            loop {
+                match std::fs::rename(path, &to) {
+                    Err(e) if tries > 0 && e.kind() == std::io::ErrorKind::PermissionDenied => tries -= 1,
+                    done => break done.map_err(|e| KeptWhy::Failed { detail: e.to_string() })?,
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
             Ok(Some(to))
         })()
     }
