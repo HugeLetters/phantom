@@ -293,7 +293,8 @@ mod tests {
 
     #[test]
     fn a_relative_path_does_not_deserialize() {
-        assert_eq!(serde_json::from_str::<AbsolutePath>(r#""/Users/me""#).unwrap(), AbsolutePath::new("/Users/me").unwrap());
+        let me = crate::platform::test_path("/Users/me");
+        assert_eq!(serde_json::from_value::<AbsolutePath>(serde_json::json!(*me)).unwrap(), me);
         assert!(serde_json::from_str::<AbsolutePath>(r#""Films""#).is_err());
     }
 }

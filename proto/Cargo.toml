@@ -10,6 +10,14 @@ workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
+# Windows' known folders: the home, Downloads and local data folders.
+[target.'cfg(windows)'.dependencies]
+directories = "6"
+
 [dev-dependencies]
 proptest = "1.12"
 tempfile = "3"
+
+[features]
+# Fixtures for other crates' tests.
+harness = []

@@ -4,31 +4,45 @@
 //! download folder) `expect`s it; the ones that can do without (a folder picker's start, a path
 //! shown as `~/…`) take the `None`.
 //!
-//! macOS and Linux: `$HOME`; the Downloads folder is `~/Downloads`, or on Linux the desktop's own. Another system's home folder (`%USERPROFILE%` on Windows) comes here.
+//! macOS and Linux: `$HOME`; the Downloads folder is `~/Downloads`, or on Linux the desktop's own.
+//! Windows: its known folders (`windows`), which the person may have moved.
 
 use std::path::PathBuf;
 
-/// The user's home folder: `$HOME`.
+#[cfg(windows)]
+mod windows;
+
+/// The user's home folder: `$HOME`, on Windows the profile folder.
 pub fn home() -> Option<PathBuf> {
+    #[cfg(windows)]
+    return windows::home();
+    #[cfg(not(windows))]
     std::env::var_os("HOME").map(PathBuf::from)
 }
 
 /// The folder downloads go to by default: `~/Downloads` on macOS; on Linux the desktop's own
-/// (`XDG_DOWNLOAD_DIR`, from the environment or `user-dirs.dirs`, say `~/Загрузки`), else `~/Downloads`.
+/// (`XDG_DOWNLOAD_DIR`, from the environment or `user-dirs.dirs`, say `~/Загрузки`), else `~/Downloads`;
+/// on Windows the Downloads known folder.
 pub fn downloads() -> Option<PathBuf> {
-    let home = home()?;
-    if cfg!(target_os = "macos") {
-        return Some(home.join("Downloads"));
+    #[cfg(windows)]
+    return windows::downloads();
+    #[cfg(not(windows))]
+    {
+        let home = home()?;
+        if cfg!(target_os = "macos") {
+            return Some(home.join("Downloads"));
+        }
+        let from_file = || {
+            let config = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".config"));
+            std::fs::read_to_string(config.join("user-dirs.dirs")).ok()
+        };
+        let value = std::env::var("XDG_DOWNLOAD_DIR").ok().or_else(|| from_file().and_then(|text| xdg_download_dir(&text)));
+        Some(value.and_then(|value| resolve_xdg(&value, &home)).unwrap_or_else(|| home.join("Downloads")))
     }
-    let from_file = || {
-        let config = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".config"));
-        std::fs::read_to_string(config.join("user-dirs.dirs")).ok()
-    };
-    let value = std::env::var("XDG_DOWNLOAD_DIR").ok().or_else(|| from_file().and_then(|text| xdg_download_dir(&text)));
-    Some(value.and_then(|value| resolve_xdg(&value, &home)).unwrap_or_else(|| home.join("Downloads")))
 }
 
 /// `XDG_DOWNLOAD_DIR="$HOME/Downloads"` as `user-dirs.dirs` writes it: the last such line's value.
+#[cfg(not(windows))]
 fn xdg_download_dir(text: &str) -> Option<String> {
     let line = text.lines().map(str::trim).rfind(|line| line.starts_with("XDG_DOWNLOAD_DIR="))?;
     let value = line["XDG_DOWNLOAD_DIR=".len()..].trim().strip_prefix('"')?.strip_suffix('"')?;
@@ -37,6 +51,7 @@ fn xdg_download_dir(text: &str) -> Option<String> {
 
 /// A value's path: `$HOME` or `${HOME}` at its start is the home folder; anything else must be
 /// absolute. The home folder itself (what the spec says to use for "no such folder") is none.
+#[cfg(not(windows))]
 fn resolve_xdg(value: &str, home: &std::path::Path) -> Option<PathBuf> {
     let rest = value.strip_prefix("$HOME").or_else(|| value.strip_prefix("${HOME}"));
     let path = match rest {
@@ -47,15 +62,20 @@ fn resolve_xdg(value: &str, home: &std::path::Path) -> Option<PathBuf> {
 }
 
 /// Where the service keeps its data unless `PHANTOM_DATA_DIR` says: `~/Library/Application
-/// Support/Phantom` on macOS, `$XDG_DATA_HOME/phantom` elsewhere.
+/// Support/Phantom` on macOS, `%LOCALAPPDATA%\Phantom` on Windows, `$XDG_DATA_HOME/phantom` elsewhere.
 ///
 /// # Panics
 /// When there's no home folder.
 pub(crate) fn default_data_dir() -> PathBuf {
-    if cfg!(target_os = "macos") {
-        return home().expect("HOME is not set").join("Library/Application Support/Phantom");
+    #[cfg(windows)]
+    return windows::local_data().expect("Windows names no local app data folder").join("Phantom");
+    #[cfg(not(windows))]
+    {
+        if cfg!(target_os = "macos") {
+            return home().expect("HOME is not set").join("Library/Application Support/Phantom");
+        }
+        data_home().expect("HOME is not set").join("phantom")
     }
-    data_home().expect("HOME is not set").join("phantom")
 }
 
 /// The user's data home on Linux: `$XDG_DATA_HOME` when it's an absolute path (the spec ignores a
@@ -65,7 +85,21 @@ pub fn data_home() -> Option<PathBuf> {
     xdg.or_else(|| Some(home()?.join(".local/share")))
 }
 
-#[cfg(test)]
+/// A test's absolute path, written as Unix writes one: `/x/a` is itself, and `C:/x/a` on Windows,
+/// where a path with no drive isn't absolute.
+///
+/// # Panics
+/// When `path` doesn't start with `/`.
+#[cfg(any(test, feature = "harness"))]
+pub fn test_path(path: impl AsRef<str>) -> crate::AbsolutePath {
+    let path = path.as_ref();
+    assert!(path.starts_with('/'), "a test's path starts with /: {path}");
+    let drive = if cfg!(windows) { "C:" } else { "" };
+    crate::AbsolutePath::new(format!("{drive}{path}")).expect("absolute")
+}
+
+/// What `user-dirs.dirs` says, which Windows has none of.
+#[cfg(all(test, not(windows)))]
 mod tests {
     use super::*;
     use std::path::Path;

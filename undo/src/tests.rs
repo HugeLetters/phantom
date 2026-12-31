@@ -48,7 +48,7 @@ impl Holds for Entry {
 
 /// A Move, which runs alone (#270) and ends its torrent's chain (#1032).
 fn move_to() -> TorrentCommand {
-    TorrentCommand::Move { to: proto::AbsolutePath::new("/to").unwrap(), clash: None, name: None }
+    TorrentCommand::Move { to: proto::platform::test_path("/to"), clash: None, name: None }
 }
 
 /// A Replace, which ends its torrent's chain and waits its turn as any command.
@@ -319,7 +319,7 @@ fn undid(parts: &BTreeMap<TorrentId, Part<Entry, Undid>>, t: TorrentId, how: &Re
 
 /// What a stayed item says: one per torrent, so a test sees whose it is.
 fn stayed(t: TorrentId) -> Vec<proto::InTrash> {
-    vec![proto::InTrash { path: proto::AbsolutePath::new(format!("/d/{t}")).unwrap(), why: proto::Stayed::Taken }]
+    vec![proto::InTrash { path: proto::platform::test_path(format!("/d/{t}")), why: proto::Stayed::Taken }]
 }
 
 fn decide_rows() -> Vec<DecideRow<M>> {
@@ -1674,7 +1674,7 @@ fn a_file_trash_is_undone_only_where_trashing_files_would_do_something() {
 #[test]
 fn a_renames_undo_refused_says_why_in_undos_words() {
     use proto::{Action, Kept, KeptWhy, Named, NotMoved, TorrentRefusal as R, Unavailable};
-    let path = |p: &str| proto::AbsolutePath::new(p).unwrap();
+    let path = |p: &str| proto::platform::test_path(p);
     let reason = Unavailable::FolderMissing { path: path("/to") };
     let not_renamed = |why| R::NotRenamed { name: "t".into(), why };
     let found = proto::Found { index: 0, path: path("/to/t"), dev: 1, ino: 2, len: 3, secs: 0, nanos: 0 };
@@ -1792,7 +1792,7 @@ fn an_item_never_goes_over_what_is_at_its_path() {
 #[test]
 fn an_undos_answer_doesnt_depend_on_which_part_ended_first() {
     let named = |id| Named { id, name: format!("t{id}") };
-    let path = |id| proto::AbsolutePath::new(format!("/t{id}")).unwrap();
+    let path = |id| proto::platform::test_path(format!("/t{id}"));
     // The first a torrent without info, removed by the Delete.
     let action = |id| if id == 0 { UndoAction::Remove } else { UndoAction::Delete };
     let answer = |order: [TorrentId; 4], comes_back: fn(TorrentId) -> bool| {

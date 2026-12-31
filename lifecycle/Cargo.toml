@@ -13,9 +13,10 @@ machine.workspace = true
 serde.workspace = true
 
 [dev-dependencies]
+proto = { workspace = true, features = ["harness"] }
 proptest = "1.12"
 machine = { workspace = true, features = ["harness"] }
 
 [features]
 # Samples of the torrent's machine, for tests.
-harness = []
+harness = ["proto/harness"]

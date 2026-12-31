@@ -16,7 +16,7 @@ fn p(n: u16) -> NonZeroU16 {
 }
 
 fn folder(path: &str) -> AbsolutePath {
-    AbsolutePath::new(path).unwrap()
+    proto::platform::test_path(path)
 }
 
 fn limit(bytes_per_sec: u64) -> SpeedLimit {

@@ -12,5 +12,6 @@ proto.workspace = true
 machine.workspace = true
 
 [dev-dependencies]
+proto = { workspace = true, features = ["harness"] }
 proptest = "1.12"
 machine = { workspace = true, features = ["harness"] }

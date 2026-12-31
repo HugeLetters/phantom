@@ -42,12 +42,12 @@ pub fn disk(files: impl IntoIterator<Item = (usize, Option<Stamp>)>) -> Disk {
 
 /// A file Delete couldn't move to the Trash.
 pub fn kept() -> Vec<Kept> {
-    vec![Kept { path: AbsolutePath::new("/x/a").unwrap(), why: KeptWhy::Failed { detail: "locked".into() } }]
+    vec![Kept { path: proto::platform::test_path("/x/a"), why: KeptWhy::Failed { detail: "locked".into() } }]
 }
 
 /// Where a move takes a torrent.
 pub fn elsewhere() -> AbsolutePath {
-    AbsolutePath::new("/y").unwrap()
+    proto::platform::test_path("/y")
 }
 
 /// A move at each stage.
@@ -245,7 +245,7 @@ every!(Observation {
     Observation::PutBack { .. } => [Observation::PutBack { kept: kept() }, Observation::PutBack { kept: Vec::new() }],
     Observation::DestinationGone { .. } => [
         Observation::DestinationGone { reason: drive() },
-        Observation::DestinationGone { reason: Unavailable::NoPermission { path: AbsolutePath::new("/x").unwrap() } },
+        Observation::DestinationGone { reason: Unavailable::NoPermission { path: proto::platform::test_path("/x") } },
     ],
     Observation::LimitReached(_) => reached().map(Observation::LimitReached),
     Observation::MoveStarted { .. } => stages().into_iter().map(|stage| Observation::MoveStarted { to: elsewhere(), stage }),
