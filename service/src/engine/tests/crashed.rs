@@ -190,7 +190,9 @@ async fn interrupted(at: At, gone: &[&str], put: Put, when: When, off: bool, cra
             wait_for(&engine, id, Status::Seeding).await;
         }
         Put::Other | Put::Part => {
-            // A size check sees the files, and a check ends: what it read of them is the gate's to judge.
+            // A size check sees the files, and a check ends: what it read of them is the gate's to judge. Waited for first:
+            // on a slow machine the check may begin only after the looks `judged` waits for.
+            wait_for(&engine, id, Status::FilesDontMatch).await;
             judged(&engine, id).await;
             assert_eq!(find(&engine, id).await.status, Status::FilesDontMatch, "{case}");
             for (name, own) in gone.iter().zip(&own) {
@@ -289,6 +291,7 @@ async fn a_file_holding_part_of_the_missing_one_isnt_taken_for_it_while_it_runs(
         std::fs::remove_file(&path).unwrap();
         wait_for(&engine, id, Status::MissingFiles).await;
         std::fs::write(&path, put_bytes(put, &own)).unwrap();
+        wait_for(&engine, id, Status::FilesDontMatch).await;
         judged(&engine, id).await;
         assert_eq!(find(&engine, id).await.status, Status::FilesDontMatch, "{put:?}");
         assert_eq!(std::fs::read(&path).unwrap(), put_bytes(put, &own), "{put:?}: as it was put there");

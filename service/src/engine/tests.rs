@@ -2546,6 +2546,10 @@ async fn setting_the_missing_file_off_of_a_paused_torrent_leaves_it_paused() {
 
     let a = index_of(&engine, id, "a.bin").await;
     engine.command(id, TorrentCommand::SetPriority { files: vec![a], priority: Priority::Off }).await.unwrap();
+    // Not at once: on Windows a file just removed can be "access denied" for a moment, so its torrent was out of reach
+    // and is checked first.
+    wait_for(&engine, id, Status::Paused).await;
+    settled(&engine).await;
     assert_eq!(find(&engine, id).await.status, Status::Paused, "c.bin is still to download");
     engine.stop().await;
 }
