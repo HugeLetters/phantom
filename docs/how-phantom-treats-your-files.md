@@ -287,6 +287,26 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
     is away, or there's no Trash there), it fails like any failed Delete: *Error*, with what's left,
     and Delete again finishes it.
 
+## What Phantom trusts
+
+Phantom asks the operating system about a file: which file it is, its size, when it was modified, how
+many names it has, and whether it's saved on the drive. It believes the answer, and doesn't read files
+again or work around a system to make sure.
+
+It asks the way each system means it to be asked. Where one tells by itself and another only when a
+certain call is made, making that call is Phantom's part, and leaving it out is a fault of Phantom's. What
+a system has no proper way to tell is its own limit.
+
+So the rules hold as far as the system tells the truth. Where it doesn't, an edit can be missed, and then
+written over or erased. Known cases:
+
+- a file on a network drive that was changed on the server itself, while this computer still tells its old
+  size and time (#1897)
+- a file changed without a change of its size and modified time
+- a file with a second name on an SMB drive, where a Mac doesn't say that it has one
+
+Phantom still does its own part: it asks before it writes, moves or deletes, and it acts on what it's told.
+
 ## What goes from today's model
 
 - the "bar" (every piece that was had, plus one), `had_pieces`, and the bar's zero-piece rule
