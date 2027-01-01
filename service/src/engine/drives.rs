@@ -151,6 +151,12 @@ pub fn tell_behind(destination: &Path, f: impl FnOnce() + Send + 'static) {
     drives[&drive].behind.lock().unwrap().push_back(Box::new(f));
 }
 
+/// How many slices wait behind what else is asked of the drive `destination` is on ([`tell_behind`]).
+#[cfg(test)]
+pub fn behind(destination: &Path) -> usize {
+    DRIVES.lock().unwrap().get(&drive_of(destination)).map_or(0, |drive| drive.behind.lock().unwrap().len())
+}
+
 /// Waits for what runs on each drive's thread now and what's told it, but for what's behind that, as the service stops: for
 /// [`Patience::wait`] at most, all of them at once.
 pub fn finish() {
