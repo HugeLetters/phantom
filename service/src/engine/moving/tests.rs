@@ -1360,6 +1360,18 @@ fn a_drive_that_keeps_no_times_puts_nothing_in_the_trash() {
     assert!(all_bytes(&trash_dir).is_empty() && !plan.from.join("t").exists());
 }
 
+/// A Samba share has no `F_FULLFSYNC`, a Mac's `sync_all`: a Move onto one ends all the same, by `fsync`.
+#[cfg(unix)]
+#[test]
+fn a_drive_with_no_full_flush_takes_a_move() {
+    crate::platform::NO_FULL_SYNC.store(true, Ordering::SeqCst);
+    let dir = tempfile::tempdir().unwrap();
+    let (mut plan, trash, _) = set_up(dir.path(), None, None, false);
+    staged(&mut plan);
+    assert_eq!(finish(&plan, &trash, &|_| true), Ok(Vec::new()));
+    assert!(files().iter().all(|(n, path)| holds(&plan.to.join(path), &bytes(*n))));
+}
+
 /// A copy written while it's staged isn't erased as the move goes back.
 #[test]
 fn a_staged_copy_written_meanwhile_goes_to_the_trash() {

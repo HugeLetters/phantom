@@ -36,16 +36,21 @@ pub unsafe fn leave_start_folder() -> io::Result<()> {
     Ok(())
 }
 
-/// Flushes `dir`'s entries to the drive itself (`F_FULLFSYNC`; `fsync` where that isn't had), so
-/// what was renamed or made in it is there before anything relies on it. Through a link: a destination, or
-/// Phantom's own data folder, may be one, and a flush writes nothing of Phantom's where it leads.
+/// Plain `fsync`.
+pub(super) fn fsync(file: &fs::File) -> io::Result<()> {
+    // SAFETY: a file open through the call.
+    match unsafe { libc::fsync(file.as_raw_fd()) } {
+        0 => Ok(()),
+        _ => Err(io::Error::last_os_error()),
+    }
+}
+
+/// Flushes `dir`'s entries to the drive itself ([`sync`](super::sync)), so what was renamed or made in it is there before
+/// anything relies on it. Through a link: a destination, or Phantom's own data folder, may be one, and a flush writes
+/// nothing of Phantom's where it leads.
 pub fn sync_dir(dir: &Path) -> io::Result<()> {
     use std::os::unix::fs::OpenOptionsExt;
-    let d = OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY).open(dir)?;
-    if super::full_fsync(&d) {
-        return Ok(());
-    }
-    d.sync_all()
+    super::sync(&OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY).open(dir)?)
 }
 
 /// Whether a socket can be at `path`: a Unix socket's address holds about a hundred bytes (104 on a

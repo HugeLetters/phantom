@@ -533,7 +533,7 @@ fn make_stub(
     }
     let made = std::fs::OpenOptions::new().read(true).write(true).create_new(true).open_no_follow(stub).ok()?;
     let pieces = pieces.iter().map(|p| u64::from(*p)).collect();
-    if layout.copy(index, &pieces, file, &made).and_then(|_| made.sync_all()).is_err() {
+    if layout.copy(index, &pieces, file, &made).and_then(|_| crate::platform::sync(&made)).is_err() {
         let _ = std::fs::remove_file(stub);
         return None;
     }

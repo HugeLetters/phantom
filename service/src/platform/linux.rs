@@ -132,11 +132,6 @@ pub(super) fn rename_noreplace(from: &Path, to: &Path) -> std::io::Result<()> {
 /// [fuse](https://github.com/torvalds/linux/blob/master/fs/fuse/dir.c)), or ENOSYS (no `renameat2`).
 pub(super) const NO_EXCLUSIVE: &[i32] = &[libc::EINVAL, libc::ENOSYS];
 
-/// No `F_FULLFSYNC` on Linux: its `fsync`, which the caller falls back to, flushes to the drive.
-pub(super) fn full_fsync(_dir: &std::fs::File) -> bool {
-    false
-}
-
 pub(super) use super::names::cases_by_looking as cases;
 
 /// The largest file the drive of `folder` holds: Linux doesn't say reliably, so by its kind, FAT's 4 GiB less a byte.

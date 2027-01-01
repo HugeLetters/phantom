@@ -70,7 +70,7 @@ works there.
 | Word of anything mounted or unmounted: a kernel queue's `EVFILT_FS` | Waiting on `/proc/self/mountinfo` | `platform::mounts` |
 | A volume's name and free space from Finder | The mount's name and `statvfs`'s free space | `platform::disk` (`Disk`) |
 | A file system that keeps nanoseconds stamps them as finely as it says | Linux stamps them from a coarse clock (1 to 10 ms), which is taken as exact on purpose (#1157): a file rewritten at the same size within that of its note keeps its time, and is taken for the noted one | `platform::tick` |
-| Names compared Unicode-composed (NFC), `F_FULLFSYNC` | Names as they are, `fsync` | `platform::Names` and the GUI's `platform::names`, `platform::full_fsync` |
+| Names compared Unicode-composed (NFC), `F_FULLFSYNC` | Names as they are, `fsync` | `platform::Names` and the GUI's `platform::names`, `platform::sync` |
 | One process per bundle, by macOS | One per app id on the session bus, by Rune | `platform::instance::claim` |
 | `~/Downloads` as the default download folder and the folder picker's start | The desktop's `XDG_DOWNLOAD_DIR` (environment, else `user-dirs.dirs`), `~/Downloads` if it names none | `proto::platform::downloads` |
 | Data in `~/Library/Application Support/Phantom` | `$XDG_DATA_HOME/phantom` (`~/.local/share/phantom`) | `proto::files::data_dir` |

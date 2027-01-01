@@ -388,7 +388,7 @@ impl Slots {
         if !super::storage::grow_some(file, path, want.size)? {
             // The sync after the kept bytes would wait for all of the zeros.
             if self.parts.has(index) {
-                file.sync_data()?;
+                crate::platform::sync(file)?;
             }
             return Ok(false);
         }
