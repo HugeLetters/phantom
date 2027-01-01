@@ -1335,27 +1335,6 @@ fn an_original_edited_since_its_copy_goes_to_the_trash() {
     }
 }
 
-/// #1897: an original on a network drive that can't be opened for writing, so its server can't be asked about it, isn't erased: it
-/// goes to the Trash, and stays where it is if the Trash refuses it.
-#[test]
-fn an_original_that_may_only_be_read_isnt_erased() {
-    for refuses in [false, true] {
-        let dir = tempfile::tempdir().unwrap();
-        let (mut plan, _, trash_dir) = set_up(dir.path(), None, None, false);
-        let old = plan.from.join("t/a.bin");
-        crate::platform::on_server(&old, |_| Err(fs::failed(Why::Denied)));
-        let refusing = if refuses { vec![old.clone()] } else { Vec::new() };
-        let trash = trash::into(trash_dir.clone(), Arc::new(std::sync::Mutex::new(refusing)), Arc::default());
-        written_long_ago(&mut plan);
-        staged(&mut plan);
-        let warnings = finish(&plan, &trash, &|_| true).unwrap();
-        assert_eq!(warnings.len(), usize::from(refuses), "{warnings:?}");
-        let kept = if refuses { plan.from.clone() } else { trash_dir };
-        assert_eq!(all_bytes(&kept), [bytes(0)], "refuses {refuses}");
-        assert!(holds(&plan.to.join("t/a.bin"), &bytes(0)), "carried all the same");
-    }
-}
-
 /// #1897: a file landed by copy that its drive can't say anything of isn't erased as the move goes back after a crash.
 #[test]
 fn a_landing_that_cant_be_asked_about_isnt_erased() {

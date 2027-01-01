@@ -130,10 +130,11 @@ pub fn put(from: &Path, to: &Path) -> io::Result<()> {
 }
 
 /// Has the client of the network drive `path` is on ask the server what the file there is now: opened for writing, with nothing
-/// written (macOS's SMB asks only then), and flushed (its NFS only then).
+/// written (macOS's SMB asks only then), or to read only if it may only be read, and flushed (its NFS only then).
 pub(super) fn ask_server(path: &Path) -> io::Result<()> {
     let ask = || {
-        let file = super::fs::open_again(path, true)?;
+        let file = super::fs::open_again(path, true)
+            .or_else(|e| if super::fs::why(&e) == Some(super::fs::Why::Denied) { super::fs::open_again(path, false) } else { Err(e) })?;
         // SAFETY: a file open through the call. Not `sync_all`, macOS's `F_FULLFSYNC`, which Samba's shares may refuse.
         match unsafe { libc::fsync(file.as_raw_fd()) } {
             0 => super::sys::forget(&file, path),
@@ -317,6 +318,16 @@ mod tests {
 
     fn append(log: &Path) -> File {
         OpenOptions::new().create(true).append(true).open(log).unwrap()
+    }
+
+    /// A file that may only be read can be asked about all the same: a Move erases it once it's carried (#1897).
+    #[test]
+    fn a_file_that_may_only_be_read_can_be_asked_about() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.bin");
+        fs::write(&path, [1; 8]).unwrap();
+        crate::platform::set_mode(&path, 0o444).unwrap();
+        ask_server(&path).unwrap();
     }
 
     #[test]

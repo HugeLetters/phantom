@@ -632,10 +632,9 @@ fn copy_noting(
     between: &dyn Fn() -> bool,
     made: &dyn Fn(&std::fs::File) -> std::io::Result<()>,
 ) -> Result<Option<Seen>, Copy> {
-    // Its drive asked first, its bytes are as they are now. One that may only be read is copied as it's told.
+    // Its drive asked first, its bytes are as they are now.
     if let Err(e) = asked_anew(from)
         && e.kind() != std::io::ErrorKind::NotFound
-        && fs::why(&e) != Some(Why::Denied)
     {
         return Err(Copy::Read(e));
     }

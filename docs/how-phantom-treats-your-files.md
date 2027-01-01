@@ -187,6 +187,14 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
      does every folder it's in (#1448). So does one that a symbolic link leads to. The cost: Phantom doesn't
      keep which folders it made, so an empty folder of yours exactly where the torrent's goes counts as the torrent's.
 
+   **Known and accepted (the user, 1 January 2027, #1897), on a network drive only.** The Mac and Linux go on
+   telling a file's old size and time for a while after it changed on the server, so Phantom has the server asked
+   before it writes into a file or erases one. Two cases are left, as the system gives no way to ask:
+   - On a Mac, a file on a Samba share that has a second name (a hard link) is downloaded into while it's
+     unfinished, as the Mac never tells of the second name.
+   - A Move erases the original of a file Phantom may only read, as any other. On a Mac over Samba, an edit made
+     to it on the server just before can be lost: the Mac asks only for a file it may write.
+
 9. **⌘Z undoes your last Remove, Delete, Move to Trash, Rename, priority change or setting, also after a restart.**
    The stack keeps the last 20. Running an undo is safe to repeat, file by file:
    - **in the Trash:** put back

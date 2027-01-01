@@ -73,10 +73,9 @@ pub struct Asked {
 }
 
 /// Has the drive of the file at `path` asked anew ([`asked_anew`](crate::platform::asked_anew)) before it's written into. An
-/// error if the file there can't be told of: nothing is written then. One that can't be opened for writing isn't either.
+/// error if the file there can't be told of: nothing is written then.
 pub fn ask(path: &Path) -> io::Result<()> {
     match crate::platform::asked_anew(path) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound || fs::why(&e) == Some(fs::Why::Denied) => Ok(()),
         // Only a file is written into.
         Err(e) if At::of(path).is_ok_and(|at| at.file.is_some()) => Err(e),
         _ => Ok(()),

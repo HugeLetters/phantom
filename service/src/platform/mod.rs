@@ -241,7 +241,7 @@ pub fn disk(folder: &std::path::Path, fresh: Fresh) -> Option<Disk> {
 
 /// What's at `path` as its drive has it now, asked before anything there is erased or written into (#1897). A network drive's
 /// client goes on telling a file's old size and time for a while after it changed on the server; the server is asked anew, which
-/// fails for a file that can't be opened for writing. On this computer's own drives it's a plain look. May block as [`disk`] may.
+/// fails if the file can't be opened. On this computer's own drives it's a plain look. May block as [`disk`] may.
 pub fn asked_anew(path: &std::path::Path) -> std::io::Result<fs::Metadata> {
     #[cfg(test)]
     fake::ask_server(path)?;

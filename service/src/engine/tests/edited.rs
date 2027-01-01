@@ -786,6 +786,7 @@ async fn a_file_whose_drive_cant_say_what_it_is_isnt_written_into() {
     })
     .await;
 }
+
 /// #1897: a network drive isn't asked anew of files nothing is to be written into: those of a torrent that seeds, and, of a stopped
 /// one, as it's renamed, checked, moved on its drive or deleted.
 #[tokio::test(flavor = "multi_thread")]
