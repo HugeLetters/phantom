@@ -1,0 +1,116 @@
+//! Windows only: hands paths to the shell, which opens a file in its default app, and shows items selected in an Explorer
+//! window. Both may wait for what they start, so never on the UI thread.
+
+use std::io;
+use std::os::windows::ffi::OsStrExt;
+use std::path::{Path, PathBuf};
+use std::ptr::null;
+
+use windows_sys::Win32::System::Com::{COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize};
+use windows_sys::Win32::UI::Shell::Common::ITEMIDLIST;
+use windows_sys::Win32::UI::Shell::{
+    ILCreateFromPathW, ILFindLastID, ILFree, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, SHOpenFolderAndSelectItems,
+    ShellExecuteExW,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+use super::Show;
+
+/// Shows `path` as `how`; `Err` is the system's reason.
+pub fn show(path: &Path, how: Show) -> Result<(), String> {
+    let _com = Com::start();
+    match how {
+        Show::Open => open(path),
+        Show::Reveal => reveal(path.parent().unwrap_or(path), &[path]),
+    }
+    .map_err(|e| e.to_string())
+}
+
+/// Shows `paths` selected, those that share a folder in one window; the ones that couldn't be, and why.
+pub fn reveal_together(paths: &[PathBuf]) -> Vec<(PathBuf, String)> {
+    let _com = Com::start();
+    let mut folders: Vec<(&Path, Vec<&Path>)> = Vec::new();
+    for path in paths {
+        let folder = path.parent().unwrap_or(path);
+        match folders.iter_mut().find(|(f, _)| *f == folder) {
+            Some((_, items)) => items.push(path),
+            None => folders.push((folder, vec![path])),
+        }
+    }
+    let mut failed = Vec::new();
+    for (folder, items) in folders {
+        if let Err(e) = reveal(folder, &items) {
+            failed.extend(items.iter().map(|path| (path.to_path_buf(), e.to_string())));
+        }
+    }
+    failed
+}
+
+/// A file in its default app (Windows asks which, where there's none), a folder in Explorer.
+fn open(path: &Path) -> io::Result<()> {
+    let (file, folder) = (wide(path), wide(path.parent().unwrap_or(path)));
+    let mut ask = SHELLEXECUTEINFOW {
+        cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+        // This thread ends right after; and what goes wrong is Phantom's to tell.
+        fMask: SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
+        lpFile: file.as_ptr(),
+        lpDirectory: folder.as_ptr(),
+        nShow: SW_SHOWNORMAL,
+        ..Default::default()
+    };
+    // SAFETY: the struct with its size told, and names that end in a zero, which outlive the call.
+    if unsafe { ShellExecuteExW(&mut ask) } == 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
+}
+
+fn reveal(folder: &Path, items: &[&Path]) -> io::Result<()> {
+    let folder = Item::of(folder)?;
+    let items = items.iter().map(|item| Item::of(item)).collect::<io::Result<Vec<_>>>()?;
+    // SAFETY: an item's list, whose last id is its name in its folder, within the same block.
+    let names: Vec<*const ITEMIDLIST> = items.iter().map(|item| unsafe { ILFindLastID(item.0) }.cast_const()).collect();
+    // SAFETY: lists that outlive the call, as many as told.
+    match unsafe { SHOpenFolderAndSelectItems(folder.0, names.len() as u32, names.as_ptr(), 0) } {
+        0.. => Ok(()),
+        error => Err(io::Error::from_raw_os_error(error)),
+    }
+}
+
+/// An item on disk as the shell names it.
+struct Item(*mut ITEMIDLIST);
+
+impl Item {
+    fn of(path: &Path) -> io::Result<Self> {
+        // SAFETY: a name that ends in a zero.
+        let item = unsafe { ILCreateFromPathW(wide(path).as_ptr()) };
+        if item.is_null() { Err(io::ErrorKind::NotFound.into()) } else { Ok(Self(item)) }
+    }
+}
+
+impl Drop for Item {
+    fn drop(&mut self) {
+        // SAFETY: made by the shell for this, and freed once.
+        unsafe { ILFree(self.0) };
+    }
+}
+
+/// The shell's calls need COM on their thread, for as long as this lives.
+struct Com(bool);
+
+impl Com {
+    fn start() -> Self {
+        // SAFETY: nothing reserved; it's ended on this same thread, as it can't be sent to another.
+        Self(unsafe { CoInitializeEx(null(), (COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) as u32) } >= 0)
+    }
+}
+
+impl Drop for Com {
+    fn drop(&mut self) {
+        if self.0 {
+            // SAFETY: begun here.
+            unsafe { CoUninitialize() };
+        }
+    }
+}
+
+fn wide(path: &Path) -> Vec<u16> {
+    path.as_os_str().encode_wide().chain([0]).collect()
+}

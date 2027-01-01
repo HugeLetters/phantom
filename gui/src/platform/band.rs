@@ -6,7 +6,7 @@
 //! |---|---|---|---|
 //! | macOS ([`Mac`]) | a transparent titlebar (`Chrome`) | the traffic lights, at the left | no: the menu bar |
 //! | Linux ([`Linux`]) | `App::titlebar`: Rune's own frame where the compositor draws none (resize edges), else the system's | with Rune's frame, GNOME's, where its `button-layout` puts them; with the system's, its own | yes |
-//! | Windows ([`Windows`]) | not built yet: the one Windows gap here | | |
+//! | Windows ([`Windows`]) | `App::titlebar`: Rune's own frame | minimize, maximize and close, at the right | yes |
 //!
 //! The band's layout ([`crate::views::toolbar::Band`]) is the same on every OS: it reads only the
 //! [`Ends`]. The window buttons keep the OS's order, and on the Mac sit centred in the band
@@ -153,26 +153,24 @@ impl WindowFrame for Linux {
     }
 }
 
-/// WINDOWS GAP (docs/platform-parity.md, "Windows gaps"): Rune's `App::titlebar` draws Windows'
-/// caption buttons at the band's right and keeps Aero Snap, so the adapter will be [`Linux`]'s
-/// with the buttons always at the right. Not built or tested yet. The GUI's `main` refuses on
-/// Windows before it builds the app, so `install` and `buttons` are never reached.
-#[cfg(target_os = "windows")]
+/// Windows: Rune's own frame, with Windows' minimize, maximize and close at the right, as tall as the band at any zoom, and
+/// Windows' snap layouts over maximize; the band's free room moves the window, maximizes it on a double click and opens its
+/// menu on a right click. None of the three in full screen. There's no menu bar, so the band has the main menu, as [`Linux`]'s.
+#[cfg(any(target_os = "windows", test))]
 pub struct Windows;
 
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", test))]
 impl WindowFrame for Windows {
-    fn install(&self, _: App<Phantom>, _: f32) -> App<Phantom> {
-        unimplemented!("WINDOWS GAP: the band's frame (docs/platform-parity.md)")
+    fn install(&self, app: App<Phantom>, height: f32) -> App<Phantom> {
+        // Alt on its own reaches `on_key`, for the main menu.
+        app.titlebar(rune::Titlebar::new(height)).modifier_keys()
     }
 
-    fn buttons(&self, _: &Cx<Phantom>) -> Buttons {
-        unimplemented!("WINDOWS GAP: the band's window buttons (docs/platform-parity.md)")
+    fn buttons(&self, cx: &Cx<Phantom>) -> Buttons {
+        Buttons { side: Side::Right, width: cx.chrome_insets().trailing }
     }
 
     fn menu(&self) -> bool {
-        // Windows has no menu bar either, so the band has the main menu; it needs no frame, so
-        // `Phantom::new` can ask before one exists.
         true
     }
 }

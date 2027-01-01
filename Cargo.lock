@@ -1466,6 +1466,7 @@ dependencies = [
  "tempfile",
  "thieves",
  "undo",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
