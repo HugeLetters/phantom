@@ -149,7 +149,7 @@ pub struct RowMotion {
     pub out_of_sight: bool,
     /// How many seconds it takes to come. It slows down as it lands.
     pub enter: f64,
-    /// How far past its place it goes before it lands, as the overshoot of a back ease: 1.7 is a tenth of the way, 0 none.
+    /// How many points past its place it goes before it lands, however far it comes from: 0 none.
     pub past: f32,
     /// How many seconds it takes to leave. It sets off slowly.
     pub leave: f64,

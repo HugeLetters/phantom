@@ -32,6 +32,10 @@ fn back(s: f32, past: f32) -> f32 {
     1.0 + (past + 1.0) * x.powi(3) + past * x * x
 }
 
+/// The `past` of a row's [`back`], and how much of the whole way that goes past its place at most.
+const PAST: f32 = 1.9;
+const FURTHEST: f32 = 4.0 * PAST * PAST * PAST / (27.0 * (PAST + 1.0) * (PAST + 1.0));
+
 fn ease(s: f32) -> f32 {
     1.0 - (1.0 - s.clamp(0.0, 1.0)).powi(3)
 }
@@ -112,7 +116,10 @@ impl Item {
             self.room = room * closing(t, by);
             t < by.leave + by.room
         } else {
-            self.x = x * (1.0 - back(part(t, by.enter), by.past));
+            self.x = x * (1.0 - back(part(t, by.enter), if by.past > 0.0 { PAST } else { 0.0 }));
+            if self.x < 0.0 {
+                self.x *= (by.past / (x * FURTHEST)).min(1.0);
+            }
             self.room = room + (1.0 - room) * ease(part(t, by.room));
             t < by.enter.max(by.room)
         }
