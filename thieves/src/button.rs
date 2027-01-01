@@ -386,7 +386,15 @@ fn face(pal: Palette, ui: &Ui, b: &ButtonData, amounts: Amounts, seed: u32) -> E
     el().size(w, h)
         .child(back)
         .child(layer(behind, w, h))
-        .child(el().size(w, h).pin(Some(0.0), Some(0.0), None, None).child(face).child(labels).child(layer(strike, w, h)))
+        .child(el().size(w, h).pin(Some(0.0), Some(0.0), None, None).child(face).child(kept(ui, labels)).child(layer(strike, w, h)))
+}
+
+/// A button's letters, kept as one picture where only the button itself cuts them. Rune draws each turned letter in a pass
+/// of its own: kept, they cost none until they change. But where the button is turned, a picture kept while a wipe or a
+/// list's edge cuts it stays cut when more of it shows, letters missing (#1864). So what's kept has the wipe's cut in it,
+/// and only on the window itself, where no list scrolls.
+fn kept(ui: &Ui, letters: El) -> El {
+    if ui.ground() == Ground::Main { letters.cache() } else { letters }
 }
 
 /// A button's data, kept to draw it from again without the view ([`sprung`]).
@@ -742,7 +750,7 @@ fn quiet(pal: Palette, s: &Springs, b: &ButtonData) -> El {
     }
     el().size(w, h)
         .child(layer(under, w, h))
-        .child(el().size(w, h).pin(Some(0.0), Some(0.0), None, None).center().child(letters).instant_changes())
+        .child(kept(ui, el().size(w, h).pin(Some(0.0), Some(0.0), None, None).center().child(letters).instant_changes()))
         .child(layer(over, w, h))
 }
 
@@ -881,8 +889,7 @@ fn lettered(word: &str, hint: Option<(&str, Keys)>, ink: Color, ground: Color, k
     if let Some((hint, keys)) = hint {
         r = r.child(shortcut(hint, keys, k).ml(HINT_GAP * k).mb(2.0 * k));
     }
-    // Rune draws each turned letter in a pass of its own: kept as one picture, they cost none until they change.
-    r.cache()
+    r
 }
 
 /// A shortcut hint's colors: its chips and their letters.
