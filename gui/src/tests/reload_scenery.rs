@@ -97,7 +97,7 @@ fn moves_in_the_window_in_front_alone(look: &'static Reload, water: Option<&'sta
 #[test]
 fn each_strip_of_a_scenery_has_its_helper() {
     let squares = |points: f32| (points / 16.0).ceil() + 1.0;
-    for (w, h, strips, columns) in [(960.0, 600.0, 1, 513.0), (1728.0, 1080.0, 2, 650.0)] {
+    for (w, h, strips, columns) in [(960.0, 600.0, 1, 513.0), (1728.0, 1080.0, 1, 650.0), (1728.0, 2000.0, 2, 650.0)] {
         for look in [&DARK_HOUR, &FULL_MOON] {
             let mut rt = app_in(MemoryService::new().with_torrents(vec![torrent(0, "a")]).paused(), true);
             in_look(&mut rt, look, None);

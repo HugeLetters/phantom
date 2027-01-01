@@ -25,9 +25,13 @@ pub(super) fn unit([w, h]: [f32; 2]) -> f32 {
     GROWN.min(w / FITS[0]).min(h / FITS[1])
 }
 
-/// How many points Rune keeps a picture of, at most, on a screen with two pixels to one: 32 MiB of 8 bytes a pixel (its
-/// `DEFAULT_CACHE_BUDGET`), in whole blocks of [`BLOCK`] points.
-const KEPT: f32 = (32 * 1024 * 1024 / 8 / 4) as f32;
+/// What Rune may keep of a window's pictures, in bytes (`every_window`). It has room for the scenery of any window that fits a
+/// MacBook's screen, and only what's kept is taken: a small window's scenery takes what it always did. Rune's own 32 MiB would
+/// keep half of a large window's, and shade the rest on every frame that anything moves. Whatever this is, Rune keeps no
+/// picture with a side over 4096 pixels, so a window wider than 2048 points has all of its scenery shaded each time.
+pub(crate) const PICTURES: u64 = 96 * 1024 * 1024;
+/// How many points that is on a screen with two pixels to one, at 8 bytes a pixel, in whole blocks of [`BLOCK`] points.
+const KEPT: f32 = (PICTURES / 8 / 4) as f32;
 const BLOCK: f32 = 32.0;
 
 /// What the window keyed `key` has under everything in it, as large as it and taking no pointer. `list`: a list lies
@@ -200,7 +204,7 @@ mod tests {
     /// Whether Rune has room to keep a picture this large, `scale` pixels to a point: it rounds each side up to 64 pixels.
     fn fits(w: f32, h: f32, scale: f32) -> bool {
         let side = |points: f32| (points * scale / 64.0).ceil() * 64.0;
-        side(w) * side(h) * 8.0 <= 32.0 * 1024.0 * 1024.0
+        side(w) * side(h) * 8.0 <= PICTURES as f32
     }
 
     /// Windows side by side show the same moon.
@@ -228,8 +232,11 @@ mod tests {
     /// 1080 points, for a list that scrolls.
     #[test]
     fn rune_keeps_as_much_of_the_scenery_as_it_has_room_for() {
+        for (w, h) in [(1440.0, 900.0), (1728.0, 1117.0), (1800.0, 1169.0), (1920.0, 1243.0)] {
+            assert_eq!(strips([w, h]), [(0.0, None)], "all of a MacBook's screen, {w} by {h}");
+        }
         for (w, h) in
-            [(480.0, 300.0), (960.0, 600.0), (960.0, 1067.0), (1440.0, 860.0), (1728.0, 1080.0), (2560.0, 1440.0), (900.0, 2000.0)]
+            [(480.0, 300.0), (960.0, 600.0), (960.0, 1067.0), (1440.0, 860.0), (1728.0, 1080.0), (2560.0, 1440.0), (1800.0, 2000.0)]
         {
             let strips = strips([w, h]);
             assert_eq!(strips.len(), if fits(w, h, 2.0) { 1 } else { 2 }, "{w} by {h}");

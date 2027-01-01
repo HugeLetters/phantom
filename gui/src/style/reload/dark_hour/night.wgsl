@@ -194,7 +194,7 @@ fn few_flakes() -> Wind { return Wind(54.0, vec2<f32>(2.0, 0.5), 215u, 0.16, 13.
 fn in_cells(p: vec2<f32>, w: Wind) -> vec2<f32> { return (p + w.shift) / w.cell + w.drift * seconds / 4.0; }
 
 // Whether a pixel `from` the middle of something `size` large is too far away to be in it, though it swings by `swing`.
-fn clear_of(from: vec2<f32>, size: f32, swing: f32) -> bool { return length(from) > size * 1.6 + swing + 1.5 / fine; }
+fn clear_of(off: vec2<f32>, size: f32, swing: f32) -> bool { return length(off) > size * 1.6 + swing + 1.5 / fine; }
 
 // Feathers: a bent vane on a shaft, tumbling.
 fn feathers(p: vec2<f32>, w: Wind) -> f32 {
@@ -213,10 +213,10 @@ fn feathers(p: vec2<f32>, w: Wind) -> f32 {
             let middle = vec2<f32>(id) + 0.08 + 0.84 * o;
             if (clear_of((g - middle) * w.cell, size, 0.121 * w.cell)) { continue; }
             let phase = TAU * (turn * 2.0 * floor(18.0 + 14.0 * z.y) + z.x);
-            let from = (g - middle - vec2<f32>(0.11 * sin(phase), 0.05 * sin(2.0 * phase))) * w.cell;
-            if (clear_of(from, size, 0.0)) { continue; }
+            let off = (g - middle - vec2<f32>(0.11 * sin(phase), 0.05 * sin(2.0 * phase))) * w.cell;
+            if (clear_of(off, size, 0.0)) { continue; }
             let spin = o.y * TAU + 0.8 * sin(phase + 1.0) + TAU * turn * 4.0 * floor(4.0 * z.y - 1.5);
-            let q = turned(from, -spin) / size;
+            let q = turned(off, -spin) / size;
             let u = q.x;
             if (abs(u) > 1.35) { continue; }
             let v = q.y - (0.18 + 0.45 * o.x) * select(-1.0, 1.0, z.y > 0.5) * (u * u - 0.35);
@@ -256,9 +256,9 @@ fn flakes(p: vec2<f32>, w: Wind) -> f32 {
             let ribbon = 175.0 + 95.0 * sin(place.x / 230.0 + TAU * turn * 12.0) + place.x * 0.10;
             if (kept > 0.18 + 0.95 * bump(place.y, ribbon, 105.0)) { continue; }
             let phase = TAU * (turn * 2.0 * floor(40.0 + 50.0 * z.y) + z.x);
-            let from = (g - middle - vec2<f32>(0.10 * sin(phase), 0.13 * cos(phase))) * w.cell;
-            if (clear_of(from, size, 0.0)) { continue; }
-            let q = turned(from, -(o.y * TAU + phase));
+            let off = (g - middle - vec2<f32>(0.10 * sin(phase), 0.13 * cos(phase))) * w.cell;
+            if (clear_of(off, size, 0.0)) { continue; }
+            let q = turned(off, -(o.y * TAU + phase));
             // It tips over as it turns.
             let tip = 0.35 + 0.65 * abs(cos(phase * 0.5 + o.x * 3.0));
             let y = abs(q.y) / tip;
@@ -312,8 +312,8 @@ fn feather_near(p: vec2<f32>, w: Wind, reach: f32) -> bool {
             let z = dice2(id, w.n + 2u);
             let size = w.cell * (0.075 + 0.10 * z.x * z.x);
             let phase = TAU * (turn * 2.0 * floor(18.0 + 14.0 * z.y) + z.x);
-            let from = (g - vec2<f32>(id) - 0.08 - 0.84 * o - vec2<f32>(0.11 * sin(phase), 0.05 * sin(2.0 * phase))) * w.cell;
-            if (!clear_of(from, size, reach)) { any = true; }
+            let off = (g - vec2<f32>(id) - 0.08 - 0.84 * o - vec2<f32>(0.11 * sin(phase), 0.05 * sin(2.0 * phase))) * w.cell;
+            if (!clear_of(off, size, reach)) { any = true; }
         }
     }
     return any;
@@ -335,8 +335,8 @@ fn flake_near(p: vec2<f32>, w: Wind, reach: f32) -> bool {
             let ribbon = 175.0 + 95.0 * sin(place.x / 230.0 + TAU * turn * 12.0) + place.x * 0.10;
             if (kept > 0.18 + 0.95 * bump(place.y, ribbon, 105.0)) { continue; }
             let phase = TAU * (turn * 2.0 * floor(40.0 + 50.0 * z.y) + z.x);
-            let from = (g - vec2<f32>(id) - 0.05 - 0.90 * o - vec2<f32>(0.10 * sin(phase), 0.13 * cos(phase))) * w.cell;
-            if (!clear_of(from, size, reach)) { any = true; }
+            let off = (g - vec2<f32>(id) - 0.05 - 0.90 * o - vec2<f32>(0.10 * sin(phase), 0.13 * cos(phase))) * w.cell;
+            if (!clear_of(off, size, reach)) { any = true; }
         }
     }
     return any;

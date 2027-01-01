@@ -71,5 +71,7 @@ thieves = { workspace = true, features = ["harness"] }
 lifecycle = { workspace = true, features = ["harness"] }
 machine = { workspace = true, features = ["harness"] }
 proptest = "1.12"
+# What Rune reads a shader with, to test that it takes ours.
+rune-wgsl.workspace = true
 proptest-state-machine = "0.9"
 tempfile = "3"

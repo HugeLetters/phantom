@@ -210,8 +210,12 @@ fn settings_placed(s: &mut SettingsWindow, _: rune::WindowPlacement, _: &mut Tx)
 /// What every window of the app is set up with. Tab reaches every control, with macOS's Keyboard
 /// navigation off too. Wide color is on (#470): a color past sRGB is drawn as Display P3 shows it,
 /// on a screen that can; blending stays in encoded sRGB, so every translucent color looks as it did.
+/// Rune has room to keep a large window's scenery.
 fn every_window<S: 'static>(app: App<S>) -> App<S> {
-    app.tab_visits_controls(true).wide_color(true).wide_color_blend(rune::WideColorBlend::Srgb)
+    app.tab_visits_controls(true)
+        .wide_color(true)
+        .wide_color_blend(rune::WideColorBlend::Srgb)
+        .layer_cache_budget(style::reload::scenery::PICTURES)
 }
 
 /// Settings' keys: ⌘W closes it (a theme's sheet first), as Escape does (its page's own, see `views::settings`); ⌘, raises

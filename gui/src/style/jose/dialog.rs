@@ -14,7 +14,7 @@ use super::button::rim;
 use super::fonts::face;
 use super::menu::{crescent, glass, shadow};
 use super::palette::{CREAM, INK, LEMON_GLOW, SMOKE};
-use super::shapes::{Outline, clipped, glow, inflate, noise, rounded, soft, star, wave};
+use super::shapes::{Outline, clipped, flat, glow, inflate, noise, rounded, soft, star, wave};
 use super::stars::{MOON as MOONLIT, bob, foot, gold_star, over, pop, snap};
 use super::sway::swaying;
 
@@ -330,7 +330,7 @@ fn sheets(f: &Frame, age: f32, [w, h]: [f32; 2], t: f64, mut shape: Shape) -> Sh
     shape = halo(shape, &frame);
     if far > 0.01 {
         shape = glow(shape, &sheet, 7.0, Color::srgb(LEMON_GLOW), 0.3);
-        shape = shape.fill(under, Color::srgb(UNDER)).fill(sheet.clone(), Color::srgb(SHEET));
+        shape = shape.fill_gradient(under, flat(Color::srgb(UNDER))).fill_gradient(sheet.clone(), flat(Color::srgb(SHEET)));
     }
     let ring = Path::new().polygon(frame.clone()).polygon(inflate(&frame, -RIM));
     shape = shape.fill_path_with(&ring, FillRule::EvenOdd, Color::srgb(CREAM));

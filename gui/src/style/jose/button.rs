@@ -19,7 +19,7 @@ use super::dropdown::dropdown;
 use super::focus::{self, Comet};
 use super::fonts::face;
 use super::palette::{CREAM, INK, LEMON, SMOKE};
-use super::shapes::{Outline, clipped, inflate, moved, noise, rounded, seed_of, soft, turned, wave};
+use super::shapes::{Outline, clipped, flat, inflate, moved, noise, rounded, seed_of, soft, turned, wave};
 use super::sway::swaying;
 use super::text::{edged, on_flag};
 
@@ -184,7 +184,7 @@ pub(super) fn board_shape([w, h]: [f32; 2]) -> Outline {
 
 /// `shape` with a board's glass on it, `shown` of it.
 pub(super) fn glazed(shape: Shape, size: [f32; 2], shown: f32) -> Shape {
-    shape.fill(board_shape(size), Color::srgb(SMOKE).alpha(GLASS * shown))
+    shape.fill_gradient(board_shape(size), flat(Color::srgb(SMOKE).alpha(GLASS * shown)))
 }
 
 /// The board, `w` × `h`, at `t` seconds.

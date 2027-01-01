@@ -10,7 +10,7 @@ use rune_kit::SortDir;
 
 use super::backdrop::behind;
 use super::palette::{LEMON_GLOW, NAVY, TAPE};
-use super::shapes::{Outline, glow, moved, soft, star, tape, turned};
+use super::shapes::{Outline, flat, glow, moved, soft, star, tape, turned};
 use super::text::by_hand;
 
 const HOVER: Spring = Spring { omega: 20.0, zeta: 0.7 };
@@ -165,7 +165,7 @@ pub fn column_title(ui: &Ui, d: &TitleData, place: El) -> El {
 pub fn strip([w, h]: [f32; 2]) -> Shape {
     let strip = moved(&tape(w - 12.0, h - STRIP[0] - STRIP[1], 5), 6.0, STRIP[0]);
     let shape = glow(Shape::new(), &strip, 6.0, Color::srgb(LEMON_GLOW), 0.3);
-    shape.fill(strip, Color::srgb(super::palette::LEMON).alpha(0.94))
+    shape.fill_gradient(strip, flat(Color::srgb(super::palette::LEMON).alpha(0.94)))
 }
 
 #[cfg(test)]

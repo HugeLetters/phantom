@@ -30,16 +30,16 @@ fn changed(at: vec2<f32>) -> f32 {
     let x = at.x + (at.y - rune_param(4u)) * LEAN;
     let behind = front() - x;
     let count = i32(rune_param(3u));
-    var from = 0.0;
+    var start = 0.0;
     var sum = 0.0;
     for (var i = 0; i < MOST; i++) {
         if (i < count) {
             let w = stripe(count - 1 - i) * rune_param(2u);
-            sum += past(behind - from) - past(behind - from - w.x);
-            from += w.x + w.y;
+            sum += past(behind - start) - past(behind - start - w.x);
+            start += w.x + w.y;
         }
     }
-    sum += past(behind - from);
+    sum += past(behind - start);
     return clamp(sum, 0.0, 1.0) * past(x - kept_to());
 }
 

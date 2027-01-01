@@ -475,6 +475,12 @@ mod tests {
         }
     }
 
+    #[test]
+    fn rune_takes_the_shaders() {
+        crate::style::tests::rune_takes(GROUND.source());
+        crate::style::tests::rune_takes(GLOW.source());
+    }
+
     /// The two know nothing of each other's numbers.
     #[test]
     fn the_shader_goes_round_as_long_as_the_window_does() {
