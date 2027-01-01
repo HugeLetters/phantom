@@ -150,6 +150,9 @@ makes too (`scripts/windows-test-drives.ps1`). One that Windows can't pass is ig
 | A path's case says nothing | `~` stands for the home folder in any case | `gui/src/views/paths.rs` |
 | A player says it takes a URL in `App Paths`, if at all | VLC, mpv and those that say so play a video still downloading; any other opens the file | `a_files_default_app_is_a_player_if_its_known_or_says_it_takes_a_url` |
 | Phantom Thieves' field is set in Avenir Next, which only a Mac has | It's in Segoe UI, as it's in DejaVu Sans on Linux | `thieves/src/field.rs`; `no_text_is_in_phantoms_face_or_greys` |
+| A running program's file can't be replaced | `phantom quit`, for an installer: the app quits, then the service, and it returns once nobody has the three programs' files, or names who does after 60 s (`--within`). Not in `phantom help`, and only here: `scripts/install-*.sh` do their own elsewhere. `phantom stop` is as on the others: it asks the service and doesn't wait | `cli/src/platform.rs`; `gui/tests/windows_quit.rs` |
+| The Visual C++ runtime is a download of its own | It's linked into each program (`.cargo/config.toml`) | `no_program_needs_the_c_runtime_installed` |
+| A program's icon, name and version are in its file | Each of the three has them (`windows/program.rs`) | `each_program_has_its_icon_name_and_version` |
 | The Trash is the Recycle Bin, Finder is Explorer, Activity Monitor is Task Manager | Said so, from one place | `client/src/platform/words.rs` |
 
 ### Fails to compile (found by the check)
