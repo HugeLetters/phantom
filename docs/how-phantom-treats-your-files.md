@@ -27,7 +27,7 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
    A file of a size the torrent's can't have is *Files don't match* without a Check: longer than the
    torrent's file, or shorter than what Phantom had of it. Phantom doesn't guess whether a crash or
    you changed it, and nothing resumes into it by itself (#903). What it shares with a neighbour that doesn't
-   match counts too: a file you cut short within it doesn't match either, and Replace names both (#1671). An
+   match or is missing counts too: a file you cut short within it doesn't match either, and Replace names both (#1671). An
    edit within it that keeps the file's length, made after the torrent stopped and before you press Replace,
    isn't caught: Replace doesn't name that file and writes over those bytes, with no copy in the Trash. If
    Phantom restarts first, it finds the edit, and Replace names the file.
