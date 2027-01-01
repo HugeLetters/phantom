@@ -22,7 +22,7 @@ const surface = (name: string, scene: string, what: string, more: Partial<Take &
 export const SHEETS: { name: string; title: string; takes: Take[] }[] = [
   { name: '1-buttons', title: 'Buttons', takes: [
     { scene: 'tour', setup: [tap('magnet-field', 0.1), { t: 0.3, paste: LINK }], rows: [{ name: 'Main', key: 'add' }, { name: 'Ordinary, on the window', key: 'add-file' }] },
-    { scene: 'tour', rows: [{ name: 'Main, off', key: 'add', states: ['at rest', 'pointed at', 'pressed'] }, { name: 'Icon, in a row', key: 'toggle-button-2' }] },
+    { scene: 'tour', rows: [{ name: 'Main, off', key: 'add', states: ['at rest', 'pointed at', 'pressed'] }, { name: 'Icon, in a row', key: 'toggle-button-2', states: ['at rest', 'pointed at', 'pressed'] }] },
     { scene: 'clash-many', rows: [{ name: 'Destructive, in a dialog', key: 'clash-replace' }, { name: 'Ordinary, in a dialog', key: 'clash-use-existing' },
       { name: 'Main, in a dialog', key: 'clash-rename' }, { name: 'Text only', key: 'clash-show-all' }, { name: 'Icon', key: 'clash-reveal-0' }, { name: "The dialog's ×", key: 'close' }] },
     { scene: 'settings', window: settings, rows: [{ name: 'In Settings', key: 'choose-folder' }] },
@@ -49,7 +49,7 @@ export const SHEETS: { name: string; title: string; takes: Take[] }[] = [
     { scene: 'details', rows: [{ name: "The pane's tabs", key: 'tab-info', states: ['at rest', 'pointed at', 'pressed', 'keyboard', ['picked', [tap('tab-info')]]], crop: ['tab-files', 'tab-info'] }] },
   ] },
   { name: '5-colors-icons', title: 'Swatches, color picker, App icon pictures', takes: [
-    { scene: 'settings-customize', window: settings, rows: [{ name: 'Swatch', key: 'customize-primary-light-swatch' }, { name: 'Color picker', key: 'customize-primary-light-swatch', states: [open('customize-primary-light-swatch')], crop: ['customize-sheet'], whole: true }] },
+    { scene: 'settings-customize', window: settings, rows: [{ name: 'Swatch', key: 'customize-primary-light-swatch' }, { name: 'Color picker', key: 'customize-primary-light-swatch', states: [open('customize-primary-light-swatch')], crop: ['customize-sheet', 'customize-primary-light-popup'], whole: true }] },
     { scene: 'settings-icons', window: settings, rows: [{ name: 'App icon', key: 'icon-pair-0' }] },
     surface("The App icon's sheet", 'settings-icons', 'icons-sheet', { window: settings }),
     surface('Edit App icon', 'settings-customize', 'customize-sheet', { window: settings }),
@@ -57,26 +57,26 @@ export const SHEETS: { name: string; title: string; takes: Take[] }[] = [
   { name: '6-list', title: "The torrent list: rows, titles, a torrent's status", takes: [
     { scene: 'tour', size: [960, 620], rows: [
       { name: 'Row', key: '5', states: ['at rest', 'pointed at', 'pressed', ['selected', [tap('5')]], ['selected, pointed at', [{ type: 'move', key: '5' }]], ['two selected', [{ type: 'key', name: 'ArrowDown', shift: true }]]], crop: ['5', '6'], pad: 8, whole: true },
-      { name: 'Title', key: 'size', states: ['at rest', 'pointed at', 'pressed', ['sorted by', [tap('size')]], ['the other way', [tap('size')]]], crop: ['size', 'down'], pad: 6 }] },
+      { name: 'Title', key: 'size', states: ['at rest', 'pointed at', ['sorted by', [tap('size')]], ['the other way', [tap('size')]], 'pressed'], crop: ['size', 'down'], pad: 6 }] },
     surface('Every status', 'tour', 'table', { size: [960, 620], pad: 10 }),
     surface('More of them', 'halted', 'table', { pad: 10 }),
     surface('Short of space', 'free-space', 'table', { pad: 10 }),
   ] },
   { name: '7-details', title: 'The details pane: files and info', takes: [
-    { scene: 'files-priorities', size: [960, 620], rows: [{ name: 'File', key: 'file-1', states: still, crop: ['details'], whole: true, pad: 8 }] },
-    surface('A file chosen, one off', 'details', 'details', { pad: 8 }), surface('Info', 'info-tab', 'details', { pad: 8 }),
+    { scene: 'files-priorities', size: [960, 620], rows: [{ name: 'Files', key: 'files/viewport/rows/2', states: ['at rest', 'pointed at', ['chosen', [tap('files/viewport/rows/2')]], ['with the one off', [key('ArrowUp', 0, { shift: true })]]], crop: ['details'], whole: true, pad: 8 }] },
+    surface('Info', 'info-tab', 'details', { pad: 8 }),
     surface("Files that don't match", 'dont-match', 'details', { pad: 8 }), surface('An error', 'pane-error', 'details', { pad: 8 }),
   ] },
   { name: '8-floats', title: 'What floats: menus, ⌘P, notices, tooltips', takes: [
     surface("A torrent's menu", 'row-menu-move-to', 'row-menu-menu', { crop: ['row-menu-menu', 'row-menu-item5-sub-menu'], setup: [{ t: 0.1, type: 'move', key: 'row-menu-item5' }] }),
-    surface('Menu, greyed items', 'row-menu-why', 'row-menu-menu', { pad: 30 }),
+    surface('The main menu, greyed items', 'main-menu-torrent-away', 'app', { pad: 0 }),
     surface('⌘P', 'palette-empty', 'palette-panel', { pad: 30 }), surface('⌘P, a word typed', 'palette-q-mov', 'palette-panel', { pad: 30 }),
     { scene: 'mixed', rows: [{ name: 'Notices', key: 'notices-trigger', states: [open('notices-trigger')], crop: ['app'], whole: true }] },
     { scene: 'tour', rows: [{ name: 'Tooltip with keys', key: 'add-file', states: ['pointed at'], crop: ['add-file'], pad: 60 }, { name: 'Tooltip', key: 'toggle-button-4', states: ['pointed at'], pad: 50 }] },
   ] },
   { name: '9-dialogs', title: 'Dialogs and sheets', takes: [
     surface('A clash', 'clash', 'app'), surface('Many', 'clashes', 'app'), surface('A question', 'resume-asks', 'app'), surface('The folder browser', 'place-folders', 'app'), surface('A new folder', 'place-new-folder', 'app'),
-    surface('The theme, one for both', 'settings-colors', 'settings-sheet', { window: settings }), surface('The theme, split', 'settings-sheet-split', 'settings-sheet', { window: settings }),
+    surface('The theme, one for both', 'settings-colors', 'settings-sheet', { window: settings }), surface('The theme, split', 'settings-sheet-themes', 'settings-sheet', { window: settings }),
     surface('Save as…', 'settings-save-as', 'settings-sheet', { window: settings }), surface('Replace?', 'settings-replace', 'settings-sheet', { window: settings }),
   ] },
   { name: 'a-windows', title: 'Whole windows: empty, trouble, Settings', takes: [
@@ -103,5 +103,6 @@ export const FLOWS: Flow[] = [
     tap('edit-names-both-trigger', 9.2), key('ArrowDown', 10.2), key('ArrowDown', 10.5), key('Enter', 11), tap('edit-primary-both-swatch', 12.4), { t: 14, type: 'drag', key: 'edit-primary-both-square', dx: 50, dy: 30, dur: 1.2 }, { t: 16, type: 'drag', key: 'edit-primary-both-bar', dx: 0, dy: 60, dur: 1.4 },
     key('Escape', 18.4), tap('edit-cancel', 20), { t: 21.6, type: 'move', x: 320, y: 500 }] },
   { name: '7-errors', scene: 'tour-drive', size, secs: 14, events: [tap('magnet-field', 1), { t: 1.5, paste: NOBODY }, tap('add', 2.4), tap('5', 4.2), { t: 6.6, type: 'move', key: 'details-location' }, { t: 9, type: 'move', key: 'notices-trigger' }] },
-  { name: '8-resize', scene: 'details', size: [640, 320], secs: 9, start: [630, 310], events: [{ t: 1, type: 'resize', dw: 960, dh: 680, dur: 3.5 }, { t: 5.2, type: 'resize', dw: -960, dh: -680, dur: 2.6 }] },
+  // From the largest: a video is as large as the window it starts with.
+  { name: '8-resize', scene: 'details', size: [1600, 1000], secs: 9, start: [1300, 900], events: [{ t: 1, type: 'resize', dw: -960, dh: -680, dur: 3.5 }, { t: 5.2, type: 'resize', dw: 960, dh: 680, dur: 2.6 }] },
 ];

@@ -7,7 +7,7 @@
 // THEME        phantom-thieves, joses-shop, full-moon or dark-hour, as `gui.json` names it
 // OUT          the folder for sheets/*.png, components.mp4, components-4x-slower.mp4, flows/*.mp4, flows.mp4,
 //              flows-reduce-motion.mp4 and frame-times.txt
-// --only       only the sheets, components and flows whose name has TEXT
+// --only       only the sheets, components and flows whose name has TEXT, or one of several with commas between
 // --app        the app to run (target/debug/phantom-gui): any build with the feature `headless`, its crates optimized for speed
 // --keep       keeps what it made on the way, and says where
 // --lock       a program each batch of renders is run through, so they take turns with others'
@@ -43,17 +43,22 @@ exec ${real} "$@"
 env.PATH = `${bin}:${env.PATH}`;
 
 const quote = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
-/** Runs the app once for each of `jobs`, a few to a batch, and gives what each printed. */
-async function run(jobs: string[][], each = 4): Promise<string[]> {
-  const said: string[] = [];
-  for (let i = 0; i < jobs.length; i += each) {
-    if (i) await Bun.sleep(8000);
-    const file = join(work, 'batch.sh');
-    writeFileSync(file, jobs.slice(i, i + each).map((job, k) => `env ${[...job.filter(a => a.startsWith('CROP=')), app, ...job.filter(a => !a.startsWith('CROP='))].map(quote).join(' ')} > ${quote(join(work, `said-${k}`))} 2>&1`).join('\n'));
+/** Runs the app once for each of `jobs`, in batches that start nothing new after 90 s, and gives what each printed. */
+async function run(jobs: string[][]): Promise<string[]> {
+  const said: string[] = [], name = (k: number) => join(work, `said-${k}`);
+  while (said.length < jobs.length) {
+    if (said.length) await Bun.sleep(8000);
+    const file = join(work, 'batch.sh'), from = said.length;
+    for (let k = from; k < jobs.length; k++) rmSync(name(k), { force: true });
+    writeFileSync(file, 'began=$(date +%s)\n' + jobs.slice(from).map((job, k) => {
+      const set = job.filter(a => a.startsWith('CROP=')), rest = job.filter(a => !a.startsWith('CROP='));
+      return `[ $(($(date +%s) - began)) -lt 90 ] || exit 0\nenv ${[...set, app, ...rest].map(quote).join(' ')} > ${quote(name(from + k))} 2>&1`;
+    }).join('\n'));
     await $`${lock ? [resolve(lock)] : []} sh ${file}`.env(env).nothrow().quiet();
-    for (let k = 0; k < Math.min(each, jobs.length - i); k++) {
-      const text = readFileSync(join(work, `said-${k}`), 'utf8');
-      if (!/frame cpu/.test(text)) console.error(`${jobs[i + k].join(' ')}\n${text.slice(-600)}`);
+    if (!existsSync(name(from))) throw new Error(`${lock ?? 'sh'} ran nothing`);
+    for (let k = from; k < jobs.length && existsSync(name(k)); k++) {
+      const text = readFileSync(name(k), 'utf8');
+      if (!/frame cpu/.test(text)) console.error(`${jobs[k].join(' ')}\n${text.slice(-600)}`);
       said.push(text);
     }
   }
@@ -92,7 +97,7 @@ async function probe(list: { take: Take | Flow; events: Ev[]; name: string; secs
   await run(list.map(({ take, events, name, secs }) => {
     const times = Array.from({ length: Math.floor(secs / EVERY) }, (_, i) => (i * EVERY).toFixed(3));
     return [...args(take, events, name), '--scale', '1', '--tree', join(work, `${name}.tree`), '--tree-at', times.join(','), '--at', secs.toFixed(3)];
-  }), 8);
+  }));
   return list.map(({ name, secs }) => trees(join(work, `${name}.tree`), Math.floor(secs / EVERY)));
 }
 
@@ -102,7 +107,7 @@ const STATES: Record<string, (key: string) => Ev[]> = {
   'at rest': () => [], 'pointed at': key => [{ type: 'move', key }], pressed: key => [{ type: 'down', key }], // Tab and back, so the focus is one that came by keys.
   keyboard: key => [{ focus_key: key }, { t: 0.05, type: 'key', name: 'Tab' }, { t: 0.1, type: 'key', name: 'Tab', shift: true }],
 };
-const isOnly = (...names: string[]) => names.some(n => n.toLowerCase().includes(only.toLowerCase()));
+const isOnly = (...names: string[]) => names.some(n => only.split(',').some(o => n.toLowerCase().includes(o.toLowerCase())));
 function play(take: Take) {
   const [w] = take.size ?? [960, 540], setup = take.setup ?? [], from = Math.max(0.6, ...setup.map(e => e.t! + 0.8)), off = take.off ?? [w - 3, 3];
   const events = [...setup], steps: { row: Row; say: string; at: number }[] = []; let t = from, held = false;
@@ -153,15 +158,16 @@ if (does('sheets')) {
       const dir = join(work, `stills-${t.name}`), frames = existsSync(dir) ? readdirSync(dir).filter(f => f.endsWith('.png')).sort() : [];
       for (const [row, r] of t.view) {
         // A control is shown twice as large and under it as large as it is; a whole surface only as it is.
-        const big = row.whole ? 0 : 2, cells: string[] = []; let wide = 200;
+        const big = row.whole ? 0 : 2, cells: string[] = [], one = r[2] * (big || 1) + 18, across = Math.max(1, Math.floor(1560 / one));
         for (const [i, step] of t.steps.entries()) {
           if (step.row !== row || !frames[i]) continue;
           const name = `${t.name}-${i}.png`;
           await ffmpeg('-i', join(dir, frames[i]), '-vf', px(r, S), join(work, name));
           const img = (k: number) => (k ? `<img src="${name}" style="width:${r[2] * k}px;height:${r[3] * k}px;display:block;margin-top:8px">` : '');
-          cells.push(`<div><p>${step.say}</p>${img(big)}${img(1)}</div>`); wide += r[2] * (big || 1) + 18;
+          cells.push(`<div><p>${step.say}</p>${img(big)}${img(1)}</div>`);
         }
-        html += `<section><h2>${row.name}</h2>${cells.join('')}</section>`; height += r[3] * (big + 1) + 74; width = Math.max(width, wide);
+        html += `<section><h2>${row.name}</h2><div style="display:flex;flex-wrap:wrap;gap:14px 18px;width:${one * Math.min(across, cells.length)}px">${cells.join('')}</div></section>`;
+        height += Math.ceil(cells.length / across) * (r[3] * (big + 1) + (big ? 48 : 40)) + 15; width = Math.max(width, 210 + one * Math.min(across, cells.length));
       }
     }
     if (html) await page(`<style>${FONT}body{background:#5b5f66;padding:20px}h1{font-size:20px;margin-bottom:8px}section{display:flex;gap:18px;padding:14px 0;border-top:1px solid #fff3}h2{width:150px;font-size:14px;flex:none}p{color:#ddd}</style><h1>${sheet.title}</h1>${html}`,
@@ -227,7 +233,7 @@ if (does('flows')) {
     // In pieces, so that a batch is short; the app plays its way to where each starts.
     const pieces = flows.flatMap((f, i) => (f.skip ? [[0, f.skip[0]], [f.skip[1], f.secs]] : [[0, f.secs]]).flatMap(([a, b]) =>
       Array.from({ length: Math.ceil((b - a) / 12) }, (_, k) => ({ f, i, from: a + k * 12, to: Math.min(b, a + k * 12 + 12), file: join(work, `${f.name}${kind}-${a}-${k}`) }))));
-    await run(pieces.map(p => [...job(p.f, p.i, p.from, p.to), '--bitrate', '60M', '--keys', 'bottom-right', '--video', `${p.file}.mp4`]), 2);
+    await run(pieces.map(p => [...job(p.f, p.i, p.from, p.to), '--bitrate', '60M', '--keys', 'bottom-right', '--video', `${p.file}.mp4`]));
     for (const p of pieces) {
       const way = (k: 1 | 2) => went[p.i].path.reduceRight((rest, [t, ...at], n, all) => {
         const [u, ...to] = all[n + 1] ?? [t, ...at], here = (at[k - 1] * S).toFixed(1), f = `((t-${t.toFixed(3)})/${(u - t).toFixed(3)})`;
