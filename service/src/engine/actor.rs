@@ -558,10 +558,7 @@ impl Actor {
             // since; they go as it's taken out, the record's doesn't (#370).
             // Not till its files are compared with their notes ([`Actor::first_seen`]): a check that wasn't noted yet may have
             // saved fewer, of a file cut short (#1649).
-            let had = match phase {
-                Phase::Ready => None,
-                _ => saved_progress(&super::session_folder(&data_dir), &record),
-            };
+            let had = (phase != Phase::Ready).then(|| saved_progress(&super::session_folder(&data_dir), &record)).flatten();
             let had = had.unwrap_or_else(|| record.had.clone());
             // Away, or partly in the Trash: nothing is known of what it has until it's checked. A Delete cut
             // short, which the start finishes, keeps what it had: what it was before is judged by its files as
