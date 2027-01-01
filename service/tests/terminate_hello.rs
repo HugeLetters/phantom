@@ -19,8 +19,9 @@ mod fake;
 
 /// Windows: the window the service is asked to quit through, which the stand-in has too.
 #[cfg(windows)]
-#[path = "../src/platform/windows/quit.rs"]
-mod quit;
+#[path = "../src/platform/windows/window.rs"]
+#[allow(dead_code, reason = "the drives it hears of too")]
+mod window;
 
 const SIGTERM: i32 = 15;
 
@@ -46,7 +47,7 @@ fn stand_in() {
     #[cfg(windows)]
     let runtime = tokio::runtime::Runtime::new().unwrap();
     #[cfg(windows)]
-    let mut quit = runtime.block_on(async { quit::Quit::watch().unwrap() });
+    let mut quit = runtime.block_on(async { window::Quit::watch().unwrap() });
     let listener = Listener::bind(&socket_path()).unwrap();
     let stream = listener.accept().unwrap();
     let mut writer = stream.try_clone().unwrap();

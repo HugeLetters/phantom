@@ -364,11 +364,15 @@ mod tests {
         assert!(!from("::1"));
     }
 
-    /// The real machine's: loopback is among its interfaces, and isn't a tunnel.
+    /// The real machine's: loopback is among its interfaces, and isn't a tunnel. So is the address it reaches the internet
+    /// from, if it does.
     #[test]
-    #[cfg_attr(windows, ignore = "the network's addresses aren't asked for on Windows yet")]
-    fn the_interfaces_list_loopback() {
+    fn the_interfaces_list_loopback_and_this_machines_address() {
         let loopback = Interface { ip: Ipv4Addr::LOCALHOST.into(), tunnel: false };
-        assert!(platform::interfaces().contains(&loopback));
+        let interfaces = platform::interfaces();
+        assert!(interfaces.contains(&loopback));
+        if let Ok(own) = local_address() {
+            assert!(interfaces.iter().any(|i| i.ip == own), "{own} is none of {interfaces:?}");
+        }
     }
 }

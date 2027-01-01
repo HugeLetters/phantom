@@ -100,8 +100,7 @@ The service's **file operations are real** (#597, `service/src/platform/windows/
 never through a link, reads and writes at an offset, renames that never replace, flushing, drives, free space and the Recycle Bin.
 CI's Windows job runs every service test, on NTFS, and the file operations' on small FAT32, exFAT and ReFS drives it
 makes too (`scripts/windows-test-drives.ps1`). One that Windows can't pass is ignored there by itself, with why:
-`grep -rn 'cfg_attr(windows' service`. What's left of its `platform` is stand-ins in `windows.rs`,
-which fail as unsupported.
+`grep -rn 'cfg_attr(windows' service`. Nothing of its `platform` is a stand-in any more.
 
 ### What Windows does otherwise with files
 
@@ -132,12 +131,14 @@ which fail as unsupported.
 | An `.exe` has no build id | The id of its debug info, which the linker writes into each | `the_service_has_its_linkers_id_and_its_id_is_that` |
 | A named pipe is in no folder, and its name is anyone's to take | The service's is named after its data folder. Only this user may connect, and only from this computer. Service and client each refuse a pipe that isn't this user's. Another local user can take the name first, and the service then refuses to start | `only_this_user_may_use_the_pipe`, `a_pipe_another_program_made_isnt_served_on`, `a_pipe_that_isnt_this_users_is_refused` |
 | A program holds the folder it was started in, and is given what its starter lets any program have | The service moves to the top of its data folder's drive, and gets its log and nothing else | `a_command_starts_the_service_and_leaves_it_running_on_its_own` |
+| Windows says so when a letter is given to a drive or a share, or taken from it. Not of a share used by its own name (`\\nas\films`), a drive mounted in a folder, nor a server that goes | The poll finds those, within 2 s. Nor is a service told that wasn't started on the desktop (over ssh, say) | `a_drives_eject_and_return_are_told_of_by_the_systems_events`, `a_letter_given_and_taken_is_told_of` |
+| A VPN is told by its adapter's type: Windows' own, WireGuard's and what's built on it, OpenVPN's newer driver | OpenVPN's older one (TAP) says it's Ethernet: with it on, Phantom may name the router as why peers can't connect, as with a tap on Linux | `the_interfaces_list_loopback_and_this_machines_address`; no VPN was tried |
 | A window is reached only from its own session | A service of another build started over ssh can't be told to quit by the app, nor the other way round, if it doesn't stop when asked: the connection is Stuck, saying so. Nor does a normal client's message reach an elevated service | not tested |
 ### Fails to compile (found by the check)
 
 | Gap | Where | Stand-in on Windows |
 |---|---|---|
-| The rest of the service's `platform`: word of drives that come and go, the network's addresses. What each real one needs is listed on [#597](https://github.com/HugeLetters/phantom/issues/597) | `service/src/platform/windows.rs`; the tests that need these are ignored | `phantom` and `phantom-service` refuse a person ("unsupported on Windows", `proto::platform::unfinished`); `PHANTOM_UNFINISHED_WINDOWS` set, as CI has it, lets Phantom's own tests past |
+| The service and `phantom` run for nobody yet, though they're whole: what's left before they do is on [#597](https://github.com/HugeLetters/phantom/issues/597) | `proto::platform::unfinished` | `phantom` and `phantom-service` refuse a person ("unsupported on Windows", `proto::platform::unfinished`); `PHANTOM_UNFINISHED_WINDOWS` set, as CI has it, lets Phantom's own tests past |
 | The main window's band: Rune's `App::titlebar` draws Windows' caption buttons at the right and keeps Aero Snap, so the adapter will be `Linux`'s with the buttons always at the right. `Windows` in the band seam has `unimplemented!` for `install` and `buttons` (its `menu` says yes: no menu bar there either) | `gui/src/platform/band.rs`, `Windows` (`WINDOWS GAP`, `grep -rn "WINDOWS GAP" gui/src`) | it type-checks, but `main` refuses ("unsupported on Windows: the main window's band"), before the app is built, so the stubs are never reached |
 | The GUI's other non-macOS arms are Linux's, taken as they are: the single-instance claim (`rune::single_instance`), the launcher's `.desktop` file, no App icon; the menu bar's items are the band's main menu | `gui/src/platform/` | they type-check; none is known to work on Windows (and `main` refuses anyway) |
 | A magnet link or `.torrent` path in a launch's arguments: `launch_args` re-executes the GUI with them in the forms Rune routes, byte-wise through `std::os::unix` (`OsStrExt`, `CommandExt::exec`) | `gui/src/platform/launch_args.rs` (`#[cfg(target_os = "linux")]`), `gui/tests/launch_forward.rs` | not compiled on Windows; a launch with a magnet there is left to Rune, which drops a bare `magnet:?…` |

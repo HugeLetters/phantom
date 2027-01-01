@@ -350,6 +350,30 @@ fn a_drive_is_told_by_its_path() {
     assert_eq!((share.name.as_str(), share.connected), (r"\\localhost\none such", false));
 }
 
+/// A letter given to a share or a folder, and taken from it, is told of by Windows, once the drive is there or gone.
+#[tokio::test]
+async fn a_letter_given_and_taken_is_told_of() {
+    let dir = folder();
+    let whole = dir.path().to_str().unwrap().to_owned();
+    let share = format!(r"\\localhost\{}", whole.replacen(':', "$", 1));
+    let mut moves = crate::platform::mounts().expect("the system tells");
+    let commands: [(&str, [&[&str]; 2]); 2] = [
+        ("X:", [&["net", "use", "X:", &share], &["net", "use", "X:", "/delete", "/y"]]),
+        ("Y:", [&["subst", "Y:", &whole], &["subst", "Y:", "/d"]]),
+    ];
+    for (letter, both) in commands {
+        let there = || drive(Path::new(&format!(r"{letter}\a"))).unwrap().connected;
+        assert!(!there(), "{letter} is taken");
+        for (command, comes) in both.into_iter().zip([true, false]) {
+            let out = Command::new(command[0]).args(&command[1..]).output().unwrap();
+            assert!(out.status.success(), "{command:?}: {out:?}");
+            let told = async { while moves.changed().await.is_ok() && there() != comes {} };
+            tokio::time::timeout(Duration::from_secs(20), told).await.unwrap_or_else(|_| panic!("never told of {command:?}"));
+            assert_eq!(there(), comes, "{command:?}");
+        }
+    }
+}
+
 /// A folder's disk is the one its files are really on, through a junction, whatever its path is written as.
 #[test]
 fn a_folders_disk_is_where_its_files_are() {
