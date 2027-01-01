@@ -1,5 +1,7 @@
 ## Install
 
+Download one of the two Phantom files under **Assets** below; the "Source code" files aren't the app.
+
 **Mac** (Apple silicon, macOS 13 or newer): `Phantom-@VERSION@-mac-arm64.zip`
 
 1. Unzip it and drag **Phantom** to **Applications**.
@@ -14,6 +16,9 @@ tar -xzf Phantom-@VERSION@-linux-x86_64.tar.gz
 cd Phantom-@VERSION@-linux-x86_64
 ./phantom-gui
 ```
+
+That first run adds Phantom to the app menu. Closing the terminal closes this window, so quit (Ctrl+Q) and
+start Phantom from the menu from then on.
 
 Updating, removing and the libraries Linux needs: [Install](https://github.com/HugeLetters/phantom/blob/v@VERSION@/README.md#install).
 

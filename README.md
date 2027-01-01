@@ -11,16 +11,21 @@ Download Phantom from the [releases page](https://github.com/HugeLetters/phantom
 
 ### Mac
 
-For Apple silicon, macOS 13 or newer. The app isn't notarized by Apple, so macOS blocks it the first time:
+For Apple silicon (**Apple menu → About This Mac** names an Apple chip, not Intel), macOS 13 or newer. On the
+releases page, under **Assets**, download `Phantom-<version>-mac-arm64.zip`; the "Source code" files aren't the app.
 
-1. Unzip `Phantom-<version>-mac-arm64.zip` and drag **Phantom** to **Applications**.
-2. Open Phantom. macOS says it can't verify the app. Click **Done**, not **Move to Trash**.
+The app isn't notarized by Apple, so macOS blocks it the first time:
+
+1. Open the zip in Downloads (Safari may have unzipped it already) and drag **Phantom** to **Applications**.
+2. Open Phantom from Applications. macOS says it can't verify the app. Click **Done**, not **Move to Trash**.
 3. Open **System Settings → Privacy & Security**, scroll to **Security** and click **Open Anyway**. The button is there for about an hour after step 2; if it's gone, open Phantom again.
-4. Enter your login password.
+4. Confirm with **Open Anyway** and enter your login password or use Touch ID.
 
 On macOS 13 or 14, instead of steps 2 to 4, Control-click Phantom in Applications, choose **Open** and confirm.
 
 When macOS asks to let Phantom find devices on your local network, allow it: Phantom asks your router to open its port to other peers.
+
+Phantom asks where to save each torrent, starting at your Downloads folder. To stop being asked, set a default folder in Settings.
 
 **Update:** quit Phantom (⌘Q), drag the new app over the old one and open it. Each new version needs **Open Anyway** again.
 
@@ -28,21 +33,29 @@ When macOS asks to let Phantom find devices on your local network, allow it: Pha
 
 ### Linux
 
-For x86_64 with glibc 2.31 or newer: Ubuntu 20.04, Debian 11 and newer.
+For x86_64 (Intel or AMD) with glibc 2.31 or newer: Ubuntu 20.04, Debian 11 and newer. On the releases page,
+under **Assets**, download `Phantom-<version>-linux-x86_64.tar.gz`; the "Source code" files aren't the app.
 
-```sh
-tar -xzf Phantom-<version>-linux-x86_64.tar.gz
-cd Phantom-<version>-linux-x86_64
-./phantom-gui
-```
-
-Keep the folder where you want Phantom to live. The first run adds Phantom to the app menu (`~/.local/share/applications/io.github.hugeletters.phantom.desktop`, with its icon under `~/.local/share/icons/hicolor/`). Phantom keeps its list of torrents, settings and log in `~/.local/share/phantom`, and downloads to your Downloads folder.
-
-It needs Vulkan with a driver for your graphics card, libxkbcommon, fontconfig, and Wayland or X11 libraries. A desktop install usually has them all. On Ubuntu and Debian:
+Phantom needs Vulkan with a driver for your graphics card, libxkbcommon, fontconfig, and Wayland or X11
+libraries. A desktop install usually has them all. On Ubuntu and Debian, this installs any that are missing:
 
 ```sh
 sudo apt install libvulkan1 mesa-vulkan-drivers libfontconfig1 libxkbcommon0 libwayland-client0 libxcb1 libxkbcommon-x11-0
 ```
+
+Then, in a terminal, with `<version>` replaced by the number in the file's name:
+
+```sh
+mkdir -p ~/Apps
+tar -xzf ~/Downloads/Phantom-<version>-linux-x86_64.tar.gz -C ~/Apps
+~/Apps/Phantom-<version>-linux-x86_64/phantom-gui
+```
+
+The folder is where Phantom lives, so keep it. The first run adds Phantom to the app menu (`~/.local/share/applications/io.github.hugeletters.phantom.desktop`, with its icon under `~/.local/share/icons/hicolor/`). Closing the terminal closes this first window, so quit Phantom (Ctrl+Q) and start it from the app menu from then on.
+
+Phantom keeps its list of torrents, settings and log in `~/.local/share/phantom`.
+
+Phantom asks where to save each torrent, starting at your Downloads folder. To stop being asked, set a default folder in Settings.
 
 **Update:** quit Phantom (Ctrl+Q), unpack the new version and run its `./phantom-gui` once, then delete the old folder.
 
@@ -62,7 +75,7 @@ scripts/install-mac.sh
 ```
 
 This builds a release and installs `~/Applications/Phantom.app`. Rerun it to update (a running Phantom is quit and reopened). Phantom
-then opens magnet links clicked anywhere. Downloads go to `~/Downloads`; the service keeps its
+then opens magnet links clicked anywhere. The service keeps its
 state and log in `~/Library/Application Support/Phantom`.
 
 On Linux:
@@ -90,9 +103,11 @@ Both packages carry `LICENSE` and `THIRD-PARTY-NOTICES.txt`, which needs `cargo 
 start, exit 2, unless `PHANTOM_DATA_DIR` names the folder it may keep its data in, so a build under test never
 opens your own torrents: `export PHANTOM_DATA_DIR=$(mktemp -d)`, or point it at your real data folder on purpose
 (`~/Library/Application Support/Phantom` on macOS, `~/.local/share/phantom` on Linux). The installed app and
-the unpacked tarball never ask. The CLI starts the service if needed:
+the unpacked tarball never ask. The Linux download has `phantom` in its folder (`./phantom`); the Mac download
+has no command line client. The CLI starts the service if needed:
 
 ```sh
+phantom settings set default-destination ~/Downloads   # once: or give each add --destination
 phantom add 'magnet:?xt=urn:btih:…'   # or a .torrent file or URL
 phantom watch                          # the list, refreshed every second
 phantom pause 0 / resume 0
