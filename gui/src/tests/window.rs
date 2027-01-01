@@ -1990,7 +1990,7 @@ fn in_every_style_the_empty_list_s_shortcuts_are_keys_in_one_sentence() {
         };
         let wide = hint(&rt);
         let drawn = wide.text.clone().unwrap_or_default();
-        let apart = crate::style::Look::build(&crate::style::ThemeHalf::defaults(style)).ui.blocks.text.keys_apart;
+        let apart = crate::style::Look::build(&crate::style::ThemeHalf::defaults(style)).ui.blocks().text.keys_apart;
         assert_eq!(drawn.contains('('), !apart, "{id}: {drawn:?}");
         rt.set_viewport((360.0, 400.0), 2.0);
         settle(&mut rt);

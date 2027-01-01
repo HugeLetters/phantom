@@ -104,7 +104,7 @@ pub fn block(pal: &Rc<Palette>, parents: Sets) -> TextSlot {
         }
         one_face_size(d, shown, font, wrap)
     };
-    keys::over(pal, TextSlot { draw: Rc::new(draw), measure: Rc::new(measure), plain })
+    keys::over(pal, TextSlot { draw: Rc::new(draw), measure: Rc::new(measure), plain, keys_apart: true })
 }
 
 /// What's drawn in capitals.
