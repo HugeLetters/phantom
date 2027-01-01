@@ -27,6 +27,8 @@ mod lettering;
 #[cfg(test)]
 mod motion_tests;
 pub mod page_cut;
+pub mod page_drop;
+pub mod page_wipe;
 pub mod palette;
 mod paper;
 mod picker;
@@ -173,6 +175,7 @@ impl Style for Thieves {
                 divider: Rc::new(move |ui, d, gap| divider::divider(pal, ui, d, gap)),
                 column_title: Rc::new(move |ui, d, place| column_title::column_title(pal, ui, d, place)),
                 page_cut: Some(page_cut::block(pal)),
+                page_turn: Some(page_wipe::block(pal)),
                 picture: Rc::new(move |ui, d| picture::picture(pal, ui, d)),
                 picker: Rc::new(move |ui, d, field| picker::picker(pal, ui, d, field)),
                 mark: warning::block(pal, Rc::new(kit::mark::plain)),

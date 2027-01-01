@@ -40,6 +40,7 @@ use crate::ui::{
 pub struct Shape {
     pub header: Header,
     pub width: f32,
+    pub height: f32,
 }
 
 /// What the pane holds under its header and tabs, for its height: `files` its files as last
@@ -248,7 +249,12 @@ fn pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
         PaneTab::Files => el().grow(1.0),
         PaneTab::Info => info(ui, t),
     };
-    col().w_full().h_full().child(header).children(tabs).child(body.grow(1.0).min_h(0.0))
+    let over = if tabs.is_some() { TABS } else { 0.0 };
+    let seen = [shape.width, (shape.height - shape.header.height_with(header_room(ui)) + TABS - over).max(1.0)];
+    let at = PaneTab::ALL.into_iter().position(|each| each == tab).unwrap_or(0);
+    let body = col().w_full().h_full().child(body.grow(1.0).min_h(0.0));
+    let body = ui.turned_page("pane-pages", at, body, true, seen, ui.spacing().list_bleed).grow(1.0).min_h(0.0);
+    col().w_full().h_full().child(header).children(tabs).child(body)
 }
 
 /// How large the torrent is, and how much of it is off where some is, that half as what's off ([`Ui::off`]);

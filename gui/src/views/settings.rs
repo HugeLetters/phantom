@@ -211,7 +211,11 @@ fn settings(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, appearance: Appe
     // were, and, keyed by its tab, nothing of the last tab's is reused, so no color eases from
     // what it was there either (#342).
     let page = col().key(format!("tab-page-{}", sheet.tab.label())).w_full().instant_changes().child(page);
-    page.transition(rune::Transition::none())
+    let at = Tab::ALL.iter().position(|t| *t == sheet.tab).unwrap_or(0);
+    // The window's own size, but for the page's padding.
+    let (w, h) = ui.window_size().unwrap_or((640.0, 560.0));
+    let pad = ui.spacing().s7.max(ui.spacing().margin);
+    ui.turned_page("tab-pages", at, page.transition(rune::Transition::none()), false, [w - 2.0 * pad, h], pad)
 }
 
 /// Why peers on the internet likely can't connect, and what to do (#9): the status bar's word says

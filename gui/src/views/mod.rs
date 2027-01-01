@@ -166,7 +166,7 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
         let [least, most] = limits.map(|to| pane_at(Some(to), true).height);
         let further = [pane.height < most - 0.01, pane.height > least + 0.01];
         s.screen.pane_tabbed.set(pane.header != layout::Header::Collapsed);
-        let shape = PaneShape { header: pane.header, width };
+        let shape = PaneShape { header: pane.header, width, height: pane.height };
         // Keyed by the torrent: another one's pane takes this marker away, and the focus that was
         // in the pane (its files, its Rename field, Copy on Info) goes to the list's selected row
         // instead of nowhere (#364). Focus elsewhere, and a pane that stays, are left alone. Gone already

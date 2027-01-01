@@ -71,6 +71,7 @@ use super::divider::Divider;
 use super::local::Spring;
 use super::mark::DrawMark;
 use super::page_cut::PageCut;
+use super::page_turn::PageTurn;
 use super::picture::Picture;
 use super::table::ColumnTitle;
 use super::text_field::{Editor, FieldData};
@@ -124,6 +125,8 @@ pub struct Blocks {
     pub column_title: ColumnTitle,
     /// `None`: a window's page ends in a straight line under its tabs' band.
     pub page_cut: Option<PageCut>,
+    /// `None`: the page picked is there at once.
+    pub page_turn: Option<PageTurn>,
     pub picture: Picture,
     pub picker: Picker,
 }
