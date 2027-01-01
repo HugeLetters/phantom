@@ -7037,14 +7037,16 @@ async fn a_drive_that_isnt_ntfs_is_no_destination_and_gets_nothing() {
         }
         let before = on(root);
         let chosen = AbsolutePath::new(root).unwrap();
-        assert!(Destination::parse(chosen.clone()).is_err(), "{}", root.display());
+        let refused = Destination::parse(chosen.clone()).map(drop);
+        let named = |reason: &proto::Unavailable| matches!(reason, proto::Unavailable::NeedsNtfs { path, .. } if **path == *root);
+        assert!(refused.as_ref().is_err_and(named), "{refused:?}");
 
         let dir = temp();
         let engine = engine(dir.path()).await;
         let id = add_made(&engine, &dir.path().join("downloads"), complete_torrent(dir.path()).await, false).await.unwrap().id;
         wait_for(&engine, id, Status::Seeding).await;
         let moved = engine.command(id, TorrentCommand::Move { to: chosen, clash: None, name: None }).await;
-        assert!(moved.is_err(), "{}: {moved:?}", root.display());
+        assert!(format!("{moved:?}").contains("NeedsNtfs"), "{moved:?}");
         assert_eq!(on(root), before, "{}", root.display());
 
         // Its folder is the drive now, by a junction.
@@ -7054,9 +7056,12 @@ async fn a_drive_that_isnt_ntfs_is_no_destination_and_gets_nothing() {
         let out = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&downloads).arg(root).output().unwrap();
         assert!(out.status.success(), "{out:?}");
         let engine = self::engine(dir.path()).await;
-        until(&engine, id, |status| matches!(status, Status::DestinationUnavailable { .. })).await;
-        let status = find(&engine, id).await.status;
-        assert!(format!("{status:?}").contains("NeedsNtfs"), "{status:?}");
+        until(
+            &engine,
+            id,
+            |status| matches!(status, Status::DestinationUnavailable { reason } if matches!(reason, proto::Unavailable::NeedsNtfs { .. })),
+        )
+        .await;
         engine.kill().await;
         std::fs::remove_dir(&downloads).unwrap();
         assert_eq!(on(root), before, "{}", root.display());

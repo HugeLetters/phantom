@@ -139,6 +139,7 @@ pub fn unavailable(reason: &Unavailable) -> Sentence {
         Unavailable::NotAFolder { path } => said![path, " isn't a folder"],
         Unavailable::CantOpen { path } => said!["Can't open folder ", path],
         Unavailable::NetworkDrive { path } => said!["Phantom can't use network drives on Windows yet: ", path, " is on one"],
+        Unavailable::NeedsNtfs { path, file_system } => said!["Phantom needs an NTFS drive on Windows: ", path, " is ", file_system],
         Unavailable::WaitingForDrive => "Its drive hasn't answered yet".into(),
     }
 }
@@ -152,6 +153,7 @@ pub(crate) fn unavailable_reason(reason: &Unavailable) -> Reason {
         Unavailable::NotAFolder { path } => Reason::at("Not a folder", path),
         Unavailable::CantOpen { path } => Reason::at("Can't open the folder", path),
         Unavailable::NetworkDrive { path } => Reason::at("Phantom can't use network drives on Windows yet", path),
+        Unavailable::NeedsNtfs { path, .. } => Reason::at("Phantom needs an NTFS drive on Windows", path),
         Unavailable::WaitingForDrive => Reason::new("Its drive hasn't answered yet"),
     }
 }

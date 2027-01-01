@@ -30,7 +30,7 @@ mod volume;
 mod window;
 
 pub use bin::{trash, untrashed};
-pub use fs::refuses_network_drive;
+pub use fs::refused_drive;
 pub use log::rotate_stderr;
 pub use moves::*;
 pub use network::interfaces;
