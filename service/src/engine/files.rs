@@ -384,10 +384,18 @@ impl Factory {
         Self { layout, found: Arc::new(Mutex::new(Some(found))), ..self.clone() }
     }
 
-    /// The files of torrent `info_hash` (`info`) in `destination`, each to be found at its path in `paths`.
-    pub(super) fn found(&self, info_hash: &str, destination: &AbsolutePath, info: &super::store::Info, paths: Vec<PathBuf>) -> FoundFiles {
+    /// The files of torrent `info_hash` (`info`) in `destination`, each to be found at its path in `paths`, those `anew` as their
+    /// drive has them now.
+    pub(super) fn found(
+        &self,
+        info_hash: &str,
+        destination: &AbsolutePath,
+        info: &super::store::Info,
+        paths: Vec<PathBuf>,
+        anew: BTreeSet<usize>,
+    ) -> FoundFiles {
         let paths = info.files.iter().zip(paths).map(|(file, path)| (!file.padding).then_some(path)).collect();
-        FoundFiles::new(self.storage.torrent(info_hash).slots.clone(), self.init_in.clone(), destination.clone(), paths)
+        FoundFiles::new(self.storage.torrent(info_hash).slots.clone(), self.init_in.clone(), destination.clone(), paths, anew)
     }
 
     /// Whether librqbit's storage for the torrent touches nothing (`true`) or its files. The

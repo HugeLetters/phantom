@@ -1211,7 +1211,8 @@ cases::proptest! {
     /// Rule 8: what the person writes into a file as a Move carries it, at its old path or its new one,
     /// is at one of those once the Move is over, or in the Trash, and nothing is hidden in either
     /// destination. Whether it ends, is blocked (`blocked`), or crashes as it lands (`crash`), and
-    /// whether the Trash takes files or not. With nothing edited, nothing goes to the Trash.
+    /// whether the Trash takes files or not. So too one made on a network drive's server that its client doesn't tell till it's
+    /// asked anew (`late`, #1897). With nothing edited, nothing goes to the Trash.
     #[test]
     fn an_edit_made_while_a_move_runs_is_never_erased(
         renames in any::<bool>(),
@@ -1223,6 +1224,7 @@ cases::proptest! {
         ],
         how in prop_oneof![2 => Just(How::InPlace), 1 => Just(How::Shorter), 1 => Just(How::Swapped)],
         new in any::<bool>(),
+        late in any::<bool>(),
         blocked in any::<bool>(),
         crash in proptest::option::weighted(0.3, 1..4usize),
         refuses in any::<bool>(),
@@ -1236,7 +1238,19 @@ cases::proptest! {
         let trash = trash::into(trash_dir.clone(), Arc::new(std::sync::Mutex::new(refusing)), Arc::default());
         written_long_ago(&mut plan);
         let did = std::cell::Cell::new(false);
-        let write = || if !did.get() { did.set(edit(&at, n, how)) };
+        // A renamed file takes its edit along, asked about or not.
+        let late = late && !renames;
+        let write = || match late {
+            true if !did.get() && holds(&at, &bytes(n)) => {
+                did.set(true);
+                crate::platform::on_server(&at, move |path| {
+                    edit(path, n, how);
+                    Ok(())
+                });
+            }
+            true => {}
+            false => if !did.get() { did.set(edit(&at, n, how)) },
+        };
         let chunks = std::cell::Cell::new(0);
         let staged = stage(&plan, |_, _| {}, &AtomicBool::new(false), &|| {
             chunks.set(chunks.get() + 1);
@@ -1279,6 +1293,8 @@ cases::proptest! {
                 }
             }
         }
+        // Never asked about, it's where it was made.
+        let _ = asked_anew(&at);
         let trashed = all_bytes(&trash_dir);
         if did.get() {
             let edited = edited(n, how);
@@ -1317,6 +1333,40 @@ fn an_original_edited_since_its_copy_goes_to_the_trash() {
         assert_eq!(all_bytes(&plan.from).len(), usize::from(refuses), "every other original gone");
         assert!(holds(&plan.to.join("t/a.bin"), &bytes(0)), "its copy, as it was copied");
     }
+}
+
+/// #1897: an original on a network drive that can't be opened for writing, so its server can't be asked about it, isn't erased: it
+/// goes to the Trash, and stays where it is if the Trash refuses it.
+#[test]
+fn an_original_that_may_only_be_read_isnt_erased() {
+    for refuses in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut plan, _, trash_dir) = set_up(dir.path(), None, None, false);
+        let old = plan.from.join("t/a.bin");
+        crate::platform::on_server(&old, |_| Err(fs::failed(Why::Denied)));
+        let refusing = if refuses { vec![old.clone()] } else { Vec::new() };
+        let trash = trash::into(trash_dir.clone(), Arc::new(std::sync::Mutex::new(refusing)), Arc::default());
+        written_long_ago(&mut plan);
+        staged(&mut plan);
+        let warnings = finish(&plan, &trash, &|_| true).unwrap();
+        assert_eq!(warnings.len(), usize::from(refuses), "{warnings:?}");
+        let kept = if refuses { plan.from.clone() } else { trash_dir };
+        assert_eq!(all_bytes(&kept), [bytes(0)], "refuses {refuses}");
+        assert!(holds(&plan.to.join("t/a.bin"), &bytes(0)), "carried all the same");
+    }
+}
+
+/// #1897: a file landed by copy that its drive can't say anything of isn't erased as the move goes back after a crash.
+#[test]
+fn a_landing_that_cant_be_asked_about_isnt_erased() {
+    let dir = tempfile::tempdir().unwrap();
+    let (plan, trash) = staged_on_exfat(dir.path(), None);
+    land(&plan, &trash, &Progress::default(), &|_| true).unwrap();
+    NO_EXCLUSIVE_RENAME.store(false, Ordering::SeqCst);
+    let new = plan.to.join("t/a.bin");
+    crate::platform::on_server(&new, |_| Err(std::io::Error::other("no answer")));
+    restore(&plan, &trash, &Progress::default());
+    assert!(holds(&new, &bytes(0)));
 }
 
 /// On a drive that doesn't keep the times a copy is given, originals nobody wrote don't go to the Trash.

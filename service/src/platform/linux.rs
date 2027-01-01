@@ -74,6 +74,46 @@ pub fn fs_kind(path: &Path) -> Option<String> {
     Some(name.to_owned())
 }
 
+/// Whether the drive `path` is on may tell what a file was for what it is: a network one, or one a program serves. Told by how
+/// it's mounted, and not by asking its server what kind it is.
+pub(super) fn may_be_old(path: &Path) -> bool {
+    let kind = super::mounts::fs_type(path).unwrap_or_default();
+    matches!(&*kind, "cifs" | "smb3" | "nfs" | "nfs4" | "9p" | "ceph" | "afs" | "fuse") || kind.starts_with("fuse.")
+}
+
+/// Has the client of the network drive `file` is on forget what it holds of it, and ask the server again. An error of a stale handle
+/// if `file` isn't the one at `path` any more: the next ask finds that one.
+pub(super) fn forget(file: &std::fs::File, path: &Path) -> std::io::Result<()> {
+    use std::os::fd::AsRawFd;
+    let kind = super::mounts::fs_type(path).unwrap_or_default();
+    // SAFETY: a file open through the calls, and a lock of plain numbers.
+    unsafe {
+        // Samba's client keeps a file open for a second after it's closed, and answers from that for whatever is at its path, a file
+        // put there since too: not once a lock on it was released, though none was held. NFS 3's would wait for the server's lock
+        // service, for good if a firewall is in the way.
+        if matches!(&*kind, "cifs" | "smb3") {
+            let lock = libc::flock { l_type: libc::F_UNLCK as _, ..std::mem::zeroed() };
+            libc::fcntl(file.as_raw_fd(), libc::F_SETLK, &lock);
+        }
+        libc::posix_fadvise(file.as_raw_fd(), 0, 0, libc::POSIX_FADV_DONTNEED);
+    }
+    let ask = |at: libc::c_int, path: &std::ffi::CStr, flags: libc::c_int| {
+        let mut stat = std::mem::MaybeUninit::<libc::statx>::zeroed();
+        // SAFETY: a path that ends in a zero and a place for the answer, both there through the call; zeros are an answer too.
+        match unsafe { libc::statx(at, path.as_ptr(), flags | libc::AT_STATX_FORCE_SYNC, libc::STATX_BASIC_STATS, stat.as_mut_ptr()) } {
+            0 => Ok(unsafe { stat.assume_init() }),
+            _ => Err(std::io::Error::last_os_error()),
+        }
+    };
+    // While another program has a file open, NFS 4's client opens that one though another took its path on the server: it has no name
+    // left. Once the folder is listed it finds the new one.
+    if kind.starts_with("nfs") && ask(file.as_raw_fd(), c"", libc::AT_EMPTY_PATH)?.stx_nlink == 0 {
+        std::fs::read_dir(path.parent().unwrap_or(path))?.for_each(drop);
+        return Err(std::io::Error::from_raw_os_error(libc::ESTALE));
+    }
+    ask(libc::AT_FDCWD, &super::unix::c_path(path)?, libc::AT_SYMLINK_NOFOLLOW).map(drop)
+}
+
 /// How coarse the modified times of the file system `path` is on are ([`fs_kind`]): a write within
 /// this of the last can leave a file's time as it was. Where the file system keeps nanoseconds
 /// (ext4, tmpfs, Btrfs, XFS) none, on purpose (#1157): the kernel stamps them from a coarse clock,

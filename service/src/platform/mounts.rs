@@ -11,7 +11,7 @@
 //! One mounted by hand and named nowhere is known only while it's mounted. The disk with the home folder
 //! isn't a drive, nor the one `/` is on.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io::{self, Read, Seek};
@@ -47,6 +47,8 @@ pub fn mount_point(path: &Path) -> PathBuf {
 #[derive(Debug, Default)]
 struct Table {
     mounted: BTreeSet<PathBuf>,
+    /// The type of the file system at each, as the kernel names it.
+    types: BTreeMap<PathBuf, String>,
     /// Those named to be mounted at, whether or not anything is.
     named: BTreeSet<PathBuf>,
     user: Option<OsString>,
@@ -60,6 +62,11 @@ impl Table {
         let at = path.ancestors().find(is)?;
         let system = self.home.as_ref().is_some_and(|home| home.starts_with(at));
         (!system).then(|| (at, self.mounted.contains(at)))
+    }
+
+    /// The type of the file system `path`, with no link in it, is on.
+    fn fs_type(&self, path: &Path) -> Option<&String> {
+        path.ancestors().find_map(|at| self.types.get(at))
     }
 
     /// Whether `at` is where a desktop mounts what's plugged in, not a folder of a drive mounted further up.
@@ -78,7 +85,8 @@ impl Table {
 
     /// As `mountinfo` has it now, with the rest read again.
     fn read(mountinfo: &[u8]) -> io::Result<Self> {
-        let mut table = Self { mounted: mount_points(mountinfo).collect(), ..Self::default() };
+        let types = types(mountinfo);
+        let mut table = Self { mounted: types.keys().cloned().collect(), types, ..Self::default() };
         let fstab = none_if_gone(std::fs::read("/etc/fstab"))?.unwrap_or_default();
         let units = enabled(Path::new("/etc/systemd/system"))?;
         table.named = named_in(&fstab).chain(units).map(|at| table.untouched(&at, read_link)).collect();
@@ -99,28 +107,19 @@ fn none_if_gone<T>(read: io::Result<T>) -> io::Result<Option<T>> {
 /// when it's mounted (`ext3` for one the ext4 driver was asked to mount as that). `None` when
 /// `mountinfo` can't be read.
 pub fn fs_type(path: &Path) -> Option<String> {
-    let real = std::fs::canonicalize(path).ok()?;
-    fs_type_in(&std::fs::read("/proc/self/mountinfo").ok()?, &real)
+    look()?.fs_type(&std::fs::canonicalize(path).ok()?).cloned()
 }
 
-fn fs_type_in(mountinfo: &[u8], path: &Path) -> Option<String> {
-    let fields = |line: &[u8]| -> Option<(PathBuf, String)> {
+/// The mount points `/proc/self/mountinfo` lists, the fifth field of each line, each with its type, the first after the `-`: of
+/// two at one place, the last, which hides the other.
+fn types(mountinfo: &[u8]) -> BTreeMap<PathBuf, String> {
+    let fields = |line: &[u8]| {
         let mut parts = line.split(|&b| b == b' ');
         let point = unescaped(parts.nth(4)?);
         let kind = parts.skip_while(|p| *p != b"-").nth(1)?;
         Some((point, String::from_utf8_lossy(kind).into_owned()))
     };
-    mountinfo
-        .split(|&b| b == b'\n')
-        .filter_map(fields)
-        .filter(|(point, _)| path.starts_with(point))
-        .max_by_key(|(point, _)| point.components().count())
-        .map(|(_, kind)| kind)
-}
-
-/// The mount points `/proc/self/mountinfo` lists: the fifth field of each line.
-fn mount_points(mountinfo: &[u8]) -> impl Iterator<Item = PathBuf> {
-    mountinfo.split(|&b| b == b'\n').filter_map(|line| line.split(|&b| b == b' ').nth(4)).map(unescaped)
+    mountinfo.split(|&b| b == b'\n').filter_map(fields).collect()
 }
 
 /// The mount points `/etc/fstab` names: the second field of each line, `none` for a swap.
@@ -291,7 +290,7 @@ impl Pretend {
     pub fn set(&self, mounted: &[&Path], named: &[&Path]) {
         let set = |paths: &[&Path]| paths.iter().map(|p| p.to_path_buf()).collect();
         let mounted = [&[Path::new("/")], mounted].concat();
-        let table = Table { mounted: set(&mounted), named: set(named), user: Some("me".into()), home: None };
+        let table = Table { mounted: set(&mounted), named: set(named), user: Some("me".into()), ..Table::default() };
         let mut pretended = PRETENDED.lock().unwrap();
         pretended.retain(|(under, _)| *under != self.0);
         pretended.push((self.0.clone(), Arc::new(table)));
@@ -322,6 +321,7 @@ mod tests {
             named: paths(&["/", "/home", "/mnt/nas", "/mnt/backup", "/mnt/nas/off"]).into_iter().collect(),
             user: Some("me".into()),
             home: Some("/home/me".into()),
+            ..Table::default()
         };
         for (path, drive) in [
             ("/srv/films", None),
@@ -365,18 +365,19 @@ mod tests {
         let mountinfo = b"26 1 0:23 / / rw shared:1 - ext4 /dev/sda2 rw\n\
             90 26 0:44 / /mnt/My\\040Old rw - ext3 /dev/sdb1 rw\n\
             91 26 0:45 / /mnt rw - tmpfs tmpfs rw\n";
-        let at = |p: &str| fs_type_in(mountinfo, Path::new(p));
-        assert_eq!(at("/home/me/a").as_deref(), Some("ext4"));
-        assert_eq!(at("/mnt/My Old/films/a.mkv").as_deref(), Some("ext3"));
-        assert_eq!(at("/mnt/Other").as_deref(), Some("tmpfs"));
-        assert_eq!(fs_type_in(b"", Path::new("/a")), None);
+        let table = Table { types: types(mountinfo), ..Table::default() };
+        let at = |p: &str| table.fs_type(Path::new(p)).map(String::as_str);
+        assert_eq!(at("/home/me/a"), Some("ext4"));
+        assert_eq!(at("/mnt/My Old/films/a.mkv"), Some("ext3"));
+        assert_eq!(at("/mnt/Other"), Some("tmpfs"));
+        assert_eq!(Table::default().fs_type(Path::new("/a")), None);
     }
 
     #[test]
     fn the_mount_points_are_read_as_the_kernel_and_fstab_and_systemd_write_them() {
         let mountinfo = b"26 1 0:23 / / rw,relatime shared:1 - btrfs /dev/sda2 rw\n\
             90 26 0:44 / /mnt/My\\040NAS rw - cifs //nas/films rw\n\n";
-        assert_eq!(mount_points(mountinfo).collect::<Vec<_>>(), paths(&["/", "/mnt/My NAS"]));
+        assert_eq!(types(mountinfo).into_keys().collect::<Vec<_>>(), paths(&["/", "/mnt/My NAS"]));
         let fstab = b"# /dev/sdc1 /mnt/old ext4 defaults\n\nUUID=1\t/mnt/My\\040NAS\text4 noauto 0 0\n  //nas/b   /mnt/b cifs\nUUID=2 none swap sw\nbroken\n";
         assert_eq!(named_in(fstab).collect::<Vec<_>>(), paths(&["/mnt/My NAS", "/mnt/b"]));
         for (unit, at) in [

@@ -25,7 +25,7 @@ use super::super::Failure;
 use super::super::undo::{self, Back, Doing, Running, Seen};
 use super::undoing::name_of;
 use super::work::Held;
-use super::{Actor, Asking, Event, Refusal, State, lib};
+use super::{Actor, Asking, Event, Refusal, State, Torrent, lib};
 
 /// A command's client: it hears, once each torrent's step did as asked or failed, those that failed.
 pub(super) type Reply = oneshot::Sender<Vec<(TorrentId, Failure)>>;
@@ -720,7 +720,7 @@ impl Actor {
     /// found is let go of before it starts, as if they had ended before it came (#773 `6923947b`). Not on a drive that
     /// doesn't answer: [`Actor::start_now`] refuses it at once (#835), and a file is set Normal unread.
     ///
-    /// But for a Pause, a Remove and files set Off, each waits first for a look at its torrent's files begun now
+    /// But for a Pause, a Remove and files set Off of a torrent that won't start for it, each waits first for a look at its torrent's files begun now
     /// (`looking.rs`), so it's decided on them as they are. One that can't be looked at now is decided on what's known.
     ///
     /// `held` says how far it is with that. In a stop nothing waits: its files are looked at as it starts, for as long as
@@ -735,7 +735,8 @@ impl Actor {
         }
         // A Delete a crash cut short goes on as it was decided.
         let deleting = self.torrents.get(&id).is_some_and(|t| matches!(t.lifecycle.phase, lifecycle::Phase::Deleting { .. }));
-        let looks = !deleting && self.steps.machine().step(seq).is_some_and(|step| needs_look(&step.what, id));
+        let looks =
+            !deleting && self.steps.machine().step(seq).is_some_and(|step| needs_look(&step.what, id) || self.may_start_it(&step.what, id));
         if looks && held != Held::Looked && self.ending() {
             if !self.look_as_it_stops(id).await && self.refused(seq, id, Unavailable::WaitingForDrive) {
                 return;
@@ -776,24 +777,70 @@ impl Actor {
     /// Whether step `seq`'s part on torrent `id` waits for the reads of its files set Off ([`Actor::start`]).
     fn reads_off(&self, seq: u64, id: TorrentId) -> bool {
         let Some(step) = self.steps.machine().step(seq) else { return false };
-        (touches(&step.what, id).0.is_some() || self.gets_from_off(&step.what, id)) && self.silent(id).is_none()
+        (touches(&step.what, id).0.is_some() || !self.gets_from_off(&step.what, id).is_empty()) && self.silent(id).is_none()
     }
 
-    /// Whether `what`'s part on torrent `id` sets a file Normal from Off: by a priority change, or by the undo of one.
-    fn gets_from_off(&self, what: &What<Running, undo::Entry>, id: TorrentId) -> bool {
-        let Some(torrent) = self.torrents.get(&id) else { return false };
-        let from_off = |i: &usize, priority: &Priority| priority.gets() && !torrent.record.gets(*i);
+    /// The files `what`'s part on torrent `id` sets Normal from Off: by a priority change, or by the undo of one.
+    fn gets_from_off(&self, what: &What<Running, undo::Entry>, id: TorrentId) -> BTreeSet<usize> {
+        let Some(torrent) = self.torrents.get(&id) else { return BTreeSet::new() };
+        let from_off = |i: usize, priority: Priority| (priority.gets() && !torrent.record.gets(i)).then_some(i);
         match what {
             What::Action(parts) => match parts.get(&id).and_then(Part::doing).map(|running| &running.doing) {
-                Some(Doing::SetPriority { asked, priority }) => asked.iter().any(|i| from_off(i, priority)),
-                Some(Doing::Remove | Doing::Delete | Doing::TrashFiles { .. } | Doing::Rename(_) | Doing::PlaceFiles(_)) | None => false,
+                Some(Doing::SetPriority { asked, priority }) => asked.iter().filter_map(|i| from_off(*i, *priority)).collect(),
+                Some(Doing::Remove | Doing::Delete | Doing::TrashFiles { .. } | Doing::Rename(_) | Doing::PlaceFiles(_)) | None => {
+                    BTreeSet::new()
+                }
             },
             What::Undo { parts, .. } => match parts.get(&id).and_then(Part::doing).map(|entry| &entry.back) {
-                Some(Back::Priorities { previous }) => previous.iter().any(|(i, priority)| from_off(i, priority)),
-                Some(_) | None => false,
+                Some(Back::Priorities { previous }) => previous.iter().filter_map(|(i, priority)| from_off(*i, *priority)).collect(),
+                Some(_) | None => BTreeSet::new(),
             },
-            What::Command(_) => false,
+            What::Command(_) => BTreeSet::new(),
         }
+    }
+
+    /// Whether `what`'s part on torrent `id`, stopped, may have it run, with no add that opens its files first (`found.rs`): a Resume,
+    /// and, once it stopped by itself, files set Off or sent to the Trash, as those may be what it stopped for.
+    fn may_start_it(&self, what: &What<Running, undo::Entry>, id: TorrentId) -> bool {
+        let Some(torrent) = self.torrents.get(&id) else { return false };
+        if torrent.lib.torrent().is_some_and(|handle| handle.live().is_some()) {
+            return false;
+        }
+        let drops = match what {
+            What::Command(command) => return *command == TorrentCommand::Resume,
+            What::Action(parts) => parts
+                .get(&id)
+                .and_then(Part::doing)
+                .is_some_and(|running| matches!(running.doing, Doing::SetPriority { .. } | Doing::TrashFiles { .. })),
+            What::Undo { .. } => true,
+        };
+        drops && torrent.lifecycle.wants == lifecycle::Wants::Run
+    }
+
+    /// The files of torrent `id` that what waits for a look at them may have written into: those it gets, if it may start
+    /// ([`Actor::may_start_it`]), and those set Normal from Off. Also those with bytes kept aside: any look may have them written
+    /// into it.
+    pub(super) fn written_next(&self, id: TorrentId) -> BTreeSet<usize> {
+        let Some(torrent) = self.torrents.get(&id) else { return BTreeSet::new() };
+        let waits = self.work.held().filter(|(_, of, held)| *of == id && *held == Held::Looking);
+        let mut files = self.kept_aside(torrent);
+        for step in waits.filter_map(|(seq, ..)| self.steps.machine().step(seq)) {
+            files.extend(self.gets_from_off(&step.what, id));
+            if self.may_start_it(&step.what, id) {
+                files.extend(torrent.record.normal());
+            }
+        }
+        self.not_whole(torrent, files)
+    }
+
+    /// Those of torrent `t`'s `files` that something is still to be written into.
+    pub(super) fn not_whole(&self, t: &Torrent, files: BTreeSet<usize>) -> BTreeSet<usize> {
+        if files.is_empty() {
+            return files;
+        }
+        let kept = self.factory.storage().torrent(&t.record.info_hash).slots.parts().files();
+        let short = super::expected(t).into_iter().filter(|f| f.progress_bytes < f.size_bytes).map(|f| f.index);
+        files.intersection(&short.chain(kept).collect()).copied().collect()
     }
 
     /// Whether a read of one of torrent `id`'s files set Off is under way.

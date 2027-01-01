@@ -6,6 +6,7 @@
 //! | [`Assertion`]: keeping the machine awake (`awake.rs`), as hard as each of [`HOLDS`] | IOKit's power assertion | `keepawake` (an inhibitor): logind's `idle` and `sleep` locks, else `idle` alone |
 //! | [`disk`]: a folder's disk, its mount, name and free space (`engine/space.rs`, `engine/moving.rs`), | `statfs`, with Finder's name and free space (purgeable counted), kept 1 s per disk for [`Fresh::Recent`] | `statvfs`, the mount found by device and its last part as the name |
 //! | [`fs_kind`]: which kind of file system a path is on | `statfs`'s `f_fstypename` | `statfs`'s `f_type`, named |
+//! | [`asked_anew`]: whether a drive's client may tell old sizes and times (`may_be_old`) | one not local (`MNT_LOCAL`) | Samba's, NFS's, FUSE's and the like, as they're mounted |
 //! | [`tick`]: how coarse a drive's modified times are (`engine/moving.rs`, `engine/notes.rs`) | by [`fs_kind`] | by [`fs_kind`] and, for ext2 and ext3, the mount's type |
 //! | [`FOLDED_EVENTS`]: whether the file watcher folds a removal into a write's flags (`engine/files.rs`) | yes: FSEvents | no: inotify is exact |
 //! | [`LOCAL_NETWORK_PRIVACY`]: whether the system refuses a local-network ask as "host unreachable" (`engine/reach.rs`) | yes | no |
@@ -238,6 +239,19 @@ pub fn disk(folder: &std::path::Path, fresh: Fresh) -> Option<Disk> {
     Disk::from(sys::figures(folder, fresh)?)
 }
 
+/// What's at `path` as its drive has it now, asked before anything there is erased or written into (#1897). A network drive's
+/// client goes on telling a file's old size and time for a while after it changed on the server; the server is asked anew, which
+/// fails for a file that can't be opened for writing. On this computer's own drives it's a plain look. May block as [`disk`] may.
+pub fn asked_anew(path: &std::path::Path) -> std::io::Result<fs::Metadata> {
+    #[cfg(test)]
+    fake::ask_server(path)?;
+    #[cfg(unix)]
+    if sys::may_be_old(path) {
+        unix::ask_server(path)?;
+    }
+    fs::symlink_metadata(path)
+}
+
 /// Moves whenever something was mounted or unmounted, wherever; `None` where the system doesn't say, and its sender gone once
 /// it stops saying. One thread for the process hears of it, started at the first call, asleep in the kernel till then.
 pub fn mounts() -> Option<signal::Receiver<()>> {
@@ -268,6 +282,19 @@ mod fake {
 
     static DISKS: Mutex<Vec<(PathBuf, Figures)>> = Mutex::new(Vec::new());
 
+    type Asked = Box<dyn Fn(&Path) -> std::io::Result<()> + Send>;
+    static SERVERS: Mutex<Vec<(PathBuf, Asked)>> = Mutex::new(Vec::new());
+
+    /// The file at `path` is on a network drive: `asked` is run each time its server is asked anew, and makes the edit its client
+    /// didn't tell till then, or fails as the file can't be opened for writing.
+    pub fn on_server(path: &Path, asked: impl Fn(&Path) -> std::io::Result<()> + Send + 'static) {
+        SERVERS.lock().unwrap().push((path.to_owned(), Box::new(asked)));
+    }
+
+    pub fn ask_server(path: &Path) -> std::io::Result<()> {
+        SERVERS.lock().unwrap().iter().filter(|(at, _)| at == path).try_for_each(|(_, asked)| asked(path))
+    }
+
     /// The fake disk `folder` is under, if one was made.
     pub fn of(folder: &Path) -> Option<Figures> {
         let disks = DISKS.lock().unwrap();
@@ -279,6 +306,9 @@ mod fake {
         DISKS.lock().unwrap().push((under.to_path_buf(), figures));
     }
 }
+
+#[cfg(test)]
+pub use fake::on_server;
 
 /// Makes every folder under `under` a disk of its own mounted there, with `statfs_free` free as
 /// `statfs` says and `important_free` as the system shows it, purgeable space counted. For tests

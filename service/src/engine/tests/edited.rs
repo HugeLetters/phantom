@@ -581,3 +581,259 @@ async fn an_undone_remove_checks_again_a_file_edited_in_place() {
     undoing.await.unwrap().unwrap();
     still_stopped(engine, id, &path).await;
 }
+
+/// What has an unfinished file written into.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum By {
+    Resume,
+    Start,
+    DriveBack,
+    /// Set Normal from Off, the torrent running.
+    Normal,
+    UndoneRemove,
+    Added,
+    /// Another file, which the torrent stopped for, is set Off: it goes on without.
+    OtherOff,
+    /// The same, by ⌘Z of that file's Normal.
+    OtherUndone,
+    /// The same, sent to the Trash.
+    OtherTrashed,
+}
+
+/// #1897: what somebody did on a network drive's server to a stopped torrent's file, which its client doesn't tell till it's asked
+/// anew, is seen before anything is written into it, however that comes: an edit of a part not downloaded yet, and another name
+/// given to the file. Nothing is written into either.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_network_drive_didnt_tell_yet_is_seen_before_a_file_is_written_into() {
+    use super::checks::pack;
+    const PIECE: usize = 16384;
+    let all = [By::Resume, By::Start, By::DriveBack, By::Normal, By::UndoneRemove, By::Added];
+    let others = [By::OtherOff, By::OtherUndone, By::OtherTrashed].map(|by| (true, by));
+    let cases = [true, false].into_iter().flat_map(|linked| all.map(|by| (linked, by))).chain(others);
+    side_by_side(6, cases, async |(linked, by)| {
+        let dir = temp_taken_out();
+        let (seeder, source, a, b) = pack(dir.path()).await;
+        // Nobody gives the rest till it's edited.
+        let seeding = seeder.with_torrents(|all| all.map(|(_, torrent)| torrent.clone()).next()).unwrap();
+        seeding.wait_until_initialized().await.unwrap();
+        seeder.pause(&seeding).await.unwrap();
+        let path = file(dir.path(), "a.bin");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, [&a[..PIECE], &[0; 2 * PIECE]].concat()).unwrap();
+        std::fs::write(file(dir.path(), "b.bin"), &b).unwrap();
+        let mut engine = engine(dir.path()).await;
+        let downloads = dir.path().join("downloads");
+        let mut id = 0;
+        if by != By::Added {
+            id = add(&engine, &downloads, source.clone(), by == By::Resume).await.unwrap().id;
+            wait_for(&engine, id, if by == By::Resume { Status::Paused } else { Status::Downloading }).await;
+            settled(&engine).await;
+        }
+        let set = async |engine: &Engine, priority| {
+            let files = vec![index_of(engine, id, "a.bin").await];
+            engine.command(id, TorrentCommand::SetPriority { files, priority }).await
+        };
+        let other = async |engine: &Engine| vec![index_of(engine, id, "b.bin").await];
+        match by {
+            By::Resume | By::Added => {}
+            By::Normal => {
+                set(&engine, Priority::Off).await.unwrap();
+                wait_for(&engine, id, Status::Seeding).await;
+            }
+            By::UndoneRemove => engine.command(id, TorrentCommand::Remove).await.unwrap(),
+            By::OtherOff | By::OtherUndone | By::OtherTrashed => {
+                if by == By::OtherUndone {
+                    for priority in [Priority::Off, Priority::Normal] {
+                        engine.command(id, TorrentCommand::SetPriority { files: other(&engine).await, priority }).await.unwrap();
+                        settled(&engine).await;
+                    }
+                }
+                std::fs::write(file(dir.path(), "b.bin"), [&b[..], b"more"].concat()).unwrap();
+                wait_for(&engine, id, Status::FilesDontMatch).await;
+                settled(&engine).await;
+            }
+            By::Start => engine.stop().await,
+            By::DriveBack => {
+                take_away(&downloads);
+                until(&engine, id, |s| matches!(s, Status::DestinationUnavailable { .. })).await;
+            }
+        }
+        let another = dir.path().join("kept.bin");
+        let theirs = [&a[..PIECE], &[0xee; PIECE], &[0; PIECE]].concat();
+        let (kept, edit) = (another.clone(), theirs.clone());
+        crate::platform::on_server(&path, move |path| match linked {
+            true if kept.exists() => Ok(()),
+            true => std::fs::hard_link(path, &kept),
+            false if std::fs::read(path)? == edit => Ok(()),
+            false => std::fs::write(path, &edit),
+        });
+        let before = [&a[..PIECE], &[0; 2 * PIECE]].concat();
+        seeder.unpause(&seeding).await.unwrap();
+        match by {
+            // Refused if it's seen by then that Replace is to be asked about.
+            By::Resume => drop(engine.command(id, TorrentCommand::Resume).await),
+            By::Start => engine = super::engine(dir.path()).await,
+            By::DriveBack => bring_back(&downloads),
+            By::Normal => drop(set(&engine, Priority::Normal).await),
+            By::UndoneRemove | By::OtherUndone => drop(engine.undo().await),
+            By::OtherOff => {
+                let files = other(&engine).await;
+                engine.command(id, TorrentCommand::SetPriority { files, priority: Priority::Off }).await.unwrap();
+            }
+            By::OtherTrashed => {
+                let files = other(&engine).await;
+                engine.command(id, TorrentCommand::TrashFiles { files }).await.unwrap();
+            }
+            By::Added => id = add(&engine, &downloads, source, false).await.unwrap().id,
+        }
+        // It says Files don't match already, of the other.
+        settled(&engine).await;
+        // It seeds without a.bin till that's set Normal.
+        let whole = async || engine.details(id).await.unwrap().files.iter().all(|f| f.progress_bytes == Some(f.size_bytes));
+        for _ in 0..2000 {
+            let status = find(&engine, id).await.status;
+            if status == Status::FilesDontMatch || status == Status::Seeding && whole().await {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(find(&engine, id).await.status, Status::FilesDontMatch, "linked {linked}, {by:?}");
+        engine.stop().await;
+        let now = std::fs::read(if linked { &another } else { &path }).unwrap();
+        assert!(now == if linked { before } else { theirs }, "linked {linked}, {by:?}: written into");
+    })
+    .await;
+}
+
+/// #1897: a network drive that can't say what a file is now has nothing written into it, however that comes: its torrent is out of
+/// reach, never at an Error, and goes on by itself once the drive can. A Resume is refused, and pressed again then.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_whose_drive_cant_say_what_it_is_isnt_written_into() {
+    use super::checks::pack;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    const PIECE: usize = 16384;
+    side_by_side(5, [By::Resume, By::Start, By::DriveBack, By::Normal, By::Added], async |by| {
+        let dir = temp_taken_out();
+        let (seeder, source, a, b) = pack(dir.path()).await;
+        let seeding = seeder.with_torrents(|all| all.map(|(_, torrent)| torrent.clone()).next()).unwrap();
+        seeding.wait_until_initialized().await.unwrap();
+        seeder.pause(&seeding).await.unwrap();
+        let path = file(dir.path(), "a.bin");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let before = [&a[..PIECE], &[0; 2 * PIECE]].concat();
+        std::fs::write(&path, &before).unwrap();
+        std::fs::write(file(dir.path(), "b.bin"), &b).unwrap();
+        let mut engine = engine(dir.path()).await;
+        let downloads = dir.path().join("downloads");
+        let mut id = 0;
+        if by != By::Added {
+            id = add(&engine, &downloads, source.clone(), by == By::Resume).await.unwrap().id;
+            wait_for(&engine, id, if by == By::Resume { Status::Paused } else { Status::Downloading }).await;
+            settled(&engine).await;
+        }
+        let set = async |engine: &Engine, priority| {
+            let files = vec![index_of(engine, id, "a.bin").await];
+            engine.command(id, TorrentCommand::SetPriority { files, priority }).await
+        };
+        match by {
+            By::Normal => {
+                set(&engine, Priority::Off).await.unwrap();
+                wait_for(&engine, id, Status::Seeding).await;
+            }
+            By::Start => engine.stop().await,
+            By::DriveBack => {
+                take_away(&downloads);
+                until(&engine, id, |s| matches!(s, Status::DestinationUnavailable { .. })).await;
+            }
+            _ => {}
+        }
+        let fails = Arc::new(AtomicBool::new(true));
+        let failing = fails.clone();
+        // As a file another computer lets nobody write.
+        crate::platform::on_server(&path, move |_| match failing.load(Ordering::SeqCst) {
+            true => Err(std::io::Error::from(std::io::ErrorKind::ResourceBusy)),
+            false => Ok(()),
+        });
+        seeder.unpause(&seeding).await.unwrap();
+        match by {
+            By::Resume => assert!(engine.command(id, TorrentCommand::Resume).await.is_err()),
+            By::Start => engine = super::engine(dir.path()).await,
+            By::DriveBack => bring_back(&downloads),
+            By::Normal => drop(set(&engine, Priority::Normal).await),
+            _ => id = add(&engine, &downloads, source, false).await.unwrap().id,
+        }
+        settled(&engine).await;
+        if by != By::Resume {
+            until(&engine, id, |s| matches!(s, Status::DestinationUnavailable { .. } | Status::Error { .. })).await;
+        }
+        let status = find(&engine, id).await.status;
+        assert!(!matches!(status, Status::Error { .. }), "{by:?}: {status:?}");
+        assert!(std::fs::read(&path).unwrap() == before, "{by:?}: written into");
+        assert!(!librqbit_live(&engine, id).await, "{by:?}");
+        fails.store(false, Ordering::SeqCst);
+        if by == By::Resume {
+            engine.command(id, TorrentCommand::Resume).await.unwrap();
+        }
+        until(&engine, id, |s| matches!(s, Status::Error { .. } | Status::Seeding)).await;
+        for _ in 0..1000 {
+            if std::fs::read(&path).unwrap() == a {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(std::fs::read(&path).unwrap() == a, "{by:?}: {:?}", find(&engine, id).await.status);
+        engine.stop().await;
+    })
+    .await;
+}
+/// #1897: a network drive isn't asked anew of files nothing is to be written into: those of a torrent that seeds, and, of a stopped
+/// one, as it's renamed, checked, moved on its drive or deleted.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_network_drive_is_asked_only_of_files_that_are_written_into() {
+    use super::checks::pack;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    const PIECE: usize = 16384;
+    let dir = temp();
+    let (_seeder, source, a, b) = pack(dir.path()).await;
+    let asks = Arc::new(AtomicUsize::new(0));
+    let counted = |path: &Path| {
+        let asks = asks.clone();
+        crate::platform::on_server(path, move |_| {
+            asks.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        });
+    };
+    let path = file(dir.path(), "a.bin");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, &a).unwrap();
+    std::fs::write(file(dir.path(), "b.bin"), &b).unwrap();
+    let first = engine(dir.path()).await;
+    let id = add(&first, &dir.path().join("downloads"), source, false).await.unwrap().id;
+    wait_for(&first, id, Status::Seeding).await;
+    settled(&first).await;
+    first.stop().await;
+    counted(&path);
+    let engine = engine(dir.path()).await;
+    wait_for(&engine, id, Status::Seeding).await;
+    engine.command(id, TorrentCommand::Pause).await.unwrap();
+    until(&engine, id, |s| matches!(s, Status::Done { .. })).await;
+    engine.command(id, TorrentCommand::Resume).await.unwrap();
+    wait_for(&engine, id, Status::Seeding).await;
+    assert_eq!(asks.load(Ordering::SeqCst), 0, "of a whole one");
+
+    engine.command(id, TorrentCommand::Pause).await.unwrap();
+    until(&engine, id, |s| matches!(s, Status::Done { .. })).await;
+    std::fs::write(&path, [&a[..PIECE], &[0; 2 * PIECE]].concat()).unwrap();
+    engine.command(id, TorrentCommand::Check).await.unwrap();
+    wait_for(&engine, id, Status::Paused).await;
+    counted(&dir.path().join("downloads/renamed/a.bin"));
+    counted(&dir.path().join("elsewhere/renamed/a.bin"));
+    engine.command(id, TorrentCommand::Rename { name: proto::FileName::new("renamed").unwrap(), clash: None }).await.unwrap();
+    let elsewhere = dir.path().join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    engine.command(id, super::moving::move_to(&elsewhere)).await.unwrap();
+    super::moving::moved(&engine, id).await;
+    engine.command(id, TorrentCommand::Delete).await.unwrap();
+    assert_eq!(asks.load(Ordering::SeqCst), 0, "of one that stays stopped");
+    engine.stop().await;
+}

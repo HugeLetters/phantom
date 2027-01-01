@@ -157,6 +157,7 @@ impl Torrent {
             shared: record.info.as_ref().map(|info| info.shared_bytes()).unwrap_or_default(),
             notes: record.notes.clone(),
             off: letgo::off_files(record).collect(),
+            anew: BTreeSet::new(),
         }
     }
 }
@@ -344,10 +345,11 @@ impl Actor {
 
     /// Begins a look at torrent `id`'s files, for the list alone if `shown`.
     fn begin_look(&mut self, id: TorrentId, shown: bool) -> Asking {
+        let anew = self.written_next(id);
         let Some(torrent) = self.torrents.get_mut(&id) else { return Asking::None };
         let (job, ticket) = Job::new();
         torrent.looking = Some(Looking { job, turn: None, shown, again: false, wrote: torrent.written() });
-        let (asked, destination) = (torrent.asked(), torrent.record.destination.clone());
+        let (asked, destination) = (Asked { anew, ..torrent.asked() }, torrent.record.destination.clone());
         let slots = self.factory.storage().torrent(&torrent.record.info_hash).slots.clone();
         #[cfg(test)]
         self.looked.fetch_add(1, Ordering::SeqCst);

@@ -129,6 +129,21 @@ pub fn put(from: &Path, to: &Path) -> io::Result<()> {
     }
 }
 
+/// Has the client of the network drive `path` is on ask the server what the file there is now: opened for writing, with nothing
+/// written (macOS's SMB asks only then), and flushed (its NFS only then).
+pub(super) fn ask_server(path: &Path) -> io::Result<()> {
+    let ask = || {
+        let file = super::fs::open_again(path, true)?;
+        // SAFETY: a file open through the call. Not `sync_all`, macOS's `F_FULLFSYNC`, which Samba's shares may refuse.
+        match unsafe { libc::fsync(file.as_raw_fd()) } {
+            0 => super::sys::forget(&file, path),
+            _ => Err(io::Error::last_os_error()),
+        }
+    };
+    // Another file took its place since it was last asked: that one is asked about then.
+    ask().or_else(|e| if e.kind() == io::ErrorKind::StaleNetworkFileHandle { ask() } else { Err(e) })
+}
+
 /// `path` as a system call takes it.
 pub(super) fn c_path(path: &Path) -> io::Result<CString> {
     use std::os::unix::ffi::OsStrExt;

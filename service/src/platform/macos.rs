@@ -57,12 +57,7 @@ const FINDER_KEPT: std::time::Duration = std::time::Duration::from_secs(1);
 /// space, the last kept for [`FINDER_KEPT`] and shared by every folder on the disk. `None` when
 /// `statfs` can't reach it.
 pub(super) fn figures(folder: &Path, fresh: super::Fresh) -> Option<Figures> {
-    let path = CString::new(folder.as_os_str().as_bytes()).ok()?;
-    let mut fs: libc::statfs = unsafe { std::mem::zeroed() };
-    // SAFETY: `path` is a C string that lives through the call, and `fs` is a place for the answer.
-    if unsafe { libc::statfs(path.as_ptr(), &mut fs) } != 0 {
-        return None;
-    }
+    let fs = statfs(folder)?;
     // SAFETY: statfs fills `f_mntonname` with a NUL-terminated path.
     let mount = unsafe { CStr::from_ptr(fs.f_mntonname.as_ptr()) };
     let mount = PathBuf::from(std::ffi::OsStr::from_bytes(mount.to_bytes()));
@@ -71,6 +66,14 @@ pub(super) fn figures(folder: &Path, fresh: super::Fresh) -> Option<Figures> {
     let key = DiskKey { fsid, mount: mount.clone() };
     let Finder { free_bytes: important_free, name } = cache().get(key, Instant::now(), fresh, || finder(folder));
     Some(Figures { mount, statfs_free: fs.f_bavail * u64::from(fs.f_bsize), important_free, name })
+}
+
+/// What `statfs` says of the file system `path` is on; none when it can't be reached.
+fn statfs(path: &Path) -> Option<libc::statfs> {
+    let path = CString::new(path.as_os_str().as_bytes()).ok()?;
+    let mut fs: libc::statfs = unsafe { std::mem::zeroed() };
+    // SAFETY: `path` is a C string that lives through the call, and `fs` is a place for the answer.
+    (unsafe { libc::statfs(path.as_ptr(), &mut fs) } == 0).then_some(fs)
 }
 
 /// Which disk Finder's figures are of: `statfs`'s file system id and mount.
@@ -140,15 +143,36 @@ fn cache() -> &'static Cache {
     CACHE.get_or_init(|| Cache::new(FINDER_KEPT))
 }
 
+/// Whether the drive `path` is on may tell what a file was for what it is: any that isn't this Mac's own.
+pub(super) fn may_be_old(path: &Path) -> bool {
+    statfs(path).is_some_and(|fs| fs.f_flags & libc::MNT_LOCAL as u32 == 0)
+}
+
+/// Has the client of the network drive `file` is on forget its bytes: SMB's tells a changed file's new size and time, and goes on
+/// with the old bytes. `F_NOCACHE` leaves those it isn't read through.
+pub(super) fn forget(file: &std::fs::File, _path: &Path) -> std::io::Result<()> {
+    use std::os::fd::AsRawFd;
+    let len = file.metadata()?.len() as usize;
+    if len == 0 {
+        return Ok(());
+    }
+    // SAFETY: a mapping of a file open through the calls, of its own, never read, and gone by the end.
+    unsafe {
+        let map = libc::mmap(std::ptr::null_mut(), len, libc::PROT_READ, libc::MAP_SHARED, file.as_raw_fd(), 0);
+        if map == libc::MAP_FAILED {
+            return Err(std::io::Error::last_os_error());
+        }
+        let forgot = libc::msync(map, len, libc::MS_INVALIDATE);
+        let error = std::io::Error::last_os_error();
+        libc::munmap(map, len);
+        if forgot == 0 { Ok(()) } else { Err(error) }
+    }
+}
+
 /// The kind of file system `path` is on, as `statfs` names it (`apfs`, `hfs`, `msdos`, `exfat`…), or
 /// `None` when it can't be reached.
 pub fn fs_kind(path: &Path) -> Option<String> {
-    let path = CString::new(path.as_os_str().as_bytes()).ok()?;
-    let mut fs: libc::statfs = unsafe { std::mem::zeroed() };
-    // SAFETY: `path` is a C string that lives through the call, and `fs` is a place for the answer.
-    if unsafe { libc::statfs(path.as_ptr(), &mut fs) } != 0 {
-        return None;
-    }
+    let fs = statfs(path)?;
     // SAFETY: statfs fills `f_fstypename` with a NUL-terminated name.
     let name = unsafe { CStr::from_ptr(fs.f_fstypename.as_ptr()) };
     Some(name.to_string_lossy().into_owned())

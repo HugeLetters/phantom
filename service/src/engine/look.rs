@@ -68,6 +68,19 @@ pub struct Asked {
     pub notes: BTreeMap<usize, Note>,
     /// Those set Off and not stubbed.
     pub off: BTreeSet<usize>,
+    /// Those that may be written into next: their drive is asked anew of each ([`ask`]).
+    pub anew: BTreeSet<usize>,
+}
+
+/// Has the drive of the file at `path` asked anew ([`asked_anew`](crate::platform::asked_anew)) before it's written into. An
+/// error if the file there can't be told of: nothing is written then. One that can't be opened for writing isn't either.
+pub fn ask(path: &Path) -> io::Result<()> {
+    match crate::platform::asked_anew(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound || fs::why(&e) == Some(fs::Why::Denied) => Ok(()),
+        // Only a file is written into.
+        Err(e) if At::of(path).is_ok_and(|at| at.file.is_some()) => Err(e),
+        _ => Ok(()),
+    }
 }
 
 /// What was at every path of a torrent, from one whole pass.
@@ -105,10 +118,11 @@ pub fn look(destination: &AbsolutePath, asked: Asked, aside: impl Fn(usize) -> u
             if !go_on() {
                 return None;
             }
-            let found = match At::of(&file.path) {
+            let anew = asked.anew.contains(&file.index);
+            let found = match if anew { ask(&file.path) } else { Ok(()) }.and_then(|()| At::of(&file.path)) {
                 Ok(found) => found,
-                // The torrent never stops for a file set Off (rule 6).
-                Err(_) if asked.off.contains(&file.index) => continue,
+                // The torrent never stops for a file set Off (rule 6), unless it's to be set Normal.
+                Err(_) if asked.off.contains(&file.index) && !anew => continue,
                 Err(e) => return Some(Looked::Away(files::reachable(destination).unwrap_or_else(|| files::cant_open(&e, &file.path)))),
             };
             if found.stamp().is_some_and(|now| now.len < file.progress_bytes) {
@@ -216,7 +230,7 @@ pub mod tests {
     }
 
     fn asked(files: &[Expected], notes: BTreeMap<usize, Note>) -> Asked {
-        Asked { files: files.to_vec(), shared: Vec::new(), notes, off: BTreeSet::new() }
+        Asked { files: files.to_vec(), shared: Vec::new(), notes, off: BTreeSet::new(), anew: BTreeSet::new() }
     }
 
     /// What a look finds of `files`, each got and noted as `notes` say, `aside` bytes of each kept aside.

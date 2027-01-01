@@ -43,7 +43,7 @@ use super::Progress;
 use super::notes::Identity;
 use super::trash::{self, Trash};
 use crate::platform::fs::{self, FileExt, MetadataExt, OpenOptionsExt, Why};
-use crate::platform::{Names, rename_excl};
+use crate::platform::{Names, asked_anew, rename_excl};
 
 /// How much a copy reads at a time: what it says it copied, and stops, between.
 const CHUNK: usize = 256 * 1024;
@@ -632,6 +632,13 @@ fn copy_noting(
     between: &dyn Fn() -> bool,
     made: &dyn Fn(&std::fs::File) -> std::io::Result<()>,
 ) -> Result<Option<Seen>, Copy> {
+    // Its drive asked first, its bytes are as they are now. One that may only be read is copied as it's told.
+    if let Err(e) = asked_anew(from)
+        && e.kind() != std::io::ErrorKind::NotFound
+        && fs::why(&e) != Some(Why::Denied)
+    {
+        return Err(Copy::Read(e));
+    }
     let src = match std::fs::OpenOptions::new().read(true).open_no_follow(from) {
         Ok(src) => src,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(Copy::Gone),
@@ -704,15 +711,21 @@ fn copy_noting(
     Ok(unwritten.then_some(seen))
 }
 
-/// Whether the files at `original` and `copy` are as [`copy`] left them: neither written since. Told by
-/// their sizes and modified times, as a note tells it, the times as near as their file systems keep them.
-fn as_copied(original: &Path, copy: &Path) -> bool {
-    let file = |p: &Path| meta(p).filter(|m| m.file_type().is_file());
-    let (Some(o), Some(c)) = (file(original), file(copy)) else { return false };
-    let (Ok(o_at), Ok(c_at)) = (o.modified(), c.modified()) else { return false };
-    let apart = o_at.duration_since(c_at).unwrap_or_else(|e| e.duration());
-    let tick = crate::platform::tick(original).max(crate::platform::tick(copy));
-    o.len() == c.len() && (apart.is_zero() || apart < tick)
+/// Whether the file at `path`, about to be erased, is as it was `seen`, as its drive has it now ([`asked_anew`]).
+fn still(path: &Path, seen: Option<Seen>) -> bool {
+    seen.is_some_and(|seen| asked_anew(path).is_ok_and(|now| seen.is(&now)))
+}
+
+/// Whether the file at `goes`, about to be erased, and the one at `stays`, one the copy of the other, are as [`copy`] left them:
+/// neither written since. Told by their sizes and modified times, as a note tells it, the times as near as their file systems keep
+/// them; of the one that goes as its drive has them now ([`asked_anew`]), and not if that can't be told.
+fn as_copied(goes: &Path, stays: &Path) -> bool {
+    let file = |m: fs::Metadata| m.file_type().is_file().then_some(m);
+    let (Some(g), Some(s)) = (asked_anew(goes).ok().and_then(file), meta(stays).and_then(file)) else { return false };
+    let (Ok(g_at), Ok(s_at)) = (g.modified(), s.modified()) else { return false };
+    let apart = g_at.duration_since(s_at).unwrap_or_else(|e| e.duration());
+    let tick = crate::platform::tick(goes).max(crate::platform::tick(stays));
+    g.len() == s.len() && (apart.is_zero() || apart < tick)
 }
 
 /// Whether the file at `part` holds nothing that the one at `whole` doesn't: a copy of it cut short.
@@ -750,7 +763,7 @@ fn erase(path: &Path, file: Identity, copied: bool, trash: &Trash) -> Result<(),
         return std::fs::remove_file(path).map_err(|e| e.to_string());
     }
     let to = trash.take(path).map_err(|why| format!("{why:?}"))?;
-    tracing::info!(path = %path.display(), to = ?to, "a move sent a file written since it was copied to the Trash");
+    tracing::info!(path = %path.display(), to = ?to, "a move sent a file to the Trash that was written since it was copied, or can't be asked about");
     Ok(())
 }
 
@@ -844,7 +857,7 @@ pub fn unland(plan: &Plan, trash: &Trash, progress: &Progress, landed: &Landed) 
         }
         // A copy written at its new path, the person's edit: [`restore`] would erase it.
         let copied = item.staged.zip(item.source).is_some_and(|(staged, (source, _))| !staged.is(&source));
-        if copied && is_at(&new, item.staged) && !as_copied(&plan.old(item), &new) {
+        if copied && is_at(&new, item.staged) && !as_copied(&new, &plan.old(item)) {
             if let Err(why) = trash.take(&new) {
                 tracing::warn!(path = %new.display(), ?why, "a move that couldn't finish left a file in its new destination");
             }
@@ -923,7 +936,7 @@ pub fn remove_old(plan: &Plan, left: &trash::Folders, trash: &Trash, progress: &
         // Copied: it goes, unless it or its copy isn't as it was then.
         } else if ours
             && item.staged.is_some()
-            && let copied = (item.original.is_some_and(|o| o.is(&m) && meta(&new).is_some()) || as_copied(&old, &new))
+            && let copied = (still(&old, item.original) && meta(&new).is_some() || as_copied(&old, &new))
             && let Err(e) = erase(&old, Identity::of(&m), copied, trash)
         {
             warnings.push(format!("{}: {e}", old.display()));
@@ -1060,9 +1073,9 @@ fn drop_landing(plan: &Plan, item: &Item, trash: &Trash, after_crash: bool) {
     match serde_json::from_str(&text) {
         Ok(noted) => {
             // One written while it's read through isn't the same.
-            let seen = || meta(&new).map(|m| Seen::of(&m));
+            let seen = || asked_anew(&new).ok().map(|m| Seen::of(&m));
             let before = seen();
-            let copied = (as_copied(&staged, &new) || part_of(&new, &staged)) && seen() == before;
+            let copied = before.is_some() && (as_copied(&new, &staged) || part_of(&new, &staged)) && seen() == before;
             if (copied || !after_crash)
                 && let Err(why) = erase(&new, noted, copied, trash)
             {
@@ -1127,10 +1140,7 @@ fn take_place(from: &Path, file: Identity, to: &Path, trash: &Trash) -> Result<(
         done => return done.map_err(|e| e.to_string()),
     }
     match copy(from, to, &mut |_| {}, &AtomicBool::new(false), &|| true) {
-        Ok(original) => {
-            let copied = meta(from).is_some_and(|m| original.is_some_and(|o| o.is(&m)));
-            erase(from, file, copied, trash)
-        }
+        Ok(original) => erase(from, file, still(from, original), trash),
         Err(Copy::Create(e)) => Err(e.to_string()),
         Err(failed) => {
             if part_of(to, from) {
@@ -1176,7 +1186,7 @@ pub fn restore(plan: &Plan, trash: &Trash, progress: &Progress) -> Option<Restor
             false => match reached(&plan.from, &item.path).is_some_and(|m| source.is(&Identity::of(&m)) && m.len() == len) {
                 // What's staged under its name isn't its copy: the person's, taken back with it.
                 true if item.staged.is_some_and(|copy| !copy.is(&Identity::of(&at))) => Err("another file took its place".into()),
-                true if item.staged.is_some() && !as_copied(&old, &staged) => Err("it was written since it was copied".into()),
+                true if item.staged.is_some() && !as_copied(&staged, &old) => Err("it was written since it was copied".into()),
                 true => std::fs::remove_file(&staged).map_err(|e| e.to_string()),
                 false => Err("its original is gone".into()),
             },

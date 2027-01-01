@@ -253,49 +253,80 @@ enum Keeps {
     ReadOnly,
     /// Changed as Phantom is about to open it, after the look it went by.
     EditedLate,
+    /// On a network drive, whose client tells of it once its server is asked anew (#1897).
+    EditedOnServer,
+    /// The same, and it may be written into from then, which it couldn't before.
+    ReadOnlyThenEdited,
+    /// The same as on a network drive, as the service starts again before its bytes are in it.
+    EditedOverAStart,
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_file_that_isnt_as_phantom_left_it_isnt_written_into() {
-    side_by_side(4, [Keeps::Edited, Keeps::Linked, Keeps::ReadOnly, Keeps::EditedLate], |keeps| async move {
+    use Keeps::*;
+    side_by_side(4, [Edited, Linked, ReadOnly, EditedLate, EditedOnServer, ReadOnlyThenEdited, EditedOverAStart], |keeps| async move {
         let dir = temp();
         let gate = Arc::new(Gate::default());
         let at = if keeps == Keeps::EditedLate { At::Granting } else { At::Growing };
-        let t = stopped_on(engine_gated_at(dir.path(), at, &gate).await, gate, dir.path(), false).await;
+        let mut t = stopped_on(engine_gated_at(dir.path(), at, &gate).await, gate, dir.path(), false).await;
+        let path = t.path.clone();
         let mine = || {
-            let mut mine = t.on_disk();
+            let mut mine = std::fs::read(&path).unwrap();
             mine[PIECE + 5..PIECE + 9].copy_from_slice(b"mine");
-            edit_in_place(&t.path, &mine);
+            edit_in_place(&path, &mine);
+        };
+        let on_server = || {
+            let once = std::sync::Once::new();
+            crate::platform::on_server(&path, move |path| {
+                once.call_once(|| {
+                    crate::platform::set_mode(path, 0o644).unwrap();
+                    let mut mine = std::fs::read(path).unwrap();
+                    mine[PIECE + 5..PIECE + 9].copy_from_slice(b"mine");
+                    edit_in_place(path, &mine);
+                });
+                Ok(())
+            });
         };
         match keeps {
+            Keeps::EditedOnServer => on_server(),
             Keeps::Edited => mine(),
             Keeps::Linked => std::fs::hard_link(&t.path, dir.path().join("another")).unwrap(),
-            Keeps::ReadOnly => crate::platform::set_mode(&t.path, 0o444).unwrap(),
-            Keeps::EditedLate => {}
+            Keeps::ReadOnly | Keeps::ReadOnlyThenEdited => crate::platform::set_mode(&t.path, 0o444).unwrap(),
+            Keeps::EditedLate | Keeps::EditedOverAStart => {}
         }
         let before = t.on_disk();
-        if keeps == Keeps::EditedLate {
+        if matches!(keeps, Keeps::EditedLate | Keeps::EditedOverAStart) {
             let _patience = patient(dir.path());
             t.writes.0.hold(true);
             t.normal().await;
             let gate = t.writes.0.clone();
             assert!(eventually(20, move || gate.waiting()).await, "never about to be written into");
-            mine();
-            t.writes.0.hold(false);
+            if keeps == Keeps::EditedLate {
+                mine();
+                t.writes.0.hold(false);
+            } else {
+                on_server();
+                t.again(dir.path(), true).await;
+            }
         } else {
             t.normal().await;
         }
-        if keeps == Keeps::ReadOnly {
+        if matches!(keeps, Keeps::ReadOnly | Keeps::ReadOnlyThenEdited) {
             until(&t.engine, t.id, |s| matches!(s, Status::Error { .. })).await;
+        }
+        if keeps == Keeps::ReadOnlyThenEdited {
+            on_server();
         }
         settled(&t.engine).await;
         let status = t.status().await;
         match keeps {
             Keeps::ReadOnly => assert!(matches!(status, Status::Error { .. }), "{keeps:?}: {status:?}"),
             Keeps::Linked => assert_eq!(status, Status::Paused, "{keeps:?}"),
-            Keeps::Edited | Keeps::EditedLate => assert!(!matches!(status, Status::Done { .. }), "{keeps:?}: {status:?}"),
+            Keeps::Edited | Keeps::EditedLate | Keeps::EditedOnServer | Keeps::ReadOnlyThenEdited | Keeps::EditedOverAStart => {
+                assert!(!matches!(status, Status::Done { .. }), "{keeps:?}: {status:?}")
+            }
         }
-        if keeps == Keeps::EditedLate {
+        if matches!(keeps, Keeps::EditedLate | Keeps::EditedOnServer | Keeps::ReadOnlyThenEdited | Keeps::EditedOverAStart) {
             assert_eq!(&t.on_disk()[PIECE + 5..PIECE + 9], b"mine", "{keeps:?}");
         } else {
             assert!(t.on_disk() == before, "{keeps:?}: written into");

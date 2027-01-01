@@ -6,12 +6,13 @@
 //!
 //! It changes nothing on disk: each file is opened to read only, and closed again at once
 //! ([`Opened::Closed`]). Each is looked at before it's opened, so one edited after that differs from what its
-//! note comes to keep (rule 10). What it was then is also what a torrent added back with its saved pieces is compared by
+//! note comes to keep (rule 10). On a network drive, one that may be written into next is asked about anew right before
+//! (`look::ask`, #1897): if that fails, its destination can't be reached. What it was then is also what a torrent added back with its saved pieces is compared by
 //! (`actor/recheck.rs`): no other question is asked for that.
 //!
 //! [`Factory::for_add`]: super::files::Factory::for_add
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -23,7 +24,7 @@ use tokio::sync::oneshot;
 
 use super::drives;
 use super::files::{self, Folder, InitIn};
-use super::look::At;
+use super::look::{self, At};
 use super::notes::{self, Identity};
 use super::slots::{Opened, Slots};
 
@@ -49,6 +50,8 @@ pub struct FoundFiles {
     destination: AbsolutePath,
     /// Each file's path, by index; none for padding, which is never opened.
     paths: Vec<Option<PathBuf>>,
+    /// Those that may be written into once they're added: their drive is asked anew of each ([`look::ask`]).
+    anew: BTreeSet<usize>,
     files: Vec<(Option<PathBuf>, Opened)>,
     /// Each file there, as it was just before it was opened.
     at: BTreeMap<usize, (Stamp, Identity)>,
@@ -59,8 +62,14 @@ pub struct FoundFiles {
 }
 
 impl FoundFiles {
-    pub(super) fn new(slots: Arc<Slots>, init_in: InitIn, destination: AbsolutePath, paths: Vec<Option<PathBuf>>) -> Self {
-        Self { slots, init_in, destination, paths, files: Vec::new(), at: BTreeMap::new(), folder: None, away: None }
+    pub(super) fn new(
+        slots: Arc<Slots>,
+        init_in: InitIn,
+        destination: AbsolutePath,
+        paths: Vec<Option<PathBuf>>,
+        anew: BTreeSet<usize>,
+    ) -> Self {
+        Self { slots, init_in, destination, paths, anew, files: Vec::new(), at: BTreeMap::new(), folder: None, away: None }
     }
 
     /// Whether its files are looked for at `paths`, padding's aside.
@@ -132,6 +141,12 @@ impl FoundFiles {
             let opened = match path {
                 None => Opened::Closed(None),
                 Some(path) => {
+                    if self.anew.contains(&index)
+                        && let Err(e) = look::ask(path)
+                    {
+                        self.away = Some(files::cant_open(&e, path));
+                        return Ok(true);
+                    }
                     if let Some(there) = At::of(path).ok().and_then(|at| at.file) {
                         self.at.insert(index, there);
                     }

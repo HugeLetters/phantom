@@ -1687,9 +1687,12 @@ impl Actor {
     /// Adds torrent `id` to librqbit as `adding` says, once its files are opened ([`Actor::open_files`]), and compared
     /// with their notes if it has saved pieces ([`Actor::compare`]).
     fn add_with(&mut self, id: TorrentId, adding: AddAs) -> Result<(), Failure> {
-        let record = &self.torrents.get(&id).context("not in the list")?.record;
+        let torrent = self.torrents.get(&id).context("not in the list")?;
+        let record = &torrent.record;
         let info = record.info.as_ref().context("a torrent without info isn't added")?;
-        let found = self.factory.found(&record.info_hash, &record.destination, info, record.paths());
+        // Stopped, its Resume asks.
+        let anew = if torrent.lifecycle.wants == Wants::Run { self.not_whole(torrent, record.normal()) } else { BTreeSet::new() };
+        let found = self.factory.found(&record.info_hash, &record.destination, info, record.paths(), anew);
         self.open_files(id, opening::Opening { adding, found });
         Ok(())
     }
@@ -3514,9 +3517,9 @@ pub(super) async fn add_from(
     // Before librqbit's add, which holds up its whole session, and starts its check: `before` is what the notes
     // of the files it ends up noting keep (rule 10).
     let (hash, info) = (listed.info_hash.as_string(), record.info.as_ref().context("it has its info")?);
-    let found = found::all(|| factory.found(&hash, &destination, info, paths.clone())).await?;
+    let all: BTreeSet<usize> = (0..listed.info.iter_file_lengths().count()).collect();
+    let found = found::all(|| factory.found(&hash, &destination, info, paths.clone(), all.clone())).await?;
     let before = found.before();
-    let all = (0..listed.info.iter_file_lengths().count()).collect();
     factory.storage().gets(&hash, all);
     // Phantom's own storage, which knows its folder, as every add's: it never writes to a file moved
     // from its path.
