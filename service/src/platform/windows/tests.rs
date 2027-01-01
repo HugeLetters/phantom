@@ -148,7 +148,7 @@ fn a_junction_is_a_link() {
     assert!(there.is_symlink() && !there.is_dir());
     assert_eq!(fs::metadata(&link).unwrap().ino(), fs::metadata(&real).unwrap().ino());
     assert_eq!(why(&fs::open_again(&link, false).unwrap_err()), Some(Why::Link));
-    assert!(sync_dir(&link).is_err());
+    sync_dir(&link).unwrap();
     fs::open_again(&link.join("a"), true).unwrap();
 }
 

@@ -248,7 +248,7 @@ impl Parts {
     fn delete(&self, index: usize) {
         let Some(dir) = &self.dir else { return };
         let _ = std::fs::remove_file(dir.join(index.to_string()));
-        let _ = crate::platform::sync_own_dir(dir);
+        let _ = crate::platform::sync_dir(dir);
         let _ = super::trash::remove_empty(dir, false);
     }
 }
@@ -274,7 +274,7 @@ impl Log {
         let mut file = File::options().read(true).write(true).create(true).truncate(true).open(dir.join(index.to_string()))?;
         file.write_all(MAGIC)?;
         file.sync_all()?;
-        crate::platform::sync_own_dir(dir)?;
+        crate::platform::sync_dir(dir)?;
         Ok(Self { file: Arc::new(file), end: MAGIC.len() as u64, index: BTreeMap::new() })
     }
 

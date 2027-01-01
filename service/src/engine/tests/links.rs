@@ -4,6 +4,7 @@
 
 use crate::platform::fs::MetadataExt;
 
+use super::moving::{bytes_in, holding, move_to, moved};
 use super::*;
 
 /// What's at `path` itself, not following a link: its bytes and modification time, or `None`.
@@ -188,4 +189,69 @@ async fn an_off_file_with_a_link_at_its_path_is_never_written_through_it() {
     assert_eq!(as_it_is(&target), was, "the file the link points to, as it was");
     still_a_link(dir.path(), &target);
     engine.stop().await;
+}
+
+/// A destination that is a symbolic link, or in a folder that is one, is where the person keeps the torrent's files (#1868):
+/// a Rename, a Move out and back in, a Move to Trash and a Delete go as in the folder it leads to, and each undo too, for a
+/// torrent of one file and of several, renamed or copied. The link stays.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_destination_through_a_link_is_as_the_folder_it_leads_to() {
+    let cases = [(true, true), (true, false), (false, true), (false, false)];
+    side_by_side(
+        4,
+        cases.into_iter().flat_map(|(one, itself)| [(one, itself, false), (one, itself, true)]),
+        |(one, itself, copies)| async move {
+            let what = format!("one file {one}, the destination itself {itself}, copied {copies}");
+            let dir = temp();
+            let (root, link, downloads, elsewhere) = through_a_link(dir.path(), itself);
+            let source = if one { super::renaming::one_file(&root).await } else { complete_torrent(&root).await };
+            let before = bytes_in(&downloads);
+            let engine = engine(dir.path()).await;
+            holding(&engine, copies, None).await;
+            let id = add(&engine, &downloads, source, false).await.unwrap().id;
+            let again = async || {
+                moved(&engine, id).await;
+                wait_for(&engine, id, Status::Seeding).await;
+            };
+            again().await;
+
+            engine.command(id, move_to(&elsewhere)).await.unwrap_or_else(|e| panic!("{what}: moved out: {e:?}"));
+            again().await;
+            assert_eq!((bytes_in(&downloads).len(), bytes_in(&elsewhere)), (0, before.clone()), "{what}: moved out");
+            engine.command(id, move_to(&downloads)).await.unwrap_or_else(|e| panic!("{what}: moved in: {e:?}"));
+            again().await;
+            assert_eq!((bytes_in(&downloads), bytes_in(&elsewhere).len()), (before.clone(), 0), "{what}: moved in");
+
+            engine.command(id, super::renaming::rename("New")).await.unwrap_or_else(|e| panic!("{what}: renamed: {e:?}"));
+            again().await;
+            let renamed = bytes_in(&downloads);
+            assert!(renamed.len() == before.len() && renamed.keys().all(|path| path.starts_with("New")), "{what}: renamed");
+            engine.undo().await.unwrap();
+            again().await;
+            assert_eq!(bytes_in(&downloads), before, "{what}: its name back");
+
+            for (command, left) in [(TorrentCommand::TrashFiles { files: vec![0] }, before.len() - 1), (TorrentCommand::Delete, 0)] {
+                engine.command(id, command.clone()).await.unwrap();
+                assert_eq!(bytes_in(&downloads).len(), left, "{what}: {command:?}");
+                engine.undo().await.unwrap();
+                again().await;
+                assert_eq!(bytes_in(&downloads), before, "{what}: {command:?} undone");
+            }
+            assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink(), "{what}: the link stays");
+            engine.stop().await;
+        },
+    )
+    .await;
+}
+
+/// In `dir`, a destination `downloads` that is a link `itself`, or is in a folder that is one: the folder it's in, the link,
+/// the destination, and another that's no link.
+fn through_a_link(dir: &Path, itself: bool) -> (PathBuf, PathBuf, PathBuf, PathBuf) {
+    let (real, elsewhere) = (dir.join("real"), dir.join("elsewhere"));
+    let root = if itself { dir.to_owned() } else { dir.join("link") };
+    let (downloads, link) = (root.join("downloads"), if itself { root.join("downloads") } else { root.clone() });
+    std::fs::create_dir_all(real.join("downloads")).unwrap();
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    crate::platform::symlink(if itself { real.join("downloads") } else { real }, &link).unwrap();
+    (root, link, downloads, elsewhere)
 }

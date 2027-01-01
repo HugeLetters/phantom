@@ -37,19 +37,15 @@ pub unsafe fn leave_start_folder() -> io::Result<()> {
 }
 
 /// Flushes `dir`'s entries to the drive itself (`F_FULLFSYNC`; `fsync` where that isn't had), so
-/// what was renamed or made in it is there before anything relies on it.
+/// what was renamed or made in it is there before anything relies on it. Through a link: a destination, or
+/// Phantom's own data folder, may be one, and a flush writes nothing of Phantom's where it leads.
 pub fn sync_dir(dir: &Path) -> io::Result<()> {
     use std::os::unix::fs::OpenOptionsExt;
-    let d = OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW).open(dir)?;
+    let d = OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY).open(dir)?;
     if super::full_fsync(&d) {
         return Ok(());
     }
     d.sync_all()
-}
-
-/// Flushes the entries of `dir`, a folder of Phantom's own data, which the person may have made a link to another: through it.
-pub fn sync_own_dir(dir: &Path) -> io::Result<()> {
-    fs::File::open(dir)?.sync_all()
 }
 
 /// Whether a socket can be at `path`: a Unix socket's address holds about a hundred bytes (104 on a
