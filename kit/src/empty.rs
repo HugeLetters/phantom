@@ -5,8 +5,8 @@ use rune::{Align, El, col, el};
 
 use super::{Cut, Role, TextSize, Ui};
 
-/// How high over the line a key's middle is, in the words' sizes: at the middle of a capital, so its letter stands on
-/// their baseline.
+/// How high over the words' baseline a key's middle is, in its letters' size: half a capital, so its letter stands on
+/// that baseline.
 const MIDDLE: f32 = 0.36;
 
 impl Ui {
@@ -32,7 +32,6 @@ impl Ui {
         if keys.is_empty() || !self.blocks.text.keys_apart {
             return text(hint).build().align(Align::Center);
         }
-        let middle = MIDDLE * text(hint).font().size;
         let (mut words, mut rest, mut drawn) = (String::new(), hint, Vec::new());
         for &key in keys {
             let Some((before, after)) = rest.split_once(&format!("({key})")) else { continue };
@@ -41,7 +40,7 @@ impl Ui {
             let (w, h) = (shown.width(), shown.height());
             let room = InlineBox::new(w, h)
                 .align(InlineAlign::Baseline)
-                .baseline(h / 2.0 + middle)
+                .baseline(h / 2.0 + MIDDLE * shown.font().size)
                 // A comma stays on its key's line.
                 .keep_with_next(after.starts_with(|c: char| !c.is_whitespace()));
             drawn.push((words.len(), room, shown.build()));
