@@ -248,9 +248,17 @@ fn pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
         PaneTab::Files => el().grow(1.0),
         PaneTab::Info => info(ui, t),
     };
-    // On the tab's content alone: what's in it still moves as it did.
-    let body = if ui.tabs_fade() { body } else { body.transition(rune::Transition::none()) };
-    col().w_full().h_full().child(header).children(tabs).child(body.grow(1.0).min_h(0.0))
+    let body = body.grow(1.0).min_h(0.0);
+    let body = if ui.tabs_fade() {
+        body
+    } else {
+        // Instant in the view that shows another tab alone: everything new in it would fade in, and what's there
+        // still moves in the views after.
+        let slot = col().key("tab-body").w_full().grow(1.0).min_h(0.0);
+        let turned = s.screen.pane_tab.replace(Some(tab)).is_some_and(|last| last != tab);
+        if turned { slot.instant_changes() } else { slot }.child(body)
+    };
+    col().w_full().h_full().child(header).children(tabs).child(body)
 }
 
 /// How large the torrent is, and how much of it is off where some is, that half as what's off ([`Ui::off`]);

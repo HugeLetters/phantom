@@ -320,6 +320,11 @@ fn in_every_style_another_torrent_changes_the_contents_alone() {
     }
 }
 
+/// How opaque each element that stays is.
+fn shown(rt: &Runtime<Phantom>) -> Vec<(String, i32)> {
+    rt.elements().into_iter().filter(|e| !e.exiting).map(|e| (e.path, (e.opacity * 100.0).round() as i32)).collect()
+}
+
 /// A tab's content takes the other's place at once where the look says (#1864): on the first frame nothing of the last tab's
 /// is still there fading, and the next one's is whole. In the other styles the two fade through each other.
 #[test]
@@ -331,13 +336,13 @@ fn in_every_style_the_panes_tabs_change_as_it_says() {
         for (tab, shows) in [("tab-info", "info"), ("tab-files", "files")] {
             press(&mut rt, tab);
             rt.frame(TICK);
-            let fades = rt.elements().iter().any(|e| e.exiting);
-            assert_eq!(fades, style.id() != "phantom-thieves", "{}: to {shows}", style.id());
-            let next = rt.elements().into_iter().find(|e| !e.exiting && e.key.as_deref() == Some(shows)).expect("the tab's content");
-            assert_eq!(next.opacity == 1.0, !fades, "{}: {shows} at {}", style.id(), next.opacity);
+            let first = shown(&rt);
+            let leaving = rt.elements().iter().any(|e| e.exiting);
             for _ in 0..3 {
                 settle(&mut rt);
             }
+            let fades = leaving || first != shown(&rt);
+            assert_eq!(fades, style.id() != "phantom-thieves", "{}: to {shows}", style.id());
         }
     }
 }

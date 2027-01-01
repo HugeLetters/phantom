@@ -112,6 +112,8 @@ pub struct Screen {
     /// short to give it its least with the list's rows ([`layout::pane`]); it collapses again once
     /// the room is there.
     pub pane_opened: std::cell::Cell<bool>,
+    /// The pane's tab as it was last drawn, where another takes its place at once ([`details`]).
+    pub pane_tab: std::cell::Cell<Option<layout::PaneTab>>,
     /// The details pane showed a tab's body in the last frame: it was there, and not collapsed to
     /// its header.
     pub pane_tabbed: std::cell::Cell<bool>,
