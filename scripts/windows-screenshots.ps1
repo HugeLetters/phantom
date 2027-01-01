@@ -22,16 +22,19 @@ function Shoot($name) {
     $picture.Save("$out\$name.png")
 }
 
-# What's drawn at 48 places of the window's empty middle.
-function Middle {
+# How many colors are at 48 places of the window's empty middle: one where there's no scenery.
+function Colors {
     $part = New-Object System.Drawing.Bitmap 800, 300
     [System.Drawing.Graphics]::FromImage($part).CopyFromScreen(100, 180, 0, 0, $part.Size)
-    (0..47 | ForEach-Object { $part.GetPixel(($_ % 8) * 100, [math]::Floor($_ / 8) * 50).ToArgb() }) -join ' '
+    (0..47 | ForEach-Object { $part.GetPixel(($_ % 8) * 100, [math]::Floor($_ / 8) * 50).ToArgb() } | Sort-Object -Unique).Count
 }
 
-foreach ($look in @('phantom light', 'phantom dark', 'phantom-thieves dark', 'full-moon light', 'full-moon dark', 'dark-hour light', 'dark-hour dark', 'joses-shop dark', 'joses-shop dark again')) {
-    # The last is a second start, for how long its first frame takes then (the .log).
-    $style, $half, $again = $look -split ' '
+foreach ($look in @('phantom light', 'phantom dark', 'phantom-thieves dark', 'full-moon light', 'full-moon dark', 'dark-hour light', 'dark-hour dark', 'joses-shop dark', 'full-moon light gpu', 'dark-hour light gpu', 'joses-shop dark gpu')) {
+    # The runner has no graphics card, so Rune draws on the processor, where no shader runs. `gpu` has it draw with Direct3D all
+    # the same, in Windows' software adapter: the sceneries, as on a PC with a card, only slowly.
+    $style, $half, $gpu = $look -split ' '
+    $env:RUNE_CPU_FIRST = $gpu ? '0' : 'auto'
+    $env:RUNE_GPU_LOG = '1'
     $name = $look -replace ' ', '-'
     $dir = "$env:RUNNER_TEMP\shots-$name"
     New-Item -ItemType Directory -Force "$dir\data", "$dir\downloads" | Out-Null
@@ -51,18 +54,14 @@ foreach ($look in @('phantom light', 'phantom dark', 'phantom-thieves dark', 'fu
     [Native.User]::SetWindowPos($app.MainWindowHandle, 0, 20, 20, 0, 0, 5) | Out-Null
     [Native.User]::SetForegroundWindow($app.MainWindowHandle) | Out-Null
     Start-Sleep 1
-    Shoot $name
-    if ($look -in @('full-moon light', 'dark-hour light')) {
-        # Their scenery comes once its shader is compiled, on the runner's processor.
-        $before = Middle
-        $from = Get-Date
-        while ((Middle) -eq $before -and ((Get-Date) - $from).TotalSeconds -lt 300) { Start-Sleep 2 }
+    if ($gpu) {
+        # The scenery comes once its shader is compiled.
+        while ((Colors) -lt 4 -and ((Get-Date) - $app.StartTime).TotalSeconds -lt 240) { Start-Sleep 2 }
         $app.Refresh()
-        $took = [int]((Get-Date) - $app.StartTime).TotalSeconds
-        "scenery: $((Middle) -ne $before) at $took s, $([int]$app.TotalProcessorTime.TotalSeconds) s of processor time" | Tee-Object "$out\$name-scenery.txt"
+        "$(Colors) colors at $([int]((Get-Date) - $app.StartTime).TotalSeconds) s, $([int]$app.TotalProcessorTime.TotalSeconds) s of processor time" | Tee-Object "$out\$name.txt"
         Start-Sleep 2
-        Shoot "$name-scenery"
     }
+    Shoot $name
     if ($look -eq 'phantom light') {
         $edges = New-Object System.Drawing.Rectangle
         [Native.User]::GetWindowRect($app.MainWindowHandle, [ref]$edges) | Out-Null

@@ -177,8 +177,14 @@ fn its_first_frame_is_right_as_it_opens_and_as_its_list_unfolds() {
                 let (x, y) = ((i % wide) as f32 / 2.0, (i / wide) as f32 / 2.0);
                 x > list[0] - 20.0 && x < list[0] + list[2] + 20.0 && y > list[1] - 4.0 && y < list[1] + list[3]
             };
-            // On Linux and Windows, letters' edges in the lowest window round by one step of 255 as the list unfolds.
-            let rounds = u8::from(cfg!(not(target_os = "macos")) && size.1 < 600.0 && what == "unfolding");
+            // Off the Mac, letters' edges in the lowest window round otherwise as the list unfolds: by one step of 255 on Linux, by
+            // up to 7 on Windows, in some 130 bytes of the picture. A slab or × out of place differs by far more.
+            let here = match std::env::consts::OS {
+                "linux" => 1,
+                "windows" => 8,
+                _ => 0,
+            };
+            let rounds = if size.1 < 600.0 && what == "unfolding" { here } else { 0 };
             let off = first.iter().zip(&last).enumerate().filter(|(i, (a, b))| a.abs_diff(**b) > rounds && !in_list(i / 4)).count();
             let most = first.iter().zip(&last).enumerate().filter(|(i, _)| !in_list(i / 4)).map(|(_, (a, b))| a.abs_diff(*b)).max();
             assert_eq!(off, 0, "{size:?}, {what}: the first frame isn't the one that stays, by {most:?} of 255 at most");
