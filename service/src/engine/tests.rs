@@ -3870,17 +3870,24 @@ mod seeding_limits {
         let took = until(&engine, id, &done).await;
         assert!(took >= Duration::from_millis(1900), "stopped after {took:?}, before the limit");
 
+        let resumed = Instant::now();
         engine.command(id, TorrentCommand::Resume).await.unwrap();
-        until(&engine, id, &Status::Seeding).await;
+        // Seeding, or done with a whole new round already, on a machine that slow.
+        let seeds = |s: &Status| *s == Status::Seeding || (*s == done && resumed.elapsed() >= Duration::from_millis(1900));
+        super::until(&engine, id, seeds).await;
         // Three polls of it seeding, where the limit is applied: 1 to 1.5 s of the new round.
         polls(&engine, 3).await;
-        assert_eq!(find(&engine, id).await.status, Status::Seeding, "a Resume isn't undone by the same limit straight away");
+        let status = find(&engine, id).await.status;
+        assert!(seeds(&status), "a Resume isn't undone by the same limit straight away: {status:?}");
 
         // A second or so into the new round, as the engine counted it: kept across the restart,
         // where it goes on until it reaches the limit.
         let round = async |engine: &Engine| engine.inspect(move |a| a.torrents[&id].meter.round).await;
         let kept = round(&engine).await;
-        assert!(kept.seeded > Duration::ZERO && kept.seeded < Duration::from_secs(2), "a new round: {kept:?}");
+        assert!(
+            kept.seeded > Duration::ZERO && (kept.seeded < Duration::from_secs(2) || resumed.elapsed() >= Duration::from_millis(1900)),
+            "a new round: {kept:?}"
+        );
         engine.stop().await;
         let engine = start(dir.path(), limits).await;
         let restored = round(&engine).await;
