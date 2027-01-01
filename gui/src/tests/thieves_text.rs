@@ -339,7 +339,7 @@ fn the_info_tabs_values_start_in_one_line() {
     settle(&mut rt);
     let elements = rt.elements();
     let left = |key: &str| elements.iter().find(|e| !e.exiting && e.key.as_deref() == Some(key)).expect("a line").rect[0];
-    assert_eq!(["info-uploaded", "info-ratio", "info-hash"].map(left), [left("info-hash"); 3]);
+    assert_eq!(["info-hash", "info-magnet"].map(left), [left("info-hash"); 2]);
 }
 
 /// Each text `rt` shows too faint on what's really behind it, and each with the bare poster in its box. Not

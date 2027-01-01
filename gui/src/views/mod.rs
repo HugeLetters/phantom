@@ -157,7 +157,7 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
             s.screen.pane_opened.set(false);
         }
         let opened = s.screen.pane_opened.get();
-        let content = details::content(torrent, files, sp.row);
+        let content = details::content(torrent, files, sp.row, ui.counts());
         let pane_at = |dragged, opened| layout::pane_with(room, content, dragged, s.torrents.len(), opened, header, sp.divider);
         let pane = pane_at(s.prefs.dragged(), opened);
         // How tall the divider can make it: a pane whose content is short stops at that.

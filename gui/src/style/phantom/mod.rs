@@ -137,6 +137,7 @@ impl Style for Phantom {
                 page_cut: None,
                 page_turn: None,
                 nothing: None,
+                counts: None,
                 picture: Rc::new(picture::picture),
                 picker: Rc::new(picker::picker),
             },

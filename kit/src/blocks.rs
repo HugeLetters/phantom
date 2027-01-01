@@ -67,6 +67,7 @@ use rune::El;
 
 use super::backdrop::Backdrop;
 use super::color_picker::Picker;
+use super::counts::Counts;
 use super::divider::Divider;
 use super::empty::DrawNothing;
 use super::local::Spring;
@@ -128,6 +129,8 @@ pub struct Blocks {
     pub page_cut: Option<PageCut>,
     /// `None`: an area with nothing to show has the kit's words in its middle ([`Ui::empty_state`], [`Ui::unavailable_state`]).
     pub nothing: Option<DrawNothing>,
+    /// `None`: a screen has its figures as lines of its own.
+    pub counts: Option<Counts>,
     /// `None`: the page picked is there at once.
     pub page_turn: Option<PageTurn>,
     pub picture: Picture,

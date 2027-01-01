@@ -32,7 +32,7 @@ use crate::model::layout::{Header, HeaderRoom, INFO_LINE, INFO_PAD, LINE, NAME_L
 use crate::model::{Phantom, copy_magnet, cycle_priority, placing, renaming, reveal_target, size_label, sort_files};
 use crate::shortcuts;
 use crate::ui::{
-    Cut, Ground, HighlightBuilder, Icon, Mark, MarkData, PanelPlace, Role, Table, TableColumn, Text, TextSize, Titles, Tone, Ui,
+    Count, Cut, Ground, HighlightBuilder, Icon, Mark, MarkData, PanelPlace, Role, Table, TableColumn, Text, TextSize, Titles, Tone, Ui,
 };
 
 /// How the pane is drawn: its header's shape and its width, for fitting the header's sides.
@@ -45,8 +45,10 @@ pub struct Shape {
 
 /// What the pane holds under its header and tabs, for its height: `files` its files as last
 /// fetched (one until they arrive), none before its info; and the Info tab's lines.
-pub fn content(t: &TorrentInfo, files: Option<usize>, row: f32) -> PaneContent {
-    PaneContent { files, row, info: info_lines(t).len() }
+pub fn content(t: &TorrentInfo, files: Option<usize>, row: f32, figures: Option<&crate::ui::Counts>) -> PaneContent {
+    // Two of the lines are figures in a look that draws them, as tall as so many lines.
+    let figures = figures.filter(|_| t.content.is_some()).map_or(0, |f| (f.height / INFO_LINE).ceil() as usize - 2);
+    PaneContent { files, row, info: info_lines(t).len() + figures }
 }
 
 /// The Info tab's lines: what each is, its text, and its key. What it uploaded and its ratio
@@ -382,13 +384,20 @@ pub const RENAME_FIELD: &str = "rename-over";
 /// in the middle with all of it on hover, scrolling where the pane is short; the magnet link's with a Copy
 /// button, which tells the bar as the row menu's Copy magnet link does.
 fn info(ui: &Ui, t: &TorrentInfo) -> El {
-    let lines = info_lines(t).into_iter().map(|(label, text, key)| {
+    let all = info_lines(t);
+    // Uploaded and Ratio, where the look draws figures.
+    let counted = |key: &str| ui.counts().is_some() && matches!(key, "info-uploaded" | "info-ratio");
+    let figures: Vec<_> = all.iter().filter(|l| counted(l.2)).map(|(label, value, key)| Count { key, label, value }).collect();
+    let figures = ui.counts().filter(|_| !figures.is_empty()).map(|by| ui.counts_row(by, &figures));
+    let small = if ui.counts().is_some() { TextSize::Small } else { TextSize::Regular };
+    let lines = all.iter().filter(|l| !counted(l.2)).map(|(label, text, key)| {
+        let (label, key) = (*label, *key);
         let value = match key {
-            "info-uploaded" | "info-ratio" => ui.text(Role::Value, &text).quiet(),
-            _ => ui.text(Role::Detail, &text),
+            "info-uploaded" | "info-ratio" => ui.text(Role::Value, text).quiet(),
+            _ => ui.text(Role::Detail, text).size(small),
         };
         let value = value.cut(Cut::Middle).whole_on_hover().build().key(key).min_w(0.0).shrink();
-        let label = ui.text(Role::Detail, label).build().w(INFO_LABEL);
+        let label = ui.text(Role::Detail, label).size(small).build().w(INFO_LABEL);
         let line = row().w_full().h(INFO_LINE).gap(ui.spacing().s6).center_y().child(label).child(value);
         if key == "info-magnet" {
             let id = t.id;
@@ -406,7 +415,7 @@ fn info(ui: &Ui, t: &TorrentInfo) -> El {
         .key("info")
         .w_full()
         .scroll(ScrollSpec { stick_bottom: false })
-        .child(col().w_full().px(inset(ui)).py(INFO_PAD).children(lines));
+        .child(col().w_full().px(inset(ui)).py(INFO_PAD).children(figures).children(lines));
     ui.stays_scrolled(info, "info")
 }
 

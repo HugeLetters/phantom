@@ -15,6 +15,7 @@ mod button;
 mod chip;
 mod column_title;
 pub mod coming;
+mod counts;
 mod cut;
 mod divider;
 mod dropdown;
@@ -180,6 +181,7 @@ impl Style for Thieves {
                 page_cut: Some(page_cut::block(pal)),
                 page_turn: Some(page_wipe::block(pal)),
                 nothing: Some(Rc::new(move |ui, d| empty_letters::draw(pal, ui, d))),
+                counts: Some(counts::block(pal)),
                 picture: Rc::new(move |ui, d| picture::picture(pal, ui, d)),
                 picker: Rc::new(move |ui, d, field| picker::picker(pal, ui, d, field)),
                 mark: warning::block(pal, Rc::new(kit::mark::plain)),
