@@ -102,7 +102,7 @@ impl Destination {
 }
 
 /// Why a torrent's destination can't be reached, or `None` if it can: a drive that isn't
-/// connected, a folder that's gone, or one Phantom may not open. Only reads: never creates
+/// connected, a folder that's gone, one Phantom may not open, or a drive it can't use. Only reads: never creates
 /// anything, so a drive that isn't connected never gets a folder of its name on the internal disk.
 /// One whose drive doesn't answer ([`drives`](super::drives)) can't be opened: nothing is written to it or
 /// started on it.
@@ -133,7 +133,10 @@ pub fn reachable(destination: &AbsolutePath) -> Option<Unavailable> {
         return Some(Unavailable::DriveNotConnected { name });
     }
     super::drives::wait_if_silenced(destination);
-    std::fs::read_dir(destination).err().map(|e| why(&e, destination.to_owned()))
+    if let Err(e) = std::fs::read_dir(destination) {
+        return Some(why(&e, destination.to_owned()));
+    }
+    platform::refuses_network_drive(destination).then(|| Unavailable::NetworkDrive { path: destination.to_owned() })
 }
 
 /// Why the file at `file` couldn't be looked at, as `e` says: its folder can't be opened.

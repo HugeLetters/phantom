@@ -7011,3 +7011,14 @@ async fn a_message_handed_over_as_the_engine_ends_is_answered() {
     let answer = tokio::time::timeout(Duration::from_secs(10), answer).await.expect("answered");
     assert!(answer.is_err(), "nobody took it");
 }
+
+/// Windows: a network drive is refused for now (docs/platform-parity.md), as it's chosen, with why.
+#[cfg(windows)]
+#[test]
+fn a_network_drive_is_no_destination_and_says_why() {
+    let dir = temp();
+    let share = format!(r"\\localhost\{}", dir.path().to_str().unwrap().replacen(':', "$", 1));
+    let refused = Destination::parse(AbsolutePath::new(share).unwrap()).map(drop);
+    assert!(matches!(refused, Err(proto::Unavailable::NetworkDrive { .. })), "{refused:?}");
+    parsed(dir.path());
+}

@@ -42,12 +42,12 @@
 //!
 //! | What | How |
 //! |---|---|
-//! | [`fs`]: which file is which | the volume's serial number and `FILE_ID_INFO`'s id, asked of a handle; a drive with none that fits 64 bits (FAT, exFAT, ReFS) is refused |
+//! | [`fs`]: which file is which | the volume's serial number and `FILE_ID_INFO`'s id, asked of a handle; a drive with none that fits 64 bits (FAT, exFAT, ReFS) is refused, and so is any network drive for now |
 //! | [`fs`]: opening one never through a link | `FILE_FLAG_OPEN_REPARSE_POINT`, then the reparse tag; shared to read, write and delete |
 //! | [`rename_excl`], [`put`] | `MoveFileExW`, to replace and copy nothing, written through; tried again while something is in use, 2 s for a whole operation |
 //! | [`rename_at_once`]: [`rename_excl`] where a copy follows if it fails (`engine/moving.rs`) | not tried again; on Unix nothing is |
 //! | [`trash`], [`untrashed`] | a rename into the drive's `$Recycle.Bin`, with the entry Explorer lists it by; never the shell's own way, which may erase |
-//! | [`sync_dir`] | `FlushFileBuffers` on the folder |
+//! | [`sync_dir`], [`sync_name`] | `FlushFileBuffers` on the folder; on the file renamed, which Unix has no need of |
 //! | [`disk`], [`drive_at`], [`drive`] | the volume the folder's files are on; the drive's letter or share in the path |
 //! | [`fs_kind`], [`tick`], `largest_file` | `GetVolumeInformationW`; none for NTFS, else 2 s; FAT's |
 //! | `cases` | the folder's own flag (`FileCaseSensitiveInfo`) |
@@ -63,7 +63,7 @@
 //! | [`mounts()`] | the same hidden window's `WM_DEVICECHANGE`: a letter given to a drive or a share, or taken from it |
 //! | [`interfaces`] | `GetAdaptersAddresses`; a tunnel by the adapter's type |
 //! | [`Quit`] | a hidden window's `WM_CLOSE` and `WM_ENDSESSION`; Ctrl+C, Ctrl+Break and the terminal closed |
-//! | [`make_private`] | a folder that's this user's: its own list of rights, passed on to what's in it: this user, the system, its administrators |
+//! | [`make_private`] | a folder that's this user's: its own list of rights, passed on to what's in it: this user, the system, its administrators. An elevated service makes it, and all it makes later, this user's |
 //! | [`rotate_stderr`] | the file renamed, a new one made stderr's handle |
 //! | [`raise_open_files`] | nothing to raise |
 //! | [`exit_now`] | `TerminateProcess` |

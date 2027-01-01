@@ -79,11 +79,16 @@ thread_local! {
 /// for a moment, and Windows tells nobody when it's let go of. One still in use then fails as Windows says it: of a folder,
 /// only that access is denied.
 pub(super) fn rename(from: &Path, to: &Path) -> io::Result<()> {
+    patiently(|| try_rename(from, to), |e| in_use(e, from, to))
+}
+
+/// Does `what`, again while it fails with what `in_use` says is something in use, as long as the operation has [`PATIENCE`].
+fn patiently(what: impl Fn() -> io::Result<()>, in_use: impl Fn(&io::Error) -> bool) -> io::Result<()> {
     let before = WAITED.get().filter(|(last, _)| last.elapsed() < Duration::from_secs(1)).map_or(Duration::ZERO, |(_, waited)| waited);
     let (began, mut pause) = (Instant::now(), Duration::from_millis(1));
     loop {
-        let Err(e) = try_rename(from, to) else { return Ok(()) };
-        if !in_use(&e, from, to) {
+        let Err(e) = what() else { return Ok(()) };
+        if !in_use(&e) {
             return Err(e);
         }
         let waited = before + began.elapsed();
@@ -127,14 +132,21 @@ pub fn put(from: &Path, to: &Path) -> io::Result<()> {
     rename(from, to)
 }
 
+/// Has the name the file at `path` was just given be on the drive (`FlushFileBuffers` on the file, which Windows documents to
+/// write all there is of it and have the drive keep it, as it doesn't of a folder). One a program lets no other write is
+/// waited for as [`rename`] waits, then fails.
+pub fn sync_name(path: &Path) -> io::Result<()> {
+    let flush = || OpenOptions::new().access_mode(FILE_APPEND_DATA).custom_flags(FILE_FLAG_OPEN_REPARSE_POINT).open(path)?.sync_all();
+    patiently(flush, |e| e.raw_os_error().is_some_and(|code| matches!(code as u32, ERROR_SHARING_VIOLATION | ERROR_LOCK_VIOLATION)))
+}
+
 /// Flushes `dir`'s entries to the drive (`FlushFileBuffers` on the folder), as `fsync` of it does on Unix.
 ///
 /// NTFS writes what's made, renamed and deleted to its log, in order, and a crash keeps a beginning of that order: so
 /// nothing is ever half there, and what's lost is only the latest. This asks for the log to be on the drive now. Windows
-/// documents that for files and volumes, not for folders: that NTFS does it for a folder too isn't proven here (no test
-/// cuts the power). Without it, what a crash could lose is the last seconds of renames. Within one drive that loses no
-/// file's bytes, each flushed on its own first. For a Move between two drives that's unproven: Microsoft documents
-/// flushing for files and volumes, not for a folder's entries.
+/// documents that for files and volumes, not for folders: that NTFS does it for a folder too is shown by
+/// `a_new_name_outlives_a_power_cut`, on a drive made of a file. A Move to another drive, which erases the originals next,
+/// asks it of each file as well ([`sync_name`]).
 pub fn sync_dir(dir: &Path) -> io::Result<()> {
     flush(dir, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
 }

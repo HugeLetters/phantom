@@ -8,7 +8,7 @@ use std::path::Path;
 
 use proto::platform::own::{self, Descriptor};
 use windows_sys::Win32::Security::Authorization::{SE_FILE_OBJECT, SetNamedSecurityInfoW};
-use windows_sys::Win32::Security::{DACL_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION};
+use windows_sys::Win32::Security::{DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION};
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
 
 mod bin;
@@ -30,6 +30,7 @@ mod volume;
 mod window;
 
 pub use bin::{trash, untrashed};
+pub use fs::refuses_network_drive;
 pub use log::rotate_stderr;
 pub use moves::*;
 pub use network::interfaces;
@@ -53,17 +54,25 @@ pub(super) fn composed(name: &str) -> String {
 
 /// Lets no other user into `folder`, which must be this user's: its owner can always rewrite its rights. What's in it takes the
 /// folder's rights, but a file with rights of its own keeps them. A drive that keeps no such thing (FAT) fails it.
+///
+/// An elevated service gives the user a folder that's the administrators', and from here on all it makes, anywhere: one run
+/// without an administrator's rights later takes the folder for its own.
 pub fn make_private(folder: &Path) -> io::Result<()> {
     let (user, elevated) = (own::user()?, own::elevated()?);
-    if !own::owner_of(folder)?.is_some_and(|owner| is_theirs(&owner, &user, elevated)) {
+    let Some(owner) = own::owner_of(folder)?.filter(|owner| is_theirs(owner, &user, elevated)) else {
         let why = format!("{} isn't this user's folder", folder.display());
         return Err(io::Error::new(io::ErrorKind::PermissionDenied, why));
+    };
+    if elevated {
+        own::make_as_user()?;
     }
     let (path, mine) = (wide(folder)?, Descriptor::private_folder()?);
     let none = std::ptr::null_mut();
-    let what = DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION;
-    // SAFETY: a path that ends in a zero, and a list that lives through the call.
-    match unsafe { SetNamedSecurityInfoW(path.as_ptr(), SE_FILE_OBJECT, what, none, none, mine.list()?, std::ptr::null()) } {
+    // Only where it has to change: that takes a right an owner has no claim to.
+    let whose = if owner == user { 0 } else { OWNER_SECURITY_INFORMATION };
+    let what = whose | DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION;
+    // SAFETY: a path that ends in a zero, and an owner and a list that live through the call.
+    match unsafe { SetNamedSecurityInfoW(path.as_ptr(), SE_FILE_OBJECT, what, mine.owner()?, none, mine.list()?, std::ptr::null()) } {
         0 => Ok(()),
         code => Err(io::Error::from_raw_os_error(code as i32)),
     }

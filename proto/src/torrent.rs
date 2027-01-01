@@ -463,6 +463,10 @@ pub enum Unavailable {
     CantOpen {
         path: AbsolutePath,
     },
+    /// It's on a network drive, which Phantom can't use on Windows yet: an edit there may show too late to be kept.
+    NetworkDrive {
+        path: AbsolutePath,
+    },
     /// Its drive hasn't answered yet, as the service starts, and hasn't been silent long enough to be out of
     /// reach: shown as [`Status::WaitingForDrive`], not as Destination unavailable. A command to a running
     /// drive in its first seconds of silence is refused with it too (its row holds what it last found).
@@ -479,7 +483,8 @@ impl Status {
             | Unavailable::FolderMissing { .. }
             | Unavailable::NoPermission { .. }
             | Unavailable::NotAFolder { .. }
-            | Unavailable::CantOpen { .. } => Status::DestinationUnavailable { reason },
+            | Unavailable::CantOpen { .. }
+            | Unavailable::NetworkDrive { .. } => Status::DestinationUnavailable { reason },
         }
     }
 }

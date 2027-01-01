@@ -17,11 +17,13 @@ use std::os::windows::fs::{FileExt as _, MetadataExt as _, OpenOptionsExt as _};
 use std::os::windows::io::AsRawHandle;
 use std::path::Path;
 
+use windows_sys::Wdk::Storage::FileSystem::{FileFsDeviceInformation, NtQueryVolumeInformationFile};
+use windows_sys::Wdk::System::SystemServices::{FILE_FS_DEVICE_INFORMATION, FILE_REMOTE_DEVICE};
 use windows_sys::Win32::Foundation::{
     ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, ERROR_CALL_NOT_IMPLEMENTED, ERROR_CANT_RESOLVE_FILENAME, ERROR_DIRECTORY, ERROR_DISK_FULL,
     ERROR_DISK_QUOTA_EXCEEDED, ERROR_FILE_EXISTS, ERROR_HANDLE_DISK_FULL, ERROR_INVALID_FUNCTION, ERROR_INVALID_PARAMETER,
     ERROR_NETWORK_ACCESS_DENIED, ERROR_NOT_SAME_DEVICE, ERROR_NOT_SUPPORTED, ERROR_PATH_NOT_FOUND, ERROR_REPARSE_POINT_ENCOUNTERED,
-    ERROR_WRITE_PROTECT,
+    ERROR_WRITE_PROTECT, RtlNtStatusToDosError,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     FILE_ATTRIBUTE_COMPRESSED, FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_SPARSE_FILE, FILE_ATTRIBUTE_TAG_INFO, FILE_COMPRESSION_INFO,
@@ -29,7 +31,7 @@ use windows_sys::Win32::Storage::FileSystem::{
     FileAttributeTagInfo, FileCompressionInfo, FileIdInfo, FileStandardInfo, GetFileInformationByHandleEx,
 };
 
-use windows_sys::Win32::System::IO::DeviceIoControl;
+use windows_sys::Win32::System::IO::{DeviceIoControl, IO_STATUS_BLOCK};
 use windows_sys::Win32::System::Ioctl::FSCTL_SET_SPARSE;
 
 pub use super::super::Why;
@@ -92,6 +94,9 @@ fn look(path: &Path, flags: u32) -> io::Result<Metadata> {
 
 /// What's known of the file open as `file`.
 pub fn opened(file: &File) -> io::Result<Metadata> {
+    if refused_as_network(file)? {
+        return Err(refused("this is a network drive, which Phantom can't use on Windows yet: an edit there may show too late to be kept"));
+    }
     let std = file.metadata()?;
     // SAFETY: each class's own struct, of plain numbers.
     let (id, standard) = unsafe { (asked::<FILE_ID_INFO>(file, FileIdInfo), asked::<FILE_STANDARD_INFO>(file, FileStandardInfo)?) };
@@ -120,7 +125,31 @@ pub fn opened(file: &File) -> io::Result<Metadata> {
 }
 
 fn no_id(why: &str) -> io::Error {
-    io::Error::new(io::ErrorKind::Unsupported, format!("this drive doesn't tell its files apart for good, as NTFS does: {why}"))
+    refused(&format!("this drive doesn't tell its files apart for good, as NTFS does: {why}"))
+}
+
+/// A drive Phantom takes no file of, and why, as the person is told it.
+fn refused(why: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::Unsupported, why)
+}
+
+/// Whether the folder at `path` is on a network drive, which Phantom can't use yet.
+pub fn refuses_network_drive(path: &Path) -> bool {
+    let there = OpenOptions::new().access_mode(0).custom_flags(FILE_FLAG_BACKUP_SEMANTICS).open(path);
+    there.and_then(|there| refused_as_network(&there)).unwrap_or(false)
+}
+
+/// Whether what's open as `file` is on a network drive, which its handle says whatever its path is. Every one is refused for
+/// now: answering `Ok(false)` here lifts that, once what docs/platform-parity.md lists is tried.
+fn refused_as_network(file: &File) -> io::Result<bool> {
+    let (mut is, mut done) = (FILE_FS_DEVICE_INFORMATION::default(), IO_STATUS_BLOCK::default());
+    let (at, size) = ((&raw mut is).cast(), size_of::<FILE_FS_DEVICE_INFORMATION>() as u32);
+    // SAFETY: an open handle, and two places for the answer, the second of the size told.
+    match unsafe { NtQueryVolumeInformationFile(file.as_raw_handle(), &mut done, at, size, FileFsDeviceInformation) } {
+        0.. => Ok(is.Characteristics & FILE_REMOTE_DEVICE != 0),
+        // SAFETY: takes a number.
+        failed => Err(io::Error::from_raw_os_error(unsafe { RtlNtStatusToDosError(failed) } as i32)),
+    }
 }
 
 /// `e`, from opening `path`, as Unix would say it: Windows doesn't tell a file on the way to `path` from nothing there.

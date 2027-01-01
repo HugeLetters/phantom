@@ -447,6 +447,27 @@ fn staged(plan: &mut Plan) {
     plan.staged_as(&staged);
 }
 
+/// A copy whose new name can't be flushed to its drive sends the move back: its original is all that a power cut leaves.
+#[cfg(windows)]
+#[test]
+fn a_copy_whose_name_cant_be_flushed_sends_the_move_back() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_DELETE, FILE_SHARE_READ};
+    let dir = tempfile::tempdir().unwrap();
+    let (mut plan, trash, trash_dir) = set_up(dir.path(), None, None, false);
+    staged(&mut plan);
+    let held = std::cell::RefCell::new(Vec::new());
+    // As a program that lets no other write the file, though rename it.
+    let hold = |new: &Path| {
+        held.borrow_mut().push(std::fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ | FILE_SHARE_DELETE).open(new).unwrap());
+        true
+    };
+    assert!(matches!(land(&plan, &trash, &Progress::default(), &hold), Err(NotMoved::Failed { .. })));
+    for (n, path) in files() {
+        assert!(holds(&plan.from.join(&path), &bytes(n)) && !plan.to.join(&path).exists(), "{}", path.display());
+    }
+    assert!(all_bytes(&trash_dir).is_empty());
+}
 /// The user's rule on #264: a file of the person's put at a new path sends the move back, even with
 /// an original deleted by hand meanwhile. The person's file stays as it is. Copied, the copy of the
 /// file they deleted goes to the Trash, and it stays deleted; renamed (the torrent's folder deleted
