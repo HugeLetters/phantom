@@ -715,6 +715,27 @@ async fn a_delete_the_trash_would_copy_across_drives_keeps_the_files_as_with_no_
     engine.stop().await;
 }
 
+/// The engine with Windows' real Recycle Bin: a Delete, a restart, then its undo. The torrent's folder goes whole, right as the
+/// engine lets go of its files, and is back with nothing downloaded again.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_delete_goes_to_the_recycle_bin_and_its_undo_brings_it_back_after_a_restart() {
+    let dir = temp();
+    let downloads = dir.path().join("downloads");
+    let start = || engine_with_trash(dir.path(), SIZE_CHECK_EVERY, super::trash::system());
+    let engine = start().await;
+    let id = add(&engine, &downloads, complete_torrent(dir.path()).await, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    engine.command(id, TorrentCommand::Delete).await.unwrap();
+    assert!(engine.listing().await.is_empty() && !downloads.join("pack").exists());
+    engine.stop().await;
+
+    let engine = start().await;
+    engine.undo().await.unwrap();
+    wait_for(&engine, id, Status::Seeding).await;
+    assert!(["a.bin", "b.bin", "c.bin"].iter().all(|name| file(dir.path(), name).exists()));
+    engine.stop().await;
+}
 /// A partial Delete stays so whatever its drive does, and nothing makes its trashed files again:
 /// Resume and Check are refused; the drive goes, the service restarts while it's out, the drive
 /// comes back.

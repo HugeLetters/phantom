@@ -44,7 +44,9 @@
 //! |---|---|
 //! | [`fs`]: which file is which | the volume's serial number and `FILE_ID_INFO`'s id, asked of a handle; a drive with none that fits 64 bits (FAT, exFAT, ReFS) is refused |
 //! | [`fs`]: opening one never through a link | `FILE_FLAG_OPEN_REPARSE_POINT`, then the reparse tag; shared to read, write and delete |
-//! | [`rename_excl`], [`put`] | `MoveFileExW`, to replace and copy nothing, written through |
+//! | [`rename_excl`], [`put`] | `MoveFileExW`, to replace and copy nothing, written through; tried again while something is in use, 2 s for a whole operation |
+//! | [`rename_at_once`]: [`rename_excl`] where a copy follows if it fails (`engine/moving.rs`) | not tried again; on Unix nothing is |
+//! | [`trash`], [`untrashed`] | a rename into the drive's `$Recycle.Bin`, with the entry Explorer lists it by; never the shell's own way, which may erase |
 //! | [`sync_dir`] | `FlushFileBuffers` on the folder |
 //! | [`disk`], [`drive_at`], [`drive`] | the volume the folder's files are on; the drive's letter or share in the path |
 //! | [`fs_kind`], [`tick`], `largest_file` | `GetVolumeInformationW`; none for NTFS, else 2 s; FAT's |
