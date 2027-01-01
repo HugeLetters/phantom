@@ -275,7 +275,9 @@ fn words(j: &serde_json::Value, out: &mut Vec<String>) {
 }
 
 /// Scenes that between them have every part of the main window a screen reader is told of: all of them take minutes.
-const TELLING: [&str; 47] = [
+const TELLING: [&str; 49] = [
+    "nothing",
+    "outdated",
     "demo",
     "details",
     "files-open",

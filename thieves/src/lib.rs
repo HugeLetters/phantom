@@ -14,9 +14,11 @@ mod backdrop;
 mod button;
 mod chip;
 mod column_title;
+pub mod coming;
 mod cut;
 mod divider;
 mod dropdown;
+pub mod empty_letters;
 pub mod field;
 mod float;
 pub mod fonts;
@@ -42,6 +44,7 @@ mod sprung;
 mod stars;
 mod surface;
 mod text;
+pub mod title;
 mod toggle;
 mod two_words;
 mod warning;
@@ -176,6 +179,7 @@ impl Style for Thieves {
                 column_title: Rc::new(move |ui, d, place| column_title::column_title(pal, ui, d, place)),
                 page_cut: Some(page_cut::block(pal)),
                 page_turn: Some(page_wipe::block(pal)),
+                nothing: Some(Rc::new(move |ui, d| empty_letters::draw(pal, ui, d))),
                 picture: Rc::new(move |ui, d| picture::picture(pal, ui, d)),
                 picker: Rc::new(move |ui, d, field| picker::picker(pal, ui, d, field)),
                 mark: warning::block(pal, Rc::new(kit::mark::plain)),

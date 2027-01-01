@@ -136,6 +136,7 @@ impl Style for Phantom {
                 column_title: Rc::new(column_title::column_title),
                 page_cut: None,
                 page_turn: None,
+                nothing: None,
                 picture: Rc::new(picture::picture),
                 picker: Rc::new(picker::picker),
             },

@@ -68,6 +68,7 @@ use rune::El;
 use super::backdrop::Backdrop;
 use super::color_picker::Picker;
 use super::divider::Divider;
+use super::empty::DrawNothing;
 use super::local::Spring;
 use super::mark::DrawMark;
 use super::page_cut::PageCut;
@@ -125,6 +126,8 @@ pub struct Blocks {
     pub column_title: ColumnTitle,
     /// `None`: a window's page ends in a straight line under its tabs' band.
     pub page_cut: Option<PageCut>,
+    /// `None`: an area with nothing to show has the kit's words in its middle ([`Ui::empty_state`], [`Ui::unavailable_state`]).
+    pub nothing: Option<DrawNothing>,
     /// `None`: the page picked is there at once.
     pub page_turn: Option<PageTurn>,
     pub picture: Picture,

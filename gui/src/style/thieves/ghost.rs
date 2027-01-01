@@ -137,11 +137,11 @@ fn put(shape: Shape, q: &[[f32; 2]], color: rune::Color) -> Shape {
     if q.len() < 3 { shape } else { shape.fill_path(&Path::new().polygon(q.to_vec()), color) }
 }
 
-/// The ghost in pose `p`.
-fn draw(pal: Palette, p: Pose, shape: Shape) -> Shape {
+/// The ghost in pose `p`, `k` times as large as in the status bar.
+fn draw(pal: Palette, p: Pose, k: f32, shape: Shape) -> Shape {
     const FAR: f32 = 2000.0;
     let lean = (-7.0 * p.star).to_radians();
-    let posed = |q: &[[f32; 2]]| turned(&boxed(q), lean, 15.0, 28.0);
+    let posed = |q: &[[f32; 2]]| -> Vec<[f32; 2]> { turned(&boxed(q), lean, 15.0, 28.0).iter().map(|p| p.map(|v| v * k)).collect() };
     let body = sheet();
     let mut sh = shape;
     // The red copy behind, which only a filled white sheet has.
@@ -174,23 +174,26 @@ fn draw(pal: Palette, p: Pose, shape: Shape) -> Shape {
     sh = put(sh, &posed(&inflate(&MASK, 11.0 + 5.0 * (1.0 - p.full))), pal.white);
     sh = put(sh, &posed(&MASK), pal.black);
     sh = EYES.iter().fold(sh, |sh, eye| put(sh, &posed(eye), pal.white));
-    held(pal, p.star, sh)
+    held(pal, p.star, k, sh)
 }
 
 /// The notices' warning star and its "!", `amount` of the way into the ghost's hand.
-fn held(pal: Palette, amount: f32, shape: Shape) -> Shape {
-    let size = STAR * amount;
+fn held(pal: Palette, amount: f32, k: f32, shape: Shape) -> Shape {
+    // Large, he holds a smaller one, or there's more star than ghost.
+    let size = STAR * amount * if k > 2.0 { 0.66 } else { 1.0 };
     if size < 0.5 {
         return shape;
     }
     let [star, bar, dot] = warning_parts();
-    let set = |q: &[[f32; 2]]| -> Vec<[f32; 2]> { q.iter().map(|p| [0, 1].map(|k| HAND[k] + (p[k] - 12.0) * size / 24.0)).collect() };
+    let set = |q: &[[f32; 2]]| -> Vec<[f32; 2]> { q.iter().map(|p| [0, 1].map(|i| (HAND[i] + (p[i] - 12.0) * size / 24.0) * k)).collect() };
     // No crumb of the hem shows between the star's points.
-    let sh = put(shape, &circle(HAND[0], HAND[1], 6.8 * amount), pal.black);
+    let sh = put(shape, &circle(HAND[0] * k, HAND[1] * k, 6.8 * amount * k * size / STAR.max(size)), pal.black);
     let star = set(&star);
-    let sh = put(sh, &inflate(&star, 1.3), pal.black);
-    let sh = put(sh, &star, pal.yellow);
-    put(put(sh, &set(&bar), pal.black), &set(&dot), pal.black)
+    let sh = put(sh, &inflate(&star, 1.3 * k), pal.black);
+    // Large, yellow would be a third color over the whole sheet.
+    let (paper, ink) = if k > 2.0 { (pal.white, pal.primary) } else { (pal.yellow, pal.black) };
+    let sh = put(sh, &star, paper);
+    put(put(sh, &set(&bar), ink), &set(&dot), ink)
 }
 
 /// The mark's slot: the ghost for a dot, and `rest` for the other marks.
@@ -207,12 +210,25 @@ fn ghost(pal: Palette, ui: &Ui, d: &MarkData) -> El {
     // On its way, it's drawn from its springs as it's painted, and the view isn't built for it.
     let drawing = if moving.borrow().on_its_way() {
         let now = moving.clone();
-        ui.canvas_on_clock(|_| f64::INFINITY, move |_, _, shape| draw(pal, now.borrow().at, shape))
+        ui.canvas_on_clock(|_| f64::INFINITY, move |_, _, shape| draw(pal, now.borrow().at, 1.0, shape))
     } else {
-        canvas(draw(pal, moving.borrow().at, Shape::new()))
+        canvas(draw(pal, moving.borrow().at, 1.0, Shape::new()))
     };
     let drawing = drawing.key("status-ghost").size(SIZE, SIZE).pin(Some(LEAD), Some(-RAISE), None, None);
     el().size(LEAD + SIZE, HEIGHT).instant_changes().inert().a11y_hidden().child(drawing)
+}
+
+/// The same ghost `size` large, in the pose of `tone`.
+pub fn large(pal: Palette, ui: &Ui, key: &str, tone: Tone, size: f32) -> El {
+    let doing = Doing { tone, still: ui.reduced_motion() };
+    let moving = ui.moves::<Ghost>(&format!("{key}\u{0}ghost"), |g| g.doing = doing);
+    let drawing = if moving.borrow().on_its_way() {
+        let now = moving.clone();
+        ui.canvas_on_clock(|_| f64::INFINITY, move |_, _, shape| draw(pal, now.borrow().at, size / SIZE, shape))
+    } else {
+        canvas(draw(pal, moving.borrow().at, size / SIZE, Shape::new()))
+    };
+    drawing.size(size, size).inert().a11y_hidden()
 }
 
 #[cfg(test)]

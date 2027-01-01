@@ -205,7 +205,11 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
     *s.screen.leaving.borrow_mut() = on_their_way.as_ref().filter(|_| leaving).map(|m| m.scrolled());
     // The last one is still seen leaving.
     let listed = !s.torrents.is_empty() || leaving;
-    let list = if !connected {
+    // The look's own picture of a list with nothing to show: over it, still, while it leaves.
+    let picture = empty::picture(s, &ui.on(crate::ui::Ground::Panel), connected && listed, [width, room]);
+    let list = if ui.draws_nothing() && !(connected && listed) {
+        list_panel(ui, false, None, |_| el().w_full().h_full().key("nothing-listed"))
+    } else if !connected {
         list_panel(ui, false, None, |ui| unavailable::state(s, ui))
     } else if !listed {
         list_panel(ui, false, None, empty::empty)
@@ -214,7 +218,7 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
             table::torrent_table(s, ui, &fitted, width, motion.pushed.as_ref(), on_their_way.as_ref())
         })
     };
-    let list = list.children((connected && listed).then(|| ui.focus_goes_nowhere()));
+    let list = list.children(picture).children((connected && listed).then(|| ui.focus_goes_nowhere()));
     let body = col().key("body").w_full().grow(1.0).min_h(0.0).mt(sp.under_toolbar).px(sp.margin).child(list).children(slot);
     // A pane at rest that changes its height, and the list with it, moves as Rune has it.
     let body = if motion.instant || rows_instant { body.instant_changes() } else { body };

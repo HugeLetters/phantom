@@ -1598,6 +1598,13 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
     // Adds take 1 s, a .torrent URL 3 s, as from a busy service; the magnet named Nobody fails.
     ("adds", |s| s.service = Box::new(slow_adds())),
     ("no-default", |s| s.service = Box::new(slow_adds().with_default_destination(None))),
+    // No torrents yet, for the list's own picture of that: adds are answered soon.
+    ("nothing", |s| s.service = Box::new(MemoryService::new().adds_after(0.3, 0.3).rejecting(NOBODY))),
+    // One torrent, to delete.
+    ("last-one", |s| {
+        let one = t(0, "debian-13.7.0-amd64-netinst.iso", Status::Downloading, 412 * MIB, 756 * MIB, 68 * MIB, 0, 32);
+        s.service = Box::new(MemoryService::new().with_torrents(vec![one]));
+    }),
     // The connection's states, as the status bar words them.
     ("connecting", |s| connection(s, Connection::Connecting)),
     ("replacing", |s| connection(s, Connection::Replacing { deadline: Instant::now(), step: Step::Act, asked: true, progress: None })),

@@ -54,6 +54,11 @@ pub(super) fn wordless(mut el: El) -> El {
     el
 }
 
+/// Words heard where they're drawn in parts of which none is.
+pub(super) fn said(words: &str) -> El {
+    el().size(1.0, 1.0).absolute(0.0, 0.0).role("label").label(words)
+}
+
 fn strip(el: &mut El) {
     el.set_role_name("none");
     if el.cold.help.is_some() {

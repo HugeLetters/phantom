@@ -269,7 +269,11 @@ impl Moves for Way {
 
     fn step(&mut self, now: f64) -> bool {
         self.now = now;
-        let (far, by) = (self.far, self.by);
+        let (far, mut by) = (self.far, self.by);
+        // With none left there's no row to close the gap.
+        if self.ids.is_empty() {
+            by.room = 1e-3;
+        }
         let further = self.items.iter_mut().fold(false, |further, item| item.step(now, far, &by) | further);
         for (_, began) in &mut self.raised {
             began.get_or_insert(now);
