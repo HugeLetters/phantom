@@ -133,7 +133,7 @@ fn partial_move() -> (Runtime<Phantom>, NoticeId) {
     let service = MemoryService::new().with_torrents(vec![torrent(0, "A"), torrent(1, "B")]).holding("/Films");
     let mut rt = app(service);
     wait(&mut rt, 0.5);
-    rt.update(|s, _| crate::model::moving::start(s, vec![0, 1], proto::AbsolutePath::new("/Films").unwrap()));
+    rt.update(|s, _| crate::model::moving::start(s, vec![0, 1], proto::platform::test_path("/Films")));
     settle(&mut rt);
     super::moving::answer(&mut rt, proto::Clash::UseExisting);
     tap(&mut rt, "clash-cancel");
@@ -677,7 +677,7 @@ fn every_notice_line() -> Vec<String> {
         for torrents in [1u64, 999] {
             lines.push(d::undo::happened(action, torrents as usize));
             let undo = proto::Undoable { seq: 1, action, torrents: named(torrents) };
-            let taken = proto::InTrash { path: proto::AbsolutePath::new("/d/a").unwrap(), why: proto::Stayed::Taken };
+            let taken = proto::InTrash { path: proto::platform::test_path("/d/a"), why: proto::Stayed::Taken };
             // None stayed, one did, and every one did (#1705).
             for stayed in [0, 1, 999] {
                 lines.push(d::undo::undone_line(&undo, &vec![taken.clone(); stayed]));

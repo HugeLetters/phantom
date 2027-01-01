@@ -7,7 +7,9 @@ use rune::{Key, KeyEvent, Modifier, Mods};
 use super::*;
 use crate::menu::{Menu, Open};
 use crate::menu_bar::{Around, Item, Keys};
-use crate::platform::band::{Linux, Mac, Side, Still};
+use crate::platform::band::{Linux, Mac, Side, Still, Windows};
+use crate::style::theme::Appearance;
+use crate::style::{ThemeHalf, begun, styles};
 use crate::ui::Entry;
 use crate::views::toolbar::{DRAG_MIN, PLACEHOLDERS};
 
@@ -542,7 +544,7 @@ fn f10_and_alt_leave_the_clash_dialog_and_the_palette_up() {
     let service =
         MemoryService::new().with_torrents(vec![torrent(0, "A"), torrent(1, "B"), torrent(2, "C")]).moves_take(2.0).holding("/Films");
     let mut rt = on_linux(service, LAYOUTS[0], true);
-    rt.update(|s, _| crate::model::moving::start(s, vec![0, 1, 2], proto::AbsolutePath::new("/Films").unwrap()));
+    rt.update(|s, _| crate::model::moving::start(s, vec![0, 1, 2], proto::platform::test_path("/Films")));
     settle(&mut rt);
     assert!(rt.state.moving.dialog().is_some() && !rt.state.moving.idle(), "a Move waits on the clash dialog");
 
@@ -632,6 +634,34 @@ fn the_linux_frame_reads_the_buttons_side_from_rune() {
         let menu = rect(&rt, crate::views::main_menu::BUTTON);
         let buttons = Still::gnome(layout).buttons;
         assert!(toward(menu, band, buttons.side.other()), "{layout}: ☰ {menu:?} on the side away from the buttons");
+    }
+}
+
+/// Windows' three buttons, as wide as Rune's (138 points at any zoom), at the right: the toolbar whole beside them, in every style, in
+/// the smallest window too, and the ☰ at the other end. In full screen there are none.
+#[test]
+fn in_every_style_the_band_fits_whole_beside_windows_buttons() {
+    for style in styles().iter().chain(begun()).copied() {
+        for dark in [true, false] {
+            let mut rt = app_in(MemoryService::new().with_torrents(vec![torrent(0, "a")]), dark);
+            rt.state.frame = Box::new(Windows);
+            rt.update(|s, _| s.looks.borrow_mut().set(Appearance::of(dark), ThemeHalf::defaults(style)));
+            for buttons in [138.0, 0.0] {
+                let mut insets = rune::ChromeInsets::default();
+                insets.trailing = buttons;
+                rt.set_chrome_insets(insets);
+                for (w, h) in [(960.0, 600.0), (640.0, 320.0)] {
+                    resize(&mut rt, w, h);
+                    let at = format!("{} at {w}, buttons {buttons} ({})", style.id(), if dark { "dark" } else { "light" });
+                    let controls = [crate::views::main_menu::BUTTON, "magnet-field", "add-focus", "add-file"].map(|k| rect(&rt, k));
+                    for pair in controls.windows(2) {
+                        assert!(pair[0][0] + pair[0][2] <= pair[1][0] + 0.5, "{at}: one after another: {controls:?}");
+                    }
+                    let [menu, .., last] = controls;
+                    assert!(menu[0] >= 0.0 && last[0] + last[2] <= w - buttons + 0.5, "{at}: clear of the buttons: {controls:?}");
+                }
+            }
+        }
     }
 }
 
@@ -791,4 +821,29 @@ fn a_press_on_a_greyed_main_menu_item_shows_why() {
     assert_eq!(rt.state.screen.menu_off.as_deref(), Some(id.as_str()));
     assert!(shown(&rt), "its reason shows: {why:?}");
     assert_eq!(rt.state.menu, Menu::Open(Open::Main), "the menu stays open");
+}
+
+/// Settings' tabs end before Windows' buttons in every style, in its smallest window too, and stay in the middle where they can.
+#[cfg(windows)]
+#[test]
+fn settings_tabs_are_clear_of_windows_buttons() {
+    for style in styles().iter().chain(begun()).copied() {
+        let mut d = desk(MemoryService::new());
+        for half in Appearance::BOTH {
+            d.main.state.looks.borrow_mut().set(half, ThemeHalf::defaults(style));
+        }
+        crate::model::settings::open(&mut d.settings.state);
+        let mut insets = rune::ChromeInsets::default();
+        insets.trailing = 138.0;
+        d.settings.set_chrome_insets(insets);
+        for (w, h) in [(480.0, 320.0), (600.0, 460.0), (900.0, 460.0)] {
+            d.settings.set_viewport((w, h), 2.0);
+            d.settle();
+            d.settle();
+            let [x, _, wide, _] = d.settings.elements().iter().find(|e| e.key.as_deref() == Some("settings-tabs")).expect("the tabs").rect;
+            assert!(x >= 0.0 && x + wide <= w - 138.0, "{} at {w}: {x} to {}", style.id(), x + wide);
+            let middle = (w - wide) / 2.0;
+            assert!(x <= middle + 0.5 && (w < 900.0 || x >= middle - 0.5), "{} at {w}: {x}, the middle is {middle}", style.id());
+        }
+    }
 }

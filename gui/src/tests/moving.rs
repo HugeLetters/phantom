@@ -11,7 +11,7 @@ use crate::model::Phantom;
 use crate::service::MemoryService;
 
 fn to(folder: &str) -> AbsolutePath {
-    AbsolutePath::new(folder).unwrap()
+    proto::platform::test_path(folder)
 }
 
 /// Three torrents, A, B and C, in the list's order, whose moves take 2 s each.

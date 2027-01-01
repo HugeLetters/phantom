@@ -30,7 +30,7 @@ fn asked(look: &'static Reload, reduced: bool) -> Runtime<Phantom> {
 }
 
 fn ask(rt: &mut Runtime<Phantom>) {
-    rt.update(|s, _| crate::model::moving::start(s, vec![0], proto::AbsolutePath::new("/Films").expect("a path")));
+    rt.update(|s, _| crate::model::moving::start(s, vec![0], proto::platform::test_path("/Films")));
     for _ in 0..60 {
         rt.frame(FRAME);
         if open(rt) {

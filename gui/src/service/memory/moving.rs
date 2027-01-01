@@ -448,7 +448,7 @@ mod tests {
     }
 
     fn to(folder: &str) -> AbsolutePath {
-        AbsolutePath::new(folder).unwrap()
+        proto::platform::test_path(folder)
     }
 
     fn send(fake: &mut MemoryService, command: TorrentCommand) {

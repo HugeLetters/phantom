@@ -1276,7 +1276,7 @@ fn an_undos_answer_names_the_entry_it_took_refused_or_not() {
     use crate::changes::machine::{Change, Command, Entry, Event, Observed, Press, State, decide};
     use crate::model::taken_entry;
     let undo = |seq| Undoable { seq, action: UndoAction::Delete, torrents: vec![Named { id: 7, name: "Seven".into() }] };
-    let path = proto::AbsolutePath::new("/Users/me/Downloads/Seven").unwrap();
+    let path = proto::platform::test_path("/Users/me/Downloads/Seven");
     let refused = client::Failure::Refused(proto::Refusal::Undo { undo: undo(3), why: proto::CantUndo::NotInTrash { path } });
     let seven = |seq| Some(Entry { seq, torrents: vec![7] });
     assert_eq!(taken_entry(&Ok(proto::Undone { undo: undo(2), refused: Vec::new(), stayed: Vec::new() })), seven(2), "undone");
@@ -1289,7 +1289,7 @@ fn an_undos_answer_names_the_entry_it_took_refused_or_not() {
         list: vec![Change::Action { seq: 1, press: Press::No }, port.clone(), Change::Action { seq: 3, press: Press::Asked }],
         ..State::default()
     };
-    let path = proto::AbsolutePath::new("/Users/me/Downloads/Seven").unwrap();
+    let path = proto::platform::test_path("/Users/me/Downloads/Seven");
     let refused = client::Failure::Refused(proto::Refusal::Undo { undo: undo(3), why: proto::CantUndo::NotInTrash { path } });
     let state = decide(&state, &Event::Observed(Observed::ActionAnswered { asked: 3, took: taken_entry(&Err(refused)) })).unwrap();
     let state = decide(&state, &Event::Command(Command::Press)).unwrap();

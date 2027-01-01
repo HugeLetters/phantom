@@ -198,7 +198,7 @@ fn tab_reaches_every_control_of_the_main_window_and_its_dialogs() {
 
     let one = TorrentInfo { status: Status::Paused, ..torrent(0, "A") };
     let mut clash = keyboard(MemoryService::new().with_torrents(vec![one]).holding("/Films"));
-    clash.update(|s, _| crate::model::moving::start(s, vec![0], proto::AbsolutePath::new("/Films").expect("a path")));
+    clash.update(|s, _| crate::model::moving::start(s, vec![0], proto::platform::test_path("/Films")));
     wait(&mut clash, 1.0);
     settle(&mut clash);
     whole_round(&mut clash, "");
@@ -293,7 +293,7 @@ fn every_stop_of_a_dialog_shows_that_it_has_the_focus() {
             for half in [Appearance::Light, Appearance::Dark] {
                 s.looks.borrow_mut().set(half, ThemeHalf::defaults(style));
             }
-            crate::model::moving::start(s, vec![0], proto::AbsolutePath::new("/Films").expect("a path"));
+            crate::model::moving::start(s, vec![0], proto::platform::test_path("/Films"));
         });
         wait(&mut rt, 1.0);
         settle(&mut rt);

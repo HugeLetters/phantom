@@ -140,7 +140,7 @@ fn a_long_name_in_a_wrapped_title_is_whole() {
 fn a_refusals_cut_path_is_read_whole() {
     let mut rt = super::files::selected(super::placing::album_and_movie(), 2, 1);
     super::placing::file_pick(&mut rt, 2, "Move to Folder…");
-    let reason = proto::Unavailable::FolderMissing { path: proto::AbsolutePath::new(LONG).unwrap() };
+    let reason = proto::Unavailable::FolderMissing { path: proto::platform::test_path(LONG) };
     let why = proto::TorrentRefusal::DestinationUnavailable { action: proto::Action::Move, reason };
     rt.update(|s, _| s.placing.folders.as_mut().expect("the list").refused = Some(crate::model::placing::Refused::Placed(why)));
     settle(&mut rt);

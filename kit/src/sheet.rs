@@ -94,7 +94,7 @@ impl Ui {
         let Some(body) = body else { return window(page) };
         // The tabs centred in the band, level with the traffic lights ([`titlebar`]).
         // Over the body, whose rows scroll up to it.
-        let header = col().key("header").w_full().h(HEADER).center().child(top);
+        let header = col().key("header").w_full().h(HEADER).pr(room.aside).center().child(top);
         let body = col()
             .key(BODY)
             .w_full()

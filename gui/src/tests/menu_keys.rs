@@ -2,8 +2,6 @@
 //! the menu's selection and closes the menu, as AppKit's menus do; any other shortcut does nothing
 //! and leaves it open. A dialog (the clash dialog) takes none. The main menu (☰): `band`.
 
-use proto::AbsolutePath;
-
 use super::files::{album, selected};
 use super::*;
 use crate::commands::{Command, OnFiles};
@@ -98,7 +96,7 @@ fn with_the_clash_dialog_open_no_shortcut_runs() {
     let mut rt = app(service);
     tap(&mut rt, "rows/0");
     wait(&mut rt, 0.5);
-    rt.update(|s, _| crate::model::moving::start(s, vec![0], AbsolutePath::new("/Films").unwrap()));
+    rt.update(|s, _| crate::model::moving::start(s, vec![0], proto::platform::test_path("/Films")));
     settle(&mut rt);
     assert!(rt.state.moving.dialog().is_some(), "the clash dialog is up");
     shortcut(&mut rt, OnTorrents::CopyMagnet);

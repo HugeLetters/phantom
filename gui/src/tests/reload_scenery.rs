@@ -163,7 +163,7 @@ fn it_draws_fewer_pictures_while_something_else_moves() {
         own_pace(&mut main, "at rest");
         type Sets = fn(&mut Runtime<Phantom>);
         let films = |rt: &mut Runtime<Phantom>| {
-            rt.update(|s, _| crate::model::moving::start(s, vec![0], proto::AbsolutePath::new("/Films").expect("a path")));
+            rt.update(|s, _| crate::model::moving::start(s, vec![0], proto::platform::test_path("/Films")));
         };
         let moves: [(&str, usize, Sets, Sets); 4] = [
             ("the pane opens", 30, |rt| rt.update(|s, _| s.table.select("0")), |_| {}),

@@ -27,7 +27,7 @@ default = ["headless"]
 # `--script`, with Rune's flags in a release build too (`keys-overlay`, `tooling` with it). On for
 # development, tests and CI; what users install is built without it (`--no-default-features`, in
 # `scripts/package-*.sh` and `install-linux.sh`), where those flags say "not in this build" and exit.
-headless = ["dep:lifecycle", "dep:undo", "dep:settings_changes", "rune/keys-overlay"]
+headless = ["dep:lifecycle", "dep:undo", "dep:settings_changes", "proto/harness", "rune/keys-overlay"]
 
 [dependencies]
 proto.workspace = true

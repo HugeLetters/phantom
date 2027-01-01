@@ -91,7 +91,7 @@ fn has(window: &Asleep<Phantom>, art: [&str; 2]) -> bool {
 /// A dialog is asked for, and drawn for as long as it takes to open: the most frames its foam or feathers are there, and whether
 /// its title or its mark shutters.
 fn opens_a_dialog(window: &mut Asleep<Phantom>) -> (usize, bool) {
-    window.rt.update(|s, _| crate::model::moving::start(s, vec![0], proto::AbsolutePath::new("/Films").expect("a path")));
+    window.rt.update(|s, _| crate::model::moving::start(s, vec![0], proto::platform::test_path("/Films")));
     let (mut art, mut shutters) = (0, false);
     for _ in 0..220 {
         window.handle();

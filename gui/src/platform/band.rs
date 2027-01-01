@@ -67,6 +67,17 @@ impl Ends {
     }
 }
 
+/// Windows, in Settings: the room its band gives up at the right, for what's centred in it (`key`) to end `gap` before the
+/// window buttons. Nothing where it does anyway. Elsewhere the buttons never reach it.
+pub fn aside<S>(cx: &mut Cx<S>, key: &str, gap: f32) -> f32 {
+    if cfg!(not(target_os = "windows")) {
+        return 0.0;
+    }
+    let wide = cx.layout_size(key).map_or(0.0, |[w, _]| w);
+    let free = cx.window_size().0 - cx.chrome_insets().trailing - gap;
+    (cx.window_size().0 + wide - 2.0 * free).max(0.0)
+}
+
 /// This OS's adapter.
 pub fn os() -> Box<dyn WindowFrame> {
     #[cfg(target_os = "macos")]

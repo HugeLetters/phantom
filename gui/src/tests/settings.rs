@@ -94,8 +94,8 @@ const GONE: usize = 2;
 fn reasons() -> [Unavailable; 3] {
     [
         Unavailable::DriveNotConnected { name: "MyDisk".into() },
-        Unavailable::FolderMissing { path: proto::AbsolutePath::new("/srv/films").unwrap() },
-        Unavailable::NoPermission { path: proto::AbsolutePath::new("/srv/films").unwrap() },
+        Unavailable::FolderMissing { path: proto::platform::test_path("/srv/films") },
+        Unavailable::NoPermission { path: proto::platform::test_path("/srv/films") },
     ]
 }
 /// A port another program has.
@@ -309,7 +309,7 @@ impl Other {
             Other::Upnp(on) => Setting::Upnp(Some(on)),
             Other::KeepAwake(on) => Setting::KeepAwake(Some(on)),
             Other::DownloadLimit(limit) => Setting::SpeedLimit { direction: Direction::Download, limit },
-            Other::Folder(i) => Setting::DefaultDestination(Some(proto::AbsolutePath::new(FOLDERS[i]).unwrap())),
+            Other::Folder(i) => Setting::DefaultDestination(Some(proto::platform::test_path(FOLDERS[i]))),
         }
     }
 }

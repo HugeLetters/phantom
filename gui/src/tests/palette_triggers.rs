@@ -181,7 +181,7 @@ fn a_command_of_another_torrent_leaves_the_selection_alone() {
 #[test]
 fn move_to_of_another_torrent_names_it_over_its_folders() {
     let mut rt = window(triggers_example(), Some(1));
-    rt.state.recent.record(proto::AbsolutePath::new("/Volumes/Archive").unwrap());
+    rt.state.recent.record(proto::platform::test_path("/Volumes/Archive"));
     keys(&mut rt, "⌘move to deb⏎");
     assert_eq!(headings(&rt), ["Move Debian to"]);
     keys(&mut rt, "arch⏎");

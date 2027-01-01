@@ -242,8 +242,8 @@ fn clash() -> crate::model::moving::Clash {
     crate::model::moving::Clash {
         id: 1,
         name: "Album".into(),
-        to: proto::AbsolutePath::new("/Films").unwrap(),
-        files: vec![proto::AbsolutePath::new("/Films/Album/a").unwrap()],
+        to: proto::platform::test_path("/Films"),
+        files: vec![proto::platform::test_path("/Films/Album/a")],
         remaining: 0,
         at: 1,
         of: 1,

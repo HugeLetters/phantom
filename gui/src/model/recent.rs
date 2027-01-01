@@ -113,7 +113,7 @@ mod tests {
     use super::*;
 
     fn at(p: &str) -> AbsolutePath {
-        AbsolutePath::new(p).expect("absolute")
+        proto::platform::test_path(p)
     }
 
     /// Newest first, each once, the oldest past five gone; each change kept.

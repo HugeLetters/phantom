@@ -57,6 +57,8 @@ pub struct PageRoom {
     pub window: [f32; 2],
     /// `None` before the first layout.
     pub tabs: Option<[f32; 4]>,
+    /// What the tabs' band gives up at its right, for the window's buttons.
+    pub aside: f32,
 }
 
 impl Ui {

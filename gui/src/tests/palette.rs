@@ -862,7 +862,7 @@ fn return_runs_the_highlighted_command_when_rows_above_it_go_away() {
     for _ in 0..remove {
         press(&mut rt, Key::Down);
     }
-    let folder = proto::AbsolutePath::new("/Films").unwrap();
+    let folder = proto::platform::test_path("/Films");
     rt.update(|s, _| crate::model::moving::start(s, vec![1], folder));
     settle(&mut rt);
     streamed(&mut rt, &probe);
@@ -888,7 +888,7 @@ fn return_runs_the_row_highlighted_when_the_highlighted_command_goes_away() {
     for _ in 0..rename {
         press(&mut rt, Key::Down);
     }
-    let folder = proto::AbsolutePath::new("/Films").unwrap();
+    let folder = proto::platform::test_path("/Films");
     rt.update(|s, _| crate::model::moving::start(s, vec![1], folder));
     settle(&mut rt);
     streamed(&mut rt, &probe);

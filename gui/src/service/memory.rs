@@ -1066,7 +1066,7 @@ impl MemoryService {
     /// Where adds that name no destination go; `None`: they're refused, so the app asks first.
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn with_default_destination(self, folder: Option<PathBuf>) -> Self {
-        let folder = folder.map(|f| AbsolutePath::new(f).expect("absolute"));
+        let folder = folder.map(|f| proto::platform::test_path(f.to_str().expect("UTF-8")));
         self.configured(|settings| settings.default_destination = folder)
     }
 
@@ -1110,7 +1110,7 @@ impl MemoryService {
             return Vec::new();
         }
         vec![Volume {
-            mount: AbsolutePath::new("/System/Volumes/Data").expect("absolute"),
+            mount: proto::platform::test_path("/System/Volumes/Data"),
             name: "Macintosh HD".into(),
             free_bytes: Some(self.free_bytes),
             needs,
@@ -2292,7 +2292,7 @@ fn sync(t: &mut TorrentInfo, files: &[File], progress: Option<u64>) {
 pub const DOWNLOADS: &str = "/Users/me/Downloads";
 
 fn downloads() -> PathBuf {
-    PathBuf::from(DOWNLOADS)
+    proto::platform::test_path(DOWNLOADS).to_path_buf()
 }
 
 /// The settings a fake starts with: its port picked, adds into [`DOWNLOADS`].

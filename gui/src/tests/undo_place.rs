@@ -58,7 +58,7 @@ fn album_removed_then(other_name: &str, status: Status, moving: bool) -> Runtime
     quiet(&mut rt);
     removed(&mut rt, 0);
     if moving {
-        let to = proto::AbsolutePath::new("/Users/me/Downloads").unwrap();
+        let to = proto::platform::test_path("/Users/me/Downloads");
         rt.update(move |s, _| crate::model::moving::start(s, vec![1], to));
         quiet(&mut rt);
     }

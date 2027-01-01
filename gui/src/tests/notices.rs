@@ -814,7 +814,7 @@ fn a_bar_line_holds_only_fixed_words_and_the_names_are_in_the_list() {
     }
     for how in [crate::platform::Show::Open, crate::platform::Show::Reveal] {
         rt.state.desktop = Box::new(Refusing);
-        rt.update(|s, _| s.torrents[0].location = Some(proto::AbsolutePath::new(FOLDER).unwrap()));
+        rt.update(|s, _| s.torrents[0].location = Some(proto::platform::test_path(FOLDER)));
         let from = at(&rt);
         rt.update(|s, _| {
             s.table.select("0");
@@ -955,7 +955,7 @@ fn a_moves_bar_line_holds_only_fixed_words_and_the_torrents_that_didnt_move_are_
     let mut rt = app(service);
     super::wait(&mut rt, 0.5);
     let from = rt.state.bar.entries().len();
-    rt.update(|s, _| crate::model::moving::start(s, vec![0, 1, 2], proto::AbsolutePath::new("/Films").unwrap()));
+    rt.update(|s, _| crate::model::moving::start(s, vec![0, 1, 2], proto::platform::test_path("/Films")));
     settle(&mut rt);
     super::moving::answer(&mut rt, proto::Clash::UseExisting);
     tap(&mut rt, "clash-cancel");
@@ -977,7 +977,7 @@ fn a_move_whose_new_folder_changed_while_it_waited_is_listed_with_why() {
     let mut rt = app(service);
     super::wait(&mut rt, 0.5);
     let from = rt.state.bar.entries().len();
-    rt.update(|s, _| crate::model::moving::start(s, vec![0, 1], proto::AbsolutePath::new("/Films").unwrap()));
+    rt.update(|s, _| crate::model::moving::start(s, vec![0, 1], proto::platform::test_path("/Films")));
     settle(&mut rt);
     tap(&mut rt, "clash-apply-to-rest");
     super::moving::answer(&mut rt, proto::Clash::Replace);
@@ -1154,8 +1154,8 @@ fn has_path(text: &str) -> bool {
 #[test]
 fn a_path_is_a_line_of_its_own_and_a_reasons_words_hold_none() {
     use client::display::notice::Line;
-    use proto::{AbsolutePath, CantUndo, Named, NotBack, UndoAction};
-    let path = |p: &str| AbsolutePath::new(p).unwrap();
+    use proto::{CantUndo, Named, NotBack, UndoAction};
+    let path = |p: &str| proto::platform::test_path(p);
     let sintel = Named { id: 2, name: "Sintel".into() };
     let not = |why| NotBack { torrent: sintel.clone(), action: UndoAction::Delete, why };
     let stayed = proto::Undone {
@@ -1196,7 +1196,7 @@ fn a_path_is_a_line_of_its_own_and_a_reasons_words_hold_none() {
 #[test]
 fn an_undo_that_left_files_in_the_trash_says_so_in_its_line() {
     let torrents = vec![proto::Named { id: 2, name: "Sintel".into() }];
-    let taken = proto::InTrash { path: proto::AbsolutePath::new("/d/Sintel/a.mkv").unwrap(), why: proto::Stayed::Taken };
+    let taken = proto::InTrash { path: proto::platform::test_path("/d/Sintel/a.mkv"), why: proto::Stayed::Taken };
     let line = |action| {
         let undo = proto::Undoable { seq: 1, action, torrents: torrents.clone() };
         let undone = proto::Undone { undo, refused: Vec::new(), stayed: vec![taken.clone()] };
@@ -1266,13 +1266,13 @@ fn a_remove_lists_no_note_and_a_delete_keeps_its_files_note() {
 /// file that isn't there offers its folder.
 #[test]
 fn a_notice_whose_path_is_on_disk_offers_reveal() {
-    use proto::{AbsolutePath, CantUndo, Named, NotBack, UndoAction};
+    use proto::{CantUndo, Named, NotBack, UndoAction};
     let stranded = std::path::PathBuf::from("/d/Big Buck Bunny");
     let tell = |rt: &mut Runtime<Phantom>| {
         let not = NotBack {
             torrent: Named { id: 2, name: "Sintel".into() },
             action: UndoAction::Delete,
-            why: CantUndo::PathTaken { path: AbsolutePath::new("/d/Big Buck Bunny").unwrap() },
+            why: CantUndo::PathTaken { path: proto::platform::test_path("/d/Big Buck Bunny") },
         };
         rt.update(|s, _| {
             s.bar.tell(crate::model::not_back_notice(&not));

@@ -183,7 +183,7 @@ mod tests {
 
     fn settings() -> impl Strategy<Value = GuiSettings> {
         let recent = proptest::collection::vec("/[a-z]{1,6}(/[a-z]{1,6})?", 0..=5)
-            .prop_map(|paths| paths.into_iter().map(|p| proto::AbsolutePath::new(p).unwrap()).collect::<Vec<_>>());
+            .prop_map(|paths| paths.into_iter().map(|p| proto::platform::test_path(p)).collect::<Vec<_>>());
         let zoom =
             proptest::option::of(proptest::sample::select(crate::model::zoom::STEPS.to_vec()).prop_map(|p| Zoom::try_from(p).unwrap()));
         let size = proptest::option::of((1u16..4000, 1u16..4000).prop_map(|(w, h)| Size::try_from([f32::from(w), f32::from(h)]).unwrap()));
@@ -421,10 +421,10 @@ mod tests {
         assert_eq!(stores.prefs.kept.hidden, [Column::Size].into(), "a valid value is read");
         assert_eq!(stores.prefs.tab(), PaneTab::Info);
         assert_eq!(stores.prefs.kept.pane_height, None, "a height of 0 is no height, as `repair` resets it");
-        assert_eq!(stores.recent.list(), [proto::AbsolutePath::new("/Volumes/Films").unwrap()]);
+        assert_eq!(stores.recent.list(), [proto::platform::test_path("/Volumes/Films")]);
 
         stores.prefs.set_pane_height(240.0);
-        stores.recent.record(proto::AbsolutePath::new("/Volumes/Music").unwrap());
+        stores.recent.record(proto::platform::test_path("/Volumes/Music"));
         assert_eq!(Kept::read_at(&path).pane_height, Some(240.0), "a change is kept");
         let reopened = Stores::open(&path, false);
         assert_eq!(reopened.prefs.kept, Kept::read_at(&path), "what's kept is what the next start reads");
