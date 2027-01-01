@@ -419,6 +419,45 @@ fn dir_file() -> PathBuf {
     dir.join("c")
 }
 
+/// A network drive is refused whatever it's called, even one of this computer's own, with why: a file there, a folder, and
+/// one open.
+#[test]
+fn a_network_drive_is_refused_by_letter_and_by_name() {
+    let dir = folder();
+    let whole = dir.path().to_str().unwrap();
+    std::fs::write(dir.path().join("a"), b"a").unwrap();
+    assert!(fs::metadata(dir.path().join("a")).is_ok(), "the same file, by its own path");
+    let share = format!(r"\\localhost\{}", whole.replacen(':', "$", 1));
+    let net = |args: &[&str]| {
+        let out = Command::new("net").arg("use").args(args).output().unwrap();
+        assert!(out.status.success(), "{args:?}: {out:?}");
+    };
+    net(&["N:", &share]);
+    let refused = [PathBuf::from(&share), PathBuf::from(r"N:\")].map(|root| {
+        let a = root.join("a");
+        let open = fs::opened(&File::open(&a).unwrap()).map(drop);
+        [fs::metadata(&a).map(drop), fs::symlink_metadata(&a).map(drop), fs::metadata(&root).map(drop), open]
+    });
+    net(&["N:", "/delete", "/y"]);
+    assert!(refuses_network_drive(Path::new(&share)) && !refuses_network_drive(dir.path()));
+    for refused in refused.into_iter().flatten() {
+        let e = refused.unwrap_err();
+        assert!(why(&e) == Some(Why::CantDo) && e.to_string().contains("network drive"), "{e}");
+    }
+}
+
+/// A new name that can't be flushed is told, once it's been waited for: here a program lets no other write.
+#[test]
+fn a_name_that_cant_be_flushed_is_told() {
+    let dir = folder();
+    let a = dir.path().join("a");
+    std::fs::write(&a, b"a").unwrap();
+    sync_name(&a).unwrap();
+    let held = OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(&a).unwrap();
+    assert_eq!(sync_name(&a).unwrap_err().raw_os_error(), Some(ERROR_SHARING_VIOLATION as i32));
+    drop(held);
+    assert_eq!(sync_name(&dir.path().join("none")).unwrap_err().kind(), ErrorKind::NotFound);
+}
 /// Unused rights are given up: sharing is what std's own opens share.
 #[test]
 fn a_program_that_shares_less_is_the_one_refused() {
@@ -472,6 +511,71 @@ fn another_users_folder_is_refused() {
     let refused = make_private(dir.path()).unwrap_err();
     assert_eq!(refused.kind(), std::io::ErrorKind::PermissionDenied, "{refused}");
     assert!(refused.to_string().contains("isn't this user's folder"), "{refused}");
+}
+
+/// A first run as administrator leaves nothing a normal run can't use: its data folder, which was the administrators', is the
+/// user's, and so is what it makes from then on.
+#[test]
+fn what_an_elevated_service_makes_is_the_users() {
+    use proto::platform::own::{elevated, owner_of, user};
+    assert!(elevated().unwrap(), "CI's runner is an administrator");
+    let (dir, me) = (folder(), user().unwrap());
+    let [data, theirs] = ["data", "theirs"].map(|name| dir.path().join(name));
+    let icacls = |path: &Path, args: &[&str]| {
+        let out = Command::new("icacls").arg(path).args(args).output().unwrap();
+        assert!(out.status.success(), "{out:?}");
+    };
+    for folder in [&data, &theirs] {
+        std::fs::create_dir(folder).unwrap();
+        std::fs::write(folder.join("before"), b"a").unwrap();
+        icacls(folder, &["/setowner", "*S-1-5-32-544", "/t"]);
+    }
+    icacls(&theirs, &["/inheritance:r", "/grant", "*S-1-5-32-544:(OI)(CI)F"]);
+    // The temp folder may have given the user rights of their own.
+    icacls(&theirs, &["/remove:g", &format!("*{me}")]);
+    make_private(&data).unwrap();
+    let (after, sub) = (data.join("after"), data.join("sub"));
+    std::fs::write(&after, b"a").unwrap();
+    std::fs::create_dir(&sub).unwrap();
+    for path in [&data, &after, &sub] {
+        assert_eq!(owner_of(path).unwrap().as_ref(), Some(&me), "{}", path.display());
+    }
+    as_a_normal_user(|| {
+        assert!(std::fs::write(theirs.join("new"), b"b").is_err(), "no administrator any more");
+        assert_eq!(owner_of(&data).unwrap().as_ref(), Some(&me), "what a normal run asks of it");
+        for path in [data.join("before"), after.clone(), sub.join("new")] {
+            std::fs::write(&path, b"b").unwrap();
+            std::fs::rename(&path, path.with_extension("old")).unwrap();
+            std::fs::remove_file(path.with_extension("old")).unwrap();
+        }
+    });
+}
+
+/// Runs `f` with what this user may do without an administrator's rights.
+fn as_a_normal_user(f: impl FnOnce()) {
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use std::ptr::null;
+    use windows_sys::Win32::Security::{
+        CreateRestrictedToken, CreateWellKnownSid, DISABLE_MAX_PRIVILEGE, ImpersonateLoggedOnUser, RevertToSelf, SID_AND_ATTRIBUTES,
+        TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE, TOKEN_QUERY, WinBuiltinAdministratorsSid,
+    };
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    let (mut mine, mut normal) = (std::ptr::null_mut(), std::ptr::null_mut());
+    // Room for the longest there is.
+    let (mut administrators, mut len) = ([0u64; 9], 72);
+    // SAFETY: this process's own handle, places for a name and two tokens, each then owned here, and nothing for the other lists.
+    let _tokens = unsafe {
+        assert_ne!(CreateWellKnownSid(WinBuiltinAdministratorsSid, std::ptr::null_mut(), administrators.as_mut_ptr().cast(), &mut len), 0);
+        let not = SID_AND_ATTRIBUTES { Sid: administrators.as_mut_ptr().cast(), Attributes: 0 };
+        assert_ne!(OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_DUPLICATE | TOKEN_ASSIGN_PRIMARY, &mut mine), 0);
+        let mine = OwnedHandle::from_raw_handle(mine);
+        assert_ne!(CreateRestrictedToken(mine.as_raw_handle(), DISABLE_MAX_PRIVILEGE, 1, &not, 0, null(), 0, null(), &mut normal), 0);
+        assert_ne!(ImpersonateLoggedOnUser(normal), 0, "{}", std::io::Error::last_os_error());
+        (mine, OwnedHandle::from_raw_handle(normal))
+    };
+    f();
+    // SAFETY: takes nothing. A panic before leaves the thread so, which ends with the test.
+    assert_ne!(unsafe { RevertToSelf() }, 0);
 }
 
 #[test]
@@ -603,4 +707,62 @@ async fn only_this_user_may_use_the_pipe() {
     assert_eq!(rights.len(), 1, "one right: {said}");
     // `LA`: how Windows shortens the built-in Administrator's.
     assert!(rights[0].starts_with("A;;") && (rights[0].contains(&me) || rights[0].ends_with(";LA)")), "mine: {said}");
+}
+
+/// Has `disk` be as a power cut now would leave it: what Windows had written to it by now, and nothing it only meant to.
+fn cut_the_power(disk: &VirtualDisk) {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::System::IO::DeviceIoControl;
+    use windows_sys::Win32::System::Ioctl::{IOCTL_STORAGE_GET_DEVICE_NUMBER, STORAGE_DEVICE_NUMBER};
+    let volume = File::open(format!(r"\\.\{}", disk.mount.to_str().unwrap().trim_end_matches('\\'))).unwrap();
+    let (mut is, mut len, none) = (STORAGE_DEVICE_NUMBER::default(), 0, std::ptr::null_mut());
+    let (at, size) = ((&raw mut is).cast(), size_of::<STORAGE_DEVICE_NUMBER>() as u32);
+    // SAFETY: an open handle, and a place of the size told for the answer.
+    let told =
+        unsafe { DeviceIoControl(volume.as_raw_handle(), IOCTL_STORAGE_GET_DEVICE_NUMBER, none, 0, at, size, &mut len, none.cast()) };
+    assert_ne!(told, 0, "{}", std::io::Error::last_os_error());
+    // Read from below Windows' cache. All but what the image ends with, which says what it is.
+    let mut written = vec![0; std::fs::metadata(&disk.image).unwrap().len() as usize - 512];
+    let mut raw = File::open(format!(r"\\.\PhysicalDrive{}", is.DeviceNumber)).unwrap();
+    written.chunks_mut(1 << 20).for_each(|chunk| raw.read_exact(chunk).unwrap());
+    drop((raw, volume));
+    disk.eject();
+    OpenOptions::new().write(true).open(&disk.image).unwrap().write_all(&written).unwrap();
+    disk.back();
+}
+
+/// A Move to another drive erases the originals once the copies have their names: each of what it does for that has the name
+/// outlive a power cut right after. A plain rename doesn't, so the cut is a real one.
+#[test]
+fn a_new_name_outlives_a_power_cut() {
+    let dir = folder();
+    let disk = VirtualDisk::new(dir.path(), 'W');
+    let at = |name: &str| disk.mount.join(name);
+    std::fs::create_dir_all(at("landed")).unwrap();
+    let kept = |rename: &dyn Fn(&Path, &Path)| {
+        let (old, new) = (at("staged"), at("landed").join("a"));
+        let _ = std::fs::remove_file(&new);
+        std::fs::write(&old, [7; 100_000]).unwrap();
+        File::options().write(true).open(&old).unwrap().sync_all().unwrap();
+        sync_dir(&disk.mount).unwrap();
+        rename(&old, &new);
+        cut_the_power(&disk);
+        let (old, new) = (std::fs::read(old).ok(), std::fs::read(new).ok());
+        assert!(old.is_some() != new.is_some() && old.iter().chain(&new).all(|bytes| *bytes == [7; 100_000]), "one whole file");
+        new.is_some()
+    };
+    let plain = |old: &Path, new: &Path| std::fs::rename(old, new).unwrap();
+    // Windows writes what it holds back on its own once a second or so.
+    assert!((0..5).any(|_| !kept(&plain)), "a plain rename was always on the drive");
+    assert!(kept(&|old, new| rename_excl(old, new).unwrap()), "written through");
+    let named = |old: &Path, new: &Path| {
+        plain(old, new);
+        sync_name(new).unwrap();
+    };
+    assert!(kept(&named), "the file flushed");
+    let listed = |old: &Path, new: &Path| {
+        plain(old, new);
+        sync_dir(new.parent().unwrap()).unwrap();
+    };
+    assert!(kept(&listed), "its folder flushed");
 }

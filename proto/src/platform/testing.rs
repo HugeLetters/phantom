@@ -102,11 +102,13 @@ mod windows {
     use std::path::{Path, PathBuf};
     use std::sync::Mutex;
 
-    use windows_sys::Win32::Foundation::{ERROR_NO_DATA, ERROR_PIPE_CONNECTED, ERROR_PIPE_LISTENING, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Foundation::{
+        ERROR_NO_DATA, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, ERROR_PIPE_LISTENING, INVALID_HANDLE_VALUE,
+    };
     use windows_sys::Win32::Storage::FileSystem::PIPE_ACCESS_DUPLEX;
     use windows_sys::Win32::System::Pipes::{
         ConnectNamedPipe, CreateNamedPipeW, GetNamedPipeServerProcessId, PIPE_NOWAIT, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
-        SetNamedPipeHandleState,
+        SetNamedPipeHandleState, WaitNamedPipeW,
     };
 
     use crate::platform::own::Descriptor;
@@ -168,8 +170,16 @@ mod windows {
         Ok(unsafe { File::from_raw_handle(pipe) })
     }
 
+    /// As a client does: for a moment after another was taken, the service has no instance free, which is waited for.
     pub fn connect(path: &Path) -> io::Result<Connection> {
-        File::options().read(true).write(true).open(path)
+        let name: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+        loop {
+            match File::options().read(true).write(true).open(path) {
+                // SAFETY: a name that ends in a zero.
+                Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY as i32) && unsafe { WaitNamedPipeW(name.as_ptr(), 10_000) } != 0 => {}
+                opened => return opened,
+            }
+        }
     }
 
     /// Whether a pipe has the name `path`: asked of the list of them all, as opening it would connect.

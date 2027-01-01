@@ -135,6 +135,16 @@ pub(super) fn c_path(path: &Path) -> io::Result<CString> {
     CString::new(path.as_os_str().as_bytes()).map_err(io::Error::other)
 }
 
+/// Whether the folder at `path` is on a network drive Phantom can't use: only Windows has any.
+pub fn refuses_network_drive(_path: &Path) -> bool {
+    false
+}
+
+/// Nothing more to do for a file's new name once its folder is flushed (`sync_dir`).
+pub fn sync_name(_path: &Path) -> io::Result<()> {
+    Ok(())
+}
+
 /// The process asked to quit. Until [`watch`](Quit::watch) it ends at once; from then on it doesn't.
 pub struct Quit {
     sigterm: Signal,

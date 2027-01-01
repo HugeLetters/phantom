@@ -1,8 +1,16 @@
-//! A real drive for a test that needs one to go and come back: an image file `diskpart` makes and attaches, which takes an
+//! A real drive for a test that needs one to go and come back: an image file `diskpart` makes, which takes an
 //! administrator, as CI's runner is.
 
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::{Duration, Instant};
+
+use windows_sys::Win32::Storage::Vhd::{
+    ATTACH_VIRTUAL_DISK_FLAG_PERMANENT_LIFETIME, AttachVirtualDisk, DETACH_VIRTUAL_DISK_FLAG_NONE, DetachVirtualDisk,
+    OPEN_VIRTUAL_DISK_FLAG_NONE, OpenVirtualDisk, VIRTUAL_DISK_ACCESS_ALL, VIRTUAL_STORAGE_TYPE, VIRTUAL_STORAGE_TYPE_DEVICE_VHD,
+    VIRTUAL_STORAGE_TYPE_VENDOR_MICROSOFT,
+};
 
 /// An NTFS drive with a letter, detached when dropped.
 pub struct VirtualDisk {
@@ -31,23 +39,53 @@ impl VirtualDisk {
 
     /// Takes it away as one pulled out goes, whatever is open on it.
     pub fn eject(&self) {
-        self.on("detach vdisk").unwrap();
+        assert_eq!(self.detach(), 0);
     }
 
-    /// Plugs it in again, under its letter.
+    /// Plugs it in again, under its letter, and waits for that.
     pub fn back(&self) {
-        self.on("attach vdisk").unwrap();
+        let (disk, none) = (self.open(), std::ptr::null_mut());
+        // SAFETY: an open virtual disk, and none of what may be left out.
+        let told = unsafe {
+            AttachVirtualDisk(
+                disk.as_raw_handle(),
+                none,
+                ATTACH_VIRTUAL_DISK_FLAG_PERMANENT_LIFETIME,
+                0,
+                std::ptr::null(),
+                std::ptr::null(),
+            )
+        };
+        assert_eq!(told, 0);
+        let asked = Instant::now();
+        while !self.mount.exists() {
+            assert!(asked.elapsed() < Duration::from_secs(20), "{} never came back", self.mount.display());
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 
-    fn on(&self, does: &str) -> Result<(), String> {
-        diskpart(&[&format!("select vdisk file=\"{}\"", self.image.display()), does])
+    fn detach(&self) -> u32 {
+        // SAFETY: an open virtual disk.
+        unsafe { DetachVirtualDisk(self.open().as_raw_handle(), DETACH_VIRTUAL_DISK_FLAG_NONE, 0) }
+    }
+
+    fn open(&self) -> OwnedHandle {
+        let kind = VIRTUAL_STORAGE_TYPE { DeviceId: VIRTUAL_STORAGE_TYPE_DEVICE_VHD, VendorId: VIRTUAL_STORAGE_TYPE_VENDOR_MICROSOFT };
+        let (path, mut disk) = (super::moves::zero_ended(&self.image), std::ptr::null_mut());
+        // SAFETY: a path that ends in a zero, and a place for the handle, owned here once it's given.
+        unsafe {
+            let told =
+                OpenVirtualDisk(&kind, path.as_ptr(), VIRTUAL_DISK_ACCESS_ALL, OPEN_VIRTUAL_DISK_FLAG_NONE, std::ptr::null(), &mut disk);
+            assert_eq!(told, 0, "{}", self.image.display());
+            OwnedHandle::from_raw_handle(disk)
+        }
     }
 }
 
 impl Drop for VirtualDisk {
     fn drop(&mut self) {
         // Fails on one that's detached already.
-        let _ = self.on("detach vdisk");
+        let _ = self.detach();
     }
 }
 

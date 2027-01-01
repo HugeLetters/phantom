@@ -773,7 +773,7 @@ pub struct Landed {
 /// has landed, their folders are flushed to the drive. Nothing in the old destination is touched: the
 /// actor writes ahead that they landed (the record's `landed`), and only then does [`remove_old`]
 /// run, so a move never goes back once an original is gone. One that can't take its place, or
-/// folders that can't be flushed, stop it: those that had go back into staging ([`unland`]), and
+/// a copy's new name or folders that can't be flushed, stop it: those that had go back into staging ([`unland`]), and
 /// it's why, the old destination as it was. `between` (a test's gate) after each: false stops it
 /// there, as a crash.
 pub fn land(plan: &Plan, trash: &Trash, progress: &Progress, between: &dyn Fn(&Path) -> bool) -> Result<Landed, NotMoved> {
@@ -808,6 +808,14 @@ pub fn land(plan: &Plan, trash: &Trash, progress: &Progress, between: &dyn Fn(&P
             let new = plan.arrival(item);
             let changed = meta(&new).is_some_and(|m| !item.replaces.is_some_and(|s| s.is(&m)));
             changed.then(|| at_path(&new, |path| NotMoved::Taken { path }))
+        });
+    }
+    if blocked.is_none() {
+        // A copy's original goes next, on another drive: nothing else has its bytes should its new name be lost.
+        let copied = |i: &&Item| !i.kept && i.staged.zip(i.source).is_some_and(|(staged, (source, _))| !staged.is(&source));
+        blocked = plan.items.iter().filter(copied).map(|i| plan.arrival(i)).find_map(|new| {
+            progress.made();
+            crate::platform::sync_name(&new).err().map(|e| not_moved(&e, &plan.to, &new))
         });
     }
     if blocked.is_none() {

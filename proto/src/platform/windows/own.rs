@@ -14,8 +14,9 @@ use windows_sys::Win32::Security::Authorization::{
     SE_KERNEL_OBJECT, SE_OBJECT_TYPE,
 };
 use windows_sys::Win32::Security::{
-    ACL, GetSecurityDescriptorDacl, GetTokenInformation, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES,
-    TOKEN_ELEVATION, TOKEN_QUERY, TOKEN_USER, TokenElevation, TokenUser,
+    ACL, GetSecurityDescriptorDacl, GetSecurityDescriptorOwner, GetTokenInformation, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR,
+    PSID, SECURITY_ATTRIBUTES, SetTokenInformation, TOKEN_ADJUST_DEFAULT, TOKEN_ELEVATION, TOKEN_OWNER, TOKEN_QUERY, TOKEN_USER,
+    TokenElevation, TokenOwner, TokenUser,
 };
 use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_BACKUP_SEMANTICS, READ_CONTROL};
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
@@ -36,9 +37,17 @@ impl Drop for Local {
 fn token() -> io::Result<OwnedHandle> {
     let mut token: HANDLE = std::ptr::null_mut();
     // SAFETY: the process's own pseudo handle, and a place for the token's.
-    succeeded(unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) })?;
+    succeeded(unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_ADJUST_DEFAULT, &mut token) })?;
     // SAFETY: just opened, and nobody else's.
     Ok(unsafe { OwnedHandle::from_raw_handle(token) })
+}
+
+/// What this program makes from now on belongs to this user. Otherwise what an elevated one makes is all administrators'.
+pub fn make_as_user() -> io::Result<()> {
+    let (token, mine) = (token()?, Descriptor::private_folder()?);
+    let owner = TOKEN_OWNER { Owner: mine.owner()? };
+    // SAFETY: an open token, and the class's own struct, whose SID lives through the call.
+    succeeded(unsafe { SetTokenInformation(token.as_raw_handle(), TokenOwner, (&raw const owner).cast(), size_of::<TOKEN_OWNER>() as u32) })
 }
 
 /// Whether this program runs elevated, with an administrator's rights.
@@ -100,7 +109,7 @@ impl Descriptor {
     /// out anyway, as Windows has the profile folder. It takes nothing over from the folder above.
     pub fn private_folder() -> io::Result<Self> {
         let user = user()?;
-        Self::written(&format!("D:P(A;OICI;FA;;;{user})(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"))
+        Self::written(&format!("O:{user}D:P(A;OICI;FA;;;{user})(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"))
     }
 
     /// As `text` says, in the security descriptor definition language.
@@ -117,6 +126,14 @@ impl Descriptor {
     /// For a call that makes something: valid while this is.
     pub fn attributes(&self) -> SECURITY_ATTRIBUTES {
         SECURITY_ATTRIBUTES { nLength: size_of::<SECURITY_ATTRIBUTES>() as u32, lpSecurityDescriptor: self.0.0, bInheritHandle: 0 }
+    }
+
+    /// Whose what it's for is: valid while this is.
+    pub fn owner(&self) -> io::Result<PSID> {
+        let (mut owner, mut defaulted) = (std::ptr::null_mut(), 0);
+        // SAFETY: a valid descriptor, and places for the answers.
+        succeeded(unsafe { GetSecurityDescriptorOwner(self.0.0, &mut owner, &mut defaulted) })?;
+        Ok(owner)
     }
 
     /// Its list of who may do what: valid while this is.
