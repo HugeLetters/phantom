@@ -7038,7 +7038,7 @@ async fn a_drive_that_isnt_ntfs_is_no_destination_and_gets_nothing() {
         let before = on(root);
         let chosen = AbsolutePath::new(root).unwrap();
         let refused = Destination::parse(chosen.clone()).map(drop);
-        let named = |reason: &proto::Unavailable| matches!(reason, proto::Unavailable::NeedsNtfs { path, .. } if **path == *root);
+        let named = |reason: &proto::Unavailable| matches!(reason, proto::Unavailable::UnsupportedDrive { path, .. } if **path == *root);
         assert!(refused.as_ref().is_err_and(named), "{refused:?}");
 
         let dir = temp();
@@ -7046,7 +7046,7 @@ async fn a_drive_that_isnt_ntfs_is_no_destination_and_gets_nothing() {
         let id = add_made(&engine, &dir.path().join("downloads"), complete_torrent(dir.path()).await, false).await.unwrap().id;
         wait_for(&engine, id, Status::Seeding).await;
         let moved = engine.command(id, TorrentCommand::Move { to: chosen, clash: None, name: None }).await;
-        assert!(format!("{moved:?}").contains("NeedsNtfs"), "{moved:?}");
+        assert!(format!("{moved:?}").contains("UnsupportedDrive"), "{moved:?}");
         assert_eq!(on(root), before, "{}", root.display());
 
         // Its folder is the drive now, by a junction.
@@ -7059,7 +7059,7 @@ async fn a_drive_that_isnt_ntfs_is_no_destination_and_gets_nothing() {
         until(
             &engine,
             id,
-            |status| matches!(status, Status::DestinationUnavailable { reason } if matches!(reason, proto::Unavailable::NeedsNtfs { .. })),
+            |status| matches!(status, Status::DestinationUnavailable { reason } if matches!(reason, proto::Unavailable::UnsupportedDrive { .. })),
         )
         .await;
         engine.kill().await;

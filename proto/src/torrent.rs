@@ -469,7 +469,7 @@ pub enum Unavailable {
     },
     /// It's on a drive that isn't NTFS, which Phantom can't use on Windows: its files can't be told apart for good.
     /// `path` is that drive's root.
-    NeedsNtfs {
+    UnsupportedDrive {
         path: AbsolutePath,
         file_system: String,
     },
@@ -491,7 +491,7 @@ impl Status {
             | Unavailable::NotAFolder { .. }
             | Unavailable::CantOpen { .. }
             | Unavailable::NetworkDrive { .. }
-            | Unavailable::NeedsNtfs { .. } => Status::DestinationUnavailable { reason },
+            | Unavailable::UnsupportedDrive { .. } => Status::DestinationUnavailable { reason },
         }
     }
 }

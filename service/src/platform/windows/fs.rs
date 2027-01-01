@@ -144,7 +144,7 @@ pub fn refused_drive(folder: &AbsolutePath) -> Option<Unavailable> {
     let file_system = volume::fs_name(&there).filter(|name| name != "NTFS")?;
     let really = volume::real(&there).map_or_else(|| folder.to_path_buf(), PathBuf::from);
     let path = AbsolutePath::new(volume::plain(volume::root(&really)?)).ok()?;
-    Some(Unavailable::NeedsNtfs { path, file_system })
+    Some(Unavailable::UnsupportedDrive { path, file_system })
 }
 
 /// Whether what's open as `file` is on a network drive, which its handle says whatever its path is. Every one is refused for
