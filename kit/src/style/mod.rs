@@ -63,6 +63,9 @@ pub struct Built {
     pub pane_motion: PaneMotion,
     /// How a torrent's row comes to the list and leaves it; `None` has it there at once, and Rune fade it out.
     pub row_motion: Option<RowMotion>,
+    /// Whether what a tab shows comes and goes as Rune has it by itself, the last tab's fading out over the next one's as it
+    /// fades in; without, the next is there at once.
+    pub tabs_fade: bool,
     /// What its color settings come to, and its warnings about its settings, for the settings screen.
     pub resolved: Resolved,
 }

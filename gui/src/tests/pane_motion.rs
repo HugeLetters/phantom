@@ -320,6 +320,28 @@ fn in_every_style_another_torrent_changes_the_contents_alone() {
     }
 }
 
+/// A tab's content takes the other's place at once where the look says (#1864): on the first frame nothing of the last tab's
+/// is still there fading, and the next one's is whole. In the other styles the two fade through each other.
+#[test]
+fn in_every_style_the_panes_tabs_change_as_it_says() {
+    for style in every_style() {
+        let mut rt = window_on(service(3).with_files(1, files(4)), style, (960.0, 600.0));
+        press(&mut rt, "rows/1");
+        way(&mut rt, "rows/1");
+        for (tab, shows) in [("tab-info", "info"), ("tab-files", "files")] {
+            press(&mut rt, tab);
+            rt.frame(TICK);
+            let fades = rt.elements().iter().any(|e| e.exiting);
+            assert_eq!(fades, style.id() != "phantom-thieves", "{}: to {shows}", style.id());
+            let next = rt.elements().into_iter().find(|e| !e.exiting && e.key.as_deref() == Some(shows)).expect("the tab's content");
+            assert_eq!(next.opacity == 1.0, !fades, "{}: {shows} at {}", style.id(), next.opacity);
+            for _ in 0..3 {
+                settle(&mut rt);
+            }
+        }
+    }
+}
+
 /// Rows the pane covers on its way are laid out, but no press reaches them.
 #[test]
 fn in_every_style_a_row_the_pane_covers_takes_no_press() {

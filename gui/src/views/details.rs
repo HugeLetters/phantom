@@ -248,6 +248,8 @@ fn pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
         PaneTab::Files => el().grow(1.0),
         PaneTab::Info => info(ui, t),
     };
+    // On the tab's content alone: what's in it still moves as it did.
+    let body = if ui.tabs_fade() { body } else { body.transition(rune::Transition::none()) };
     col().w_full().h_full().child(header).children(tabs).child(body.grow(1.0).min_h(0.0))
 }
 

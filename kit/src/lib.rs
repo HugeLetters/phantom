@@ -129,6 +129,7 @@ pub struct Ui {
     power_saving: PowerSaving,
     pane_motion: PaneMotion,
     row_motion: Option<RowMotion>,
+    tabs_fade: bool,
     /// The local state of the window it draws in ([`Ui::in_window`]); the look's own until then.
     locals: Locals,
 }
@@ -150,19 +151,20 @@ impl Ui {
             built.grounds,
             built.spacing,
             built.blocks,
-            (built.motion, built.power_saving, built.pane_motion, built.row_motion),
+            (built.motion, built.power_saving, built.pane_motion, built.row_motion, built.tabs_fade),
         )
     }
 
     /// The look of `main`, its tokens on the window, and `grounds`, those elsewhere, with `blocks`, as a
     /// style resolved them, moving as `motion` says, saving power as `power_saving`
-    /// does, its details pane coming and going as `pane_motion` says, a torrent's row as `row_motion`.
+    /// does, its details pane coming and going as `pane_motion` says, a torrent's row as `row_motion`, what a tab shows as
+    /// `tabs_fade`.
     pub fn new(
         main: Tokens,
         grounds: Grounds,
         spacing: Spacing,
         blocks: Blocks,
-        (motion, power_saving, pane_motion, row_motion): (Motion, PowerSaving, PaneMotion, Option<RowMotion>),
+        (motion, power_saving, pane_motion, row_motion, tabs_fade): (Motion, PowerSaving, PaneMotion, Option<RowMotion>, bool),
     ) -> Self {
         let Tokens { kit: k, colors } = main.clone();
         Self {
@@ -178,6 +180,7 @@ impl Ui {
             power_saving,
             pane_motion,
             row_motion,
+            tabs_fade,
             locals: Locals::default(),
         }
     }
@@ -190,6 +193,11 @@ impl Ui {
     /// How a torrent's row comes to the list and leaves it in this look.
     pub fn row_motion(&self) -> Option<RowMotion> {
         self.row_motion
+    }
+
+    /// Whether what a tab shows fades into what the next one shows.
+    pub fn tabs_fade(&self) -> bool {
+        self.tabs_fade
     }
 
     /// The look's spacing, which screens lay out with.

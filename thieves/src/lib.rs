@@ -221,6 +221,7 @@ impl Style for Thieves {
             power_saving: PowerSaving::chosen(settings.get(PowerSaving::KEY)),
             pane_motion: SLAP,
             row_motion: Some(SLAM),
+            tabs_fade: false,
             resolved,
         }
     }

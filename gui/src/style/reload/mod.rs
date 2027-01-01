@@ -265,6 +265,7 @@ impl Style for Reload {
             // the list ([`plunge`]).
             pane_motion: PaneMotion { enter: Pace::Timed(0.0), leave: Pace::Timed(0.0), ..parent.pane_motion },
             row_motion: Some(ROWS),
+            tabs_fade: parent.tabs_fade,
             motion: Motion::chosen(settings.get(Motion::KEY)),
             power_saving: PowerSaving::chosen(settings.get(PowerSaving::KEY)),
             resolved: pal.resolved.clone(),

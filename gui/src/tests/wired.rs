@@ -230,7 +230,7 @@ fn poll(s: &mut Window, now: f64, tx: &mut Tx) -> bool {
 fn window(place: Place) -> Runtime<Window> {
     let k = rune_kit::Kit::neutral(true);
     let blocks = Blocks { button: slot(place), ..crate::style::phantom::built(true).blocks };
-    let moves = (Default::default(), Default::default(), crate::style::phantom::PANE_MOTION, Default::default());
+    let moves = (Default::default(), Default::default(), crate::style::phantom::PANE_MOTION, Default::default(), true);
     let ui =
         Ui::new(Tokens { kit: k.clone(), colors: Colors::of(&k) }, Default::default(), crate::style::phantom::spacing(), blocks, moves);
     let state = Window {
@@ -1069,7 +1069,7 @@ fn switched_view(s: &Switched, _: &mut rune::Cx<Switched>) -> El {
 fn a_kit_switch_takes_the_wirings_toggle_from_the_mouse_and_space_once_each() {
     let k = rune_kit::Kit::neutral(true);
     let blocks = Blocks { toggle: Rc::new(kit_switch), ..crate::style::phantom::built(true).blocks };
-    let moves = (Default::default(), Default::default(), crate::style::phantom::PANE_MOTION, Default::default());
+    let moves = (Default::default(), Default::default(), crate::style::phantom::PANE_MOTION, Default::default(), true);
     let ui =
         Ui::new(Tokens { kit: k.clone(), colors: Colors::of(&k) }, Default::default(), crate::style::phantom::spacing(), blocks, moves);
     let mut rt = Runtime::new(
