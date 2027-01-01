@@ -77,7 +77,7 @@ fn window(pid: u32, title: &str) -> Option<isize> {
 fn torrents(count: usize) -> Vec<String> {
     until(&format!("{count} torrents in the service"), || {
         let list = Client::connect().ok()?.list().ok()?;
-        (list.len() == count).then(|| list.into_iter().map(|t| t.name).collect())
+        (list.len() == count).then(|| list.into_iter().map(|t| t.name.unwrap_or_default()).collect())
     })
 }
 
