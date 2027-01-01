@@ -116,10 +116,10 @@ pub struct Item {
     /// that is its source was renamed; any other was copied. None: nothing of it moves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub staged: Option<Identity>,
-    /// Its original as its copy began, if nothing wrote it meanwhile: told from an edited one so also
-    /// where a drive doesn't keep its copy's time. Never in the record.
+    /// Its original as its copy began and the copy as it was left, if nothing wrote the original meanwhile: what tells an
+    /// edit of either since. Never in the record.
     #[serde(skip)]
-    pub original: Option<Seen>,
+    pub copied: Option<(Seen, Seen)>,
 }
 
 /// How [`stage`] ended short of having every file staged.
@@ -169,11 +169,11 @@ impl Plan {
     }
 
     /// Records what [`stage`] staged of each file.
-    pub fn staged_as(&mut self, staged: &[(usize, Identity, Option<Seen>)]) {
+    pub fn staged_as(&mut self, staged: &[(usize, Identity, Option<(Seen, Seen)>)]) {
         for item in &mut self.items {
             let of = staged.iter().find(|(i, ..)| *i == item.index);
             item.staged = of.map(|(_, ino, _)| *ino);
-            item.original = of.and_then(|(.., original)| *original);
+            item.copied = of.and_then(|(.., copied)| *copied);
         }
     }
 }
@@ -344,7 +344,7 @@ pub fn plan(
             source: source(path).filter(|_| carried),
             replaces: at_new,
             staged: None,
-            original: None,
+            copied: None,
         }
     });
     let staging = to.join(format!(".phantom-moving-{hash}"));
@@ -518,7 +518,7 @@ pub fn stage(
     mut copied: impl FnMut(u64, u64),
     stop: &AtomicBool,
     between: &dyn Fn() -> bool,
-) -> Result<Vec<(usize, Identity, Option<Seen>)>, Stop> {
+) -> Result<Vec<(usize, Identity, Option<(Seen, Seen)>)>, Stop> {
     let fail = |e: &std::io::Error, at: &Path| Stop::Failed(not_moved(e, &plan.to, at));
     match meta(&plan.staging) {
         Some(m) if m.file_type().is_dir() => {}
@@ -530,7 +530,7 @@ pub fn stage(
     let total = if plan.renames { 0 } else { moving.iter().map(|(_, _, len)| len).sum() };
     let mut done = 0;
     let mut staged = Vec::new();
-    let mut originals = BTreeMap::new();
+    let mut copies = BTreeMap::new();
     for &(item, source, _) in &moving {
         if stop.load(Ordering::SeqCst) {
             return Err(Stop::Stopped);
@@ -564,7 +564,7 @@ pub fn stage(
                 copied(done, total);
             };
             match copy(&old, &at, &mut count, stop, between) {
-                Ok(original) => drop(originals.insert(item.index, original)),
+                Ok(copied) => drop(copies.insert(item.index, copied)),
                 // Deleted by hand as its copy starts: missing at the new place.
                 Err(Copy::Gone) => {
                     gone_away(plan)?;
@@ -584,7 +584,7 @@ pub fn stage(
     for item in staged {
         let len = item.source.map(|(_, len)| len);
         match meta(&plan.staged(item)).filter(|m| m.file_type().is_file() && Some(m.len()) == len) {
-            Some(m) => found.push((item.index, Identity::of(&m), originals.get(&item.index).copied().flatten())),
+            Some(m) => found.push((item.index, Identity::of(&m), copies.get(&item.index).copied().flatten())),
             None => return Err(Stop::Failed(at_path(&plan.arrival(item), |path| NotMoved::CopyGone { path }))),
         }
     }
@@ -621,8 +621,14 @@ enum Copy {
 /// Copies the file at `from` (never through a link) to a new file at `to`, a chunk at a time, each
 /// told to `copied`, then `between` (false: stop); a chunk of zeros is left a hole, as librqbit
 /// leaves what it hasn't downloaded. Once `stop` is set it stops after the chunk in flight. The
-/// original as its copy began, none if it was written since.
-fn copy(from: &Path, to: &Path, copied: &mut dyn FnMut(u64), stop: &AtomicBool, between: &dyn Fn() -> bool) -> Result<Option<Seen>, Copy> {
+/// original as its copy began and the copy as it's left, none if the original was written since.
+fn copy(
+    from: &Path,
+    to: &Path,
+    copied: &mut dyn FnMut(u64),
+    stop: &AtomicBool,
+    between: &dyn Fn() -> bool,
+) -> Result<Option<(Seen, Seen)>, Copy> {
     let src = match std::fs::OpenOptions::new().read(true).open_no_follow(from) {
         Ok(src) => src,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(Copy::Gone),
@@ -631,10 +637,9 @@ fn copy(from: &Path, to: &Path, copied: &mut dyn FnMut(u64), stop: &AtomicBool, 
     let mut dst = std::fs::OpenOptions::new().write(true).create_new(true).open_no_follow(to).map_err(Copy::Create)?;
     let len = fs::opened(&src).map_err(Copy::Read)?.len();
     super::storage::lasting(&dst, len).map_err(Copy::Write)?;
-    // A write's time is set before its bytes are all in, and a coarse clock tells no later one from
-    // it: wait until no such write can be under way ([`super::files::WRITE_LAG`]), or the stop.
+    // A coarse clock tells no later write from the last one: wait until one would have another time, or the stop.
     let tick = crate::platform::tick(from).max(crate::platform::tick(to));
-    let lag = 2 * tick + super::files::WRITE_LAG;
+    let lag = 2 * tick;
     let now = || fs::opened(&src).and_then(|m| Ok((Seen::of(&m), m.modified()?))).map_err(Copy::Read);
     let young = |at: SystemTime| at.elapsed().map_or(Duration::ZERO, |ago| lag.saturating_sub(ago));
     let until = Instant::now() + lag;
@@ -673,10 +678,7 @@ fn copy(from: &Path, to: &Path, copied: &mut dyn FnMut(u64), stop: &AtomicBool, 
     // (rule 10's compare, as the torrent is added back), and so does [`as_copied`]. One written as it
     // was copied may be a mix of its bytes before and after: the copy gets a time the original never had.
     let unwritten = quiet && now()?.0 == seen;
-    let time = match unwritten {
-        true => before,
-        false => before - 2 * tick - Duration::from_secs(1),
-    };
+    let time = if unwritten { before } else { before - Duration::from_secs(1) };
     #[cfg(test)]
     let keeps_times = !tests::IGNORES_TIMES.get();
     #[cfg(not(test))]
@@ -684,19 +686,20 @@ fn copy(from: &Path, to: &Path, copied: &mut dyn FnMut(u64), stop: &AtomicBool, 
     if keeps_times {
         crate::platform::sent(&dst).and_then(|()| dst.set_modified(time)).map_err(Copy::Write)?;
     }
-    crate::platform::sync(&dst).map_err(Copy::Write)?;
-    Ok(unwritten.then_some(seen))
+    // As the drive keeps its time, which may be less fine than the original's.
+    let left = crate::platform::sync(&dst).and_then(|()| fs::opened(&dst)).map_err(Copy::Write)?;
+    Ok(unwritten.then(|| (seen, Seen::of(&left))))
 }
 
-/// Whether the files at `original` and `copy` are as [`copy`] left them: neither written since. Told by
-/// their sizes and modified times, as a note tells it, the times as near as their file systems keep them.
-fn as_copied(original: &Path, copy: &Path) -> bool {
+/// Whether `item`'s files at `original` and `copy` are as [`copy`](self::copy) left them: neither written since. Where a
+/// crash came in between, all that's known is whether they're of one size and time.
+fn as_copied(item: &Item, original: &Path, copy: &Path) -> bool {
     let file = |p: &Path| meta(p).filter(|m| m.file_type().is_file());
     let (Some(o), Some(c)) = (file(original), file(copy)) else { return false };
-    let (Ok(o_at), Ok(c_at)) = (o.modified(), c.modified()) else { return false };
-    let apart = o_at.duration_since(c_at).unwrap_or_else(|e| e.duration());
-    let tick = crate::platform::tick(original).max(crate::platform::tick(copy));
-    o.len() == c.len() && (apart.is_zero() || apart < tick)
+    match item.copied {
+        Some((was, left)) => was.is(&o) && left.is(&c),
+        None => (o.len(), o.mtime(), o.mtime_nsec()) == (c.len(), c.mtime(), c.mtime_nsec()),
+    }
 }
 
 /// Whether the file at `part` holds nothing that the one at `whole` doesn't: a copy of it cut short.
@@ -823,7 +826,7 @@ pub fn unland(plan: &Plan, trash: &Trash, progress: &Progress, landed: &Landed) 
         let (at, new) = (plan.staged(item), plan.arrival(item));
         // A copy written at its new path, the person's edit: [`restore`] would erase it.
         let copied = item.staged.zip(item.source).is_some_and(|(staged, (source, _))| !staged.is(&source));
-        if copied && is_at(&new, item.staged) && !as_copied(&plan.old(item), &new) {
+        if copied && is_at(&new, item.staged) && !as_copied(item, &plan.old(item), &new) {
             if let Err(why) = trash.take(&new) {
                 tracing::warn!(path = %new.display(), ?why, "a move that couldn't finish left a file in its new destination");
             }
@@ -899,7 +902,7 @@ pub fn remove_old(plan: &Plan, left: &trash::Folders, trash: &Trash, progress: &
         // Copied: it goes, unless it or its copy isn't as it was then.
         } else if ours
             && item.staged.is_some()
-            && let copied = (item.original.is_some_and(|o| o.is(&m) && meta(&new).is_some()) || as_copied(&old, &new))
+            && let copied = (item.copied.is_some_and(|(o, _)| o.is(&m) && meta(&new).is_some()) || as_copied(item, &old, &new))
             && let Err(e) = erase(&old, Identity::of(&m), copied, trash)
         {
             warnings.push(format!("{}: {e}", old.display()));
@@ -994,8 +997,8 @@ fn take_place(from: &Path, file: Identity, to: &Path, trash: &Trash) -> Result<(
         done => return done.map_err(|e| e.to_string()),
     }
     match copy(from, to, &mut |_| {}, &AtomicBool::new(false), &|| true) {
-        Ok(original) => {
-            let copied = meta(from).is_some_and(|m| original.is_some_and(|o| o.is(&m)));
+        Ok(copied) => {
+            let copied = meta(from).is_some_and(|m| copied.is_some_and(|(o, _)| o.is(&m)));
             erase(from, file, copied, trash)
         }
         Err(Copy::Create(e)) => Err(e.to_string()),
@@ -1042,7 +1045,7 @@ pub fn restore(plan: &Plan, trash: &Trash, progress: &Progress) -> Option<Restor
             false => match reached(&plan.from, &item.path).is_some_and(|m| source.is(&Identity::of(&m)) && m.len() == len) {
                 // What's staged under its name isn't its copy: the person's, taken back with it.
                 true if item.staged.is_some_and(|copy| !copy.is(&Identity::of(&at))) => Err("another file took its place".into()),
-                true if item.staged.is_some() && !as_copied(&old, &staged) => Err("it was written since it was copied".into()),
+                true if item.staged.is_some() && !as_copied(item, &old, &staged) => Err("it was written since it was copied".into()),
                 true => std::fs::remove_file(&staged).map_err(|e| e.to_string()),
                 false => Err("its original is gone".into()),
             },

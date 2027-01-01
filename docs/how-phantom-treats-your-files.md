@@ -150,10 +150,6 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
    files until the move ends; the size check after the move reads them. A file a Move to Trash is
    taking counts as gone from the moment it's set Off, and is never read.
 
-   A read doesn't vouch for a file written within half a second (`files::WRITE_LAG`, plus its file
-   system's tick) before the read started: its time may be new with its bytes not all in. It's read
-   again at the next pass (#961).
-
    **Known and accepted (the user, 30 December 2026, #1604):** on a drive that keeps file times only in
    steps (FAT32: 2 s), an edit made within a step of setting the file Off, that leaves its size as it was,
    can go unnoticed: Phantom tells a changed file by its size and time, and neither changed.
@@ -279,7 +275,7 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
 
     A note keeps a file as it was **before** the read it vouches for (a Check's, rule 6's, the re-check at
     an add-back), never as it was after. A file written while it was read differs from its note at the next
-    compare, so a write that raced a read is seen at the next start (#961).
+    compare, if the system gives it another time or size, so a write that raced a read is seen at the next start (#961).
 
     Only two steps are crash-specific: a Move cut short is rolled back, or finished once every file
     is in place, and a Delete cut short is finished. A Move that needs a drive that's away waits for it: till

@@ -73,14 +73,6 @@ pub fn stamp(path: &Path) -> Option<Stamp> {
     Some(Stamp { inode: m.ino(), len: m.len(), modified: m.modified().ok() })
 }
 
-/// How long after a write to a file set Off a read of it doesn't vouch for it (rule 6): git's "racy clean"
-/// for a read. A write's time is set before its bytes are all in (the trace of #961 saw 6 ms between
-/// the two on a loaded runner), and a later write in the same tick leaves the time as it was, so a
-/// read that starts within this of the file's time, plus its file system's [`tick`], may have seen the
-/// file half written, and it's read again at the next pass. Half a second is 80 times the lag seen, and
-/// costs a file edited a moment ago one more read.
-pub const WRITE_LAG: Duration = Duration::from_millis(500);
-
 /// A folder torrents can go into: reachable when it was parsed (the protocol already makes it
 /// absolute). Only [`Destination::parse`] makes one, so nothing that takes it checks again; its
 /// destination going away later is what the actor watches for.

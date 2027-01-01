@@ -334,21 +334,15 @@ impl Actor {
             let (info, paths, destination) = (info.clone(), paths.clone(), record.destination.to_path_buf());
             let info_hash = record.info_hash.clone();
             #[cfg(test)]
-            let (gate, job, by_hand, clock) =
-                (self.hooks.off_reads.clone(), self.hooks.jobs.clone(), self.hooks.landing.is_some(), self.hooks.off_read_clock.clone());
+            let (gate, job) = (self.hooks.off_reads.clone(), self.hooks.jobs.clone());
             tokio::task::spawn_blocking(move || {
                 #[cfg(test)]
                 gate.wait();
                 let started = std::time::SystemTime::now();
-                #[cfg(test)]
-                let started = clock.lock().unwrap().unwrap_or(started);
-                let racy = coarse.unwrap_or_else(|| crate::platform::tick(&path)) + files::WRITE_LAG;
-                // Landing by hand, no clock decides.
-                #[cfg(test)]
-                let racy = if by_hand { std::time::Duration::ZERO } else { racy };
+                let tick = coarse.unwrap_or_else(|| crate::platform::tick(&path));
                 // A panic still answers: the key outlives the torrent, so nothing else would clear it.
                 let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    read_off(&info, i, &path, now, noted, (started, racy), &paths, &destination, &stub)
+                    read_off(&info, i, &path, now, noted, (started, tick), &paths, &destination, &stub)
                 }))
                 .unwrap_or(None);
                 let _ = inbox.blocking_send(Message::OffRead { id, info_hash, index: i, read });
@@ -485,7 +479,7 @@ fn read_off(
     path: &Path,
     now: Stamp,
     noted: lifecycle::disk::Noted,
-    (started, racy): (std::time::SystemTime, std::time::Duration),
+    (started, tick): (std::time::SystemTime, std::time::Duration),
     paths: &[std::path::PathBuf],
     destination: &Path,
     stub: &Path,
@@ -496,9 +490,9 @@ fn read_off(
     if files::stamp(path) != Some(now) {
         return None;
     }
-    // A file written within `racy` before this read started may have been read half written, with its time
-    // already new: it isn't vouched for, and is read again at the next pass.
-    if now.modified.is_some_and(|m| started.duration_since(m).is_ok_and(|since| since < racy)) {
+    // A write in the same tick as the file's last would leave its time as it was: one written so shortly before this read
+    // isn't vouched for, and is read again at the next pass.
+    if now.modified.is_some_and(|m| started.duration_since(m).is_ok_and(|since| since < tick)) {
         return None;
     }
     let empty = file.metadata().ok()?.len() == 0;

@@ -7096,10 +7096,9 @@ fn the_undo_of_a_priority_change_is_allowed_while_the_destination_is_away() {
     ]);
 }
 
-/// #773 (`cc c02e4df0…`): a file put back by hand, set Off, then Normal at once. Rule 6's read doesn't
-/// vouch for a file written within `files::WRITE_LAG` and reads it at a later pass; a Normal before that
-/// pass leaves the person's file unnoted (rule 1), and a Delete leaves it (rule 8). The model reads it as
-/// it's set Off, and so does the engine here, where no clock decides (`actor/landing.rs`). Also a file put
+/// #773 (`cc c02e4df0…`): a file put back by hand, set Off, then Normal at once. A Normal before
+/// rule 6's read leaves the person's file unnoted (rule 1), and a Delete leaves it (rule 8). The model reads it as
+/// it's set Off, and so does the engine here. Also a file put
 /// back while Off.
 #[test]
 fn a_file_put_back_then_set_off_and_normal_at_once_is_read_while_off() {
