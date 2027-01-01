@@ -16,7 +16,8 @@
 //! Under a list the water has dark tones of its own, below a waterline just under the toolbar, and none is brighter than
 //! a limit ([`Shares::limit`]); by day they're pale, and none is darker.
 //!
-//! Where nothing can run a shader (a machine without a graphics chip), the window is plain dark blue.
+//! Where nothing can run a shader (a machine without a graphics chip, and a window's first pictures on Windows and
+//! Linux), the window is plain dark blue.
 //!
 //! [`Shares::limit`]: super::shades::Shares::limit
 

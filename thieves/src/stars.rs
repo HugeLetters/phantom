@@ -4,7 +4,8 @@
 //! ([`Ui::turning`]): a frame of theirs builds no view, and none is drawn while Phantom isn't the app in front. They're drawn only
 //! in the [`strips`] the panes leave, and Rune keeps each as a picture until that number changes.
 //!
-//! Where nothing can run a shader (a machine without a graphics chip), the shard is plain black.
+//! Where nothing can run a shader (a machine without a graphics chip, and a window's first pictures on Windows and
+//! Linux), the shard is plain black.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;

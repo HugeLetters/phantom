@@ -17,7 +17,8 @@
 //! The night, all but the heap, has [one size](FULL): a window shows its top right part, so a resize uncovers more of it and
 //! stretches nothing. The heap lies along the window's own foot, as dense and as large in any.
 //!
-//! Where nothing can run a shader (a machine without a graphics chip), the window is plain navy with the nebulae and the heap on
+//! Where nothing can run a shader (a machine without a graphics chip, and a window's first pictures on Windows and
+//! Linux), the window is plain navy with the nebulae and the heap on
 //! it.
 
 use std::cell::RefCell;

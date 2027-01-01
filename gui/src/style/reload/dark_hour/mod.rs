@@ -10,7 +10,8 @@
 //! The veil a list lies on is part of the picture: the shader dims the scene to one dark green ramp and holds it under a limit
 //! ([`Shares::limit`]); by day it fades it to a pale one and holds it over that.
 //!
-//! Where nothing can run a shader (a machine without a graphics chip), the window is plain dark green.
+//! Where nothing can run a shader (a machine without a graphics chip, and a window's first pictures on Windows and
+//! Linux), the window is plain dark green.
 //!
 //! [`Shares::limit`]: super::shades::Shares::limit
 
