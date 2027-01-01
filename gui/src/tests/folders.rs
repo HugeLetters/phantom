@@ -364,7 +364,7 @@ fn the_list_fades_only_where_there_is_more() {
 
 /// Which of the edges `key`'s list is cut at have their line: the top one, the foot one.
 fn cuts(rt: &Runtime<Phantom>, key: &str) -> [bool; 2] {
-    ["cut-top", "cut-foot"].map(|edge| rt.elements().iter().any(|e| e.path.ends_with(&format!("{key}-ends/{edge}"))))
+    ["cut-top", "cut-foot"].map(|edge| rt.elements().iter().any(|e| e.path.ends_with(&format!("{key}-ends/{edge}")) && e.opacity > 0.5))
 }
 
 /// In a look that cuts what scrolls, no edge fades: one with more past it is cut hard along the look's line, at once.
