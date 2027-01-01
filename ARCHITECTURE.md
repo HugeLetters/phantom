@@ -107,6 +107,8 @@ rules, so the GUI's tests prove the engine's rules.
   state × event table out, every pair decided (#110). An actor owns the state no one else
   touches. Every machine uses the same names, in a `machine` module (`State`, `Event`, `Do`,
   `decide`, `next`), and implements `machine::Machine`; `lifecycle` is the reference.
+- **Events over polling.** What can tell us that it changed isn't asked over and over. Where something must be polled, that
+  stays at the edge, so the rest still sees events (#478).
 - **Everything on screen is ours to theme.** No native-looking controls; native stays only where
   macOS draws outside the window ([ADR 0004](docs/adr/0004-themes-override-building-blocks.md)).
 - These are heuristics and taste, not rules.
