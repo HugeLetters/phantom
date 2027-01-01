@@ -57,7 +57,7 @@ In this order:
 
 **Steady 30 or uneven 45.** An even slower rate beats a faster one that jumps.
 
-- *Evidence:* [33 players](https://web.cs.wpi.edu/~claypool/papers/frame-variation-chi-23/paper.pdf) rated play by its slow frames more than by its average. [A later study of over 130](https://web.cs.wpi.edu/~claypool/papers/frame-variation-mmsys-24/paper.pdf) found that how long an interruption lasts matters, not how often. Both studied games. On a fixed 60 Hz screen that can't hold 60, Apple [advises 30](https://developer.apple.com/videos/play/wwdc2021/10147/).
+- *Evidence:* [33 players](https://web.cs.wpi.edu/~claypool/papers/frame-variation-chi-23/paper.pdf) rated play by its slow frames more than by its average. [A later study of over 130](https://web.cs.wpi.edu/~claypool/papers/frame-variation-mmsys-24/paper.pdf) found that how long an interruption lasts matters, not how often, and that the first study's measure doesn't hold for every game. Both studied games. On a fixed 60 Hz screen that can't hold 60, Apple [advises 30](https://developer.apple.com/videos/play/wwdc2021/10147/).
 - *Fits:* as a measure, not a mode. An opening is over before a controller could settle on 30.
 
 ## Spreading work over frames
