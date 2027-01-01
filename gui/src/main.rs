@@ -80,6 +80,8 @@ fn poll(s: &mut Phantom, now: f64, tx: &mut Tx) -> bool {
     // A put-back says Restoring once it has lasted a moment (#468).
     let changed = s.restoring.follow(&s.torrents, now) || changed;
     let changed = model::palette::follow(s, now, tx) || changed;
+    #[cfg(feature = "headless")]
+    scenes::scripted_tip(now, &s.screen.locals);
     // A block's spring on its way (`ui::Ui::spring`) draws another frame.
     let changed = s.screen.locals.poll(now, tx) || changed;
     views::follow_pane(s, tx);
@@ -194,6 +196,8 @@ fn settings_poll(s: &mut SettingsWindow, now: f64, tx: &mut Tx) -> bool {
     platform::dock_icon::follow(&s.app_icon);
     s.size.settle(tx.clock());
     let previewed = model::palette::follow(s, now, tx);
+    #[cfg(feature = "headless")]
+    scenes::scripted_tip(now, &s.locals);
     let moving = s.locals.poll(now, tx);
     previewed || posted || loaded || drawn || screen || moving
 }

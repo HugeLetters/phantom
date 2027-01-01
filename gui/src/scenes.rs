@@ -33,6 +33,13 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         s.magnet = rune::TextEdit::new(NOBODY);
         in_thieves(&s.looks);
     }),
+    // For a tour of a theme (`scripts/theme-tour.ts`): a torrent at most statuses, drives to move to, one of which has a
+    // file of each torrent already, and a link that fails. In the second, a torrent's drive goes at 5 s and is back at 11.
+    ("tour", |s| tour(s, every_status())),
+    ("tour-drive", |s| {
+        let gone = DiskChange::DestinationGone { id: 5, reason: Unavailable::DriveNotConnected { name: "MyDisk".into() } };
+        tour(s, every_status().at(5.0, gone).at(11.0, DiskChange::DestinationBack { id: 5 }));
+    }),
     // Jose's shop (#1324): the demo, and a list with nothing in it.
     ("jose", |s| {
         s.service = Box::new(demo_service());
@@ -3261,6 +3268,23 @@ fn many() -> MemoryService {
         }
     });
     MemoryService::new().with_torrents(more.collect())
+}
+
+/// `service` for the `tour` scenes.
+fn tour(s: &mut Phantom, service: MemoryService) {
+    let nobody = "magnet:?xt=urn:btih:00000000000000000000000000000000000000ff&dn=Nobody";
+    s.service = Box::new(service.moves_take(3.0).holding(format!("{ARCHIVE}/Clash")).rejecting(nobody));
+    recent_demo(s);
+}
+
+/// The tooltip a look draws itself ([`ui::Locals::hovered`]), from a script's mark `tip X Y W H WORDS` to its mark `tip`: a
+/// headless run has no moment after a frame to ask Rune for it. Its words and its box are in `--tree`, as `tooltip`.
+pub(crate) fn scripted_tip(now: f64, locals: &ui::Locals) {
+    let Some(run) = rune::tooling::headless_run() else { return };
+    let Some((mark, _)) = run.marks().filter(|(name, at)| name.starts_with("tip") && *at <= now).last() else { return };
+    let mut parts = mark.splitn(6, ' ').skip(1);
+    let at: Vec<f32> = parts.by_ref().take(4).filter_map(|v| v.parse().ok()).collect();
+    locals.hovered(<[f32; 4]>::try_from(at).ok().zip(parts.next()).map(|(at, words)| (words, at)));
 }
 
 /// A list with a torrent at most statuses.
