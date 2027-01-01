@@ -51,7 +51,7 @@ impl Names {
     /// say so only as a file is made.
     pub fn has_characters_for(&self, name: &str) -> bool {
         let refused = |c: char| c.is_control() || "\"*:<>?\\|".contains(c);
-        let taken = || cfg!(windows) && windows_reads_otherwise(name);
+        let taken = || windows_reads_otherwise(name);
         !self.windows || !(name.contains(refused) || name.ends_with('.') || name.encode_utf16().count() > 255 || taken())
     }
 
@@ -88,7 +88,7 @@ impl proto::layout::Spelling for Names {
 }
 
 /// Whether Windows itself, not a drive, takes `name` for something else: a device (`NUL`, `com1.txt`), or the name without
-/// the space it ends in. Other systems keep such names on the same drive as they are.
+/// the space it ends in. Linux keeps such names on FAT and exFAT, but Windows, given the drive, opens none of them.
 fn windows_reads_otherwise(name: &str) -> bool {
     let base = name.split('.').next().unwrap_or(name).trim_end_matches(' ').to_uppercase();
     let numbered =

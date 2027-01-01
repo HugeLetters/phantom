@@ -40,12 +40,14 @@ pub fn fit_to_its_drive(record: &mut Record, stay: BTreeSet<usize>) -> Vec<Renam
 }
 
 /// Places each of `record`'s files that doesn't fit on `drive` at the nearest path that does: a name it has no
-/// place for (cut, `_` for a character), or one that meets a file before it (numbered). The rest stay, as do
+/// place for (cut, `_` for a character, `_` after a device's), or one that meets a file before it (numbered). The rest stay, as do
 /// those of `stay`, which are there already.
 pub fn fit(record: &mut Record, stay: &BTreeSet<usize>, drive: &impl Drive) -> Vec<Renamed> {
-    let (Some(info), Some(name)) = (record.info.clone(), record.disk_name()) else { return Vec::new() };
+    let (Some(info), Some(mut own)) = (record.info.clone(), record.disk_name()) else { return Vec::new() };
     let mut renamed = Vec::new();
-    let mut own = name.clone();
+    // As it's called, its colon too: on Windows its place has none ([`super::inside::Inside`]).
+    let called = info.called(record.name.as_deref()).filter(|name| record.on_disk.is_none() && !name.contains(std::path::is_separator));
+    let name = called.map_or_else(|| own.clone(), str::to_owned);
     if stay.is_empty()
         && !drive.takes(name.as_ref())
         && let Some(nearest) = nearest(&name, drive, |_| true)
@@ -72,7 +74,7 @@ pub fn fit(record: &mut Record, stay: &BTreeSet<usize>, drive: &impl Drive) -> V
     }
     for (i, path) in unfit {
         // With its folders too long a path: in the torrent's own folder, then.
-        let alone = path.file_name().map(PathBuf::from).unwrap_or_default();
+        let alone = names(&path).pop().map(PathBuf::from).unwrap_or_default();
         let placed =
             [&path, &alone].into_iter().find_map(|path| taken.place(path, drive).filter(|at| drive.takes(&Path::new(&own).join(at))));
         let Some((placed, at)) = placed.and_then(|at| Some((FilePath::of(&at).ok()?, at))) else { continue };
@@ -85,7 +87,14 @@ pub fn fit(record: &mut Record, stay: &BTreeSet<usize>, drive: &impl Drive) -> V
 
 /// Each part of `path` as `drive` compares it.
 fn key(path: &Path, drive: &impl Drive) -> Vec<String> {
-    path.iter().map(|part| drive.key(&part.to_string_lossy())).collect()
+    names(path).iter().map(|name| drive.key(name)).collect()
+}
+
+/// The names `path` is made of: `a:b` is one, which Windows' own reading splits in a drive and a name there.
+fn names(path: &Path) -> Vec<String> {
+    let path = path.to_string_lossy();
+    let parts = path.split(std::path::is_separator).enumerate();
+    parts.filter(|(n, part)| !part.is_empty() && (*n == 0 || *part != ".")).map(|(_, part)| part.to_owned()).collect()
 }
 
 /// The paths files have, by [`key`].
@@ -110,24 +119,29 @@ impl Taken {
     /// The path nearest to `path` whose every name `drive` takes, and where a file meets none.
     fn place(&self, path: &Path, drive: &impl Drive) -> Option<PathBuf> {
         let mut at = PathBuf::new();
-        let folders = path.components().count() - 1;
-        for (n, part) in path.iter().enumerate() {
+        let parts = names(path);
+        for (n, part) in parts.iter().enumerate() {
             let free = |name: &str| {
                 let key = key(&at.join(name), drive);
-                if n < folders { !self.files.contains(&key) } else { !self.meets(&key) }
+                if n + 1 < parts.len() { !self.files.contains(&key) } else { !self.meets(&key) }
             };
-            at.push(nearest(&part.to_string_lossy(), drive, free)?);
+            at.push(nearest(part, drive, free)?);
         }
         Some(at)
     }
 }
 
 /// The name nearest to `name` that `drive` takes and is `free`: itself, else with `_` for each character there's
-/// no place for, cut before its extension as far as it takes, and numbered (` (2)`…).
+/// no place for and after one it takes for a device's (`CON_.txt`), cut before its extension as far as it takes, and numbered (` (2)`…).
 fn nearest(name: &str, drive: &impl Drive, free: impl Fn(&str) -> bool) -> Option<String> {
     let taken = |name: &str| FileName::new(name).is_ok() && drive.takes(name.as_ref());
     let plain = |c: char| if c != ':' && drive.takes(format!("_{c}_").as_ref()) { c } else { '_' };
-    let name: String = name.chars().map(plain).collect();
+    let mut name: String = name.chars().map(plain).collect();
+    // A device's name, whatever follows its first dot: refused alone, and taken with one more letter.
+    let device = name.split('.').next().unwrap_or_default().trim_end_matches(' ').to_owned();
+    if !drive.takes(device.as_ref()) && drive.takes(format!("{device}_").as_ref()) {
+        name.insert(device.len(), '_');
+    }
     let (stem, extension) = match name.rfind('.') {
         Some(dot) if dot > 0 && (2..=EXTENSION).contains(&(name.len() - dot)) => name.split_at(dot),
         _ => (name.as_str(), ""),

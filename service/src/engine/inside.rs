@@ -20,9 +20,13 @@ pub enum Outside {
 
 impl Inside {
     /// The path `name` comes to, its `.` and doubled or closing `/` left out: `./a/.` is `a`. As written it
-    /// would name the same folder, but the system renames nothing whose path ends in `.`.
+    /// would name the same folder, but the system renames nothing whose path ends in `.`. On Windows `a:b` is
+    /// `a_b`, as its drives get it (`names::fit`): left as it is, it would lead to another drive.
     pub fn new(name: impl AsRef<OsStr>) -> Result<Self, Outside> {
         let name = Path::new(name.as_ref());
+        let drive = !name.has_root() && matches!(name.components().next(), Some(Component::Prefix(_)));
+        let one = drive.then(|| name.to_string_lossy().replace(':', "_"));
+        let name = one.as_deref().map_or(name, Path::new);
         let mut inside = PathBuf::new();
         for part in name.components() {
             match part {

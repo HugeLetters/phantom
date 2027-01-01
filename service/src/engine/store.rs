@@ -511,6 +511,12 @@ pub struct Info {
     pub name: Option<String>,
 }
 
+/// The path of `names`, one in another. Not pushed one by one: on Windows `a:b` pushed is another drive's, and the
+/// folders before it are lost.
+fn path_of(names: &[String]) -> PathBuf {
+    names.iter().filter(|name| !name.is_empty()).map(String::as_str).collect::<Vec<_>>().join(std::path::MAIN_SEPARATOR_STR).into()
+}
+
 /// A file of a torrent, as its info has it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FileOf {
@@ -555,7 +561,7 @@ impl Info {
         let files = info
             .iter_file_details_ext()
             .map(|f| FileOf {
-                path: f.details.filename.to_pathbuf(),
+                path: path_of(&f.details.filename.to_vec()),
                 len: f.details.len,
                 padding: f.details.attrs().padding,
                 pieces: f.pieces.clone(),
@@ -598,14 +604,19 @@ impl Info {
     /// written, names none. As librqbit names one, but for a folder of one file, which librqbit gives none
     /// (#1426).
     pub fn place(&self, magnet_name: Option<&str>) -> Result<Inside, Outside> {
-        if self.is_file {
-            return Inside::new(self.files.first().map(|f| f.path.as_path()).unwrap_or(Path::new("")));
-        }
-        if let Some(name) = self.name.as_deref().or(magnet_name).filter(|name| !name.is_empty()) {
+        if let Some(name) = self.called(magnet_name) {
             return Inside::new(name);
         }
         let stems = self.files.iter().filter(|f| !f.padding).filter_map(|f| Some((f.len, Inside::new(f.path.file_stem()?).ok()?)));
         stems.max_by_key(|(len, _)| *len).map(|(_, stem)| stem).ok_or(Outside::Nameless)
+    }
+
+    /// What [`Info::place`] is called, as its info or its magnet has it: none if it's called by its longest file.
+    pub fn called<'a>(&'a self, magnet_name: Option<&'a str>) -> Option<&'a str> {
+        match self.is_file {
+            true => self.files.first()?.path.to_str(),
+            false => self.name.as_deref().or(magnet_name).filter(|name| !name.is_empty()),
+        }
     }
 
     /// [`Info::place`], or under `on_disk`, the name a Rename gave it, if one did.
@@ -810,10 +821,8 @@ impl Record {
     /// File `f`'s path in its folder as its info names it, wherever it's placed: but of a torrent that is
     /// a file, under the name it has on disk.
     pub fn info_path(&self, f: &FileOf) -> PathBuf {
-        match (&self.on_disk, self.info.as_ref().is_some_and(|i| i.is_file)) {
-            (Some(renamed), true) => PathBuf::from(renamed),
-            (Some(_) | None, _) => f.path.clone(),
-        }
+        let own = self.info.as_ref().is_some_and(|i| i.is_file).then(|| self.disk_name()).flatten();
+        own.map_or_else(|| f.path.clone(), PathBuf::from)
     }
 
     /// Where it is on disk: the file itself for a torrent that is a file, its own folder otherwise.

@@ -24,6 +24,8 @@ impl Drive for Fake {
             part.len() <= self.longest
                 && !self.refused.is_some_and(|c| part.contains(c))
                 && !(self.refused.is_some() && part.ends_with('.'))
+                // As every drive there, which reads another drive in it.
+                && !(cfg!(windows) && part.contains(':'))
         });
         each && path.as_os_str().len() <= self.longest_path
     }
@@ -44,8 +46,7 @@ fn name() -> impl Strategy<Value = String> {
     prop_oneof![
         4 => "[aAbB]{1,2}(\\.txt)?",
         1 => "[aA] \\([23]\\)(\\.txt)?",
-        // `a:` starts another drive's path on Windows: refused as it's added, never fitted.
-        1 => if cfg!(windows) { "[aя?]{1,4}\\." } else { "[aя?:]{1,4}\\." },
+        1 => "[aя?:]{1,4}\\.",
         2 => "[aAяЯ]{12,30}(\\.txt)?",
     ]
 }
@@ -60,7 +61,7 @@ fn record(name: &str, is_file: bool, files: Vec<PathBuf>) -> Record {
 
 /// A torrent as one is: no two of its files at one path, nor one on another's way.
 fn torrent() -> impl Strategy<Value = Record> {
-    let path = proptest::collection::vec(name(), 1..4).prop_map(|parts| parts.iter().collect::<PathBuf>());
+    let path = proptest::collection::vec(name(), 1..4).prop_map(|parts| PathBuf::from(parts.join("/")));
     (name(), any::<bool>(), proptest::collection::vec(path, 1..8)).prop_map(|(name, is_file, paths)| {
         let mut files: Vec<PathBuf> = Vec::new();
         for path in paths {
@@ -101,8 +102,9 @@ proptest! {
             let fitted = drive.takes(&own.join(&was[i])) && was.iter().take(i).all(|other| !meet(other, &was[i], &drive));
             prop_assert!(!fitted || *path == was[i], "{:?} went to {path:?}", was[i]);
         }
-        let moved = was.iter().zip(&now).filter(|(a, b)| a != b).count();
-        let named = usize::from(before.own_folder() != after.own_folder());
+        let inside = before.info.as_ref().is_some_and(|info| !info.is_file);
+        let moved = was.iter().zip(&now).filter(|(a, b)| inside && a != b).count();
+        let named = usize::from(before.on_disk != after.on_disk);
         prop_assert_eq!(told.len(), moved + named);
         let mut again = after.clone();
         prop_assert_eq!(fit(&mut again, &BTreeSet::new(), &drive), vec![]);
