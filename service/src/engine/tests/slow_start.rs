@@ -1,6 +1,8 @@
 //! #1407, part 2: a torrent's files are opened, granted and looked at off the actor, however many there are. A drive
 //! that answers slowly holds up only the torrent that starts, and one that doesn't answer only its own.
 
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+
 use super::super::drives::{self, Patience, Silence};
 use super::super::files::{At, Factory};
 use super::*;
@@ -184,49 +186,55 @@ async fn a_quit_waits_for_a_silent_drive_once() {
     assert!(held > 0, "quit only once the drive answered");
 }
 
-/// Several torrents of many files start at once on a slow drive: their slices take turns behind what else is asked
-/// of it, so it's never taken for one that doesn't answer.
+/// Several torrents of many files start at once: their slices run behind what else is asked of their drive, so a question
+/// waits for the one at a file at most, and a slow drive is never taken for one that doesn't answer.
 #[tokio::test(flavor = "multi_thread")]
 async fn many_big_torrents_starting_at_once_dont_make_a_slow_drive_silent() {
     let dir = temp();
-    // A file a slice. A question waits for one; behind one of each torrent's it would wait for longer than this.
-    const EACH: usize = 2;
-    let patience = Patience { wait: Duration::from_millis(250), ..PATIENCE };
-    let Paused { engine, id, downloads, drive, .. } = paused(dir.path(), EACH, patience, plain()).await;
-    engine.inspect(|a| a.hooks.slice = Some(Duration::ZERO)).await;
+    const TORRENTS: usize = 16;
+    let slices = Arc::new(AtomicUsize::new(0));
+    let granting = slices.clone();
+    let hook: super::super::storage::Hook = Arc::new(move |now| {
+        if now == At::Granting {
+            granting.fetch_add(1, SeqCst);
+        }
+    });
+    // Long: what's told here is the order of what the drive does, however busy the machine is.
+    let patience = Patience { wait: Duration::from_secs(30), unavailable_after: Duration::from_secs(120) };
+    let Paused { engine, id, downloads, drive: _drive, .. } = paused(dir.path(), 2, patience, plain().with_hook(hook)).await;
     let mut ids = vec![id];
-    for torrent in 0..15 {
-        let names: Vec<String> = (0..EACH).map(|n| format!("t{torrent}-{n}")).collect();
-        let source = multi_file_torrent(&names.iter().map(String::as_str).collect::<Vec<_>>());
-        let id = add(&engine, &downloads, source, true).await.unwrap().id;
+    for torrent in 1..TORRENTS {
+        let names = [0, 1].map(|n| format!("t{torrent}-{n}"));
+        let id = add(&engine, &downloads, multi_file_torrent(&names.each_ref().map(String::as_str)), true).await.unwrap().id;
         wait_for(&engine, id, Status::Paused).await;
         ids.push(id);
     }
-    settled(&engine).await;
-    drive.slow(Duration::from_millis(15));
-    // All at once: none waits for the one before to be answered.
-    let resumed: Vec<_> = ids.iter().map(|id| tokio::spawn(engine.command_later(*id, TorrentCommand::Resume))).collect();
-    let all_started = async {
-        for id in ids {
-            started(&engine, id, 1).await;
-        }
-        for resumed in resumed {
-            resumed.await.unwrap().unwrap();
-        }
-    };
-    let asks = async {
-        loop {
-            let at = downloads.clone();
-            let answer = tokio::task::spawn_blocking(move || drives::ask(&at, || ()).is_ok()).await.unwrap();
-            assert!(answer, "a question waited for more than a slice");
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    };
-    tokio::select! {
-        () = all_started => {}
-        () = asks => {}
+    // A file a slice: each torrent's second waits at the gate.
+    let between = engine
+        .inspect(|a| {
+            a.hooks.slice = Some(Duration::ZERO);
+            a.hooks.between_grants.hold(true);
+            a.hooks.between_grants.clone()
+        })
+        .await;
+    let between = Opens(between);
+    assert!(engine.commands(ids.clone(), TorrentCommand::Resume).await.unwrap().is_empty(), "each is to start");
+    assert!(eventually(20, || between.0.held() == TORRENTS).await, "{} of them came to their second slice", between.0.held());
+    // The drive is at something else as they're all asked for, and a question comes last.
+    let busy = Opens(Arc::new(super::super::files::Gate::default()));
+    busy.0.hold(true);
+    let waits = busy.0.clone();
+    drives::tell(&downloads, move || waits.wait());
+    between.0.hold(false);
+    assert!(eventually(20, || drives::behind(&downloads) == TORRENTS).await, "{} slices wait behind", drives::behind(&downloads));
+    let (before, seen) = (slices.load(SeqCst), slices.clone());
+    let (answers, answered) = tokio::sync::oneshot::channel();
+    drives::tell(&downloads, move || answers.send(seen.load(SeqCst)).unwrap());
+    busy.0.hold(false);
+    assert_eq!(answered.await.unwrap() - before, 0, "slices a question asked after them waited for");
+    for id in ids {
+        started(&engine, id, 1).await;
     }
-    assert_eq!(drive.who_waited(), Vec::<String>::new(), "the engine waited for the drive");
     engine.stop().await;
 }
 
