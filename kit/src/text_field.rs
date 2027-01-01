@@ -255,11 +255,13 @@ impl TextField<'_> {
         self
     }
 
-    /// Where the field's text lives in the app's state.
+    /// Where the field's text lives in the app's state, which has it for as long as the view draws the field: one on its
+    /// way out ([`Ui::with_exit`]) is a picture, which edits nothing.
     pub fn on_edit<S: 'static>(mut self, f: impl for<'a> Fn(&'a mut S) -> &'a mut TextEdit + 'static) -> Self {
         let f = Rc::new(f);
         let g = f.clone();
-        self.inner = self.inner.on_edit(move |s: &mut S| g(s));
+        let (locals, drawn) = (self.ui.locals.clone(), self.ui.locals.view());
+        self.inner = self.inner.on_edit_opt(move |s: &mut S| (locals.view() == drawn).then(|| g(s)));
         self.kit_edit = Some(Rc::new(f as Edit<S>));
         self
     }

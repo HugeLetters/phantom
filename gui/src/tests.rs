@@ -5,6 +5,7 @@ mod backdrop;
 mod band;
 mod chips;
 mod choice;
+mod closing_fields;
 mod copying;
 mod dialogs;
 mod divider;
