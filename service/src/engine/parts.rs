@@ -198,7 +198,7 @@ impl Parts {
         }
         #[cfg(test)]
         at(Step::Written);
-        file.sync_all()?;
+        crate::platform::sync(file)?;
         #[cfg(test)]
         at(Step::Synced);
         #[cfg(test)]

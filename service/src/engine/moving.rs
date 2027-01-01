@@ -700,7 +700,7 @@ fn copy_noting(
     if keeps_times {
         dst.set_modified(time).map_err(Copy::Write)?;
     }
-    dst.sync_all().and_then(|()| made(&dst)).map_err(Copy::Write)?;
+    crate::platform::sync(&dst).and_then(|()| made(&dst)).map_err(Copy::Write)?;
     Ok(unwritten.then_some(seen))
 }
 
@@ -1010,7 +1010,7 @@ fn landing_note(plan: &Plan, item: &Item) -> PathBuf {
 
 /// Puts the staged file at `at` at `new` on a drive with no exclusive rename: a new file created
 /// with `O_EXCL` (so nothing there is ever replaced: EEXIST, which is Taken), noted in staging, then
-/// the bytes copied and flushed to the drive (`sync_all` is `F_FULLFSYNC` on macOS). The staged name
+/// the bytes copied and flushed to the drive ([`sync`](crate::platform::sync)). The staged name
 /// stays, as the plan's own copy of it, until [`remove_old] (the landing is written ahead): so
 /// [`unland`] and [`restore`] go back by removing the file at `new`, and a crash mid-copy is run
 /// again from a clean path ([`drop_landing`]).
@@ -1042,7 +1042,7 @@ fn copy_landing(plan: &Plan, item: &Item, at: &Path, new: &Path, between: &dyn F
         let m = Identity::of(&fs::opened(dst)?);
         let mut file = std::fs::OpenOptions::new().write(true).truncate(true).open(&note)?;
         file.write_all(&serde_json::to_vec(&m)?)?;
-        file.sync_all()
+        crate::platform::sync(&file)
     };
     Ok(copy_noting(at, new, &mut |_| {}, &AtomicBool::new(false), between, &made).map(drop))
 }

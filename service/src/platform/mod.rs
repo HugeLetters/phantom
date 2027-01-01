@@ -14,7 +14,7 @@
 //! | [`trash`]: moving to the Trash (`engine/trash.rs`) | `NSFileManager trashItemAtURL` | the FreeDesktop trash (`trash`), never one on another drive ([`freedesktop`]) |
 //! | [`untrashed`]: an item put back from the Trash | nothing to do | its `.trashinfo` deleted ([`freedesktop`]) |
 //! | [`rename_excl`]: a rename that never replaces, and how a drive says it can't do one (`NO_EXCLUSIVE`) | `renamex_np(RENAME_EXCL)`; ENOTSUP | `renameat2(RENAME_NOREPLACE)`; EINVAL, ENOSYS |
-//! | [`sync_dir`]: a folder's entries flushed to the drive itself (`engine/moving.rs`) | `F_FULLFSYNC`, else `fsync` | `fsync` |
+//! | [`sync_dir`]: a folder's entries flushed to the drive itself (`engine/moving.rs`) | [`sync`]: `F_FULLFSYNC`, else `fsync` | `fsync` |
 //! | `cases`: whether a drive tells cases apart ([`Names::of`]) | `pathconf` | a name that's there, looked up in another case |
 //! | `largest_file`: the largest file a drive holds ([`Names::largest_file`]) | `pathconf` | FAT, by [`fs_kind`] |
 //! | `windows_names`: whether a drive takes only names Windows does ([`Names::has_characters_for`]) | no | FAT and exFAT, by [`fs_kind`] |
@@ -257,6 +257,27 @@ pub fn mounts() -> Option<signal::Receiver<()>> {
     };
     let started = MOVES.get_or_init(|| hears().inspect_err(|e| tracing::warn!(error = %e, "not told of mounts and unmounts")).ok());
     started.clone()
+}
+
+/// Every drive is one with no `F_FULLFSYNC`, for the process.
+#[cfg(all(test, unix))]
+pub static NO_FULL_SYNC: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Flushes `file` to the drive itself. `sync_all` on a Mac is `F_FULLFSYNC` alone, which Samba's shares may not have (ENOTSUP):
+/// `fsync` then, which has the server told to flush it.
+pub fn sync(file: &std::fs::File) -> std::io::Result<()> {
+    #[cfg(all(test, unix))]
+    let synced = match NO_FULL_SYNC.load(std::sync::atomic::Ordering::SeqCst) {
+        true => Err(fs::failed(Why::CantDo)),
+        false => file.sync_all(),
+    };
+    #[cfg(not(all(test, unix)))]
+    let synced = file.sync_all();
+    match synced {
+        #[cfg(unix)]
+        Err(e) if fs::why(&e) == Some(Why::CantDo) => unix::fsync(file),
+        synced => synced,
+    }
 }
 
 #[cfg(test)]
