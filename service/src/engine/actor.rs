@@ -668,6 +668,9 @@ impl Actor {
             hooks: Hooks {
                 landing: landing.map(|(held, skips)| landing::Landing::new(held, skips)),
                 checks_end_at_once: probes.checks_end_at_once,
+                // Landed by hand, files are opened or granted in one go, the start's too: a slow machine would take another,
+                // and one more result would land.
+                slice: by_hand.then_some(std::time::Duration::from_secs(60)),
                 ..Hooks::default()
             },
             adds_waiting: Vec::new(),
