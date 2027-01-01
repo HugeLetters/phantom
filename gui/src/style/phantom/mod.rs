@@ -143,6 +143,7 @@ impl Style for Phantom {
             power_saving: Default::default(),
             pane_motion: PANE_MOTION,
             row_motion: Default::default(),
+            shaders: Default::default(),
             resolved,
         }
     }

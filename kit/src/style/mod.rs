@@ -63,9 +63,14 @@ pub struct Built {
     pub pane_motion: PaneMotion,
     /// How a torrent's row comes to the list and leaves it; `None` has it there at once, and Rune fade it out.
     pub row_motion: Option<RowMotion>,
+    /// The shaders whose picture its blocks have Rune keep ([`Ui::shaders_ready`](crate::Ui::shaders_ready)).
+    pub shaders: Vec<&'static Shader>,
     /// What its color settings come to, and its warnings about its settings, for the settings screen.
     pub resolved: Resolved,
 }
+
+/// A style's shader, its source put together as it's first drawn.
+pub type Shader = std::sync::LazyLock<rune::ShaderSpec>;
 
 /// Whether a style's motion plays: always, never, or as the Mac's Reduce Motion says.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

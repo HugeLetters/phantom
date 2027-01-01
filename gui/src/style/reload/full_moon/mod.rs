@@ -73,9 +73,9 @@ fn columns(size: [f32; 2]) -> f32 {
     2.0 * COLUMNS + ((wide - WAVES).max(0.0) * COLUMNS / WAVES).ceil() + 1.0
 }
 
-static SHADER: LazyLock<ShaderSpec> = LazyLock::new(|| ShaderSpec::new(source(include_str!("scene.wgsl"))));
+pub(super) static SHADER: LazyLock<ShaderSpec> = LazyLock::new(|| ShaderSpec::new(source(include_str!("scene.wgsl"))));
 /// It has the waves and the surface's patches in columns, and where something floats ([`helper`]).
-static HELPER: LazyLock<ShaderSpec> = LazyLock::new(|| ShaderSpec::new(source(include_str!("helper.wgsl"))));
+pub(super) static HELPER: LazyLock<ShaderSpec> = LazyLock::new(|| ShaderSpec::new(source(include_str!("helper.wgsl"))));
 
 /// A shader of the scenery's: all that's in it, and `last`, which draws.
 fn source(last: &str) -> String {
@@ -96,6 +96,7 @@ fn source(last: &str) -> String {
 /// The scenery of the window keyed `key`, with its dark tones if a list lies on it.
 pub fn full_moon(ui: &Ui, key: &str, list: bool, pal: &Rc<Palette>, water: Water) -> El {
     let (pal, size) = (pal.clone(), size(ui));
+    let kept = ui.shaders_ready();
     // The still picture is the same whatever the water does when it moves.
     let quick = water == Water::Fast && !ui.reduced_motion();
     behind(turning(ui, &format!("{key}\u{0}full moon"), [LOOP, water.picture()], START, move |at| {
@@ -109,6 +110,7 @@ pub fn full_moon(ui: &Ui, key: &str, list: bool, pal: &Rc<Palette>, water: Water
         };
         drawn(
             size,
+            kept,
             &SHADER,
             |part| pal.given(values(part)),
             |top, strip| Some(helper([squares(strip[0]) + columns(size), strip[1]], &HELPER, values([top, size[1]]).vec2(size))),

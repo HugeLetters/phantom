@@ -40,6 +40,8 @@ struct Store {
     passing: Cell<bool>,
     /// The window reduces motion, as its view last told Rune ([`Ui::motion`]).
     reduced: Cell<bool>,
+    /// The look's shaders are compiled, as its view last asked Rune ([`Ui::motion`]).
+    shaders_ready: Cell<bool>,
     /// Whether this window has the keys, and what says whether the app is in front from that ([`Locals::follow_front`]).
     focused: Cell<bool>,
     front: RefCell<Option<InFront>>,
@@ -439,6 +441,11 @@ impl Locals {
         self.0.reduced.set(reduced);
     }
 
+    /// Whether the look's shaders are compiled for the window.
+    pub(super) fn set_shaders_ready(&self, ready: bool) {
+        self.0.shaders_ready.set(ready);
+    }
+
     /// The view has said all that decides whether endless motion runs, and is built by it: the poll builds it again
     /// once that changes.
     pub(super) fn built_as_it_runs(&self) {
@@ -649,6 +656,13 @@ impl Ui {
     /// block drawn from the clock, such as a shake, then doesn't move.
     pub fn reduced_motion(&self) -> bool {
         self.locals.0.reduced.get()
+    }
+
+    /// Whether the window's shaders are compiled, which may take seconds: only then may Rune keep a picture of what one draws
+    /// (`El::cache`). It keeps what's drawn without the shader just the same, and a picture that stands still would never
+    /// get it. The view is built again once they are. Never in a headless run, whose every frame waits for its shaders.
+    pub fn shaders_ready(&self) -> bool {
+        self.locals.0.shaders_ready.get()
     }
 
     /// Whether what never stops stands still (a pattern racing through a bar, a shape whose corners drift): under
