@@ -133,7 +133,8 @@ fn poster(pal: Palette, ui: &Ui, key: &str) -> El {
     ];
     let shards = shards.map(|(points, color)| (points.map(|[x, y]| [x * w, y * h]), color));
     let draw = |shape, between| shards.iter().fold(shape, |shape: Shape, (points, color)| shape.fill(part(points, between), *color));
-    let poster = behind(rune::el().size(w, h).pin(Some(0.0), Some(0.0), None, None).children(strips([w, h], 64.0, draw)));
+    // Kept as one picture, drawn anew only for another size or palette.
+    let poster = behind(rune::el().size(w, h).pin(Some(0.0), Some(0.0), None, None).children(strips([w, h], 64.0, draw))).cache();
     *kept = Some((pal, [w, h], poster.clone()));
     poster
 }
