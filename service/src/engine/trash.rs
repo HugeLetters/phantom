@@ -116,21 +116,10 @@ impl Bin for Counted {
     }
 }
 
-/// Renames `from` to `to` only if nothing is at `to` ([`crate::platform::rename_excl`]): the check
-/// and the move are one step, so nothing put there meanwhile is replaced. A drive that can't do that
-/// (`renamex_np` fails with ENOTSUP on SMB and exFAT, `renameat2` with EINVAL on some NFS, FUSE and
-/// older overlayfs) gets an error: a check and then a rename could replace what came between, so
-/// there's no fallback, and a move copies instead.
-pub fn rename_free(from: &Path, to: &Path) -> Result<(), String> {
-    crate::platform::rename_excl(from, to).map_err(|e| e.to_string())
-}
-
-/// Puts `from`, in the Trash, back at `to`, never over anything there ([`crate::platform::put`]): renamed,
-/// or on a drive with no exclusive rename a file by hard link (#1157), which never replaces either, and
-/// a folder renamed where nothing is. Cut short there, a file may be at `to` and still in the Trash, as
-/// one name of the same file: an undo run again finds it back (`AtPath::Same`).
+/// Puts `from`, in the Trash, back at `to`, never over anything there. One cut short on a drive with no exclusive rename stays
+/// in the Trash, an empty file at its path ([`crate::platform::rename_excl`]).
 fn put(from: &Path, to: &Path) -> Result<(), String> {
-    crate::platform::put(from, to).map_err(|e| e.to_string())
+    crate::platform::rename_excl(from, to).map_err(|e| e.to_string())
 }
 
 /// What Finder leaves in folders it shows: a folder of only this counts as empty. A `._*` file doesn't: by
@@ -576,12 +565,7 @@ impl Bin for Folder {
             let no_name = |c: char| std::path::is_separator(c) || (cfg!(windows) && matches!(c, ':' | '?'));
             let name = format!("{n}%{}", path.to_string_lossy().trim_start_matches('/').replace(no_name, "%"));
             let to = self.dir.join(name);
-            // On Windows as the real bin does, which waits for what's in use; elsewhere a drive may have no such rename.
-            if cfg!(windows) {
-                put(path, &to).map_err(|detail| KeptWhy::Failed { detail })?;
-            } else {
-                std::fs::rename(path, &to).map_err(|e| KeptWhy::Failed { detail: e.to_string() })?;
-            }
+            put(path, &to).map_err(|detail| KeptWhy::Failed { detail })?;
             Ok(Some(to))
         })()
     }
@@ -862,7 +846,7 @@ mod tests {
         /// empty folders may be gone.
         #[test]
         fn putting_back_what_delete_moved_leaves_the_same_bytes_at_the_same_paths(t in trees(), no_exclusive in any::<bool>()) {
-            crate::platform::NO_EXCLUSIVE_RENAME.store(no_exclusive, std::sync::atomic::Ordering::SeqCst);
+            crate::engine::moving::tests::no_exclusive_rename(no_exclusive);
             let root = tempfile::tempdir().unwrap();
             let (location, files) = build(root.path(), &t);
             let before = contents(root.path());
@@ -883,7 +867,7 @@ mod tests {
         /// exclusive rename too.
         #[test]
         fn a_put_back_run_again_after_a_crash_ends_as_one_run_does(t in trees(), cut in any::<prop::sample::Index>(), no_exclusive in any::<bool>()) {
-            crate::platform::NO_EXCLUSIVE_RENAME.store(no_exclusive, std::sync::atomic::Ordering::SeqCst);
+            crate::engine::moving::tests::no_exclusive_rename(no_exclusive);
             let root = tempfile::tempdir().unwrap();
             let (location, files) = build(root.path(), &t);
             let before = contents(root.path());

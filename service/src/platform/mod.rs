@@ -13,7 +13,7 @@
 //! | [`mounts()`]: word of anything mounted or unmounted (`engine/drive_watch.rs`) | a kernel queue's `EVFILT_FS` | waiting on `/proc/self/mountinfo` |
 //! | [`trash`]: moving to the Trash (`engine/trash.rs`) | `NSFileManager trashItemAtURL` | the FreeDesktop trash (`trash`), never one on another drive ([`freedesktop`]) |
 //! | [`untrashed`]: an item put back from the Trash | nothing to do | its `.trashinfo` deleted ([`freedesktop`]) |
-//! | [`rename_excl`]: a rename that never replaces, and how a drive says it can't do one (`NO_EXCLUSIVE`) | `renamex_np(RENAME_EXCL)`; ENOTSUP | `renameat2(RENAME_NOREPLACE)`; EINVAL, ENOSYS |
+//! | `rename_noreplace`: a rename that never replaces, in one step, and how a drive says it can't do one (`NO_EXCLUSIVE`) | `renamex_np(RENAME_EXCL)`; ENOTSUP | `renameat2(RENAME_NOREPLACE)`; EINVAL, ENOSYS |
 //! | [`sync_dir`]: a folder's entries flushed to the drive itself (`engine/moving.rs`) | [`sync`]: `F_FULLFSYNC`, else `fsync` | `fsync` |
 //! | `cases`: whether a drive tells cases apart ([`Names::of`]) | `pathconf` | a name that's there, looked up in another case |
 //! | `largest_file`: the largest file a drive holds ([`Names::largest_file`]) | `pathconf` | FAT, by [`fs_kind`] |
@@ -35,7 +35,7 @@
 //! | [`raise_open_files`]: the soft limit on open files, up to the hard one (`run.rs`, at the start) | `setrlimit`, within `kern.maxfilesperproc` |
 //! | [`socket_path_fits`]: whether the socket's path fits a socket's address (`run.rs`, before the bind) | the address's length, 104 or 108 bytes |
 //! | [`Listener`]: watching folders for changes (`engine/files.rs`) | FSEvents, through notify | inotify, asked for only what's used: no opens, no writes (#931) |
-//! | [`put`]: a move within a drive that never replaces (`engine/trash.rs`, an undo's put back) | [`rename_excl`], else a file by hard link, a folder renamed where nothing is |
+//! | [`rename_excl`]: a rename that never replaces, on every drive (`engine/moving.rs`, `engine/trash.rs`) | `rename_noreplace`, else a file's path taken with `O_EXCL` and renamed over, a folder renamed where nothing is |
 //! | [`exit_now`]: the process ended at once (`run.rs`, a stuck stop) | `_exit` |
 //!
 //! What Windows does with files (`windows/`); each says why there:
@@ -44,7 +44,7 @@
 //! |---|---|
 //! | [`fs`]: which file is which | the volume's serial number and `FILE_ID_INFO`'s id, asked of a handle; a drive with none that fits 64 bits (FAT, exFAT, ReFS) is refused, and so is any network drive for now |
 //! | [`fs`]: opening one never through a link | `FILE_FLAG_OPEN_REPARSE_POINT`, then the reparse tag; shared to read, write and delete |
-//! | [`rename_excl`], [`put`] | `MoveFileExW`, to replace and copy nothing, written through; tried again while something is in use, 2 s for a whole operation |
+//! | [`rename_excl`] | `MoveFileExW`, to replace and copy nothing, written through; tried again while something is in use, 2 s for a whole operation |
 //! | [`rename_at_once`]: [`rename_excl`] where a copy follows if it fails (`engine/moving.rs`) | not tried again; on Unix nothing is |
 //! | [`trash`], [`untrashed`] | a rename into the drive's `$Recycle.Bin`, with the entry Explorer lists it by; never the shell's own way, which may erase |
 //! | [`sync_dir`], [`sync_name`] | `FlushFileBuffers` on the folder; on the file renamed, which Unix has no need of |

@@ -5,7 +5,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use super::fs::{self, FileExt, MetadataExt, OpenOptionsExt, Why, why};
-use super::{put, rename_excl, symlink, sync_dir};
+use super::{rename_excl, symlink, sync_dir};
 
 /// A folder for a test, and files in it.
 struct Dir(tempfile::TempDir);
@@ -153,30 +153,46 @@ fn a_file_on_the_way_isnt_nothing_there() {
 }
 
 #[test]
-fn a_rename_or_a_put_replaces_nothing() {
-    for moved in [rename_excl as fn(&Path, &Path) -> std::io::Result<()>, put] {
+fn a_rename_replaces_nothing() {
+    for no_exclusive in [false, cfg!(unix)] {
+        #[cfg(unix)]
+        super::NO_EXCLUSIVE_RENAME.store(no_exclusive, std::sync::atomic::Ordering::SeqCst);
         let dir = Dir::new();
         let (a, mine, folder) = (dir.file("a", b"a"), dir.file("mine", b"mine"), dir.folder("folder"));
         let own = dir.folder("own");
         symlink(dir.at("none"), dir.at("link")).unwrap();
         for (from, to) in [(&a, &mine), (&a, &folder), (&a, &dir.at("link")), (&own, &folder), (&own, &mine)] {
             let (was, there) = (which(from), which(to));
-            let refused = moved(from, to).unwrap_err();
-            assert_eq!(why(&refused), Some(Why::Taken), "{from:?} to {to:?}: {refused}");
+            let refused = rename_excl(from, to).unwrap_err();
+            assert_eq!(why(&refused), Some(Why::Taken), "{from:?} to {to:?}, {no_exclusive}: {refused}");
             assert_eq!((which(from), which(to)), (was, there));
         }
         assert_eq!(std::fs::read(&mine).unwrap(), b"mine");
-        assert_eq!(moved(&dir.at("none"), &dir.at("b")).unwrap_err().kind(), ErrorKind::NotFound);
-        assert_eq!(moved(&a, &dir.at("none").join("b")).unwrap_err().kind(), ErrorKind::NotFound);
+        assert_eq!(rename_excl(&dir.at("none"), &dir.at("b")).unwrap_err().kind(), ErrorKind::NotFound);
+        assert_eq!(rename_excl(&a, &dir.at("none").join("b")).unwrap_err().kind(), ErrorKind::NotFound);
 
         let (was, folder_was) = (which(&a), which(&own));
-        moved(&a, &folder.join("a")).unwrap();
-        moved(&own, &folder.join("own")).unwrap();
+        rename_excl(&a, &folder.join("a")).unwrap();
+        rename_excl(&own, &folder.join("own")).unwrap();
         assert_eq!((which(&folder.join("a")), which(&folder.join("own"))), (was, folder_was));
         assert!(!a.exists() && !own.exists());
     }
 }
 
+/// On a drive with no exclusive rename, one that fails once its path is taken leaves nothing there.
+#[cfg(unix)]
+#[test]
+fn a_rename_that_fails_leaves_its_new_path_free() {
+    super::NO_EXCLUSIVE_RENAME.store(true, std::sync::atomic::Ordering::SeqCst);
+    let dir = Dir::new();
+    let folder = dir.folder("folder");
+    std::fs::write(folder.join("a"), b"a").unwrap();
+    super::set_mode(&folder, 0o500).unwrap();
+    let failed = rename_excl(&folder.join("a"), &dir.at("b"));
+    super::set_mode(&folder, 0o700).unwrap();
+    assert_eq!(why(&failed.unwrap_err()), Some(Why::Denied));
+    assert!(folder.join("a").exists() && fs::symlink_metadata(dir.at("b")).is_err());
+}
 #[test]
 fn a_folder_is_flushed_through_a_link_too() {
     let dir = Dir::new();

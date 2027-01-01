@@ -27,7 +27,7 @@ use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken}
 use windows_sys::Win32::System::WindowsProgramming::DRIVE_FIXED;
 use windows_sys::Win32::UI::Shell::{SHQUERYRBINFO, SHQueryRecycleBinW};
 
-use super::moves::{rename, zero_ended};
+use super::moves::{rename_excl, zero_ended};
 use super::volume::{open, plain, real, root, space, text};
 
 /// Moves `path` to the Recycle Bin of the drive it's really on; where it went. A drive with no bin says so
@@ -161,7 +161,7 @@ impl Bin {
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
                 made => made?,
             };
-            let moved = file.write_all(&info).and_then(|()| file.sync_all()).and_then(|()| rename(path, &item));
+            let moved = file.write_all(&info).and_then(|()| file.sync_all()).and_then(|()| rename_excl(path, &item));
             drop(file);
             return match moved {
                 Ok(()) => Ok(item),

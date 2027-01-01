@@ -38,32 +38,27 @@ pub(super) fn zero_ended(text: &Path) -> Vec<u16> {
     text.as_os_str().encode_wide().chain([0]).collect()
 }
 
-/// The tests' drive with no exclusive rename (`unix.rs`): while it's set, [`rename_excl`] fails as one would.
-#[cfg(test)]
-pub static NO_EXCLUSIVE_RENAME: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Renames `from` to `to` only if nothing is at `to`: NTFS looks and moves in one step. A name that differs from its own
-/// only by case is free, as `to` is then the file itself. On another drive it fails ([`super::super::Why::OtherDrive`]):
-/// Windows would copy only if asked to. Returns once it's on the drive (`MOVEFILE_WRITE_THROUGH`).
+/// Renames `from` to `to`, on the same drive, only if nothing is at `to`: NTFS looks and moves in one step. A name that
+/// differs from its own only by case is free, as `to` is then the file itself. On another drive it fails
+/// ([`super::super::Why::OtherDrive`]): Windows would copy only if asked to. Returns once it's on the drive
+/// (`MOVEFILE_WRITE_THROUGH`).
+///
+/// A file held by a program that lets no other rename it, or a folder with any file in it open, is tried again while the
+/// operation has [`PATIENCE`]: an antivirus and Phantom's own looks hold one for a moment, and Windows tells nobody when it's
+/// let go of. One still in use then fails as Windows says it: of a folder, only that access is denied.
 pub fn rename_excl(from: &Path, to: &Path) -> io::Result<()> {
-    can()?;
-    rename(from, to)
+    patiently(|| rename_at_once(from, to), |e| in_use(e, from, to))
 }
 
 /// [`rename_excl`] for a caller that copies what can't be renamed: what's in use fails at once.
 pub fn rename_at_once(from: &Path, to: &Path) -> io::Result<()> {
-    can()?;
-    try_rename(from, to)
-}
-
-fn can() -> io::Result<()> {
-    #[cfg(test)]
-    if NO_EXCLUSIVE_RENAME.load(std::sync::atomic::Ordering::SeqCst) {
-        return Err(io::Error::from_raw_os_error(windows_sys::Win32::Foundation::ERROR_NOT_SUPPORTED as i32));
+    let (from, to) = (wide(from)?, wide(to)?);
+    // SAFETY: two paths that end in a zero and live through the call.
+    match unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), MOVEFILE_WRITE_THROUGH) } {
+        0 => Err(io::Error::last_os_error()),
+        _ => Ok(()),
     }
-    Ok(())
 }
-
 /// How long the renames of one operation wait in all for what's in use: as long as Go's own tools do for one, and a tenth
 /// of what a stop of the service allows with no item moved.
 const PATIENCE: Duration = Duration::from_secs(2);
@@ -72,14 +67,6 @@ thread_local! {
     /// When a rename on this thread last found something in use, and how long they had waited by then. An operation runs on
     /// one thread, its renames one right after the other: one more than a second later is taken for another operation's.
     static WAITED: Cell<Option<(Instant, Duration)>> = const { Cell::new(None) };
-}
-
-/// Renames `from` to `to`, never over anything. A file held by a program that lets no other rename it, or a folder with
-/// any file in it open, is tried again while the operation has [`PATIENCE`]: an antivirus and Phantom's own looks hold one
-/// for a moment, and Windows tells nobody when it's let go of. One still in use then fails as Windows says it: of a folder,
-/// only that access is denied.
-pub(super) fn rename(from: &Path, to: &Path) -> io::Result<()> {
-    patiently(|| try_rename(from, to), |e| in_use(e, from, to))
 }
 
 /// Does `what`, again while it fails with what `in_use` says is something in use, as long as the operation has [`PATIENCE`].
@@ -101,14 +88,6 @@ fn patiently(what: impl Fn() -> io::Result<()>, in_use: impl Fn(&io::Error) -> b
     }
 }
 
-fn try_rename(from: &Path, to: &Path) -> io::Result<()> {
-    let (from, to) = (wide(from)?, wide(to)?);
-    // SAFETY: two paths that end in a zero and live through the call.
-    match unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), MOVEFILE_WRITE_THROUGH) } {
-        0 => Err(io::Error::last_os_error()),
-        _ => Ok(()),
-    }
-}
 /// Whether renaming `from` to `to` failed, as `e`, because something is in use. A folder with an open file in it is refused
 /// as one this user may not rename is, so what's left is that they may: take it from where it is, and put one where it goes.
 fn in_use(e: &io::Error, from: &Path, to: &Path) -> bool {
@@ -126,15 +105,9 @@ fn in_use(e: &io::Error, from: &Path, to: &Path) -> bool {
     }
 }
 
-/// Moves the file or folder `from` to `to`, on the same drive, never over anything at `to`: every drive Phantom
-/// takes here can, even as a test has [`rename_excl`] fail.
-pub fn put(from: &Path, to: &Path) -> io::Result<()> {
-    rename(from, to)
-}
-
 /// Has the name the file at `path` was just given be on the drive (`FlushFileBuffers` on the file, which Windows documents to
 /// write all there is of it and have the drive keep it, as it doesn't of a folder). One a program lets no other write is
-/// waited for as [`rename`] waits, then fails.
+/// waited for as [`rename_excl`] waits, then fails.
 pub fn sync_name(path: &Path) -> io::Result<()> {
     let flush = || OpenOptions::new().access_mode(FILE_APPEND_DATA).custom_flags(FILE_FLAG_OPEN_REPARSE_POINT).open(path)?.sync_all();
     patiently(flush, |e| e.raw_os_error().is_some_and(|code| matches!(code as u32, ERROR_SHARING_VIOLATION | ERROR_LOCK_VIOLATION)))

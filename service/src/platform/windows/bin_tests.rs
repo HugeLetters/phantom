@@ -121,7 +121,7 @@ fn an_item_goes_whole_and_comes_back_however_long_its_paths_or_read_only() {
     for item in [&file, &dir.path().join(long)] {
         let went = take(item);
         assert!(!item.exists());
-        put(&went.0, item).unwrap();
+        rename_excl(&went.0, item).unwrap();
         assert_eq!(std::fs::read(&file).unwrap(), b"a");
     }
 }
@@ -156,7 +156,7 @@ fn an_item_in_use_is_waited_for_and_then_kept_whole() {
         let went = apart(|| take(item));
         letting_go.join().unwrap();
         assert!(!item.exists());
-        put(&went.0, item).unwrap();
+        rename_excl(&went.0, item).unwrap();
     }
 }
 
@@ -241,7 +241,7 @@ fn an_item_the_bin_has_no_room_for_is_kept() {
         file
     };
     let back = |item: InBin, to: &Path| {
-        put(&item.0, to).unwrap();
+        rename_excl(&item.0, to).unwrap();
         untrashed(&item.0);
     };
     let [a, b, c] = ["a", "b", "c"].map(|name| file(name, 2));

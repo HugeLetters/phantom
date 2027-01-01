@@ -68,6 +68,8 @@ enum Appears {
 /// the end, and a crash in the end, after which a start runs the end again.
 #[derive(Debug, Clone)]
 struct Case {
+    /// Its drives have no exclusive rename.
+    no_exclusive: bool,
     renames: bool,
     /// It's given the name `u` there (#331): its own folder `t` is `u` in the new destination.
     name: bool,
@@ -93,7 +95,7 @@ fn case() -> impl Strategy<Value = Case> {
     let during = prop_oneof![(0..3usize).prop_map(During::DeleteStaged), Just(During::SourceGone)];
     let appears = prop_oneof![(0..3usize).prop_map(Appears::File), Just(Appears::Link)];
     (
-        (any::<bool>(), any::<bool>(), any::<bool>()),
+        (any::<bool>(), any::<bool>(), any::<bool>(), any::<bool>()),
         prop_oneof![Just(None), Just(Some(Clash::UseExisting)), Just(Some(Clash::Replace))],
         proptest::option::of(0..3usize),
         proptest::option::of(0..3usize),
@@ -103,18 +105,21 @@ fn case() -> impl Strategy<Value = Case> {
         proptest::option::weighted(0.3, 0..3usize),
         proptest::option::weighted(0.3, 0..3usize),
     )
-        .prop_map(|((renames, name, same), clash, theirs, gone, stop_after, during, appears, crash_after, old_taken)| Case {
-            renames,
-            name,
-            same: same && name,
-            clash,
-            theirs,
-            gone,
-            stop_after,
-            during,
-            appears,
-            crash_after,
-            old_taken,
+        .prop_map(|((no_exclusive, renames, name, same), clash, theirs, gone, stop_after, during, appears, crash_after, old_taken)| {
+            Case {
+                no_exclusive,
+                renames,
+                name,
+                same: same && name,
+                clash,
+                theirs,
+                gone,
+                stop_after,
+                during,
+                appears,
+                crash_after,
+                old_taken,
+            }
         })
 }
 
@@ -179,6 +184,7 @@ cases::proptest! {
     /// run again, ends as without.
     #[test]
     fn a_move_ends_in_exactly_one_destination(c in case()) {
+        no_exclusive_rename(c.no_exclusive);
         let dir = tempfile::tempdir().unwrap();
         let (from, to, elsewhere, trash_dir) =
             (dir.path().join("from"), dir.path().join("to"), dir.path().join("elsewhere"), dir.path().join("trash"));
@@ -436,6 +442,12 @@ fn a_folder_is_told_by_what_it_is_not_by_its_spelling() {
         assert!(inside(&to.join("t"), &downloads.join("t")), "{} is the torrent's own", to.join("t").display());
     }
     assert!(!same_folder(&dir.path().join("x"), &downloads));
+}
+
+/// From now on the process's drives have no exclusive rename, or do (Windows' always do).
+pub(crate) fn no_exclusive_rename(_none: bool) {
+    #[cfg(unix)]
+    crate::platform::NO_EXCLUSIVE_RENAME.store(_none, Ordering::SeqCst);
 }
 
 /// The three files of [`files`] in `from`, `to` made: the plan of their move, with `theirs` at
@@ -822,194 +834,103 @@ fn each_file_a_moves_blocking_steps_go_through_counts_as_progress() {
     }
 }
 
-pub(crate) use crate::platform::NO_EXCLUSIVE_RENAME;
-
-/// Staged, [`set_up`]'s files on a drive with no exclusive rename.
-fn staged_on_exfat(dir: &Path, theirs: Option<&[u8]>) -> (Plan, Trash) {
-    let (mut plan, trash, _) = set_up(dir, None, theirs, false);
-    staged(&mut plan);
-    NO_EXCLUSIVE_RENAME.store(true, Ordering::SeqCst);
-    (plan, trash)
-}
-
-/// #904: a drive with no exclusive rename (exFAT) takes each file by a copy made with `O_EXCL`;
-/// the staged names stay until the landing is written ahead, then go with the notes.
+/// A rename cut short by a crash on a drive with no exclusive rename leaves an empty file at its new path, the whole one at
+/// its old (#1932). Wherever in a Move that was, the next start ends it or takes it back with every file whole, and what
+/// it can't know as its own stays.
 #[test]
-fn a_drive_with_no_exclusive_rename_lands_by_copy_and_ends_in_one_destination() {
-    NO_EXCLUSIVE_RENAME.store(true, Ordering::SeqCst);
-    assert!(excl_unsupported(&rename_excl(Path::new("p"), Path::new("q")).unwrap_err()), "the fake answers as this system does");
-    NO_EXCLUSIVE_RENAME.store(false, Ordering::SeqCst);
-    assert!(!excl_unsupported(&fs::failed(Why::OtherDrive)));
-    assert!(!excl_unsupported(&fs::failed(Why::Taken)));
-
-    let dir = tempfile::tempdir().unwrap();
-    let (plan, trash) = staged_on_exfat(dir.path(), None);
-    let landed = land(&plan, &trash, &Progress::default(), &|_| true).unwrap();
-    NO_EXCLUSIVE_RENAME.store(false, Ordering::SeqCst);
-    assert_eq!(landed.items.len(), 3);
-    assert_eq!(copied_by_landing(&plan).len(), 3, "each copy told, for the notes to follow it");
-    for (n, path) in files() {
-        assert!(holds(&plan.to.join(&path), &bytes(n)), "{path:?} copied");
-        assert!(holds(&plan.staged(plan.items.iter().find(|i| i.index == n).unwrap()), &bytes(n)), "{path:?} still staged");
-    }
-    assert_eq!(remove_old(&plan, &trash, &Progress::default()), Some(Vec::<String>::new()));
-    assert!(!plan.staging.exists(), "nothing staged, no note left");
-    assert!(copied_by_landing(&plan).is_empty());
-    assert!(!plan.from.join("t").exists(), "nothing left behind");
-    for (n, path) in files() {
-        assert!(holds(&plan.to.join(&path), &bytes(n)));
-    }
-}
-
-/// #904, rule 7/8: a file at a new path (there when the copy starts) is never written over.
-#[test]
-fn a_landing_by_copy_never_overwrites_what_is_at_the_new_path() {
-    let dir = tempfile::tempdir().unwrap();
-    let (plan, trash) = staged_on_exfat(dir.path(), None);
-    std::fs::create_dir_all(plan.to.join("t")).unwrap();
-    std::fs::write(plan.to.join("t/a.bin"), b"mine").unwrap();
-    let item = plan.items.iter().find(|i| i.index == 0).unwrap();
-    let e = land_by_copy(&plan, item, &plan.staged(item), &plan.arrival(item), &trash).unwrap_err();
-    NO_EXCLUSIVE_RENAME.store(false, Ordering::SeqCst);
-    assert_eq!(fs::why(&e), Some(Why::Taken));
-    assert!(matches!(not_moved(&e, &plan.to, &plan.arrival(item)), NotMoved::Taken { .. }));
-    assert_eq!(std::fs::read(plan.to.join("t/a.bin")).unwrap(), b"mine");
-    assert!(!landing_note(&plan, item).exists(), "nothing of Phantom's was made, so nothing is noted");
-    assert!(holds(&plan.staged(item), &bytes(0)));
-    drop(trash);
-}
-
-/// #904: the file Phantom made at a new path is known as its own after a crash mid-copy (by the
-/// note it wrote before the first byte): the run again, a take-back and a restore remove it, the
-/// staged file whole; what another put at that path isn't removed.
-#[test]
-fn a_copy_a_crash_cut_short_is_removed_as_phantoms_own_and_a_persons_file_is_not() {
-    let dir = tempfile::tempdir().unwrap();
-    let (plan, trash) = staged_on_exfat(dir.path(), None);
-    NO_EXCLUSIVE_RENAME.store(false, Ordering::SeqCst);
-    let item = plan.items.iter().find(|i| i.index == 0).unwrap();
-    let (at, new, note) = (plan.staged(item), plan.arrival(item), landing_note(&plan, item));
-    make_folders(&plan.to, item.at_new(), &mut Vec::new()).unwrap();
-
-    // Cut short mid-copy: the file is made and noted (by inode), a few bytes in.
-    let cut_short = |part: &[u8]| {
-        std::fs::write(&new, part).unwrap();
-        let m = ino(&new).unwrap();
-        std::fs::write(&note, serde_json::to_vec(&m).unwrap()).unwrap();
-    };
-    cut_short(&bytes(0)[..5]);
-    // A start lands it again: the partial is gone, the copy whole.
-    NO_EXCLUSIVE_RENAME.store(true, Ordering::SeqCst);
-    land(&plan, &trash, &Progress::default(), &|_| true).unwrap();
-    NO_EXCLUSIVE_RENAME.store(false, Ordering::SeqCst);
-    assert!(holds(&new, &bytes(0)), "the partial went, the copy is whole");
-    drop_landing(&plan, item, &trash, true);
-
-    // Noted before the file was made: an empty file there is Phantom's; one with bytes isn't.
-    std::fs::write(&note, "").unwrap();
-    std::fs::write(&new, b"").unwrap();
-    drop_landing(&plan, item, &trash, true);
-    assert!(!new.exists() && !note.exists());
-    std::fs::write(&note, "").unwrap();
-    std::fs::write(&new, b"theirs").unwrap();
-    drop_landing(&plan, item, &trash, true);
-    assert_eq!(std::fs::read(&new).unwrap(), b"theirs");
-    // A file another put in its place since is not the noted one.
-    std::fs::write(&note, "1:2").unwrap();
-    drop_landing(&plan, item, &trash, true);
-    assert_eq!(std::fs::read(&new).unwrap(), b"theirs");
-    assert!(!note.exists());
-    assert!(holds(&at, &bytes(0)), "the staged file is whole");
-
-    // Put back by the restore: the copy goes, and the original is where it was.
-    std::fs::remove_file(&new).unwrap();
-    cut_short(&bytes(0)[..5]);
-    restore(&plan, &trash, &Progress::default());
-    assert!(!new.exists() && !note.exists());
-    assert!(holds(&plan.old(item), &bytes(0)));
-}
-
-/// #1119: a file that isn't the staged one's copy, though the inode noted is its own, may be the person's on
-/// exFAT and FAT, which give a deleted file's inode to another: after a crash it stays.
-#[test]
-fn what_a_crashed_copys_inode_now_names_stays_if_it_isnt_the_copy() {
-    let dir = tempfile::tempdir().unwrap();
-    let (plan, trash) = staged_on_exfat(dir.path(), None);
-    let item = plan.items.iter().find(|i| i.index == 0).unwrap();
-    let (at, new) = (plan.staged(item), plan.arrival(item));
-    let cut_short = || {
-        make_folders(&plan.to, item.at_new(), &mut Vec::new()).unwrap();
-        assert!(matches!(copy_landing(&plan, item, &at, &new, &|| false).unwrap(), Err(Copy::Stopped)));
-        std::fs::write(&new, b"mine").unwrap();
-        assert!(is_at(&new, serde_json::from_slice(&std::fs::read(landing_note(&plan, item)).unwrap()).ok()));
-    };
-    cut_short();
-    assert!(matches!(land(&plan, &trash, &Progress::default(), &|_| true), Err(NotMoved::Taken { .. })));
-    assert_eq!(std::fs::read(&new).unwrap(), b"mine");
-    std::fs::remove_file(&new).unwrap();
-    cut_short();
-    restore(&plan, &trash, &Progress::default());
-    assert_eq!(std::fs::read(&new).unwrap(), b"mine");
-    assert!(all_bytes(&dir.path().join("trash")).is_empty());
-}
-
-/// #904: a landing taken back (a later file blocked it) removes only the copies, every staged file whole.
-#[test]
-fn a_landing_by_copy_taken_back_removes_the_copies_and_keeps_the_staged_files() {
-    let dir = tempfile::tempdir().unwrap();
-    let (plan, trash) = staged_on_exfat(dir.path(), None);
-    let landed = land(&plan, &trash, &Progress::default(), &|_| true).unwrap();
-    NO_EXCLUSIVE_RENAME.store(false, Ordering::SeqCst);
-    unland(&plan, &trash, &Progress::default(), &landed);
-    for item in &plan.items {
-        assert!(!plan.arrival(item).exists(), "{:?}", plan.arrival(item));
-        assert!(holds(&plan.staged(item), &bytes(item.index)));
-    }
-}
-
-/// #1119: real exFAT and FAT volumes, where a file's inode changes at its first byte: a landing's copy a
-/// crash cut short is still known as Phantom's. The run again lands it, a restore removes it, and a
-/// person's file put in its place stays.
-#[cfg(target_os = "macos")]
-#[test]
-fn a_copy_a_crash_cut_short_on_exfat_or_fat_doesnt_block_the_next_try() {
-    for fs in ["ExFAT", "MS-DOS FAT32"] {
-        let dir = tempfile::tempdir().unwrap();
-        let Some(volume) = SmallDisk::of(dir.path(), "64m", fs) else { continue };
-        for then in ["land", "restore", "another's"] {
-            let (mut plan, trash, _) = set_up(&volume.mount.join(then), None, None, false);
-            written_long_ago(&mut plan);
+fn an_empty_file_a_crash_left_at_a_renames_new_path_costs_no_file() {
+    for renames in [false, true] {
+        let set_up = || {
+            let dir = tempfile::tempdir().unwrap();
+            let (mut plan, trash, trash_dir) = set_up(dir.path(), None, None, renames);
             staged(&mut plan);
-            let item = plan.items.iter().find(|i| i.index == 0).unwrap();
-            let (at, new) = (plan.staged(item), plan.arrival(item));
-            make_folders(&plan.to, item.at_new(), &mut Vec::new()).unwrap();
-            let crashed = copy_landing(&plan, item, &at, &new, &|| false).unwrap();
-            assert!(matches!(crashed, Err(Copy::Stopped)));
-            assert_eq!(meta(&new).unwrap().len(), CHUNK as u64, "{fs}: cut short");
-            match then {
-                "land" => {
-                    assert_eq!(finish(&plan, &trash, &|_| true), Ok(Vec::new()), "{fs}");
-                    assert!(files().iter().all(|(n, path)| holds(&plan.to.join(path), &bytes(*n))), "{fs}: landed whole");
-                }
-                "restore" => {
-                    restore(&plan, &trash, &Progress::default());
-                    assert!(!new.exists() && !plan.staging.exists(), "{fs}: the partial copy is gone");
-                    assert!(holds(&plan.old(item), &bytes(0)));
-                }
-                _ => {
-                    let aside = plan.to.join("aside");
-                    std::fs::write(&aside, b"mine").unwrap();
-                    std::fs::rename(&aside, &new).unwrap();
-                    assert!(matches!(land(&plan, &trash, &Progress::default(), &|_| true), Err(NotMoved::Taken { .. })));
-                    restore(&plan, &trash, &Progress::default());
-                    assert_eq!(std::fs::read(&new).unwrap(), b"mine", "{fs}");
-                }
-            }
+            (dir, plan, trash, trash_dir)
+        };
+        let whole = |root: &Path| files().iter().all(|(n, path)| holds(&root.join(path), &bytes(*n)));
+        let progress = Progress::default();
+
+        // As it landed: it may be the person's, so the Move goes back, and it stays.
+        let (_dir, plan, trash, trash_dir) = set_up();
+        let new = plan.arrival(&plan.items[1]);
+        std::fs::create_dir_all(new.parent().unwrap()).unwrap();
+        std::fs::write(&new, b"").unwrap();
+        assert!(matches!(land(&plan, &trash, &progress, &|_| true), Err(NotMoved::Taken { .. })));
+        assert_eq!(restore(&plan, &trash, &progress), Some(Restored::default()));
+        assert!(whole(&plan.from) && is_empty(&new) && !plan.staging.exists() && all_bytes(&trash_dir).is_empty());
+
+        // As what had landed went back into staging: the landing run again ends the Move.
+        let (_dir, plan, trash, trash_dir) = set_up();
+        land(&plan, &trash, &progress, &|_| true).unwrap();
+        std::fs::write(plan.staged(&plan.items[1]), b"").unwrap();
+        assert_eq!(finish(&plan, &trash, &|_| true), Ok(Vec::new()));
+        assert!(whole(&plan.to) && !plan.staging.exists() && all_bytes(&trash_dir).is_empty());
+
+        // As it went back to its old path: it goes back, the empty one to the Trash.
+        if renames {
+            let (_dir, plan, trash, trash_dir) = set_up();
+            std::fs::write(plan.old(&plan.items[1]), b"").unwrap();
+            assert_eq!(restore(&plan, &trash, &progress), Some(Restored::default()));
+            assert!(whole(&plan.from) && !plan.staging.exists());
+            assert_eq!(all_bytes(&trash_dir), [b""]);
         }
     }
 }
 
-/// #904: a real exFAT volume (a disk image), where `renamex_np` fails with ENOTSUP: a Move's landing
+/// Real exFAT and FAT volumes, which have no exclusive rename (#904): what's renamed there replaces nothing and stays the
+/// file it was, which a torrent's notes and a Move go by.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_rename_on_exfat_or_fat_replaces_nothing_and_keeps_the_file() {
+    for fs in ["ExFAT", "MS-DOS FAT32"] {
+        let dir = tempfile::tempdir().unwrap();
+        let Some(volume) = SmallDisk::of(dir.path(), "64m", fs) else { continue };
+        let at = |name: &str| volume.mount.join(name);
+        std::fs::create_dir(at("folder")).unwrap();
+        for (name, holds) in [("a", &b"a"[..]), ("mine", b"mine"), ("empty", b"")] {
+            std::fs::write(at(name), holds).unwrap();
+        }
+        for (from, taken) in [("a", "mine"), ("a", "folder"), ("folder", "mine")] {
+            let refused = rename_excl(&at(from), &at(taken)).map_err(|e| fs::why(&e));
+            assert_eq!(refused, Err(Some(Why::Taken)), "{fs}: {from} to {taken}");
+        }
+        let was = ino(&at("a"));
+        rename_excl(&at("a"), &at("folder/a")).unwrap();
+        assert_eq!((ino(&at("folder/a")), std::fs::read(at("folder/a")).unwrap()), (was, b"a".to_vec()), "{fs}");
+        rename_excl(&at("empty"), &at("folder/empty")).unwrap();
+        rename_excl(&at("folder"), &at("moved")).unwrap();
+        let mut left: Vec<_> = std::fs::read_dir(at("moved")).unwrap().map(|e| e.unwrap().file_name()).collect();
+        left.retain(|name| !name.to_string_lossy().starts_with("._"));
+        left.sort();
+        assert_eq!(left, ["a", "empty"], "{fs}");
+        assert!(meta(&at("a")).is_none() && meta(&at("empty")).is_none() && meta(&at("folder")).is_none(), "{fs}");
+        assert_eq!(std::fs::read(at("mine")).unwrap(), b"mine", "{fs}");
+    }
+}
+
+/// #1932: a Move onto a real exFAT volume, which has no exclusive rename, needs its files' size there once, as
+/// [`room`] counts it.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_move_that_fits_an_exfat_volume_once_works_and_a_bigger_one_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let Some(volume) = SmallDisk::of(dir.path(), "16m", "ExFAT") else { return };
+    let free = crate::platform::disk(&volume.mount, crate::platform::Fresh::Now).unwrap().free_bytes as usize;
+    let files = [(0, PathBuf::from("t/a.bin"))];
+    let trash = trash::into(dir.path().join("trash"), Arc::default(), Arc::default());
+    let planned = |from: &str, len: usize| {
+        let from = dir.path().join(from);
+        std::fs::create_dir_all(from.join("t")).unwrap();
+        std::fs::write(from.join("t/a.bin"), vec![7; len]).unwrap();
+        plan(&from, &volume.mount, None, "h", &files, &BTreeSet::new(), None, false).unwrap()
+    };
+    assert!(!room(&planned("big", free + CHUNK)));
+    let mut plan = planned("fits", free / 3 * 2);
+    assert!(room(&plan));
+    staged(&mut plan);
+    assert_eq!(finish(&plan, &trash, &|_| true), Ok(Vec::new()));
+    assert_eq!(meta(&plan.arrival(&plan.items[0])).unwrap().len() as usize, free / 3 * 2);
+}
+/// #904: a real exFAT volume (a disk image), which has no exclusive rename: a Move's landing
 /// goes through, and a file at a new path is never replaced. Skipped where the runner can't mount it.
 #[cfg(target_os = "macos")]
 #[test]
@@ -1017,12 +938,6 @@ fn an_exfat_volume_takes_a_move_and_never_overwrites() {
     let dir = tempfile::tempdir().unwrap();
     let Some(volume) = SmallDisk::of(dir.path(), "64m", "ExFAT") else { return };
     let mount = volume.mount.clone();
-
-    // The real system answer is what the landing falls back on: no flag set.
-    let probe = (mount.join("p"), mount.join("q"));
-    std::fs::write(&probe.0, "p").unwrap();
-    assert!(excl_unsupported(&rename_excl(&probe.0, &probe.1).unwrap_err()), "exFAT has no exclusive rename");
-    std::fs::remove_file(&probe.0).unwrap();
 
     let local = dir.path().join("src");
     std::fs::create_dir(&local).unwrap();
@@ -1242,6 +1157,7 @@ cases::proptest! {
     /// whether the Trash takes files or not. With nothing edited, nothing goes to the Trash.
     #[test]
     fn an_edit_made_while_a_move_runs_is_never_erased(
+        no_exclusive in any::<bool>(),
         renames in any::<bool>(),
         n in 0..3usize,
         when in prop_oneof![
@@ -1255,6 +1171,7 @@ cases::proptest! {
         crash in proptest::option::weighted(0.3, 1..4usize),
         refuses in any::<bool>(),
     ) {
+        no_exclusive_rename(no_exclusive);
         let dir = tempfile::tempdir().unwrap();
         let (mut plan, _, trash_dir) = set_up(dir.path(), None, None, renames);
         let path = files()[n].1.clone();
@@ -1416,57 +1333,6 @@ fn a_copy_of_a_file_written_meanwhile_has_a_time_of_its_own() {
     let copied = meta(&plan.staged(&plan.items[0])).unwrap().modified().unwrap();
     assert_ne!(copied, before);
     assert_ne!(copied, meta(&old).unwrap().modified().unwrap());
-}
-
-/// A landing's copy that can't be noted (a full disk) leaves an empty file, which is known as Phantom's.
-#[test]
-fn a_copy_that_cant_be_noted_is_left_empty() {
-    let dir = tempfile::tempdir().unwrap();
-    let (from, to) = (dir.path().join("from"), dir.path().join("to"));
-    std::fs::write(&from, bytes(0)).unwrap();
-    let full = |_: &std::fs::File| Err(std::io::ErrorKind::StorageFull.into());
-    let ended = copy_noting(&from, &to, &mut |_| {}, &AtomicBool::new(false), &|| true, &full);
-    assert!(matches!(ended, Err(Copy::Write(_))));
-    assert_eq!(meta(&to).unwrap().len(), 0);
-}
-
-/// What a copy tells of the file it made is that file's, though another is saved over it meanwhile.
-#[test]
-fn a_file_saved_over_a_copy_under_way_isnt_told_as_the_copy() {
-    let dir = tempfile::tempdir().unwrap();
-    let (from, to, theirs) = (dir.path().join("from"), dir.path().join("to"), dir.path().join("theirs"));
-    std::fs::write(&from, bytes(0)).unwrap();
-    let told = std::cell::RefCell::new(Vec::new());
-    let made = |dst: &std::fs::File| {
-        told.borrow_mut().push(Identity::of(&fs::opened(dst)?));
-        Ok(())
-    };
-    let swap = || {
-        std::fs::write(&theirs, b"theirs").and_then(|()| std::fs::rename(&theirs, &to)).unwrap();
-        true
-    };
-    assert!(copy_noting(&from, &to, &mut |_| {}, &AtomicBool::new(false), &swap, &made).is_ok());
-    let told = told.into_inner();
-    assert_eq!(told.len(), 2, "as it's made, and whole");
-    assert!(ino(&to).is_some_and(|theirs| !told.contains(&theirs)));
-}
-
-/// #904's landing by copy, taken back: the person's edit of a copy at its new path isn't erased.
-#[test]
-fn an_edited_copy_of_a_landing_by_copy_isnt_erased_as_its_taken_back() {
-    for how in [How::InPlace, How::Shorter] {
-        let dir = tempfile::tempdir().unwrap();
-        let (plan, trash) = staged_on_exfat(dir.path(), None);
-        let landed = land(&plan, &trash, &Progress::default(), &|_| true).unwrap();
-        NO_EXCLUSIVE_RENAME.store(false, Ordering::SeqCst);
-        assert!(edit(&plan.to.join("t/a.bin"), 0, how));
-        unland(&plan, &trash, &Progress::default(), &landed);
-        restore(&plan, &trash, &Progress::default());
-        assert_eq!(all_bytes(&dir.path().join("trash")), [edited(0, how)]);
-        for (n, path) in files() {
-            assert!(holds(&plan.from.join(path), &bytes(n)));
-        }
-    }
 }
 
 /// Room for a copy is the free space the system shows (on the Mac, Finder's, purgeable space

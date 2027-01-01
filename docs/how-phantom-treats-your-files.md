@@ -304,6 +304,9 @@ written over or erased. Known cases:
   size and time (#1897)
 - a file changed without a change of its size and modified time
 - a file with a second name on an SMB drive, where a Mac doesn't say that it has one
+- a drive with no rename that leaves out what's there already (exFAT, FAT, many network drives): Phantom takes the
+  new path with an empty file first, and what another program writes into that file in the instant before the
+  rename is lost (#1932)
 
 Phantom still does its own part: it asks before it writes, moves or deletes, and it acts on what it's told.
 

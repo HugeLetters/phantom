@@ -76,8 +76,6 @@ pub(in super::super) struct Mover {
     stop: Arc<AtomicBool>,
     /// An earlier move of the torrent, which waited for a drive: what it left goes first.
     earlier: Option<moving::Plan>,
-    /// The files its landing made by copy (#904), by index and inode: their notes follow them.
-    copied: BTreeMap<usize, Identity>,
     /// The files it gives a name their new drive has room for, told once it's over.
     renamed: Vec<names::Renamed>,
 }
@@ -152,7 +150,7 @@ pub(super) enum Moved {
     /// A landing that couldn't be written ahead is taken back, for this reason.
     Unlanded(NotMoved),
     /// The old removed, with what couldn't be.
-    Finished(Vec<String>, BTreeMap<usize, Identity>),
+    Finished(Vec<String>),
     Restored(Restored),
     /// A drive of it went: it goes on once it's there ([`Actor::move_goes_on`]).
     Waits,
@@ -923,9 +921,8 @@ impl Actor {
                     let (trash, progress) = (self.trash.clone(), self.progress.clone());
                     let left = torrent.record.folders_left();
                     self.work.tasks.spawn_blocking(move || {
-                        let copied = moving::copied_by_landing(&plan);
                         let finished = moving::remove_old(&plan, &left, &trash, &progress);
-                        TaskEnd::Move(id, finished.map_or(Moved::Waits, |warnings| Moved::Finished(warnings, copied)))
+                        TaskEnd::Move(id, finished.map_or(Moved::Waits, Moved::Finished))
                     });
                 }
                 stages::Do::Finish => {
@@ -1031,10 +1028,7 @@ impl Actor {
                 }
                 return self.move_ended(id, false).await;
             }
-            Moved::Finished(warnings, copied) => {
-                if let Some(mover) = self.work.mover(id) {
-                    mover.copied = copied;
-                }
+            Moved::Finished(warnings) => {
                 for warning in warnings {
                     warn!(id, warning, "a move left something behind");
                 }
@@ -1114,7 +1108,6 @@ impl Actor {
         let Some(torrent) = self.torrents.get_mut(&id) else { return };
         let Phase::Moving { stage, .. } = &torrent.lifecycle.phase else { return };
         let kind = mover.step.as_ref().map_or(Kind::Move, StepOf::kind);
-        let copied = mover.copied;
         let renamed = if matches!(stage, Stage::RemovingOld { .. }) { mover.renamed } else { Vec::new() };
         let moving = torrent.record.phase.set_moving(None);
         torrent.record.phase.set_moving(moving.clone().filter(|_| waits).map(|m| Moving { stash: None, ..m }));
@@ -1141,7 +1134,7 @@ impl Actor {
             .as_ref()
             .map(|plan| {
                 let put = |item: &moving::Item| {
-                    if restoring { item.source.map(|(ino, _)| ino) } else { copied.get(&item.index).copied().or(item.staged) }
+                    if restoring { item.source.map(|(ino, _)| ino) } else { item.staged }
                 };
                 plan.items.iter().filter_map(|item| Some((item.index, (item.source?.0, put(item))))).collect()
             })

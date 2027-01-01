@@ -41,7 +41,8 @@ test-group = 'cpu'
 
 [[profile.default.overrides]]
 filter = '''
-test(=engine::moving::tests::a_copy_a_crash_cut_short_on_exfat_or_fat_doesnt_block_the_next_try)
+test(=engine::moving::tests::a_move_that_fits_an_exfat_volume_once_works_and_a_bigger_one_is_refused)
+| test(=engine::moving::tests::a_rename_on_exfat_or_fat_replaces_nothing_and_keeps_the_file)
 | test(=engine::moving::tests::an_exfat_volume_takes_a_move_and_never_overwrites)
 | test(=engine::tests::a_download_on_exfat_or_fat_is_still_the_torrents_after_a_check)
 | test(=engine::tests::a_preallocated_file_is_counted_once_on_hfs_and_exfat)

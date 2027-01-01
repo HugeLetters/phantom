@@ -94,9 +94,9 @@ pub(super) async fn many_pieces(dir: &Path) -> AddSource {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_moved_torrent_keeps_its_progress_without_a_full_check() {
     let pieces = 3 * PER_FILE;
-    // The last: a drive with no exclusive rename (exFAT, #904), each file landed by a copy whose note follows it.
+    // The last: a drive with no exclusive rename (exFAT, #904).
     for (copies, no_exclusive) in [(false, false), (true, false), (false, true)] {
-        super::super::moving::tests::NO_EXCLUSIVE_RENAME.store(no_exclusive, Ordering::SeqCst);
+        super::super::moving::tests::no_exclusive_rename(no_exclusive);
         let dir = temp();
         let reads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let engine = engine_counting(dir.path(), reads.clone()).await;
@@ -126,7 +126,6 @@ async fn a_moved_torrent_keeps_its_progress_without_a_full_check() {
         );
         engine.stop().await;
     }
-    super::super::moving::tests::NO_EXCLUSIVE_RENAME.store(false, Ordering::SeqCst);
 }
 
 /// A Move into a destination where a file of the torrent's is already: refused with that file, and
