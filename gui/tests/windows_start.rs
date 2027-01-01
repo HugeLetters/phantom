@@ -112,10 +112,13 @@ fn the_app_opens_its_window_starts_the_service_and_takes_a_later_launchs_links_a
     std::fs::create_dir(dir.path().join("data")).unwrap();
     let settings = serde_json::json!({ "default_destination": downloads, "upnp": false });
     std::fs::write(dir.path().join("data").join("settings.json"), settings.to_string()).unwrap();
-    let app = Started(phantom(dir.path()).arg(MAGNET).spawn().unwrap());
+    let from = dir.path().join("from");
+    std::fs::create_dir(&from).unwrap();
+    let app = Started(phantom(dir.path()).current_dir(&from).arg(MAGNET).spawn().unwrap());
     let pid = app.0.id();
     let main = until("the main window", || window(pid, "Phantom"));
     assert_eq!(torrents(1), ["Big Buck Bunny"], "the link it was launched with");
+    std::fs::rename(&from, dir.path().join("renamed")).expect("nobody is in the folder it was started in");
 
     let piece = "x".repeat(20);
     let torrent = format!("d4:infod6:lengthi5e4:name9:album.txt12:piece lengthi16384e6:pieces20:{piece}ee");

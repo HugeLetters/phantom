@@ -57,7 +57,8 @@ const COARSE: f32 = 3.0;
 /// A comet's cyan; every other one is lemon.
 const COMET: u32 = 0x8ff4ff;
 
-pub(super) static GROUND: LazyLock<ShaderSpec> = LazyLock::new(|| ShaderSpec::new(concat!(include_str!("shared.wgsl"), include_str!("ground.wgsl"))));
+pub(super) static GROUND: LazyLock<ShaderSpec> =
+    LazyLock::new(|| ShaderSpec::new(concat!(include_str!("shared.wgsl"), include_str!("ground.wgsl"))));
 static GLOW: LazyLock<ShaderSpec> = LazyLock::new(|| ShaderSpec::new(concat!(include_str!("shared.wgsl"), include_str!("glow.wgsl"))));
 
 /// What's worked out once, one set for all windows.

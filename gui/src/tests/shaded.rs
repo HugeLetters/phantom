@@ -14,6 +14,7 @@ use crate::model::opening::{Item, OpenMany, What};
 use crate::model::settings::{AppIcon, SettingsWindow};
 use crate::platform::Show;
 use crate::style::ThemeHalf;
+use crate::style::jose::JOSE;
 use crate::style::phantom::PHANTOM;
 use crate::style::theme::{Appearance, Looks};
 use crate::style::thieves::THIEVES;
@@ -256,6 +257,16 @@ fn a_reload_window_too_large_has_its_scenery_in_two() {
     }
 }
 
+/// The shaders of `style`'s scenery are compiled: until then none of its pictures is kept.
+fn compiled(rt: &mut Runtime<Phantom>, style: &'static dyn AppStyle) {
+    let shaders = ThemeHalf::defaults(style).build().shaders;
+    assert!(!shaders.is_empty(), "{}", style.name());
+    for shader in shaders {
+        rt.set_shader_status(shader, rune::ShaderStatus::Ready);
+    }
+    rt.frame(FRAME);
+}
+
 /// The moving backgrounds a frame draws that Rune has no picture of yet: how much of the window the chip shades for them, and
 /// what it's kept by. Anything in a kept picture is drawn from it while its key is one of `kept`, the last frame's.
 fn background(rt: &Runtime<Phantom>, kept: &mut Vec<[u32; 8]>) -> f32 {
@@ -299,6 +310,7 @@ fn a_moving_background_is_shaded_only_for_its_own_pictures() {
         };
         for (what, each) in [("the list scrolls", &scrolls as &dyn Fn(&mut Runtime<Phantom>, usize)), ("a dialog opens", &opens)] {
             let mut rt = window_in("thieves", style, SIZE);
+            compiled(&mut rt, style);
             let (mut kept, mut shaded, mut times) = (Vec::new(), 0, 0.0);
             background(&rt, &mut kept);
             for n in 0..FRAMES {
@@ -316,4 +328,17 @@ fn a_moving_background_is_shaded_only_for_its_own_pictures() {
         }
     }
     assert!(over.is_empty(), "{over:#?}");
+}
+
+/// A picture of what a shader draws is kept only once the shader is compiled: one kept before shows nothing of it, and where it
+/// stands still, as under Reduce Motion, it would show so for good.
+#[test]
+fn a_shaded_picture_is_kept_once_its_shader_is_ready() {
+    let kept = |rt: &Runtime<Phantom>| rt.instances.iter().filter(|i| i.params[1] == KIND_LAYER && i.params[3] == 1.0).count();
+    for style in [&THIEVES as &dyn AppStyle, &JOSE, reload::BOTH[0], reload::BOTH[1]] {
+        let mut rt = window_in("thieves", style, (960.0, 600.0));
+        let before = kept(&rt);
+        compiled(&mut rt, style);
+        assert!(kept(&rt) > before, "{}: {before} kept before", style.name());
+    }
 }

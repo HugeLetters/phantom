@@ -9,8 +9,8 @@ use std::ptr::null;
 use windows_sys::Win32::System::Com::{COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize};
 use windows_sys::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows_sys::Win32::UI::Shell::{
-    ILCreateFromPathW, ILFindLastID, ILFree, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, SHOpenFolderAndSelectItems,
-    ShellExecuteExW,
+    ILCreateFromPathW, ILFindLastID, ILFree, SEE_MASK_FLAG_NO_UI, SEE_MASK_IDLIST, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW,
+    SHOpenFolderAndSelectItems, ShellExecuteExW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
@@ -46,19 +46,20 @@ pub fn reveal_together(paths: &[PathBuf]) -> Vec<(PathBuf, String)> {
     failed
 }
 
-/// A file in its default app (Windows asks which, where there's none), a folder in Explorer.
+/// A file in its default app (Windows asks which, where there's none), a folder in Explorer. It's told as the item itself: for a
+/// path, Windows looks for a program of that name first, `Album.exe` for `Album`.
 fn open(path: &Path) -> io::Result<()> {
-    let (file, folder) = (wide(path), wide(path.parent().unwrap_or(path)));
+    let (item, folder) = (Item::of(path)?, wide(path.parent().unwrap_or(path)));
     let mut ask = SHELLEXECUTEINFOW {
         cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
         // This thread ends right after; and what goes wrong is Phantom's to tell.
-        fMask: SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
-        lpFile: file.as_ptr(),
+        fMask: SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI | SEE_MASK_IDLIST,
+        lpIDList: item.0.cast(),
         lpDirectory: folder.as_ptr(),
         nShow: SW_SHOWNORMAL,
         ..Default::default()
     };
-    // SAFETY: the struct with its size told, and names that end in a zero, which outlive the call.
+    // SAFETY: the struct with its size told, an item, and a name that ends in a zero, which outlive the call.
     if unsafe { ShellExecuteExW(&mut ask) } == 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
 }
 
@@ -113,4 +114,37 @@ impl Drop for Com {
 
 fn wide(path: &Path) -> Vec<u16> {
     path.as_os_str().encode_wide().chain([0]).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use super::*;
+
+    /// By its name alone, Windows would sooner run `Album.cmd` than open the folder `Album` beside it, and so with a file whose
+    /// name has no extension. A torrent may hold both.
+    #[test]
+    fn open_never_runs_a_program_named_as_the_item_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = |name: &str| dir.path().join(name);
+        let program = |name: &str| std::fs::write(at(name), format!("@echo ran> \"%~dp0{name}.ran\"\r\n")).unwrap();
+        std::fs::create_dir(at("Album")).unwrap();
+        std::fs::write(at("README"), "words").unwrap();
+        program("Album.cmd");
+        program("README.cmd");
+        program("last.cmd");
+        show(&at("Album"), Show::Open).unwrap();
+        // Nothing opens a file without an extension, and a runner has nobody to choose what does.
+        let _ = show(&at("README"), Show::Open);
+        // A program asked for by its own name runs: had either of the others been started, it was before this one.
+        show(&at("last.cmd"), Show::Open).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !at("last.cmd.ran").exists() {
+            assert!(Instant::now() < deadline, "not in 20 s: the program asked for");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!at("Album.cmd.ran").exists(), "the folder's namesake ran");
+        assert!(!at("README.cmd.ran").exists(), "the file's namesake ran");
+    }
 }

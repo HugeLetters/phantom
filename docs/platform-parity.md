@@ -148,7 +148,6 @@ makes too (`scripts/windows-test-drives.ps1`). One that Windows can't pass is ig
 | A program of an item's name runs in its place: Open of the folder `Album` would start `Album.exe` beside it | The shell is given the item, not its path | `open_never_runs_a_program_named_as_the_item_is` |
 | A program holds the folder it was started in | The app moves to the top of its program's drive | `gui/tests/windows_start.rs` |
 | A path's case says nothing | `~` stands for the home folder in any case | `gui/src/views/paths.rs` |
-| With no graphics card (a virtual machine, a remote desktop) Rune draws on the processor, where no style's shader runs | Full Moon and Dark Hour have a plain ground, without their water, moon and city. José's Shop keeps its nebulae, which are pictures | CI's pictures: the runner has no card, and those named `gpu` are drawn with Direct3D in software |
 | A player says it takes a URL in `App Paths`, if at all | VLC, mpv and those that say so play a video still downloading; any other opens the file | `a_files_default_app_is_a_player_if_its_known_or_says_it_takes_a_url` |
 | Phantom Thieves' field is set in Avenir Next, which only a Mac has | It's in Segoe UI, as it's in DejaVu Sans on Linux | `thieves/src/field.rs`; `no_text_is_in_phantoms_face_or_greys` |
 | The Trash is the Recycle Bin, Finder is Explorer, Activity Monitor is Task Manager | Said so, from one place | `client/src/platform/words.rs` |

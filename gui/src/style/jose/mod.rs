@@ -158,6 +158,7 @@ impl Style for Jose {
                 foot_ends: 20.0,
                 ..finder::room(&parent.spacing)
             },
+            shaders: vec![&sky::GROUND],
             ..parent
         }
     }

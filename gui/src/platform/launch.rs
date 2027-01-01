@@ -25,7 +25,7 @@ pub fn write_entry_if_asked() {
 ///   Rune delivers it, for this process's own launch and for the running GUI a second one hands it to.
 /// - Linux and Windows: a second launch hands the running GUI what it was to open, brings back its main window and ends
 ///   here, before it reads `gui.json` (macOS keeps one process per bundle itself).
-/// - Windows: after a restart, waits for the Phantom before to go.
+/// - Windows: after a restart, waits for the Phantom before to go; then leaves the folder it was started in.
 /// - Linux: the app menu has Phantom from its first launch, pointing at wherever it runs from. Not
 ///   for a GUI on another data dir (a test's, an agent's): the entry would start the user's own.
 ///   Its icon is the App icon's, written as it changes (#564).
@@ -36,14 +36,20 @@ pub fn at_launch(headless: bool) -> bool {
     #[cfg(target_os = "linux")]
     super::launch_args::rewrite_and_reexec();
     #[cfg(windows)]
-    super::after_restart();
+    {
+        super::after_restart();
+        super::opened_args::whole_data_dirs();
+    }
     #[cfg(not(target_os = "macos"))]
     if !super::instance::claim() {
         return false;
     }
     // The program's own icon, `gui/windows/phantom.rc`'s number 1, on its windows and the taskbar.
     #[cfg(windows)]
-    rune::set_app_icon_resource(1);
+    {
+        super::opened_args::leave_start_folder();
+        rune::set_app_icon_resource(1);
+    }
     #[cfg(target_os = "linux")]
     if std::env::var_os("PHANTOM_DATA_DIR").is_none() {
         super::desktop_entry::at_launch();

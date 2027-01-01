@@ -44,7 +44,8 @@ fn opens(extension: &OsStr) -> Option<PathBuf> {
     let told = unsafe {
         AssocQueryStringW(ASSOCF_INIT_IGNOREUNKNOWN, ASSOCSTR_EXECUTABLE, extension.as_ptr(), null(), program.as_mut_ptr(), &mut len)
     };
-    (told >= 0).then(|| text(&program).into())
+    // By a bare name Windows would look for it in other folders.
+    (told >= 0).then(|| PathBuf::from(text(&program))).filter(|program| program.is_absolute())
 }
 
 /// Whether the program called `name` says in `App Paths` that it takes an `http` URL.

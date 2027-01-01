@@ -1,4 +1,4 @@
-# For CI's Windows job: pictures of the real app on the runner's desktop, a folder of PNGs in `$out`: the main window in each style,
+# For the "Windows pictures" workflow: pictures of the real app on the runner's desktop, a folder of PNGs in `$out`: the main window in each style,
 # Settings in Phantom's, and the snap layouts over maximize. Not a test: it waits fixed times, and nobody's failure is its.
 param([string]$out = "$env:RUNNER_TEMP\screenshots")
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -30,8 +30,8 @@ function Colors {
 }
 
 foreach ($look in @('phantom light', 'phantom dark', 'phantom-thieves dark', 'full-moon light', 'full-moon dark', 'dark-hour light', 'dark-hour dark', 'joses-shop dark', 'full-moon light gpu', 'dark-hour light gpu', 'joses-shop dark gpu')) {
-    # The runner has no graphics card, so Rune draws on the processor, where no shader runs. `gpu` has it draw with Direct3D all
-    # the same, in Windows' software adapter: the sceneries, as on a PC with a card, only slowly.
+    # The runner has no graphics card. `gpu` has Rune draw with Direct3D from the first frame on, as on a PC with one, in Windows'
+    # software adapter.
     $style, $half, $gpu = $look -split ' '
     $env:RUNE_CPU_FIRST = $gpu ? '0' : 'auto'
     $env:RUNE_GPU_LOG = '1'

@@ -228,16 +228,6 @@ jobs:
       - name: The app's tests
         if: ${{ !cancelled() && steps.scope.outputs.scope != 'none' }}
         run: cargo nextest run --workspace --no-fail-fast -E 'package(gui) or package(kit) or package(thieves)'
-      - name: Pictures of the app's real window
-        if: ${{ !cancelled() && steps.scope.outputs.scope != 'none' }}
-        # The programs are those the tests' build made.
-        run: scripts/windows-screenshots.ps1
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && steps.scope.outputs.scope != 'none' }}
-        with:
-          name: windows-screenshots
-          path: ${{ runner.temp }}/screenshots
-          retention-days: 7
 
   # Two jobs side by side: one after the other they were the slowest check by far.
   long-part:
