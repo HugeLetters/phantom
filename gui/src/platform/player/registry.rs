@@ -105,19 +105,26 @@ mod tests {
     #[test]
     fn a_files_default_app_is_a_player_if_its_known_or_says_it_takes_a_url() {
         let text = |t: &str| wide(t.as_ref());
+        // Windows names no program that isn't there.
+        let dir = tempfile::Builder::new().prefix("some apps").tempdir().unwrap();
+        let [vlc, plays] = ["VLC.exe", "phantom-test-plays.exe"].map(|name| dir.path().join(name));
+        for program in [&vlc, &plays] {
+            std::fs::write(program, "").unwrap();
+        }
+        let command = |program: &Path| text(&format!("\"{}\" --one \"%1\"", program.display()));
         let _app = [
             Key::with(r"Software\Classes\.phantomtest1", "", REG_SZ, &text("PhantomTest.1")),
-            Key::with(r"Software\Classes\PhantomTest.1\shell\open\command", "", REG_SZ, &text(r#""C:\Some Apps\VLC.exe" --one "%1""#)),
             Key::with(r"Software\Classes\PhantomTest.1", "", REG_SZ, &text("Video")),
+            Key::with(r"Software\Classes\PhantomTest.1\shell\open\command", "", REG_SZ, &command(&vlc)),
             Key::with(r"Software\Classes\.phantomtest2", "", REG_SZ, &text("PhantomTest.2")),
-            Key::with(r"Software\Classes\PhantomTest.2\shell\open\command", "", REG_SZ, &text(r#""C:\Apps\phantom-test-plays.exe" "%1""#)),
             Key::with(r"Software\Classes\PhantomTest.2", "", REG_SZ, &text("Video")),
+            Key::with(r"Software\Classes\PhantomTest.2\shell\open\command", "", REG_SZ, &command(&plays)),
         ];
         let app = |file: &str| Registry::default_for(Path::new(file)).map(|player| player.app);
-        assert_eq!(app(r"C:\a b.phantomtest1"), Some(r"C:\Some Apps\VLC.exe".into()));
+        assert_eq!(app(r"C:\a b.phantomtest1"), Some(vlc));
         assert_eq!(app(r"C:\a.phantomtest2"), None, "it says nothing of URLs");
         let paths = r"Software\Microsoft\Windows\CurrentVersion\App Paths\phantom-test-plays.exe";
-        let plays = Some(PathBuf::from(r"C:\Apps\phantom-test-plays.exe"));
+        let plays = Some(plays);
         {
             let _says = Key::with(paths, "UseUrl", REG_DWORD, &[1, 0]);
             assert_eq!(app(r"C:\a.phantomtest2"), plays);

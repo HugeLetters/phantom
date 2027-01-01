@@ -56,7 +56,7 @@ fn icon_files(home: &Path) -> Vec<String> {
     for size in std::fs::read_dir(&hicolor).unwrap() {
         let size = size.unwrap().path();
         for file in std::fs::read_dir(size.join("apps")).unwrap() {
-            out.push(file.unwrap().path().strip_prefix(&hicolor).unwrap().display().to_string());
+            out.push(file.unwrap().path().strip_prefix(&hicolor).unwrap().display().to_string().replace('\\', "/"));
         }
     }
     out.sort();

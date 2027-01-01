@@ -209,7 +209,8 @@ mod tests {
     use super::{Shown, shown, with_tilde};
 
     fn read(text: &str, drive: bool) -> Shown {
-        Shown { text: text.to_owned(), drive }
+        // Under a volume the path is put together anew, as the system writes one.
+        Shown { text: if drive { text.replace('/', std::path::MAIN_SEPARATOR_STR) } else { text.to_owned() }, drive }
     }
 
     /// A volume of the person's reads as its name after a drive glyph (#1250). Another user's mount, or the mount folder itself, is a path as it is.

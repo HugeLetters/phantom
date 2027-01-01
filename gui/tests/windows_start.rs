@@ -105,6 +105,12 @@ fn the_app_opens_its_window_starts_the_service_and_takes_a_later_launchs_links_a
         std::env::set_var("PHANTOM_DATA_DIR", dir.path().join("data"));
         std::env::set_var("PHANTOM_DOWNLOAD_DIR", dir.path().join("downloads"));
     }
+    // With no default folder the first add would ask for one.
+    let downloads = dir.path().join("downloads");
+    std::fs::create_dir(&downloads).unwrap();
+    std::fs::create_dir(dir.path().join("data")).unwrap();
+    let settings = serde_json::json!({ "default_destination": downloads, "upnp": false });
+    std::fs::write(dir.path().join("data").join("settings.json"), settings.to_string()).unwrap();
     let app = Started(phantom(dir.path()).arg(MAGNET).spawn().unwrap());
     let pid = app.0.id();
     let main = until("the main window", || window(pid, "Phantom"));

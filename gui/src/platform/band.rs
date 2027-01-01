@@ -78,6 +78,14 @@ pub fn aside<S>(cx: &mut Cx<S>, key: &str, gap: f32) -> f32 {
     (cx.window_size().0 + wide - 2.0 * free).max(0.0)
 }
 
+/// Windows: the window buttons' symbols in the color of the words on `ui`'s window, as a style's light half may be dark.
+/// Elsewhere they're the system's business.
+pub fn symbols<S>(cx: &mut Cx<S>, ui: &crate::ui::Ui) {
+    if cfg!(target_os = "windows") {
+        cx.caption_color(ui.tokens().c.text_base);
+    }
+}
+
 /// This OS's adapter.
 pub fn os() -> Box<dyn WindowFrame> {
     #[cfg(target_os = "macos")]

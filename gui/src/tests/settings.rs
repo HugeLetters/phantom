@@ -3375,6 +3375,7 @@ fn a_default_folder_in_the_home_folder_shows_as_tilde() {
 /// the folder icon; cut narrow, that name is its first segment; the whole path on
 /// hover (#1250).
 #[test]
+#[cfg_attr(windows, ignore = "a Windows drive is shown by its letter: no folder holds the volumes")]
 fn a_default_folder_on_a_volume_shows_its_name_after_a_drive_glyph() {
     let root = crate::platform::volumes().into_iter().next().expect("macOS and Linux mount volumes in a folder of their own");
     let folder = root.join("Archive").join("Films and series/Documentaries about the long and winding road/Season 01");

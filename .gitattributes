@@ -1,0 +1,2 @@
+# Files are checked out as they're kept, on Windows too: shaders, pictures and scripts are read, and compared, byte for byte.
+* -text

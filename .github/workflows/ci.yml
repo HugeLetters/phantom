@@ -222,16 +222,16 @@ jobs:
       # (`cfg_attr(windows, ignore = …)`). Eight at a time: with more, a slow disk fails those that count seconds.
       - name: The service's and its clients' tests
         if: steps.scope.outputs.scope == 'all'
-        run: cargo nextest run --no-fail-fast -p service -p client -p cli -j 8
+        # --workspace, as the app's tests below: -p would build everything a second time, with other features.
+        run: cargo nextest run --workspace --no-fail-fast -j 8 -E 'package(service) or package(client) or package(cli)'
       # Headless, and `windows_start`, the app's real window on the runner's desktop over the real service.
       - name: The app's tests
         if: ${{ !cancelled() && steps.scope.outputs.scope != 'none' }}
         run: cargo nextest run --workspace --no-fail-fast -E 'package(gui) or package(kit) or package(thieves)'
       - name: Pictures of the app's real window
         if: ${{ !cancelled() && steps.scope.outputs.scope != 'none' }}
-        run: |
-          cargo build --workspace --bins
-          scripts/windows-screenshots.ps1
+        # The programs are those the tests' build made.
+        run: scripts/windows-screenshots.ps1
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && steps.scope.outputs.scope != 'none' }}
         with:
