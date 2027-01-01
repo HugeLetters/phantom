@@ -68,6 +68,32 @@ rm -f ~/.local/share/icons/hicolor/*/apps/io.github.hugeletters.phantom*
 
 `~/.local/share/phantom` holds your list of torrents: delete it too to forget them. Downloaded files stay where they are.
 
+### Windows
+
+**Not released yet:** the releases page has no Windows download so far.
+
+For 64-bit Windows 10 or 11 on Intel or AMD. On the releases page, under **Assets**, download
+`Phantom-<version>-windows-x86_64-setup.exe`; the "Source code" files aren't the app.
+
+Setup isn't signed, so Windows warns about it the first time:
+
+1. Open the downloaded file. If the browser holds it back, choose to keep it.
+2. Windows says "Windows protected your PC". Click **More info**, then **Run anyway**.
+3. Go through setup. It installs Phantom for you alone, without an administrator's password. Its last page can open Windows'
+   Settings, where you choose the app for magnet links and .torrent files. Another client you have keeps them, or Windows asks you
+   which to use the next time you open one.
+4. Phantom's first start brings a question from Windows' firewall. An administrator can click **Allow**, which lets more peers connect. Without
+   it Phantom downloads all the same.
+
+Phantom asks where to save each torrent, starting at your Downloads folder. To stop being asked, set a default folder in Settings.
+
+If you left the command line's box ticked, `phantom` works in any terminal opened after setup.
+
+**Update:** run the new version's setup. It closes Phantom, and your torrents carry on where they were.
+
+**Remove:** in Windows' **Settings → Apps → Installed apps**, find Phantom and choose **Uninstall**. Downloaded files stay where they are, and so
+do your list of torrents, settings and log, in `%LOCALAPPDATA%\Phantom`: delete that folder too to forget them.
+
 ## Build from source
 
 ```sh
@@ -93,9 +119,10 @@ wherever it runs from. The service keeps its state and log in `~/.local/share/ph
 
 `scripts/package-mac.sh` writes `dist/Phantom-<version>-mac-arm64.zip`, and `scripts/package-linux.sh`, which needs
 [Zig](https://ziglang.org/download/) and `cargo install cargo-zigbuild`, writes
-`dist/Phantom-<version>-linux-x86_64.tar.gz`. A pushed tag `v<version>` on master builds both and drafts a release with
-them ([release.yml](.github/workflows/release.yml)).
-Both packages carry `LICENSE` and `THIRD-PARTY-NOTICES.txt`, which needs `cargo install cargo-about --version 0.9.3 --locked --features cli`.
+`dist/Phantom-<version>-linux-x86_64.tar.gz`. On Windows, in Git's bash, `scripts/package-windows.sh` writes
+`dist/Phantom-<version>-windows-x86_64-setup.exe` with [Inno Setup](https://jrsoftware.org/isinfo.php) 6.7 or newer. A pushed tag `v<version>` on master builds all three and drafts a release with
+the first two ([release.yml](.github/workflows/release.yml)).
+All packages carry `LICENSE` and `THIRD-PARTY-NOTICES.txt`, which needs `cargo install cargo-about --version 0.9.3 --locked --features cli`.
 
 ## Command line
 
