@@ -341,6 +341,7 @@ impl Batch {
         let refused = self.field.as_deref().is_some_and(|link| s.magnet.text.trim() == link);
         if let ([failed], true) = (&self.failed[..], refused)
             && failed.why.paths.is_empty()
+            && ::thieves::option("PHANTOM_LINK") != "none"
         {
             s.add_note = Some(AddNote::about(&s.magnet, failed.why.text.as_str()));
             return;

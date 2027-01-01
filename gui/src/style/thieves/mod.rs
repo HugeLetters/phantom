@@ -46,8 +46,14 @@ impl Style for Thieves {
     fn build(&self, settings: &Values, parent: Parent) -> Built {
         let mut built = look::THIEVES.build(settings, parent);
         built.blocks.mark = ghost::block(Palette::from_settings(settings), built.blocks.mark);
-        let pal = Palette::from_settings(settings);
-        built.blocks.nothing = Some(std::rc::Rc::new(move |ui, d| empty_ghost::draw(pal, ui, d)));
+        match look::option("PHANTOM_EMPTY").as_str() {
+            "none" => built.blocks.nothing = None,
+            "letters" => {}
+            _ => {
+                let pal = Palette::from_settings(settings);
+                built.blocks.nothing = Some(std::rc::Rc::new(move |ui, d| empty_ghost::draw(pal, ui, d)));
+            }
+        }
         built
     }
 }

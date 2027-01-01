@@ -126,6 +126,11 @@ fn built() -> Built {
     THIEVES.build(&Values::defaults(THIEVES.settings()), none)
 }
 
+/// Which option of a prototype the environment asks for; `none` for what there was before.
+pub fn option(name: &str) -> String {
+    std::env::var(name).unwrap_or_default()
+}
+
 pub struct Thieves;
 
 pub static THIEVES: Thieves = Thieves;
@@ -179,9 +184,13 @@ impl Style for Thieves {
                 divider: Rc::new(move |ui, d, gap| divider::divider(pal, ui, d, gap)),
                 column_title: Rc::new(move |ui, d, place| column_title::column_title(pal, ui, d, place)),
                 page_cut: Some(page_cut::block(pal)),
-                page_turn: Some(page_wipe::block(pal)),
+                page_turn: match option("PHANTOM_TURN").as_str() {
+                    "none" => None,
+                    "drop" => Some(page_drop::block(pal)),
+                    _ => Some(page_wipe::block(pal)),
+                },
                 nothing: Some(Rc::new(move |ui, d| empty_letters::draw(pal, ui, d))),
-                counts: Some(counts::block(pal)),
+                counts: (option("PHANTOM_INFO") != "none").then(|| counts::block(pal)),
                 picture: Rc::new(move |ui, d| picture::picture(pal, ui, d)),
                 picker: Rc::new(move |ui, d, field| picker::picker(pal, ui, d, field)),
                 mark: warning::block(pal, Rc::new(kit::mark::plain)),
