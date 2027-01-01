@@ -146,6 +146,8 @@ pub struct RowMotion {
     pub enter: f64,
     /// How far past its place it goes before it lands, as the overshoot of a back ease: 1.7 is a tenth of the way, 0 none.
     pub past: f32,
+    /// How many points past its place it goes at most, however far it comes from.
+    pub past_most: f32,
     /// How many seconds it takes to leave. It sets off slowly.
     pub leave: f64,
     /// How many seconds the rows below take to make room as it comes, and to close its gap once it's gone.

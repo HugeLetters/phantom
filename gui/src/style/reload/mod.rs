@@ -144,7 +144,7 @@ const ROW: f32 = highlight::HEADROOM + 26.5;
 
 /// A torrent's row comes in a short step from the right and leaves the same way; its room is there, and gone, at once: a gap
 /// that closed slower would lay the row that left over the next one.
-const ROWS: RowMotion = RowMotion { far: 36.0, out_of_sight: false, enter: 0.14, past: 0.0, leave: 0.07, room: 0.0 };
+const ROWS: RowMotion = RowMotion { far: 36.0, out_of_sight: false, enter: 0.14, past: 0.0, past_most: 0.0, leave: 0.07, room: 0.0 };
 
 /// One of the two styles: its look, and what goes with it.
 pub struct Reload {

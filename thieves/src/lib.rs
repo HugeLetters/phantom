@@ -76,8 +76,9 @@ const SLAP: PaneMotion = PaneMotion {
     under: 26.0,
 };
 
-/// A torrent's row slams in from out of sight, too far at first, and slides back out: the approved design's times.
-const SLAM: RowMotion = RowMotion { far: 900.0, out_of_sight: true, enter: 0.38, past: 1.9, leave: 0.3, room: 0.25 };
+/// A torrent's row slams in from out of sight, too far at first, and slides back out: the approved design's times. Too far
+/// is less than what its band's point has to the list's frame, so the row stays in it.
+const SLAM: RowMotion = RowMotion { far: 900.0, out_of_sight: true, enter: 0.38, past: 1.9, past_most: 8.0, leave: 0.3, room: 0.25 };
 
 /// How names are set: in ransom letters, or plain with the inverted letter or without it.
 pub const NAMES: &str = "names";

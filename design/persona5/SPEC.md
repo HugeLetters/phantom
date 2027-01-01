@@ -347,7 +347,8 @@ whatever the primary (the user, #1690): a green Delete warns of nothing.
 - **Rest:**
   - **Primary (Add):** a paper slab with red letters.
   - **Secondary:** a black slab with paper letters.
-  - **Both:** cut on the slant, over a black shadow.
+  - **Both:** cut on the slant, over a black shadow. The letters keep 2.5 points clear of the slanted sides, hovered too: where a
+    label is too wide for its slab's slant, that side leans less.
 - **Hover:**
   - **Face:** the slab morphs into a living slab whose corners drift, 4 points in from the box.
     It keeps its own colors.
@@ -508,7 +509,7 @@ figures, one small wedge for › and ▸, and the chips' ☀ ☾ ◐. Punctuatio
 - **Selection:**
   - **Band:** a red band with a wedge inside the row's left edge and its right end 3 points past the row's, on the
     panel's black, so the last column's text lies whole on it. It's cut fresh for each selection: its sides lean
-    3.2 to 8 points, it turns 0.2 to 0.55 degrees, and the wedge's point sits up to 2 points in and
+    3.2 to 8 points, it turns 0.2 to 0.55 degrees (less in a row wider than 960 points, so its ends rise no further), and the wedge's point sits up to 2 points in and
     up to 2.5 above or below the middle. A tab's or a segment's slab leans 2.4 to 5.6 points.
     It slams in from the left with an overshoot and, deselected, draws back to the left. Over the
     last third of its width it fades out, its sliver with it, so no thin strip is left to see. A tab's or a
@@ -525,6 +526,7 @@ figures, one small wedge for › and ▸, and the chips' ☀ ☾ ◐. Punctuatio
   titles: up for the smallest first, down for the largest. A column is as wide as its title
   and that mark at least. A title at its column's end moves over the padding before it for the mark,
   so there the mark takes nearly no room. What wider titles add comes out of Name. A cell has 8 points either side.
+  The Files list's first title, at the band's slanted end, starts under the word of the pane's first tab.
 - **A title under the pointer and dragged** (`thieves/src/column_title.rs`; the user, 2026-12-28). Every
   table's titles look alike under the pointer (the user, 2026-12-30); only the torrent list's columns move.
   - **Under the pointer,** a red zigzag under the title's words, 1.9 points thick, 3 while pressed.
@@ -550,7 +552,7 @@ figures, one small wedge for › and ▸, and the chips' ☀ ☾ ◐. Punctuatio
 - **Every warning is that yellow** (the user, 2026-12-28): a setting's note, a notice's mark, the plate of the notices' count.
   Only where it can't be read is it another: white on the red band, black on an off-white slip. Errors stay red.
 - **Rows added and removed** ([clip](reference/phantom-thieves-row-added.mp4), [clip](reference/phantom-thieves-row-removed.mp4)):
-  - **Added:** slams in from the right with an overshoot (0.38 s), from 900 points away, or the list's width in a wider window.
+  - **Added:** slams in from the right with an overshoot (0.38 s, 8 points, inside the list's frame), from 900 points away, or the list's width in a wider window.
     The rows below make room as in [The list](#the-list), and the row shows no more of itself than that room.
   - **Removed:** slides out to the right, slowly at first (0.3 s), then its gap closes. It takes no press and no key: the
     list, its selection and its keys are the new ones at once.
@@ -715,7 +717,7 @@ once the service is lost. A change takes about half a second; then it stands sti
 **The notice** (the user, 2026-12-28) is the mark, the words and a tiny button that has
 [› after it](#buttons), with how many there are from two notices up, in the worst one's colors. The words are the
 button's label: pointing at them hovers it and a press on them presses it. In a small window they give way and the button
-stays whole. Its hover stays clear of the line over the bar, which falls to the right; where the notice ends at the
+stays whole. A new notice's button is beside its words at once: it doesn't glide there. Its hover stays clear of the line over the bar, which falls to the right; where the notice ends at the
 window's right side, the two just meet.
 
 ## Persona 5: Jose's shop

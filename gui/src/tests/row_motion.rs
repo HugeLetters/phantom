@@ -123,10 +123,11 @@ fn a_torrent_added_slams_in_from_the_right_while_the_rows_below_make_room() {
     let x: Vec<f32> = way.iter().map(|s| s.rows[&50][0] - rests.rows[&50][0]).collect();
     assert!(x[0] >= 899.0, "from out of sight: {x:?}");
     let past = x.iter().copied().fold(f32::MAX, f32::min);
-    assert!((-140.0..-40.0).contains(&past), "past its place: {past}");
+    // Its band's point is 9 points from the list's frame (#1864).
+    assert!((-8.1..-7.0).contains(&past), "past its place, in the list's frame: {past}");
     // 0.38 s, at 120 frames a second.
     let there = x.iter().rposition(|x| x.abs() > 0.5).expect("it moves");
-    assert!((43..=46).contains(&there), "there after {there} frames");
+    assert!((40..=46).contains(&there), "there after {there} frames");
     for (id, by) in [(0, 0.0), (1, 0.0), (2, ROW), (5, ROW)] {
         let y: Vec<f32> = way.iter().map(|s| s.rows[&id][1] - before.rows[&id][1]).collect();
         assert!(y.is_sorted() && (y[WHOLE - 1] - by).abs() < 0.1, "{id}: {y:?}");
@@ -426,7 +427,7 @@ fn a_styles_own_values_say_how_a_row_moves() {
             PHANTOM.settings()
         }
         fn build(&self, settings: &Values, parent: crate::style::Parent) -> Built {
-            let drift = RowMotion { far: 28.0, out_of_sight: false, enter: 0.1, past: 0.0, leave: 0.1, room: 0.2 };
+            let drift = RowMotion { far: 28.0, out_of_sight: false, enter: 0.1, past: 0.0, past_most: 0.0, leave: 0.1, room: 0.2 };
             Built { row_motion: Some(drift), ..PHANTOM.build(settings, parent) }
         }
     }

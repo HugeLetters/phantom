@@ -429,6 +429,9 @@ fn patterned(pal: Palette, d: Drawing, p: f32, t: f64, mut sh: Shape, quad: &[[f
             sh = sh.fill(vec![[sx, -2.0], [sx + 4.0, -2.0], [sx + 1.0, h + 2.0], [sx - 3.0, h + 2.0]], pal.primary_on_paper);
         }
         Design::Paused => {
+            // Its blocks are whole or not there: the smallest stub is the first of them.
+            let holds = |x: f32, y: f32| (x + 0.01 - left(y)) / (right(y) - left(y)) * w;
+            let fw = fw.max(holds(7.0, 1.5)).max(holds(5.0, h - 1.5));
             let area = region(vec![[0.0, 0.0], [fw, 0.0], [fw, h], [0.0, h]]);
             let mut x = -10.0;
             while x < fw + 10.0 {

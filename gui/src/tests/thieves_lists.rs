@@ -197,6 +197,42 @@ fn an_off_files_bar_is_grey() {
     assert_eq!(share(&mut rt, at, Palette::default().primary_deep), 0.0);
 }
 
+/// A paused bar shows a block of its grey however little is there, as SPEC has the smallest stub (#1864).
+#[test]
+fn a_paused_bar_is_never_empty() {
+    let grey = Palette::default().frozen;
+    let drawn = |percent: u64| {
+        let content = Content { size_bytes: 1000, full_size_bytes: 1000, progress_bytes: Some(percent * 10) };
+        let t = TorrentInfo { content: Some(content), status: proto::Status::Paused, download_bytes_per_sec: 0, ..torrent(1, "Album") };
+        let mut rt = in_style_with(&THIEVES, MemoryService::new().with_torrents(vec![t]).paused());
+        for _ in 0..3 {
+            settle(&mut rt);
+        }
+        let at = cell(&rt, "table", 1, "progress");
+        share(&mut rt, at, grey)
+    };
+    let least = drawn(0);
+    assert!(least > 0.005, "nothing shows at 0: {least}");
+    assert!([1, 5, 9].map(drawn).iter().all(|shown| (shown - least).abs() < 0.001), "one block till the second");
+    assert!(drawn(50) > 2.0 * least, "half of it");
+}
+
+/// The Files list's first title keeps as clear of its band's slanted end as it can: it starts over its rows' names, which step
+/// right, not at the band's edge (#1864). The torrent list's Name has room before it, and stays.
+#[test]
+fn the_first_title_starts_clear_of_its_bands_slant() {
+    let rt = album(&THIEVES);
+    let first = |list: &str, column: &str| {
+        let header = format!("{list}/header/{column}");
+        let letters = rt.elements().into_iter().filter(|e| e.path.contains(&header) && e.text.is_some());
+        letters.map(|e| e.rect[0]).fold(f32::MAX, f32::min)
+    };
+    let (file, tab) = (
+        first("files", "path"),
+        rt.elements().into_iter().find(|e| e.path.contains("tab-files") && e.text.is_some()).expect("the tab").rect[0],
+    );
+    assert!((file - tab).abs() < 1.0, "under its tab's word: {file}, {tab}");
+}
 /// Down and up at once, one of them the chosen row.
 fn busy(down: u64) -> Runtime<Phantom> {
     let t = |id, name| TorrentInfo { download_bytes_per_sec: down, upload_bytes_per_sec: 3 << 19, ..torrent(id, name) };
@@ -426,6 +462,8 @@ fn each_column_title_lies_on_its_columns_edge() {
                         let at_end = matches!(*column, "size" | "down" | "up" | "peers" | "eta");
                         // The pane's words start further in than its list.
                         let lead = if *column == "path" { ui.spacing().pane_ends } else { 0.0 };
+                        // Phantom Thieves' first title keeps clear of its band's slanted end.
+                        let lead = if *column == "path" && style.id() == THIEVES.id() { lead + 10.0 } else { lead };
                         let off = if at_end { to - (x + w - pad) } else { from - (x + pad + lead) };
                         // A boxed letter stands a little inside its box.
                         assert!(off.abs() < 2.0, "{what}: the title is {off} off the header's edge");

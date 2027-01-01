@@ -1588,6 +1588,27 @@ fn rect(rt: &Runtime<Phantom>, key: &str) -> [f32; 4] {
     super::generated::rect_of(rt, key).unwrap_or_else(|| panic!("no {key}"))
 }
 
+/// A longer notice takes a shorter one's place, or the other way: the button is beside the new words from the first frame, and
+/// never glides over them (#1864).
+#[test]
+fn a_notices_button_never_crosses_its_words() {
+    let mut rt = told(&crate::style::thieves::THIEVES, (960.0, 540.0), &[Notice::warning("Moved".to_owned())]);
+    for words in ["Back in the list, with its files, and a good deal more to say", "Moved"] {
+        rt.update(move |s, _| {
+            s.bar.dismiss_all();
+            s.bar.tell(Notice::warning(words.to_owned()));
+        });
+        let at: Vec<f32> = (0..40)
+            .map(|_| {
+                rt.frame(super::FRAME);
+                in_notice(&rt, "after").expect("›").rect[0]
+            })
+            .collect();
+        assert!(at.iter().all(|x| (x - at[39]).abs() < 0.5), "{words}: {at:?}");
+        let text = rect(&rt, "notice-text");
+        assert!(text[0] + text[2] <= at[39], "{words}: {text:?}, {}", at[39]);
+    }
+}
 /// What a screen reader meets of the bar's notice: the button that says `line`, and all in it that has a name or a value,
 /// each with its role.
 fn heard(rt: &mut Runtime<Phantom>, line: &str) -> Vec<String> {
