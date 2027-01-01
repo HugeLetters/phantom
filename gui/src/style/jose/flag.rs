@@ -12,7 +12,7 @@ use kit::{Glide, Ground, HighlightData, HighlightWiring, Moves, Shape, Spring, U
 
 use super::backdrop::behind;
 use super::palette::{LEMON, LEMON_GLOW, NAVY, PALE_LEMON, SHEEN};
-use super::shapes::{Outline, glow, living, moved, noise, seed_of, star};
+use super::shapes::{Outline, flat, glow, living, moved, noise, seed_of, star};
 use super::sway::swaying;
 
 const HOVER: Spring = Spring { omega: 22.0, zeta: 1.0 };
@@ -134,9 +134,9 @@ fn drawn(a: Shown, t: f64, seed: u32, [w, h]: [f32; 2], mut shape: Drawing) -> D
         shape = glow(shape, &flag, GLOW, Color::srgb(LEMON_GLOW), 0.32 * k);
         if a.chosen > 0.003 {
             let sheen = moved(&living([w * 0.36, h - 5.0], 3.0, t, seed), w * 0.6, 2.5);
-            shape = shape.fill(sheen, Color::srgb(SHEEN).alpha(0.6 * a.chosen));
+            shape = shape.fill_gradient(sheen, flat(Color::srgb(SHEEN).alpha(0.6 * a.chosen)));
         }
-        shape = shape.fill(flag, Color::srgb(LEMON).alpha(0.94 * k));
+        shape = shape.fill_gradient(flag, flat(Color::srgb(LEMON).alpha(0.94 * k)));
     }
     if a.cursor > 0.01 {
         // In the swallowtail, where the night shows.

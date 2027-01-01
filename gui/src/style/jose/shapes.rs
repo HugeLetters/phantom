@@ -1,6 +1,6 @@
 //! What the shop's drawings are cut with: the sketch's numbers and outlines (`design/persona5/src`).
 
-use rune::{Color, Shape};
+use rune::{Color, Shape, ShapeGradient};
 
 /// A number from 0 to 1 that's always the same for a `seed`. `shared.wgsl` has the same.
 pub fn noise(seed: u32) -> f32 {
@@ -229,13 +229,21 @@ pub fn star([x, y]: [f32; 2], r: f32, turn: f32) -> Outline {
     soft(&points, r * 0.22)
 }
 
+/// `color` for a shape that's large, or part of a drawing that never stops: `fill_gradient` with this, not `fill`. Rune draws a
+/// `fill` on the processor if its triangles are thin. Its edge is smoother so, but a large one that changes takes long, and a
+/// drawing that has one is drawn anew with all that's round it, on every frame. Rune does so to no gradient, not even to one of a
+/// single color.
+pub fn flat(color: Color) -> ShapeGradient {
+    ShapeGradient::linear([0.0, 0.0], [0.0, 1.0], [(0.0, color), (1.0, color)])
+}
+
 /// A glow of `color` round `points`, `reach` points out, `strong` at its strongest: a few larger copies, faint. A blur would
 /// need a sheet of its own on every frame.
 pub fn glow(shape: Shape, points: &[[f32; 2]], reach: f32, color: Color, strong: f32) -> Shape {
     const COPIES: u32 = 4;
     (1..=COPIES).rev().fold(shape, |shape, k| {
         let out = k as f32 / COPIES as f32;
-        shape.fill(inflate(points, reach * out), color.alpha(strong * (1.25 - out) / (0.625 * COPIES as f32)))
+        shape.fill_gradient(inflate(points, reach * out), flat(color.alpha(strong * (1.25 - out) / (0.625 * COPIES as f32))))
     })
 }
 
@@ -247,6 +255,6 @@ pub fn halo(shape: Shape, points: &[[f32; 2]], reach: f32, color: Color, strong:
     }
     (1..=COPIES).rev().fold(shape, |shape, k| {
         let out = k as f32 / COPIES as f32;
-        shape.fill(inflate(points, reach * out), color.alpha(strong * 1.7 * (1.0 - out + 0.06) / COPIES as f32))
+        shape.fill_gradient(inflate(points, reach * out), flat(color.alpha(strong * 1.7 * (1.0 - out + 0.06) / COPIES as f32)))
     })
 }

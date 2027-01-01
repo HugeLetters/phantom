@@ -14,7 +14,7 @@ use kit::{Bar, Doing, Follow, ProgressData, Ui, percent};
 
 use super::fonts::figures;
 use super::palette::{BLOOD, CYAN, ERROR, INK, LEMON, MILK, NAVY, PALE_LEMON, UNKNOWN};
-use super::shapes::{Outline, clipped, crescent, ease, glow, moved, noise, rounded, star, wave};
+use super::shapes::{Outline, clipped, crescent, ease, flat, glow, moved, noise, rounded, star, wave};
 use super::sway::{STILL, swaying};
 use super::text::{edged, on_flag};
 
@@ -272,7 +272,7 @@ fn pattern(
                 || (0..).map(|j| 6.0 + PITCH * j as f32).take_while(|x| *x < fill - 2.0).map(|x| (x, ease(0.0, PITCH, fill - 2.0 - x)));
             for (x, grown) in moons() {
                 for piece in crescent([x, middle], 3.5 * grown.max(0.05), 0.3) {
-                    shape = shape.fill(piece, lemon.alpha(0.5 * grown * strong));
+                    shape = shape.fill_gradient(piece, flat(lemon.alpha(0.5 * grown * strong)));
                 }
             }
             // Two z's rise from every other one; from the start, while there's no moon yet.

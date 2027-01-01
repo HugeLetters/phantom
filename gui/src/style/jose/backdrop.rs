@@ -6,7 +6,7 @@ use rune::{BlendMode, Color, El, Shape, ShapeGradient, canvas_with, el};
 use super::column_title;
 use super::menu;
 use super::palette::{LEMON_GLOW, NIGHT, PALE_LEMON, SMOKE, TAPE};
-use super::shapes::{Outline, glow, jagged, moved, wave};
+use super::shapes::{Outline, flat, glow, jagged, moved, wave};
 use super::sky::sky;
 use super::{finder, floats, popover, tip};
 use kit::backdrop::DrawBackdrop;
@@ -130,7 +130,7 @@ fn foot(ui: &Ui) -> El {
         let t = f64::from(at) * LOOP;
         let drawn = canvas_with(move |[w, h], _| {
             let flag = moved(&flag(t, w - 2.0 * FLAG_IN), FLAG_IN, (h - FLAG) / 2.0 - 1.0);
-            glow(Shape::new(), &flag, 6.0, Color::srgb(TAPE), 0.2).fill(flag, Color::srgb(TAPE).alpha(0.88))
+            glow(Shape::new(), &flag, 6.0, Color::srgb(TAPE), 0.2).fill_gradient(flag, flat(Color::srgb(TAPE).alpha(0.88)))
         });
         drawn.w_full().h_full()
     }))
