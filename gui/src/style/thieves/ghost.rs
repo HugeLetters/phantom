@@ -1,7 +1,6 @@
 //! The status bar's connection state in Phantom Thieves: Phantom's masked ghost, in place of the look's dot (#1012). Connected, it's
 //! whole and still. Peers can't connect: it leans away from the yellow star it holds up. Not connected yet: only its
-//! outline. Lost: red, its sheet torn. The poses and springs are the approved sketch's
-//! (`design/persona5/src/foundation/text_r4/ghost.rs` on branch `1012-p5-ghost-r1`).
+//! outline. Lost: red, its sheet torn. The poses and springs are the approved sketch's.
 //!
 //! Drawn from amounts that spring toward the tone ([ADR 0010]), so any state follows any other midway. At rest it
 //! asks for no frame.

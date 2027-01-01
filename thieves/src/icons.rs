@@ -1,6 +1,6 @@
 //! Phantom Thieves' icons (#1012): solid shapes cut from paper, each sign cut through, so the ground
-//! behind shows in it; the error's alone is painted on. The outlines are the design sketch's first drawing (`design/persona5/tools/icons.py`
-//! on branch `1012-p5-icons-r1`), in a 24 x 24 box; the sun, moon and half disc are the approved chips'.
+//! behind shows in it; the error's alone is painted on. The outlines are the first design round's,
+//! in a 24 x 24 box; the sun, moon and half disc are the approved chips'.
 
 use rune::Icon as Drawing;
 

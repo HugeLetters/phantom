@@ -1,4 +1,4 @@
-//! What the shop's drawings are cut with: the sketch's numbers and outlines (`design/persona5/src`).
+//! What the shop's drawings are cut with: numbers and outlines.
 
 use rune::{Color, Shape, ShapeGradient};
 

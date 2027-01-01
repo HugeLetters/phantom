@@ -1,8 +1,7 @@
 //! The Phantom Thieves' button ([SPEC: Buttons](../../design/persona5/SPEC.md#buttons)): a
 //! slab cut on the slant over a black shadow, in ransom letters; the primary one paper with red
 //! letters, the rest black with paper ones. It's drawn from amounts that spring toward what the
-//! button is doing ([ADR 0010]), kept as its local state, as the design sketch draws it
-//! (`design/persona5/src/phantom_thieves.rs`, the reference where the spec's words fall short):
+//! button is doing ([ADR 0010]), kept as its local state:
 //! - **hovered:** the face turns into a living slab whose corners drift, cyan and red copies slide
 //!   out from behind it, each drifting on its own wave, and the shadow fades; it swells to 106.4%
 //!   and tilts, fresh each activation (a count, so a still repeats);
@@ -831,7 +830,7 @@ struct Letter {
 /// How far a boxed letter's box goes on past it at each side.
 const BOX: f32 = 1.5;
 
-/// `word` as ransom letters, as the sketch sets them: a serif
+/// `word` as ransom letters: a serif
 /// capital, the rest rounded with some letters in other faces, each tilted a little; at least one
 /// letter and at most half go lowercase (vowels first), and one letter (never the first) is boxed.
 /// The letters are picked from the word in capitals, so a label sets
