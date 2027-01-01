@@ -283,8 +283,12 @@ pub mod tests {
         // Its note kept anew after it was cut, as wherever librqbit may have written into it.
         let mut notes = BTreeMap::from([(0, note(Why::Made, 100, None))]);
         let now = SystemTime::now() + Duration::from_secs(1);
-        notes::refresh(&mut notes, |_| true, |_| At::of(&path).unwrap().file, now, Duration::ZERO, &notes::Before::new());
-        assert_eq!((notes[&0].why, notes[&0].kept.unwrap().len), (Why::Matched, 40));
+        let mut refresh = |before| {
+            notes::refresh(&mut notes, |_| true, |_| At::of(&path).unwrap().file, now, Duration::ZERO, &before);
+            (notes[&0].why, notes[&0].kept.unwrap().len)
+        };
+        assert_eq!(refresh(notes::Before::new()), (Why::Made, 100), "nothing read it: its note still tells it was cut (#1888)");
+        assert_eq!(refresh(BTreeMap::from([(0, At::of(&path).unwrap().stamp().unwrap())])), (Why::Matched, 40));
         assert!(refused(Some(notes[&0]), 90), "cut, then noted again");
         // Another put over it, of its length and time.
         let other = dir.path().join("b");

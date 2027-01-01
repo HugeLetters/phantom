@@ -158,10 +158,14 @@ pub fn refresh(
             continue;
         }
         // The very file that was read keeps what it looked like before the read; another at its path, as it is.
-        let stamp = before.get(&i).filter(|b| b.inode == stamp.inode).copied().unwrap_or(stamp);
-        let kept = Some(seen(&stamp, now, tick));
-        // Phantom never cuts a file (#374): one shorter than it was is as someone else left it.
+        let read = before.get(&i).filter(|b| b.inode == stamp.inode).copied();
+        let kept = Some(seen(&read.unwrap_or(stamp), now, tick));
+        // Phantom never cuts a file (#374): one shorter than it was is as someone else left it. Until it's read its note
+        // keeps how long it was, or nothing would tell it was cut (rule 2, #1888).
         let cut = matches!((note.kept, kept), (Some(was), Some(now)) if now.len < was.len);
+        if cut && read.is_none() {
+            continue;
+        }
         let why = if cut { Why::Matched } else { note.why };
         changed |= (note.kept, note.why) != (kept, why);
         (note.kept, note.why) = (kept, why);
