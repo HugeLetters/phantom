@@ -768,3 +768,85 @@ fn a_new_name_outlives_a_power_cut() {
     };
     assert!(kept(&listed), "its folder flushed");
 }
+
+/// The mark of a file from the internet leaves the file's time as it was, also once every handle of it is closed; any other
+/// write into a stream of it changes that.
+#[test]
+fn a_mark_leaves_its_files_time() {
+    let dir = folder();
+    let (a, b) = (dir.path().join("a"), dir.path().join("b"));
+    for (at, marks) in [(&a, true), (&b, false)] {
+        std::fs::write(at, b"mine").unwrap();
+        let file = File::options().read(true).write(true).open_no_follow(at).unwrap();
+        file.set_modified(std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000)).unwrap();
+        let file = file.try_clone().unwrap();
+        let before = fs::opened(&file).unwrap();
+        match marks {
+            true => mark_downloaded(&file),
+            false => std::fs::write(format!("{}:Zone.Identifier", at.display()), b"x").unwrap(),
+        }
+        let (held, is) = (fs::opened(&file).unwrap(), fs::metadata(at).unwrap());
+        drop(file);
+        let stream = std::fs::read_to_string(format!("{}:Zone.Identifier", at.display())).unwrap();
+        assert_eq!(stream.contains("\r\nZoneId=3\r\n"), marks, "{stream}");
+        let after = fs::metadata(at).unwrap();
+        for now in [&held, &is, &after] {
+            assert_eq!(now.modified().unwrap() == before.modified().unwrap(), marks, "{}", at.display());
+            assert_eq!((now.ino(), now.len()), (before.ino(), 4));
+        }
+    }
+}
+
+/// A file just written, and written into again through a handle from before its mark, keeps its own writes' times.
+#[test]
+fn a_write_after_the_mark_still_shows() {
+    let dir = folder();
+    let a = dir.path().join("a");
+    let file = File::options().read(true).write(true).create_new(true).open_no_follow(&a).unwrap();
+    mark_downloaded(&file);
+    let marked = fs::metadata(&a).unwrap().modified().unwrap();
+    std::thread::sleep(Duration::from_millis(50));
+    file.write_all_at(b"more", 0).unwrap();
+    assert!(fs::metadata(&a).unwrap().modified().unwrap() > marked);
+}
+
+/// Marked while another program has it open and lets nobody else write into it, as some players do; and the mark is that very
+/// file's, renamed meanwhile and with another put at its path.
+#[test]
+fn a_mark_is_put_on_the_file_thats_open() {
+    let dir = folder();
+    let (a, b) = (dir.path().join("a"), dir.path().join("b"));
+    let mark = |at: &Path| std::fs::read_to_string(format!("{}:Zone.Identifier", at.display())).ok();
+    std::fs::write(&a, b"mine").unwrap();
+    let player = OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(&a).unwrap();
+    mark_downloaded(&fs::open_again(&a, false).unwrap());
+    assert!(mark(&a).unwrap().contains("ZoneId=3"));
+    drop(player);
+    let copy = File::create_new(dir.path().join("copy")).unwrap();
+    std::fs::rename(&a, &b).unwrap();
+    std::fs::write(&a, b"theirs").unwrap();
+    copy_mark(&fs::open_again(&b, false).unwrap(), &copy);
+    copy_mark(&fs::open_again(&a, false).unwrap(), &File::create_new(dir.path().join("plain")).unwrap());
+    assert_eq!(mark(&dir.path().join("copy")), mark(&b));
+    assert_eq!((mark(&a), mark(&dir.path().join("plain"))), (None, None), "one with none");
+}
+
+/// A drive that holds no marks (FAT, exFAT) has the file left as it was, with no error.
+#[test]
+fn a_drive_that_holds_no_marks_leaves_the_file_as_it_was() {
+    let drives = std::env::var("PHANTOM_TEST_DRIVES").unwrap_or_default();
+    for root in drives.split(';').filter(|root| !root.is_empty()) {
+        let at = Path::new(root).join("marked");
+        std::fs::write(&at, b"mine").unwrap();
+        let file = File::options().read(true).write(true).open(&at).unwrap();
+        let before = file.metadata().unwrap().modified().unwrap();
+        mark_downloaded(&file);
+        copy_mark(&file, &file);
+        drop(file);
+        let marked = std::fs::read(format!("{}:Zone.Identifier", at.display())).is_ok();
+        assert_eq!(marked, !matches!(fs_kind(&at).as_deref(), Some("msdos" | "exfat")), "{root}");
+        assert_eq!(std::fs::metadata(&at).unwrap().modified().unwrap(), before, "{root}");
+        assert_eq!(std::fs::read(&at).unwrap(), b"mine");
+        std::fs::remove_file(&at).unwrap();
+    }
+}

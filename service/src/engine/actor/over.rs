@@ -109,7 +109,7 @@ impl Actor {
                 .collect();
             // Only now: a crash until then leaves one nothing was copied into empty, safe to download into.
             let identity = |i: usize, file: std::fs::File| {
-                let _ = super::super::storage::lasting(&file, lens.get(i).copied().unwrap_or(0));
+                let _ = super::super::storage::made_to_download(&file, lens.get(i).copied().unwrap_or(0));
                 Identity::of_file(&file)
             };
             let made = made.into_iter().map(|(i, file)| (i, file.and_then(|file| identity(i, file)))).collect();

@@ -142,6 +142,12 @@ pub fn refused_drive(_folder: &AbsolutePath) -> Option<Unavailable> {
     None
 }
 
+/// Nothing: Windows marks a file that came from the internet.
+pub fn mark_downloaded(_file: &fs::File) {}
+
+/// Nothing, as [`mark_downloaded`].
+pub fn copy_mark(_from: &fs::File, _to: &fs::File) {}
+
 /// Nothing more to do for a file's new name once its folder is flushed (`sync_dir`).
 pub fn sync_name(_path: &Path) -> io::Result<()> {
     Ok(())

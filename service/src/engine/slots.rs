@@ -342,6 +342,10 @@ impl Slots {
         if granted == Grant::Adopt {
             self.granted_made(&opening, index, &file, want).map_err(fail)?;
         }
+        // Its time stays, so its note does. One whole but for pieces it shares may be the person's, only checked.
+        if !want.complete {
+            crate::platform::mark_downloaded(&file);
+        }
         // Whether Phantom changes it here: then its note is to keep it as it is after, however this ends.
         let changes = !edited && (meta.len() < want.size || self.parts.has(index));
         #[cfg(test)]
@@ -404,7 +408,7 @@ impl Slots {
         want.asked.keep(|| ())?;
         #[cfg(test)]
         self.at(super::storage::At::Lasting);
-        let _ = super::storage::lasting(file, want.size);
+        let _ = super::storage::made_to_download(file, want.size);
         // And after it, which can change its inode (`storage::lasting`): given up meanwhile or not, as another
         // than it is it would be taken for a person's.
         self.record(Some(opening), index, file, want.tick);
@@ -426,7 +430,7 @@ impl Slots {
     /// File `index`, of `size` bytes in the torrent, just made at its path by Phantom: to be noted Made.
     pub fn was_made(&self, index: usize, file: &std::fs::File, size: u64) {
         // One that can't be (a full disk) stays empty, as its note has it.
-        let _ = super::storage::lasting(file, size);
+        let _ = super::storage::made_to_download(file, size);
         // Its time isn't kept: it's written into next.
         self.record(None, index, file, None);
     }
@@ -1614,6 +1618,23 @@ mod tests {
         assert_eq!(refused(&linked, 0, true), (Ok(()), Some(vec![0; 8])), "complete: read only, not refused");
         let link = |d: &Dir| crate::platform::symlink(d.path("a"), d.path("b")).unwrap();
         assert_eq!(refused(&link, 1, false).0, Err(Refused::NotItsOwn), "a link where none was");
+    }
+
+    /// #1927: a person's file that has all its own bytes, though not yet all of a piece it shares, isn't marked as downloaded
+    /// as it's let write; one that lacks some is.
+    #[cfg(windows)]
+    #[test]
+    fn a_grant_marks_only_a_file_that_lacks_bytes_of_its_own() {
+        for complete in [true, false] {
+            let dir = Dir::new();
+            let slots = Arc::new(Slots::new(Parts::new(Some(dir.path("parts"))), Arc::default()));
+            let handle = closed(&dir, &slots);
+            grant(&slots, 0, &Want { whole: false, ..want(&dir, 8, complete) }).unwrap();
+            assert!(write(&handle, 0, 1));
+            // Not `dir.path`: joined to a folder, `a:` is a drive.
+            let mark = format!("{}:Zone.Identifier", dir.path("a").display());
+            assert_eq!(std::fs::read_to_string(mark).is_ok_and(|mark| mark.contains("ZoneId=3")), !complete);
+        }
     }
 
     /// The gate's first case (#374): the file its note names is written; another, though no other
