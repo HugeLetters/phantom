@@ -1,7 +1,5 @@
 //! How what scrolls in a dialog, a sheet, a popover or a menu ends: fading softly, or cut hard under a line of the look's.
 
-use std::cell::Cell;
-
 use rune::{El, Live, ScrollPos, col, el};
 
 use super::{Backing, Ui};
@@ -23,18 +21,12 @@ fn fading(scroll: El) -> El {
     scroll.scroll_edge_fade(FADE).scroll_margin(FADE)
 }
 
-/// What a scroll viewport hides past its top and past its foot.
-struct Hidden {
-    /// Whether it's enough for a line there; `None` before its first layout.
-    known: Cell<Option<[bool; 2]>>,
-    /// The lines' opacity in the frame of that layout, whose view was built before it. Only for that frame: Rune's GPU
-    /// renderer has painted a sheet's element whose live opacity rests at 0.
-    first: [Live<f32>; 2],
-}
+/// The opacity of the lines at a cut viewport's top and foot, which follows what it hides past them.
+struct Lines([Live<f32>; 2]);
 
-impl Default for Hidden {
-    fn default() -> Hidden {
-        Hidden { known: Cell::new(None), first: [Live::new(0.0), Live::new(0.0)] }
+impl Default for Lines {
+    fn default() -> Lines {
+        Lines([Live::new(0.0), Live::new(0.0)])
     }
 }
 
@@ -53,25 +45,18 @@ impl Ui {
         if !self.blocks.backdrop.cuts_scroll {
             return fading(scroll);
         }
-        // The view is built once each time an edge comes or goes, and not otherwise as it scrolls.
-        let hidden = self.local::<Hidden>(&format!("{key}\u{0}ends"));
-        let (seen, locals) = (hidden.clone(), self.locals.clone());
+        // Each edge is always there, shown by its opacity: the view isn't rebuilt as an edge comes or goes.
+        let shown = self.local::<Lines>(&format!("{key}\u{0}ends")).borrow().0.clone();
+        let watch = shown.clone();
         let scroll = scroll.scroll_margin(FADE).chain_scroll_offset(move |at: ScrollPos| {
-            let now = [at.offset[1], at.max[1] - at.offset[1]].map(|more| more >= HIDDEN);
-            let seen = seen.borrow();
-            if seen.known.replace(Some(now)) != Some(now) {
-                for (first, more) in seen.first.iter().zip(now) {
-                    first.set(f32::from(u8::from(more)));
-                }
-                locals.keep_drawing();
+            let more = [at.offset[1], at.max[1] - at.offset[1]].map(|more| more >= HIDDEN);
+            for (shown, more) in watch.iter().zip(more) {
+                shown.set(f32::from(u8::from(more)));
             }
         });
-        let (known, [over, under]) = (hidden.borrow().known.get(), hidden.borrow().first.clone());
-        let edges = [(true, over), (false, under)].into_iter().enumerate().filter(|(i, _)| known.is_none_or(|known| known[*i]));
-        let edges = edges.map(|(_, (top, first))| {
+        let edges = [true, false].into_iter().zip(shown).map(|(top, shown)| {
             let name = if top { "cut-top" } else { "cut-foot" };
-            let edge = self.backdrop(&format!("{key}-{name}"), Backing::Cut { top }, false, el().key(name).h(CUT));
-            let edge = if known.is_none() { edge.live_opacity(&first) } else { edge };
+            let edge = self.backdrop(&format!("{key}-{name}"), Backing::Cut { top }, false, el().key(name).h(CUT)).live_opacity(&shown);
             let edge = if top {
                 edge.pin(Some(inside.left), Some(inside.top), Some(inside.right), None)
             } else {

@@ -1093,7 +1093,8 @@ fn the_top_row_has_no_hairline_in_a_look_that_cuts() {
         settle(&mut rt);
         assert!(rt.find("notices-head").is_some(), "open");
         assert_eq!(rt.find("notices-head-rule").is_some(), ruled, "{}", style.id());
-        assert!(rt.find("cut-top").is_none(), "{}: nothing is scrolled away", style.id());
+        let cut = rt.elements().into_iter().any(|e| e.key.as_deref() == Some("cut-top") && e.opacity > 0.0);
+        assert!(!cut, "{}: nothing is scrolled away", style.id());
     }
 }
 

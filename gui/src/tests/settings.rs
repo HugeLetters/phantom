@@ -4557,7 +4557,7 @@ fn a_sheet_cut_hard_has_the_looks_line_for_a_hairline() {
     let lines = |rt: &Runtime<SettingsWindow>| {
         let elements = rt.elements();
         assert!(!elements.iter().any(|e| e.key.as_deref() == Some("body-rule")), "a hairline");
-        ["cut-top", "cut-foot"].map(|edge| elements.iter().any(|e| e.key.as_deref() == Some(edge)))
+        ["cut-top", "cut-foot"].map(|edge| elements.iter().any(|e| e.key.as_deref() == Some(edge) && e.opacity > 0.5))
     };
     for (size, by, shown) in [
         ((600.0, 2000.0), 0.0, [false; 2]),
