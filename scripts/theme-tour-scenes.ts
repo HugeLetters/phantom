@@ -12,6 +12,8 @@ export type Flow = { name: string; scene: string; window?: 'settings'; size?: [n
 
 const LINK = 'magnet:?xt=urn:btih:5e1f0a7c93d24b68e0c51b7a2f9d8346b0ce71da&dn=Cosmos%20Laundromat%20(2015)';
 const NOBODY = 'magnet:?xt=urn:btih:00000000000000000000000000000000000000ff&dn=Nobody';
+// Jose's shop draws its tabs without their own keys.
+const settingsTab = (n: number) => process.argv[2] === 'joses-shop' ? `settings-tabs/#0/segment${n}` : `settings-tabs-${n}`;
 const settings = 'settings' as const, tap = (key: string, t = 0): Ev => ({ t, type: 'tap', key }), key = (name: string, t = 0, more = {}): Ev => ({ t, type: 'key', name, ...more });
 const still: State[] = ['at rest'], open = (what: string, more: Ev[] = []): State => ['open', [tap(what), ...more]];
 const surface = (name: string, scene: string, what: string, more: Partial<Take & Row> = {}): Take => {
@@ -45,7 +47,7 @@ export const SHEETS: { name: string; title: string; takes: Take[] }[] = [
     { scene: 'settings-presets', window: settings, rows: [{ name: 'Chips ☀ ☾', key: 'preset-0-light' }, { name: 'Chip ◐', key: 'preset-1-both' }] },
   ] },
   { name: '4-tabs', title: 'Tabs', takes: [
-    { scene: 'settings', window: settings, rows: [{ name: "Settings' tabs", key: 'settings-tabs-1', states: ['at rest', 'pointed at', 'pressed', 'keyboard', ['picked', [tap('settings-tabs-1')]]], crop: ['settings-tabs'] }] },
+    { scene: 'settings', window: settings, rows: [{ name: "Settings' tabs", key: settingsTab(1), states: ['at rest', 'pointed at', 'pressed', 'keyboard', ['picked', [tap(settingsTab(1))]]], crop: ['settings-tabs'] }] },
     { scene: 'details', rows: [{ name: "The pane's tabs", key: 'tab-info', states: ['at rest', 'pointed at', 'pressed', 'keyboard', ['picked', [tap('tab-info')]]], crop: ['tab-files', 'tab-info'] }] },
   ] },
   { name: '5-colors-icons', title: 'Swatches, color picker, App icon pictures', takes: [
@@ -99,7 +101,7 @@ export const FLOWS: Flow[] = [
   { name: '5-command-palette', scene: 'tour', size, secs: 13, events: [tap('5', 1), key('p', 2.2, { cmd: true }), { t: 3.2, type: 'type', text: 'mov', every: 0.14 }, key('Enter', 4.6), key('ArrowDown', 5.4), key('ArrowDown', 5.8), key('Enter', 6.6),
     key('p', 8.2, { cmd: true }), { t: 8.9, type: 'type', text: 'pau', every: 0.14 }, key('Enter', 10.2)] },
   { name: '6-settings', scene: 'settings', window: settings, size: [640, 560], secs: 24, start: [320, 420], events: [
-    { t: 1, type: 'double-click', key: 'seed-ratio-field' }, { t: 1.8, type: 'type', text: '1.5', every: 0.12 }, key('Enter', 2.6), tap('keep-awake-switch', 3.6), tap('settings-tabs-1', 5), tap('settings-tabs-2', 6.2), tap('active-edit', 7.6),
+    { t: 1, type: 'double-click', key: 'seed-ratio-field' }, { t: 1.8, type: 'type', text: '1.5', every: 0.12 }, key('Enter', 2.6), tap('keep-awake-switch', 3.6), tap(settingsTab(1), 5), tap(settingsTab(2), 6.2), tap('active-edit', 7.6),
     tap('edit-names-both-trigger', 9.2), key('ArrowDown', 10.2), key('ArrowDown', 10.5), key('Enter', 11), tap('edit-primary-both-swatch', 12.4), { t: 14, type: 'drag', key: 'edit-primary-both-square', dx: 50, dy: 30, dur: 1.2 }, { t: 16, type: 'drag', key: 'edit-primary-both-bar', dx: 0, dy: 60, dur: 1.4 },
     key('Escape', 18.4), tap('edit-cancel', 20), { t: 21.6, type: 'move', x: 320, y: 500 }] },
   { name: '7-errors', scene: 'tour-drive', size, secs: 14, events: [tap('magnet-field', 1), { t: 1.5, paste: NOBODY }, tap('add', 2.4), tap('5', 4.2), { t: 6.6, type: 'move', key: 'details-location' }, { t: 9, type: 'move', key: 'notices-trigger' }] },
