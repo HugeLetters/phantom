@@ -8,10 +8,10 @@
 //! What the frame leaves of a window ([`room`]) is worked out by the functions that lay it out
 //! ([`Frame`]), so a list sized before the frame is drawn fits in it.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use rune::{El, Family, LineCap, Live, Shape, TextStyle, Transition, canvas, canvas_with, col, el};
+use rune::{El, Family, LineCap, Live, Pixels, Shape, TextStyle, Transition, canvas, canvas_with, col, el};
 
 use super::cut::{Cut, part, stretch, strips, strips_of};
 use super::lettering::{self, Base, Glyph};
@@ -574,8 +574,19 @@ fn scrim(pal: Palette, ui: &Ui, data: &ScrimData) -> El {
     let came = t.map_or(1.0, |t| ease_out(t / OPENS));
     let left = |gone: f32| 1.0 - ease_out(gone);
     let drawn = match hatch {
-        // All the way in, only its lines move, and its edge once it leaves: they're painted from the clock, with no view built
-        // for them.
+        // All the way in, only its lines move: one tile of them, made anew for each picture.
+        Some(hatch) if came >= 1.0 && ui.runs() && data.gone.rests() => {
+            let tile = ui.local::<Tile>(data.key);
+            let host = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
+            vec![ui.turning(data.key, host, [f64::from(PITCH / DRIFT), 1.0 / 120.0], move |at, now| {
+                // Read, so this runs again for the next picture.
+                at.get();
+                woven(pal, &tile, hatch.borrow_mut().at(false, now))
+            })]
+        }
+        // All the way in and standing still.
+        _ if came >= 1.0 && data.gone.rests() => vec![woven(pal, &ui.local::<Tile>(data.key), t.unwrap_or(0.0))],
+        // On its way out, its edge sweeps back: painted from the clock, with no view built for it.
         Some(hatch) if came >= 1.0 && ui.runs() => {
             let ahead = now - painted;
             let k = data.gone.live(left);
@@ -604,29 +615,73 @@ fn scrim(pal: Palette, ui: &Ui, data: &ScrimData) -> El {
         .transition(Transition::none())
 }
 
+/// How far apart the scrim's lines are, across, and how far they drift in a second.
+const PITCH: f32 = 14.0;
+const DRIFT: f32 = 9.0;
+/// The scrim's black and its lines.
+const VEIL: f32 = 0.62;
+const INK: f32 = 0.6;
+/// A line's half width.
+const HALF: f32 = 1.0;
+
+/// A [`PITCH`] square of the scrim, with two pixels to a point, and the picture it holds.
+#[derive(Default)]
+struct Tile {
+    pixels: Pixels,
+    holds: Vec<u8>,
+}
+
+/// The whole scrim `t` seconds in, once it's all the way in: a tile of it, repeated. Its lines would shade the window three
+/// times over, stroke by stroke; this shades it once. Each pixel is what [`hatched`] leaves there.
+fn woven(pal: Palette, tile: &RefCell<Tile>, t: f32) -> El {
+    const DENSITY: f32 = 2.0;
+    let side = (PITCH * DENSITY) as u32;
+    let black = pal.black.premul_srgb(VEIL);
+    let line = pal.scrim_lines.premul_srgb(INK);
+    let drift = (t * DRIFT).rem_euclid(PITCH);
+    let mut rgba = Vec::with_capacity((side * side * 4) as usize);
+    for (x, y) in (0..side).flat_map(|y| (0..side).map(move |x| (x, y))) {
+        // A line runs on the slant through every point whose x + y is the drift, and each pitch from it.
+        let on = ((x + y + 1) as f32 / DENSITY - drift).rem_euclid(PITCH);
+        let off = on.min(PITCH - on) * std::f32::consts::FRAC_1_SQRT_2;
+        let cover = (0.5 - (off - HALF) * DENSITY).clamp(0.0, 1.0);
+        let pixel: [f32; 4] = std::array::from_fn(|i| line[i] * cover + black[i] * (1.0 - line[3] * cover));
+        let straight = |i: usize| if i < 3 { pixel[i] / pixel[3] } else { pixel[i] };
+        rgba.extend((0..4).map(|i| (straight(i) * 255.0).round() as u8));
+    }
+    let mut tile = tile.borrow_mut();
+    if tile.holds != rgba {
+        tile.pixels.set(side, side, rgba.clone());
+        tile.holds = rgba;
+    }
+    el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .pixels_tile(&tile.pixels, [PITCH; 2])
+        .instant_changes()
+        .transition(Transition::none())
+}
+
 /// The scrim's black and its lines `between` two heights of the window, `t` seconds in and `k` of the way across.
 fn hatched(pal: Palette, shape: Shape, (w, h): (f32, f32), t: f32, k: f32, between: [f32; 2]) -> Shape {
     if k <= 0.001 {
         return shape;
     }
-    const PITCH: f32 = 14.0;
     /// How far the sweep's edge leans.
     const LEAN: f32 = 80.0;
     let x = (w + LEAN) * k - LEAN;
     // Once it's all the way in, a box: a box is shaded once, and two triangles twice.
     let mut shape = match x >= w {
-        true => shape.rect([0.0, between[0], w, between[1] - between[0]], pal.black.alpha(0.62)),
-        false => shape.fill(part(&[[-1.0, 0.0], [x + LEAN, 0.0], [x, h], [-1.0, h]], between), pal.black.alpha(0.62)),
+        true => shape.rect([0.0, between[0], w, between[1] - between[0]], pal.black.alpha(VEIL)),
+        false => shape.fill(part(&[[-1.0, 0.0], [x + LEAN, 0.0], [x, h], [-1.0, h]], between), pal.black.alpha(VEIL)),
     };
-    let color = pal.scrim_lines.alpha(0.6 * k);
-    let mut at = -h - PITCH + (t * 9.0).rem_euclid(PITCH);
+    let color = pal.scrim_lines.alpha(INK * k);
+    let mut at = -h - PITCH + (t * DRIFT).rem_euclid(PITCH);
     while at < w {
         // The line runs through (at + u, h - u), as far as the window and the sweep's edge.
         let (from, to) = ((-at).max(0.0), h.min(w - at).min((x - at) / (1.0 - LEAN / h)));
         if to > from
             && let Some([a, b]) = stretch([[at + from, h - from], [at + to, h - to]], between)
         {
-            shape = shape.segment(a, b, 2.0, LineCap::Butt, color);
+            shape = shape.segment(a, b, 2.0 * HALF, LineCap::Butt, color);
         }
         at += PITCH;
     }
@@ -635,8 +690,45 @@ fn hatched(pal: Palette, shape: Shape, (w, h): (f32, f32), t: f32, k: f32, betwe
 
 #[cfg(test)]
 mod tests {
+    use rune::render::cpu_boot::{Scene, Target, paint};
+    use rune::{Color, Env, Runtime};
+
     use super::*;
     use kit::Level;
+
+    /// Once the scrim is all the way in, its repeated tile leaves what its strokes would.
+    #[test]
+    fn the_scrims_tile_is_what_its_strokes_draw() {
+        const SIZE: (f32, f32) = (280.0, 196.0);
+        type State = (RefCell<Tile>, f32, bool);
+        let painted = |t: f32, strokes: bool| {
+            let view = |(tile, t, strokes): &State, _: &mut rune::Cx<State>| {
+                let (pal, t) = (Palette::default(), *t);
+                let drawn = match *strokes {
+                    true => strips([SIZE.0, SIZE.1], 32.0, |shape, between| hatched(pal, shape, SIZE, t, 1.0, between)),
+                    false => vec![woven(pal, tile, t)],
+                };
+                el().w_full().h_full().fill(Color::srgb(0xd8d2c8)).children(drawn)
+            };
+            let mut rt = Runtime::new((RefCell::default(), t, strokes), view, SIZE, Env { system_dark: true, scale: 2.0 });
+            rt.frame(0.0);
+            rt.frame(1.0);
+            let (w, h) = ((SIZE.0 * 2.0) as u32, (SIZE.1 * 2.0) as u32);
+            let scene = Scene::new(&rt.instances, &rt.text.atlas, &rt.images, (w, h), rt.clear_color()).srgb_blend(rt.srgb_blend());
+            let mut bytes = vec![0; (w * h * 4) as usize];
+            paint(&scene, &mut Target::new(&mut bytes, w, h), 1).expect("drawn without a graphics chip");
+            bytes
+        };
+        for t in [0.0, 0.25, 0.7, 1.1, 5.0] {
+            let [strokes, tile] = [true, false].map(|s| painted(t, s));
+            // A tile's colors are rounded to bytes once more. At the window's very edge the strokes' ends, cut square to
+            // them, leave nicks, which the tile fills.
+            let inner = |(i, _): &(usize, _)| (4..556).contains(&(i % 560)) && (4..388).contains(&(i / 560));
+            let pixels = strokes.as_chunks::<4>().0.iter().zip(tile.as_chunks::<4>().0).enumerate().filter(inner);
+            let most = pixels.flat_map(|(_, (a, b))| a.iter().zip(b).map(|(a, b)| a.abs_diff(*b))).max();
+            assert_eq!(most.map(|d| d <= 1), Some(true), "at {t} s: {most:?} off");
+        }
+    }
 
     fn data(title: &str, window: (f32, f32), level: Level) -> SurfaceData<'_> {
         let sheet = level == Level::Sheet;
