@@ -199,11 +199,6 @@ async fn a_hundred_torrents_on_a_hung_drive_have_few_looks_at_a_time_and_hold_up
         record.info = Some(super::super::store::Info::parse(&torrent).unwrap());
         records.push(record);
     }
-    // The start itself asks the drive for the files of the others (`checks_at_start`), and finds it silent.
-    for record in records.iter_mut().filter(|r| r.id != elsewhere) {
-        let super::super::store::RecordPhase::Whole { unchecked, .. } = &mut record.phase else { unreachable!() };
-        *unchecked = true;
-    }
     store.save(&records).unwrap();
     drop(store);
 

@@ -20,13 +20,14 @@ use std::collections::BTreeSet;
 #[cfg(test)]
 use std::sync::atomic::Ordering;
 
+use lifecycle::gate;
 use proto::{TorrentId, Unavailable};
 use tracing::warn;
 
 use super::super::held::Written;
 use super::super::job::{Job, Ticket};
 use super::super::look::{self, Asked, Look, Looked};
-use super::super::{drives, files, notes};
+use super::super::{bitv, drives, files, notes};
 #[cfg(test)]
 use super::landing;
 use super::{Actor, Event, Observation, Phase, Torrent, TorrentStatsState, expected, letgo, lib};
@@ -387,6 +388,14 @@ impl Actor {
         if matches!(&looked, Some(Looked::Files(look)) if !look.stands(&torrent.record)) && self.look_again(id, true).await {
             return;
         }
+        if let Some(Looked::Files(look)) = &looked
+            && self.first_seen(id, look)
+        {
+            if !self.look_again(id, true).await {
+                self.work.looked(id);
+            }
+            return;
+        }
         self.work.looked(id);
         match looked {
             Some(Looked::Away(reason)) => self.out_of_reach(id, reason).await,
@@ -397,6 +406,29 @@ impl Actor {
         if again {
             self.look_again(id, true).await;
         }
+    }
+
+    /// Rule 10, as torrent `id` is first seen since the start, reading no bytes: with a file that isn't as its note keeps it
+    /// ([`notes::start_checks`]), what librqbit saved of its pieces is forgotten, so it's checked in full as it's added, and
+    /// it had what its record says. Every other torrent resumes from those pieces, and had what they say. Whether that's
+    /// other than `look` went by, which then says nothing of a file cut short: it's looked at again.
+    fn first_seen(&mut self, id: TorrentId, look: &Look) -> bool {
+        let session = self.session_folder();
+        let Some(torrent) = self.torrents.get_mut(&id).filter(|t| matches!(t.seen, Seen::NotSinceStart) && look.stands(&t.record)) else {
+            return false;
+        };
+        let record = &torrent.record;
+        let pieces = bitv::path(&session, &record.info_hash);
+        if !gate::resumes(!notes::start_checks(&record.notes, &record.normal(), |i| look.at(i)), pieces.exists()) {
+            bitv::forget(&pieces);
+        }
+        let had = super::saved_progress(&session, record).unwrap_or_else(|| record.had.clone());
+        if had != torrent.polled.file_progress {
+            torrent.polled = super::Polled::kept(record, had);
+            return true;
+        }
+        torrent.keep_had();
+        false
     }
 
     /// The list shows what `look` found of torrent `id`'s files.

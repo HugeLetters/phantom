@@ -296,7 +296,7 @@ impl Engine {
         // What's kept aside of a torrent neither listed nor on the stack goes.
         factory.storage().keep_parts_of(&undo, &records.iter().map(|r| r.info_hash.clone()).collect());
         let unavailable = unavailable_at_start(&records);
-        actor::checks_at_start(&mut records, &session_folder, &unavailable);
+        actor::end_let_gos(&mut records, &session_folder, &unavailable);
         let (signals, told) = mpsc::unbounded_channel();
         let session = Session::new_with_opts(
             download_dir,

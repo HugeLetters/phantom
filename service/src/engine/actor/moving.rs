@@ -1195,17 +1195,21 @@ impl Actor {
                 *p = 0;
             }
         }
-        let (as_kept, pieces) = self.as_kept_and_pieces(&self.torrents[&id]);
-        let as_kept = left.is_empty() && as_kept;
-        if !gate::resumes(as_kept, pieces) {
-            bitv::forget(&bitv);
-        }
         // What's where it is now, for the machine to judge as it does a destination back (#517: a
-        // missing file found there, the one its note names, isn't missing). Out of reach, the size check below says so.
+        // missing file found there, the one its note names, isn't missing). Out of reach, the size check below says so,
+        // and its files are compared as it's added.
         let here = match self.take_look_now(id) {
-            Some(Observation::Files(disk)) => Some(files::Disk { as_kept, pieces, ..disk }),
+            Some(Observation::Files(disk)) => {
+                let torrent = &self.torrents[&id];
+                let back_checks =
+                    torrent.looked().is_none_or(|l| notes::back_checks(&torrent.record.notes, &torrent.record.normal(), |i| l.at(i)));
+                Some(files::Disk { as_kept: left.is_empty() && !back_checks, pieces: self.pieces_at_hand(torrent), ..disk })
+            }
             Some(_) | None => None,
         };
+        if !left.is_empty() || here.as_ref().is_some_and(|here| !gate::resumes(here.as_kept, here.pieces)) {
+            bitv::forget(&bitv);
+        }
         let Some(torrent) = self.torrents.get_mut(&id) else { return };
         let before = torrent.observed(Observation::Move(stages::Event::Ended { here, left: left.clone() }));
         super::track_uncounted(&mut torrent.polled.uncounted, &before, &torrent.lifecycle.phase);
