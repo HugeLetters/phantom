@@ -1,0 +1,5 @@
+# Microsoft's C runtime is linked into each Windows program, C dependencies' code too: a PC without the Visual C++ runtime
+# couldn't start them (`gui/tests/windows_programs.rs`). Only here can it be set for the whole build. A RUSTFLAGS in the
+# environment would replace it.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
