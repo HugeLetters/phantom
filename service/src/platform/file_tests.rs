@@ -5,7 +5,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use super::fs::{self, FileExt, MetadataExt, OpenOptionsExt, Why, why};
-use super::{put, rename_excl, symlink, sync_dir, sync_own_dir};
+use super::{put, rename_excl, symlink, sync_dir};
 
 /// A folder for a test, and files in it.
 struct Dir(tempfile::TempDir);
@@ -178,15 +178,13 @@ fn a_rename_or_a_put_replaces_nothing() {
 }
 
 #[test]
-fn a_folder_is_flushed_and_a_link_to_one_only_where_its_phantoms_own() {
+fn a_folder_is_flushed_through_a_link_too() {
     let dir = Dir::new();
     let folder = dir.folder("folder");
     std::fs::write(folder.join("a"), b"a").unwrap();
     sync_dir(&folder).unwrap();
     symlink(&folder, dir.at("link")).unwrap();
-    assert!(sync_dir(&dir.at("link")).is_err());
-    sync_own_dir(&dir.at("link")).unwrap();
-    sync_own_dir(&folder).unwrap();
+    sync_dir(&dir.at("link")).unwrap();
     assert!(sync_dir(&folder.join("a")).is_err());
     assert_eq!(sync_dir(&dir.at("none")).unwrap_err().kind(), ErrorKind::NotFound);
 }

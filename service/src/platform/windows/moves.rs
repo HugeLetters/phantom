@@ -147,19 +147,12 @@ pub fn sync_name(path: &Path) -> io::Result<()> {
 /// documents that for files and volumes, not for folders: that NTFS does it for a folder too is shown by
 /// `a_new_name_outlives_a_power_cut`, on a drive made of a file. A Move to another drive, which erases the originals next,
 /// asks it of each file as well ([`sync_name`]).
+///
+/// Through a link, as on Unix, a junction too.
 pub fn sync_dir(dir: &Path) -> io::Result<()> {
-    flush(dir, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
-}
-
-/// [`sync_dir`] of a folder of Phantom's own data, which the person may have made a link to another: through it.
-pub fn sync_own_dir(dir: &Path) -> io::Result<()> {
-    flush(dir, FILE_FLAG_BACKUP_SEMANTICS)
-}
-
-fn flush(dir: &Path, flags: u32) -> io::Result<()> {
     // A flush needs write or append access (`NtFlushBuffersFileEx`). Append, on a folder the right to make one in it, is
     // all the top of `C:` gives a plain user.
-    let dir = OpenOptions::new().access_mode(FILE_APPEND_DATA).custom_flags(flags).open(dir)?;
+    let dir = OpenOptions::new().access_mode(FILE_APPEND_DATA).custom_flags(FILE_FLAG_BACKUP_SEMANTICS).open(dir)?;
     if !dir.metadata()?.is_dir() {
         return Err(io::ErrorKind::NotADirectory.into());
     }
