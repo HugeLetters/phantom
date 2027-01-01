@@ -5,11 +5,11 @@ when missed.
 
 ## Before round 1
 
-- ★ **Set up the tools first:** a release-build render script, the pixel tool (`tools/px.ts`) and
+- ★ **Set up the tools first:** a release-build render script, a pixel tool (diff two renders) and
   a clip script that cuts and encodes a crop. The first rounds lost hours to debug builds and
   hand-typed ffmpeg.
 - **References local-only, from the start.** Game footage and crops go in a local-only git repo
-  outside every worktree (see the README's "Game references"), never in an issue or the PR.
+  outside every worktree (see the [README](README.md#game-references-local-only)), never in an issue or the PR.
   Catalogue its patterns first (one desk entry per area, confirmed by the reviewer), so every
   proposal can sit beside its reference crop.
 - **Sample the reference colors** before the first render, not after the reviewer notices the
@@ -29,8 +29,8 @@ when missed.
 - ★ **Show the full state walk, both ways,** every time an interactive element changes:
   - idle → hover → press (held about 1 s) → release → leave;
   - press, drag off and release outside;
-  - becoming disabled while hovered, and back. A timed scene can do it: the sketch's
-    `*-status-flip` pauses a torrent under a hovered Pause.
+  - becoming disabled while hovered, and back. A timed scene can do it: one that
+    pauses a torrent under a hovered Pause.
   - the secondary variant beside the primary.
 
   The reviewer asked for each of these in turn.
@@ -57,11 +57,11 @@ when missed.
 ## Rendering
 
 - **Release builds only.** A frame at 2× took about 10 s in debug and 0.4 s in release. A round
-  of 5–7 options went from 30–50 minutes of rendering to 1–3. `scripts/render.sh` builds release.
+  of 5–7 options went from 30–50 minutes of rendering to 1–3.
 - **Stills early in the timeline.** `--snap --at 11` simulates every frame up to 11 s first. Take
   stills at `--at 1.5` (after the appear motion), or pull a frame from a clip already rendered.
 - **A few renders at a time.** Four in parallel on 8 cores; more just slow each other down.
-- **Pixel checks in Bun, not Python** (`bun tools/px.ts sky|mean|diff`): about 10× less CPU.
+- **Pixel checks in Bun, not Python** (`bun`): about 10× less CPU.
 - **Cut slow motion by input frames** (`trim=end_frame=N,setpts=4*PTS`), not `-frames:v`, which
   caps the output: a 4× clip held 1.5 s of the walk and missed the press. Check its last frame.
 - **One temp folder per round, deleted at its end.** Frame folders reached tens of GB in `/tmp`.
@@ -97,10 +97,10 @@ when missed.
 
 ## Before posting
 
-- ★ **After every "Applied", check the default is the approved look:** `px.ts diff` the default
+- ★ **After every "Applied", check the default is the approved look:** diff the default
   scene against the approved option's scene, expecting 0. Jose's "final" renders once showed an
   older round's buttons, because the approved option was set only in its comparison scene.
-- ★ **Check that options differ, numerically** (`px.ts diff`). Three times options rendered
+- ★ **Check that options differ, numerically** (diff the renders). Three times options rendered
   identically: an edit went into an older code path the window no longer drew, and option
   numbers switched on extras by their bits.
 - ★ **Say exactly what you checked.** "Checked pixel by pixel" or "every clip" only when that's
@@ -144,7 +144,7 @@ when missed.
   angled window was built and dropped.
 - **Say what you couldn't do,** and note the mapping when the reviewer corrects a pick
   (pills 4 → 5).
-- **Leave sketch performance alone;** note the production costs in the spec instead.
+- **Leave a sketch's performance alone;** note the production costs in the spec instead.
 
 ## From the Persona 3 styles
 

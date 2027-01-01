@@ -80,7 +80,7 @@ Phantom contains work by others, under their own licenses:
 EOF
 
   section "1. Fonts"
-  fonts=$(git ls-files '*.ttf' '*.otf' ':!design')
+  fonts=$(git ls-files '*.ttf' '*.otf')
   [ -n "$fonts" ] || { echo "$0: found no fonts" >&2; exit 1; }
   licenses=()
   # InterTight-Lean.ttf's license is InterTight-OFL.txt, beside it.

@@ -1,5 +1,5 @@
 //! The Phantom Thieves' progress bar ([SPEC: Progress bars](../../design/persona5/SPEC.md#progress-bars)),
-//! as the design sketch draws it: a black track, level at its top and bottom with leaning sides, a
+//! a black track, level at its top and bottom with leaning sides, a
 //! fill of its own for each of six designs, and the number beside it on a slanted off-white block
 //! (deep red with a cyan sliver on a selected row).
 //!
@@ -335,7 +335,7 @@ fn gone(t: f64, speed: f64, pitch: f32) -> f32 {
     (t * speed).rem_euclid(f64::from(pitch)) as f32
 }
 
-/// The bar `w` points wide in `sh`, `value` full, at the time `t`: the sketch's `bar`.
+/// The bar `w` points wide in `sh`, `value` full, at the time `t`.
 fn draw(pal: Palette, d: Drawing, value: f32, t: f64, selected: bool, w: f32, sh: Shape) -> Shape {
     let h = BAR;
     // 0 is drawn as the smallest stub, as 1% looks; only Fetching's 0 is no fill at all.
@@ -354,7 +354,7 @@ fn draw(pal: Palette, d: Drawing, value: f32, t: f64, selected: bool, w: f32, sh
 }
 
 /// The fill in the track `quad`, `w` points long, its patterns straight and cut by the track's
-/// leaning ends, not stretched: the sketch's `straight_fill`.
+/// leaning ends, not stretched.
 fn patterned(pal: Palette, d: Drawing, p: f32, t: f64, mut sh: Shape, quad: &[[f32; 2]], [w, fw]: [f32; 2]) -> Shape {
     let h = BAR;
     // Where the track's left and right edges are at height y, and how a point moves onto the bar.

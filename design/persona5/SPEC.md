@@ -7,11 +7,10 @@ PR #128 (issue #11):
 
 In this text they're Phantom Thieves and Jose's shop.
 
-The sketch in this folder draws both and is the reference: when this text and a render disagree,
-the render wins. Run `scripts/render.sh` for the stills and clips, and see
-[reference/](reference/) for the settled set.
+This text is the reference for both, with the stills and clips in [reference/](reference/).
+The sketches that drew the designs are at the git tag `persona5-sketches`.
 
-Sizes are in points, at the sketch's 960 × 600 window: the toolbar is 34 high, a list row 36, the
+Sizes are in points, at a 960 × 600 window: the toolbar is 34 high, a list row 36, the
 status bar 26, the window padding 12. Times are in seconds.
 
 ## Shared by both themes
@@ -385,7 +384,7 @@ whatever the primary (the user, #1690): a green Delete warns of nothing.
 - **Destructive (Replace, and a saved theme's Delete while it asks for the second press):** a brighter deep red slab (`#c8000f`) under a hatch (`#8a0a12`) that runs
   a little past its edges, with no rim and no shadow. Its letters are paper, the boxed one deep red
   on paper. Hovered, its copies are paper and red; pressed, it wipes to paper with deep red letters
-  (desk 8d7cc379). Scene `phantom-thieves-dialog-34` with `P5_DESTR=4` draws it.
+  (desk 8d7cc379).
 
 - **Tiny (the status bar's count of notices):** a plate: a small button's slab, its face 16 points high and leaning at rest,
   its label in the heavy slanted figures. White with black, whatever its emphasis.
@@ -605,13 +604,12 @@ grey bar. To a screen reader it's the full bar.
 
 ### Dialog
 
-Settled on the desk over rounds 1–10 (#1012). Scene `phantom-thieves-dialog-34` draws it, with
-`P5_DESTR=4` for the destructive button; the code is `src/slabs.rs` and `src/foundation/titled.rs`.
+Settled on the desk over rounds 1–10 (#1012).
 
 - **Scrim:** a black tint with drifting charcoal hatch lines, swept in from the left.
 - **Panel:** two offset slabs of one grey (`#424242`) that read as one stepped shape, the content
   lying across both.
-  - **Shape:** picked at random at each opening, within the bounds of `slabs::CLOSE`: 20 of grey
+  - **Shape:** picked at random at each opening, within the bounds of `CLOSE` (`thieves/src/slabs.rs`): 20 of grey
     round the content (12 at least), steps of 16–32, edges rising to the right by 1–4.8°, sides
     leaning 3–7°. Content that grows stretches the same shape.
 - **Rim:** one uneven off-white rim round the pair, with no black band (desk 435b9118). Each side runs
@@ -862,7 +860,8 @@ The words share a track of dark glass; the chosen one lies on the list's lemon f
   the press.
 - **Select:** the flag fades in over the hover flag.
 - **Deselect:** the flag fades out. The name returns to its pale ink once the flag is half gone.
-- **Rows added:** fade in with a short drift (28 points).
+- **Rows added:** fade in with a short drift (28 points) ([clip](reference/jose-shop-row-added.mp4),
+  [clip of a removal](reference/jose-shop-row-removed.mp4)).
 
 ### Progress bars
 
