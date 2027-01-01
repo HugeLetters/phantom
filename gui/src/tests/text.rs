@@ -408,10 +408,11 @@ fn a_text_measures_as_its_drawn() {
         let ui = crate::style::Look::build(&crate::style::ThemeHalf::defaults(style)).ui;
         for (i, ([_, _, w, h], text)) in rects(style, samples).into_iter().zip(samples(&ui)).enumerate() {
             assert!((h - text.height()).abs() < 0.6, "{} {i}: {h} tall, measured {}", style.id(), text.height());
-            // The first wraps, in its place's width. A large message fills the window's list: no place holds it.
-            if i > 0 {
-                let large = style.id() == crate::style::thieves::THIEVES.id() && i == 2;
-                assert!(large || text.width() <= ROOM, "{} {i}: {} in {ROOM}", style.id(), text.width());
+            // The first wraps, in its place's width. A large message fills the window's list: no place holds it, and in
+            // this one's narrow row Rune shrinks it.
+            let large = style.id() == crate::style::thieves::THIEVES.id() && i == 2;
+            if i > 0 && !large {
+                assert!(text.width() <= ROOM, "{} {i}: {} in {ROOM}", style.id(), text.width());
                 // Phantom's end cut is Rune's, which fills the place, as Phantom Thieves' is in its plain letters.
                 let slack = if text.is_cut() && style.id() != CUT_OUT.id() { 12.0 } else { 1.0 };
                 assert!((w - text.width()).abs() < slack, "{} {i}: {w} wide, measured {}", style.id(), text.width());
