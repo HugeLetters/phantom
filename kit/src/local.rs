@@ -16,6 +16,7 @@ use std::time::Duration;
 use rune::{Cx, El, LiveRev, RegionToken, RetainedRegion, Shape, Tx, WakeKey, Waker, canvas_with_live};
 
 use super::Ui;
+use super::amount::Amount;
 use super::exit::Exits;
 use super::hover_tip::Hovered;
 use super::layer::Modals;
@@ -144,8 +145,9 @@ const NEXT_PICTURE: WakeKey = WakeKey::new(1511);
 /// A loop with no end, drawn a few times a second ([`Ui::turning`]).
 #[derive(Default)]
 struct Turning {
-    /// What's drawn from it, drawn again for each picture.
+    /// What's drawn from it, and the number that was handed; none before it's first drawn.
     region: RetainedRegion,
+    drawn: Option<Amount>,
     /// How far round it is, 0 to 1.
     at: f64,
     /// Seconds once round, and from one picture to the next.
@@ -230,7 +232,8 @@ impl Store {
                 return None;
             }
             let (wait, fresh) = t.go_on(now);
-            if fresh {
+            // What's bound to it follows; only what reads it is built again.
+            if fresh && t.drawn.as_ref().is_some_and(|drawn| drawn.goes_to(t.at as f32, now)) {
                 tx.invalidate_region(t.region.token());
             }
             Some(wait)
@@ -354,7 +357,14 @@ impl Locals {
         let last = self.0.view.get();
         self.0.entries.borrow_mut().retain(|_, e| e.used >= last);
         self.0.now.set(now);
-        let on_the_way = self.0.go_on(now);
+        let (leaves, drawn_anew) = self.0.exits.go_on(now);
+        if leaves {
+            self.0.painted.rev.bump();
+        }
+        if drawn_anew {
+            self.0.moving.set(true);
+        }
+        let on_the_way = self.0.go_on(now) | leaves;
         // A window no one sees paints nothing; Rune polls it once when it shows again.
         let painted = tx.window_visible().then(|| self.0.painted.poll(now)).flatten();
         // The system's power changed what stands still: the view is built again, once.
@@ -709,12 +719,13 @@ impl Ui {
     }
 
     /// `host`, holding what `draw` makes of how far round a loop with no end is, 0 to 1: `round` seconds once
-    /// round, a picture every `picture` seconds. A picture is drawn alone, with no view built for it, and in
-    /// between the last one can be kept ([`El::cache`]). It stands still in a window that is hidden
+    /// round, a picture every `picture` seconds. What `draw` binds to the number ([`Amount::live`]) follows it with nothing
+    /// built; where it reads it ([`Amount::get`]), `draw` is run again for each picture, alone, and in either case no view
+    /// is built. In between the last picture can be kept ([`El::cache`]). It stands still in a window that is hidden
     /// or covered, and wherever what never stops doesn't run ([`Ui::runs`]); then it goes on from where it stopped,
     /// so the window sleeps. `draw` is also handed the window's clock, in seconds. `host` keeps its size whatever
     /// `draw` makes, and holds nothing else.
-    pub fn turning(&self, key: &str, host: El, [round, picture]: [f64; 2], draw: impl Fn(f32, f64) -> El + 'static) -> El {
+    pub fn turning(&self, key: &str, host: El, [round, picture]: [f64; 2], draw: impl Fn(&Amount, f64) -> El + 'static) -> El {
         let store = &self.locals.0;
         let turning = self.locals.get::<Turning>(key);
         let mut t = turning.borrow_mut();
@@ -729,8 +740,12 @@ impl Ui {
         }
         let (at, window) = (Rc::downgrade(&turning), Rc::downgrade(store));
         let draw = move || {
-            let at = at.upgrade().map_or(0.0, |t| t.borrow().at);
-            draw(at as f32, window.upgrade().map_or(0.0, |w| w.now.get()))
+            let (turning, now) = (at.upgrade(), window.upgrade().map_or(0.0, |w| w.now.get()));
+            let number = Amount::new(turning.as_ref().map_or(0.0, |t| t.borrow().at) as f32, now, true);
+            if let Some(turning) = turning {
+                turning.borrow_mut().drawn = Some(number.clone());
+            }
+            draw(&number, now)
         };
         match &*store.apart.borrow() {
             Some(apart) => apart(host, &t.region, Rc::new(draw)),

@@ -8,7 +8,7 @@ use rune::{Color, El, ElementShader, ShaderSpec, ShaderUniforms, Shape, Transiti
 use super::dark_hour::dark_hour;
 use super::full_moon::{Water, full_moon};
 use super::palette::{Look, Palette};
-use kit::Ui;
+use kit::{Amount, Ui};
 
 /// What's before each scenery's own shaders.
 pub(super) const SHADING: &str = include_str!("shading.wgsl");
@@ -45,7 +45,7 @@ pub fn scenery(ui: &Ui, key: &str, pal: &Rc<Palette>, list: bool, water: Water) 
 
 /// How far through its loop a scenery is that starts at `start`, and stands there while motion is `reduced`; `turned` is how far
 /// it has gone since.
-pub(super) fn moment_at(start: f32, reduced: bool, turned: f32) -> f32 {
+fn moment_at(start: f32, reduced: bool, turned: f32) -> f32 {
     if reduced { start } else { (start + turned).fract() }
 }
 
@@ -103,12 +103,16 @@ impl Pace {
     }
 }
 
-/// [`Ui::turning`] for a scenery, its pictures further apart while something else in the window moves: `draw` is told how far
-/// round it is.
-pub(super) fn turning(ui: &Ui, key: &str, times: [f64; 2], draw: impl Fn(f32) -> El + 'static) -> El {
-    let pace = Pace::of(ui);
+/// [`Ui::turning`] for a scenery that starts at `start` of its loop, and stands there while motion is reduced, its pictures
+/// further apart while something else in the window moves. `draw` binds what it draws to how far through the loop that is: it's
+/// run once for a view, not for a picture.
+pub(super) fn turning(ui: &Ui, key: &str, times: [f64; 2], start: f32, draw: impl Fn(&Amount) -> El + 'static) -> El {
+    let (pace, reduced) = (Pace::of(ui), ui.reduced_motion());
     pace.built(ui.clocks()[0]);
-    ui.turning(key, el(), times, move |at, now| draw(pace.picture(at, now)))
+    ui.turning(key, el(), times, move |at, _| {
+        let pace = pace.clone();
+        draw(&at.map(move |at, now| moment_at(start, reduced, pace.picture(at, now))))
+    })
 }
 
 /// How large the window is, in points, as its view was last built.

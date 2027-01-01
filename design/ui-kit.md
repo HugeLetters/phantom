@@ -421,7 +421,7 @@ back there instead (`Built::row_motion`), as Phantom Thieves does.
 | Focus mark | each slot draws its own (ADR 0016) | button 1a–1f, field, toggle, tabs, row's cyan shard |
 | Text | `text` slot: nine kinds | SPEC: type, per style |
 | Icons | `icons` slot | the folder icon, noted on #1012 |
-| Motion | `ui.local`, `ui.spring`, `ui.clock` (#1304), `ui.turning` (a background's loop), `ui.canvas_on_beat` (what a style's own canvas loops, on the same beat); ADR 0010 | each entry's own open, close and hover motion |
+| Motion | `ui.local`, `ui.spring`, `ui.clock` (#1304), `ui.turning` (a background's loop), `ui.with_exit` (a way out), whose numbers a drawing binds to or reads (`Amount`), `ui.canvas_on_beat` (what a style's own canvas loops, on the same beat); ADR 0010 | each entry's own open, close and hover motion |
 
 What ADR 0016 brings becomes the kit's shared machinery, not a part: slots, flags, wiring, local
 state, `reach`, the rune-kit hand-out (#1319). Of `blocks.rs`: `progress_bar` and `mark` are

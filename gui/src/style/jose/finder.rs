@@ -85,8 +85,7 @@ pub fn panel(ui: &Ui, d: &BackdropData, el: El) -> El {
         .child(rim)
         .child(float.paint_order(1));
     let el = coming.carried(el).origin(0.5, 0.0).scale(0.95 + 0.05 * stars::snap(age / POPS)).pixel_snap(false);
-    // In a box of its own, whose opacity is its leaving's.
-    if d.gone > 0.0 { rune::col().shrink().min_h(0.0).child(el).opacity((1.0 - d.gone).max(0.001)).instant_changes() } else { el }
+    coming.leaves(el, true)
 }
 
 /// The smoke in the glass, thick behind the words and thinner to the right, where the sky shows.

@@ -39,8 +39,7 @@ pub fn popover(ui: &Ui, d: &BackdropData, mut panel: El, at: Option<f32>) -> El 
         .child(coming.carried(behind(back)).paint_order(-4))
         .child(coming.carried(behind(glass)).paint_order(-3))
         .child(coming.drawn(ui, false, move |size, _, when, shape| rim(size, when, at.map(|x| x - 2.0), shape)));
-    // In a box of its own, whose opacity is its leaving's.
-    if d.gone > 0.0 { rune::col().shrink().min_h(0.0).child(panel).opacity((1.0 - d.gone).max(0.001)).instant_changes() } else { panel }
+    coming.leaves(panel, true)
 }
 
 /// The quarter of a circle about (`x`, `y`), from `from` quarters round, as the glass's corners are cut.

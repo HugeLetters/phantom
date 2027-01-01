@@ -5,7 +5,7 @@
 
 use std::rc::Rc;
 
-use rune::{Color, El, FillRule, LineCap, Path, Shape, TextStyle, Transition, canvas_with, col, el, icon, row, text};
+use rune::{Color, El, FillRule, LineCap, Live, Path, Shape, TextStyle, Transition, canvas_with, col, el, icon, row, text};
 
 use kit::{Level, Room, Surface, SurfaceData, SurfaceParts, SurfaceWiring, Ui, shorten_middle};
 
@@ -52,7 +52,9 @@ const DIM: f32 = 0.45;
 pub fn slot() -> Surface {
     Surface {
         draw: Rc::new(sign),
-        scrim: Rc::new(|_, data| el().fill(Color::srgb(SMOKE).alpha(DIM)).opacity(1.0 - data.gone).instant_changes()),
+        scrim: Rc::new(|_, data| {
+            el().fill(Color::srgb(SMOKE).alpha(DIM)).live_opacity(&data.gone.live(|gone| 1.0 - gone)).instant_changes()
+        }),
         room: Rc::new(|_, data| room(data)),
         exit: Some(CLOSES),
     }
@@ -252,20 +254,33 @@ fn sign(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiring
     };
     // It swings on its moon as it's hung, and drops off it as it goes.
     let swing = if age < COMES { -0.09 * (-age * 6.5).exp() * (age * 14.0).cos() } else { 0.0 };
-    let shown = (age / 0.1).clamp(0.001, 1.0) * (1.0 - data.gone).max(0.001);
-    wiring.shows(shown);
+    let came = (age / 0.1).clamp(0.001, 1.0);
+    let shown = data.gone.live(move |gone| came * (1.0 - gone).max(0.001));
+    wiring.shows(&shown);
     let whole = col()
         .max_h(high)
         .child(moon)
         .child(wiring.panel(sign))
         .origin((w - 104.0) / w, 0.0)
-        .rotate(swing + 0.05 * data.gone)
         .scale(0.92 + 0.08 * snap(age / 0.34))
-        .offset(0.0, 26.0 * data.gone * data.gone)
-        .opacity(shown)
+        .live_opacity(&shown)
         .pixel_snap(false)
         .instant_changes()
         .transition(Transition::none());
+    let whole = if data.gone.rests() {
+        whole.rotate(swing)
+    } else if wiring.holds_popups() {
+        // A popup anchored in it goes along with no movement that's bound: the view is built for each frame.
+        let gone = data.gone.get();
+        whole.rotate(swing + 0.05 * gone).offset(0.0, 26.0 * gone * gone)
+    } else {
+        let drops = Live::new([0.0; 2]);
+        let by = drops.clone();
+        data.gone.follow(move |gone| {
+            by.set([0.0, 26.0 * gone * gone]);
+        });
+        whole.live_rotation(&data.gone.live(move |gone| swing + 0.05 * gone)).live_offset(&drops)
+    };
     let layer = el().key(format!("{key}-layer")).absolute(0.0, 0.0).w_full().h_full().center().child(whole);
     vec![layer]
 }

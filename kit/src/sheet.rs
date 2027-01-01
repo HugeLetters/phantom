@@ -2,6 +2,7 @@
 //! switch, and an icon to pick.
 //! `ui.window_page("settings", "Settings", tabs, Some(body), room, close)`.
 
+use super::amount::Amount;
 use super::menu::{At, Entry};
 use rune::{El, Live, ScrollSpec, Spring, col, el, icon, row};
 
@@ -362,7 +363,7 @@ impl Ui {
             closes: false,
             title,
             name_in_title: None,
-            gone: 0.0,
+            gone: Amount::default(),
         };
         let parts = |ui: &Ui| {
             let (body, leading) = content(ui);
@@ -582,7 +583,14 @@ impl Ui {
         if !one_look {
             return card.radius(k.radius.md).clip_rounded(k.radius.md);
         }
-        let data = BackdropData { key: "halves-card", backing: Backing::Card, bleeds: false, gone: 0.0, width: None, beside: Some(dark) };
+        let data = BackdropData {
+            key: "halves-card",
+            backing: Backing::Card,
+            bleeds: false,
+            gone: Amount::default(),
+            width: None,
+            beside: Some(dark),
+        };
         light.drawn(data, card)
     }
 

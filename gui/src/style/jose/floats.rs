@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use rune::{Color, El, Live, Shape, text};
 
-use kit::{BackdropData, Cut, Figures, Ground, Moves, Moving, Plain, Role, TextData, TextSize, Tokens, Tone, Ui};
+use kit::{Amount, BackdropData, Cut, Figures, Ground, Moves, Moving, Plain, Role, TextData, TextSize, Tokens, Tone, Ui};
 
 use super::backdrop::behind;
 use super::finder;
@@ -57,7 +57,7 @@ impl Moves for Comes {
 /// A float being drawn: how it comes, and how far it's gone.
 pub struct Coming {
     way: Rc<RefCell<Moving<Comes>>>,
-    gone: f32,
+    gone: Amount,
     lasts: f32,
 }
 
@@ -67,7 +67,7 @@ impl Coming {
     pub fn new(ui: &Ui, d: &BackdropData, lasts: f32, pose: fn(f32) -> Pose) -> Coming {
         let still = ui.reduced_motion();
         let way = ui.moves::<Comes>(d.key, |c| (c.still, c.lasts, c.pose) = (still, lasts, Some(pose)));
-        Coming { way, gone: d.gone, lasts }
+        Coming { way, gone: d.gone.clone(), lasts }
     }
 
     /// How many seconds in it was at the last frame.
@@ -81,16 +81,26 @@ impl Coming {
         el.instant_changes().live_opacity(&way.shows)
     }
 
+    /// `el`, all of the float, fading as it leaves. Its opacity is its leaving's alone: `boxed`, what's in it has one of its own.
+    pub fn leaves(&self, el: El, boxed: bool) -> El {
+        if self.gone.rests() {
+            return el;
+        }
+        let el = if boxed { rune::col().shrink().min_h(0.0).child(el).instant_changes() } else { el };
+        // Never quite 0, as above.
+        el.live_opacity(&self.gone.live(|gone| (1.0 - gone).max(0.001)))
+    }
+
     /// What `draw` draws behind it from its size, the time, how many seconds in it is and how far gone, swaying while it
     /// `sways`. Once it has come, `secs` is past anything it waits for.
     pub fn drawn(&self, ui: &Ui, sways: bool, draw: impl Fn([f32; 2], f64, At, Shape) -> Shape + 'static) -> El {
-        let (way, gone, lasts) = (self.way.clone(), self.gone, self.lasts);
+        let (way, gone, lasts) = (self.way.clone(), self.gone.live(|gone| gone), self.lasts);
         behind(swaying(
             ui,
             move || sways,
             move |size, t, shape| {
                 let secs = way.borrow().secs;
-                draw(size, t, At { secs: if secs >= lasts { 99.0 } else { secs }, gone }, shape)
+                draw(size, t, At { secs: if secs >= lasts { 99.0 } else { secs }, gone: gone.get() }, shape)
             },
         ))
     }

@@ -34,7 +34,7 @@ fn drawn(level: Level, width: Option<f32>, closes: bool, pad: f32) -> ([[f32; 2]
             closes: s.closes,
             title: "Title",
             name_in_title: None,
-            gone: 0.0,
+            gone: Default::default(),
         };
         let content = el().key("content").w_full().h(60.0).fill(rune::Color::WHITE);
         let body = col().key("body").w_full().px(s.pad).child(content);

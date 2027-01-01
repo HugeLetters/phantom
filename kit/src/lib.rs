@@ -8,6 +8,7 @@
 //!
 //! [ADR 0004]: ../../docs/adr/0004-themes-override-building-blocks.md
 
+mod amount;
 pub mod backdrop;
 pub mod blocks;
 mod button;
@@ -58,6 +59,7 @@ use rune_kit::Kit;
 
 use crate::style::{Built, Colors, Motion, PaneMotion, PowerSaving, RowMotion, Spacing};
 
+pub use amount::Amount;
 pub use backdrop::{Backdrop, BackdropData, Backing, PanelPlace, WindowPlace};
 pub use blocks::Blocks;
 pub use button::{After, AsksFirst, Button, ButtonData, Emphasis, Size};

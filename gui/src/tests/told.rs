@@ -166,7 +166,7 @@ fn a_popovers_tail_points_where_its_told() {
                 Backing::Float(Float::Popover { tail: Some(at) }) => Backing::Float(Float::Popover { tail: Some(at + TAIL.get()) }),
                 other => other,
             };
-            draw(ui, &BackdropData { backing, ..*d }, el)
+            draw(ui, &BackdropData { backing, gone: d.gone.clone(), ..*d }, el)
         };
         b.blocks.backdrop = Backdrop { draw: Rc::new(draw), ..own };
     }
