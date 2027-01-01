@@ -462,13 +462,13 @@ pub(super) struct Torrent {
     pub(super) off_read: BTreeMap<usize, letgo::OffRead>,
     /// Its files set Normal again from their stubs, by index, until a check reads them: each counts as
     /// changed since noted (rule 2, #912), its note gone with its stub, and an add-back before that check
-    /// reads its pieces again (`recheck_edited`): what the stub held went with it. Memory only: after a
+    /// reads its pieces again (`compare`): what the stub held went with it. Memory only: after a
     /// restart the strict reading applies.
     pub(super) unstubbed: BTreeSet<usize>,
     /// How many times the actor added it to librqbit, for tests.
     #[cfg(test)]
     pub(super) added: u32,
-    /// How many times a file edited since it was noted had its pieces checked again (`recheck_edited`).
+    /// How many times a file edited since it was noted had its pieces checked again (`keep_rechecked`).
     #[cfg(test)]
     pub(super) rechecked: u32,
     /// How many times it was started in librqbit, for tests.

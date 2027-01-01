@@ -62,7 +62,7 @@ pub(in crate::engine) struct Hooks {
     /// How many reads of files set Off came back ([`Message::OffRead`]), for a test to wait on.
     pub(in crate::engine) off_read_came: usize,
     /// A test's gate on the re-check of files edited in place, as their torrent is added back
-    /// ([`Actor::recheck_edited`]): while it's held, each waits at it, its files read, before it answers.
+    /// ([`Actor::read_edited`]): while it's held, each waits at it, its files read, before it answers.
     pub(in crate::engine) rechecks: Arc<super::files::Gate>,
     /// How long files are opened in one go as a torrent is added back, or granted, for a test ([`Actor::slice`]): none, one file.
     pub(in crate::engine) slice: Option<std::time::Duration>,
