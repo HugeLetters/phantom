@@ -937,7 +937,11 @@ fn a_clashing_path_too_long_for_a_line_is_cut_in_the_middle() {
                 && super::slashed(shown).ends_with("/Season 01/A"),
             "{size:?}: cut, its end kept: {shown}"
         );
-        assert!(path.help.as_deref().is_some_and(|h| h.starts_with(folder)), "{size:?}: the whole path on hover: {:?}", path.help);
+        assert!(
+            path.help.as_deref().is_some_and(|h| h.starts_with(&super::written(folder))),
+            "{size:?}: the whole path on hover: {:?}",
+            path.help
+        );
         assert!(path.rect[3] < 20.0, "{size:?}: one line: {:?}", path.rect);
         let dialog = elements.iter().find(|e| e.key.as_deref() == Some("clash-dialog")).expect("the dialog");
         assert!(dialog.rect[0] >= 0.0 && dialog.rect[0] + dialog.rect[2] <= size.0, "{size:?}: within the window: {:?}", dialog.rect);
@@ -1398,9 +1402,10 @@ fn show_all_unfolds_every_file_with_its_answer_and_follows_the_one_asked_about()
     assert_eq!(super::texts(&rt, "clash-show-all"), ["Hide list"]);
     let listed = rt.state.moving.dialog().map(|c| c.all.clone()).unwrap();
     assert_eq!((listed.len(), listed.iter().position(|l| l.current)), (18, Some(2)));
-    assert_eq!(super::texts(&rt, "clash-all-0"), ["Album/00 Song.flac", "Replace"]);
-    assert_eq!(super::texts(&rt, "clash-all-1-"), ["Album/01 Song.flac", "Use existing"]);
-    assert_eq!(super::texts(&rt, "clash-all-2"), ["Album/02 Song.flac"], "not answered yet");
+    let song = |n: &str| super::written(&format!("Album/{n} Song.flac"));
+    assert_eq!(super::texts(&rt, "clash-all-0"), [&*song("00"), "Replace"]);
+    assert_eq!(super::texts(&rt, "clash-all-1-"), [&*song("01"), "Use existing"]);
+    assert_eq!(super::texts(&rt, "clash-all-2"), [song("02")], "not answered yet");
     let fill = |rt: &Runtime<Phantom>, i: usize| {
         rt.elements().into_iter().find(|e| !e.exiting && e.key.as_deref() == Some(&format!("clash-all-{i}"))).expect("a line").fill.a
     };

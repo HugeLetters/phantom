@@ -792,9 +792,10 @@ fn a_heading_is_hidden_once_nothing_under_it_matches() {
     for _ in 0..trash.len() {
         press(&mut rt, Key::Backspace);
     }
-    type_text(&mut rt, "move to t");
+    let (first, rest) = trash.split_at(1);
+    type_text(&mut rt, &format!("move to {first}"));
     assert_eq!(headings(&rt), ["front.jpg", "Album"], "{:?}", drawn_groups(&rt));
-    type_text(&mut rt, "rash");
+    type_text(&mut rt, rest);
     assert_eq!(headings(&rt), ["front.jpg"], "the torrent's group has nothing left: its heading goes");
     type_text(&mut rt, "zzz");
     assert!(headings(&rt).is_empty());

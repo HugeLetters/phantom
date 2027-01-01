@@ -518,7 +518,7 @@ fn notice_is_there(rt: &Runtime<Phantom>, id: NoticeId) -> bool {
 }
 
 fn pick(rt: &mut Runtime<Phantom>, folder: Option<&str>) {
-    rt.resolve_file_dialog(folder.map(Into::into)).unwrap();
+    rt.resolve_file_dialog(folder.map(proto::platform::native)).unwrap();
     settle(rt);
 }
 

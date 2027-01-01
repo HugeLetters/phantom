@@ -209,7 +209,8 @@ mod tests {
   "seed_ratio": 150,
   "seed_time": 90
 }"#;
-        let written = written.replace("/Volumes/Media", &proto::platform::test_path("/Volumes/Media").to_string_lossy());
+        let folder = serde_json::to_string(&proto::platform::test_path("/Volumes/Media")).unwrap();
+        let written = written.replace("\"/Volumes/Media\"", &folder);
         let settings = Settings {
             listen_port: Some(ListenPort::Pinned(NonZeroU16::new(51413).unwrap())),
             upnp: false,

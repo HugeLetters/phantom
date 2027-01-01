@@ -821,7 +821,7 @@ fn a_bar_line_holds_only_fixed_words_and_the_names_are_in_the_list() {
             crate::model::opening::press_torrents(s, how);
         });
         settle(&mut rt);
-        only_fixed_words(&mut rt, from, &[FOLDER], &format!("{how:?} refused"));
+        only_fixed_words(&mut rt, from, &[&super::written(FOLDER)], &format!("{how:?} refused"));
         dismiss(&mut rt);
     }
 }

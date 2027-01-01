@@ -448,7 +448,7 @@ fn a_long_path_in_the_dialog_is_cut_once() {
         assert!(needs <= path.rect[2] + 0.5, "{w}x{h}: {text:?} needs {needs} but is drawn {} wide", path.rect[2]);
         let whole = path.help.unwrap_or_default();
         assert!(
-            whole.ends_with(&format!("Album/{long}")) && std::path::Path::new(&whole).is_absolute(),
+            super::slashed(&whole).ends_with(&format!("Album/{long}")) && std::path::Path::new(&whole).is_absolute(),
             "{w}x{h}: whole on hover: {whole:?}"
         );
     }

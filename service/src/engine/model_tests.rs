@@ -5595,7 +5595,7 @@ impl Sut {
                 let status = match t.status {
                     Status::DestinationUnavailable { reason: Unavailable::FolderMissing { path } } => {
                         let path = proto::platform::test_path("/").join(path.strip_prefix(self.dir.path()).unwrap_or(&path));
-                        let path = PathBuf::from(path.to_string_lossy().replace("/elsewhere", "/destination"));
+                        let path = PathBuf::from(path.to_string_lossy().replace("elsewhere", "destination"));
                         let path = AbsolutePath::new(path).unwrap();
                         Status::DestinationUnavailable { reason: Unavailable::FolderMissing { path } }
                     }
