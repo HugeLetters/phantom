@@ -84,7 +84,7 @@ Phantom's drawing is the file of the part's name in `style/phantom/` (a text fie
 | Tabs (General, Appearance…) | slot `Blocks::segments`, tabs (`kit/src/segments.rs`) | Phantom: rune-kit `SegmentedControl` |
 | Cards of rows | `kit/src/sheet.rs` `card`, `joined_card`, `card_with_headers` | between rows the look's line or room (`Spacing::card_rows`); no room in a `joined_card`, whose rows are one list |
 | Setting row and its notes | `kit/src/sheet.rs` `setting_row(_in, _under)`, `setting_note` | refused note in `danger.fg` |
-| Section title (folds) | `kit/src/sheet.rs` `section_title` | one that folds is a Highlight (`Shape::Heading`), so its focus is the style's; its chevrons are the style's icons (`Folded`, `Unfolded`) |
+| Section title (folds) | `kit/src/sheet.rs` `section_title` | one that folds is a Highlight (`Shape::Heading`) round its chevron and words alone, so its focus is the style's; its chevrons are the style's icons (`Folded`, `Unfolded`) |
 | Group header | `kit/src/sheet.rs` `group_header`, `group_title` | the Text part: a small `Heading` |
 | Switch | `kit/src/sheet.rs` `switch`, `sheet_switch` (rune-kit `Switch`) | |
 | Segmented choice | slot `Blocks::segments` (`kit/src/segments.rs`, `choice`) | indicator slides on `motion.control` |

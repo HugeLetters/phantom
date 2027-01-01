@@ -89,7 +89,7 @@ pub fn highlight(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiri
                 (true, false) => r.fill(c.bg_base).box_shadow(rune::Shadow { spread: 0.5, color: c.border_strong, ..Default::default() }),
             }
         }
-        Shape::Heading => content.focus_ring(2.0, 1.0, c.border_focus),
+        Shape::Heading => content.radius(k.radius.md).focus_ring(2.0, 1.0, c.border_focus),
         Shape::Tab => {
             let mark = el().h(2.0).w_full().radius(1.0).fill(if f.selected { c.text_accent } else { rune::Color::TRANSPARENT });
             rune::col().h_full().justify_end().gap(ui.spacing().tab_mark_gap).child(content).child(mark)

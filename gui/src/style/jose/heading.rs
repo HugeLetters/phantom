@@ -34,5 +34,5 @@ pub fn heading(ui: &Ui, d: &HighlightData, mut content: El, wiring: &HighlightWi
         }
         content = content.child(row().child(words.child(behind(drawn))));
     }
-    wiring.attach(content.radius(4.0).focus_ring(2.0, 2.5, ui.tokens().c.border_focus).instant_changes())
+    wiring.attach(content.radius(4.0).focus_ring(2.0, 1.0, ui.tokens().c.border_focus).instant_changes())
 }

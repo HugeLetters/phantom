@@ -385,7 +385,7 @@ struct Titled {
 }
 
 /// A section's title that folds has the look's focus and no other: each style's shows, a look that draws none has none.
-/// A press anywhere on it folds.
+/// It's as wide as its chevron and words: a press on them folds, one beside them does nothing.
 #[test]
 fn in_every_style_a_folding_title_draws_the_looks_focus() {
     let view = |s: &Titled, _: &mut rune::Cx<Titled>| {
@@ -394,7 +394,7 @@ fn in_every_style_a_folding_title_draws_the_looks_focus() {
         let title = ui.section_title("every", "Every color", Some(false), |s: &mut Titled| s.presses += 1);
         el().key("root").w_full().h_full().child(el().size(200.0, 60.0).absolute(AT.0, AT.1).child(title))
     };
-    // How its focus changes what's drawn, and how many presses a click at its end runs.
+    // How its focus changes what's drawn, and how many presses a click on its words and one beside them run.
     let run = |ui: Ui| {
         let state = Titled { ui, locals: Locals::default(), presses: 0 };
         let mut rt = Runtime::new(state, view, (300.0, 140.0), Env { system_dark: true, scale: 2.0 });
@@ -407,20 +407,26 @@ fn in_every_style_a_folding_title_draws_the_looks_focus() {
         rt.update(|_, tx| tx.focus("every-section", true));
         let focused = settled(&mut rt);
         let at = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("every-section")).expect("the title").rect;
-        let end = (at[0] + at[2] - 4.0, at[1] + at[3] / 2.0);
-        assert!(at[2] > 190.0, "as wide as its section: {at:?}");
-        rt.pointer_move(end.0, end.1);
-        rt.frame(FRAME);
-        rt.pointer_down(end.0, end.1);
-        rt.frame(FRAME);
-        rt.pointer_up(end.0, end.1);
-        rt.frame(FRAME);
-        (before != focused, rt.state.presses)
+        assert!(at[2] < 180.0 && at[3] >= 24.0, "round its words, and tall enough to press: {at:?}");
+        let mut click = |x: f32| {
+            let y = at[1] + at[3] / 2.0;
+            rt.pointer_move(x, y);
+            rt.frame(FRAME);
+            rt.pointer_down(x, y);
+            rt.frame(FRAME);
+            rt.pointer_up(x, y);
+            rt.frame(FRAME);
+            rt.state.presses
+        };
+        // The end of its section, then the control's middle.
+        let beside = click(AT.0 + 196.0);
+        let on = click(at[0] + at[2] / 2.0);
+        (before != focused, beside, on - beside)
     };
     for style in every_style() {
-        assert_eq!(run(Look::build(&ThemeHalf::defaults(style)).ui), (true, 1), "{}", style.id());
+        assert_eq!(run(Look::build(&ThemeHalf::defaults(style)).ui), (true, 0, 1), "{}", style.id());
     }
     let mut bare = crate::style::phantom::built(true);
     bare.blocks.highlight = Rc::new(|_, _, content, _| content.no_focus_ring());
-    assert_eq!(run(Ui::of(bare)), (false, 1));
+    assert_eq!(run(Ui::of(bare)), (false, 0, 1));
 }
