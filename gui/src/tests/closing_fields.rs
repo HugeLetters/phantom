@@ -81,7 +81,7 @@ fn whole_styles() -> impl Iterator<Item = &'static dyn AppStyle> {
 /// A torrent whose file is already in /Films, asked about, its name field open.
 fn clash(style: &'static dyn AppStyle) -> Runtime<Phantom> {
     let mut rt = in_style_with(style, MemoryService::new().with_torrents(vec![torrent(0, "A")]).holding("/Films"));
-    rt.update(|s, _| crate::model::moving::start(s, vec![0], proto::AbsolutePath::new("/Films").expect("a path")));
+    rt.update(|s, _| crate::model::moving::start(s, vec![0], proto::platform::test_path("/Films")));
     settle(&mut rt);
     does(&mut rt, &RETURN);
     settle(&mut rt);
