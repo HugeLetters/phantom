@@ -269,9 +269,9 @@ fn a_dark_hour_dialog_opens_in_as_few_layers_as_it_takes() {
 /// A window too large for Rune to keep a picture of its scenery has most of it kept: the rest is shaded on every frame of
 /// what else moves.
 #[test]
-fn a_large_reload_window_has_its_scenery_in_two() {
+fn a_reload_window_too_large_has_its_scenery_in_two() {
     for style in reload::BOTH {
-        for (size, strips) in [((960.0, 600.0), 1), ((1728.0, 1080.0), 2)] {
+        for (size, strips) in [((960.0, 600.0), 1), ((1728.0, 1080.0), 1), ((1728.0, 2000.0), 2)] {
             let rt = window_in("thieves", style, size);
             let all: Vec<_> = rt.element_shaders().iter().map(|s| s.logical_size).filter(|[w, _]| *w == size.0).collect();
             assert_eq!((all.len(), all.iter().map(|[_, h]| h).sum::<f32>()), (strips, size.1), "{style}: {all:?}");
