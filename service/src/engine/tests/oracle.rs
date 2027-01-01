@@ -1539,7 +1539,8 @@ impl World {
                 let (from, to) = (self.now(&self.folder), self.dir().canonicalize().unwrap().join("aside/folder"));
                 let real = std::fs::symlink_metadata(&from).is_ok_and(|m| m.is_dir());
                 if real && !to.exists() && std::fs::rename(&from, &to).is_ok() {
-                    crate::platform::symlink(&to, &from).unwrap();
+                    // Phantom may have made the folder anew just before: then it's only put elsewhere.
+                    let _ = crate::platform::symlink(&to, &from);
                     self.renamed = true;
                     self.theirs.iter_mut().for_each(|t| t.relocated = true);
                     self.power.reached.insert("the folder a link");
@@ -1940,7 +1941,8 @@ impl World {
         }
         let _ = by(|| async { self.status().await != Some(Status::FetchingInfo) }).await;
         self.refresh().await;
-        if went {
+        // An Undo sets a file Normal again though it can't put it back: the person did, by hand.
+        if went || what == Do::Undo {
             let again = |t: &&mut Theirs| was_off.contains(&t.file) && !self.off.contains(&t.file);
             self.theirs.iter_mut().filter(again).for_each(|t| t.routes.extend([Route::NormalAgain]));
         }
