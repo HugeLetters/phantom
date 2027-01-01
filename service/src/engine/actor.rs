@@ -3193,6 +3193,7 @@ pub(super) fn end_let_gos(records: &mut [Record], session: &Path, unavailable: &
         if !unavailable.contains_key(&record.info_hash) {
             let of = record.clone();
             // Unanswered, its drive is silent till they're gone: no look at its files begins before, so no stub is made.
+            // Every later torrent there isn't asked about then, and keeps its own till the next start, or a step that drops them.
             let _ = drives::ask(&record.destination, move || drop_unrecorded_stubs(&of));
         }
         if record.phase.let_go_ended() {

@@ -71,7 +71,7 @@ pub(super) enum Compared {
 
 impl Actor {
     /// Rules 5 and 10: torrent `id`, every file of it just `found`, is to be added back with the pieces librqbit saved.
-    /// `read`: what was read of its edited files before they were opened now, kept if none changed since.
+    /// `read`: what was read of its edited files before they were opened now, kept if none changed since, nor any other file.
     pub(super) fn compare(&mut self, id: TorrentId, read: Option<Rechecked>, found: &FoundFiles) -> Compared {
         self.try_compare(id, read, found).unwrap_or_else(|e| {
             warn!(id, error = %e, "couldn't check again the pieces of a file edited since it was noted: checked in full");
@@ -87,19 +87,6 @@ impl Actor {
         if notes::differs(&record.notes, &gets, at) {
             return Ok(self.check_in_full(id));
         }
-        let again = read.is_some();
-        if let Some(read) = read {
-            if read.files().all(|i| at(i).map(|(stamp, _)| stamp) == read.before.get(&i).copied()) {
-                self.keep_rechecked(id, read)?;
-                return Ok(Compared::Resumes);
-            }
-            // Something keeps writing it: read for ever, its torrent's commands would never run. Checked in
-            // full, they do, as while any check runs.
-            if read.again {
-                tracing::info!(id, "a file changed each time it was checked again: checked in full");
-                return Ok(self.check_in_full(id));
-            }
-        }
         let edited = notes::edited(&record.notes, &gets, at);
         // Rule 6 (#942): a file set Off that changed since noted, or is gone, is read too, so a piece it shares with a file
         // the torrent gets that fails is charged to it and not handed back, whether or not rule 6's own read
@@ -107,6 +94,21 @@ impl Actor {
         // Normal again from its stub, not checked since: what its stub held went with it, and its check
         // judges it.
         let off: BTreeSet<usize> = letgo::off_to_read(record, at).union(&torrent.unstubbed).copied().collect();
+        let again = read.is_some();
+        if let Some(read) = read {
+            // Nor any other file: one edited since is among those to read now, and wasn't read.
+            let same = read.edited == edited && read.off == off;
+            if same && read.files().all(|i| at(i).map(|(stamp, _)| stamp) == read.before.get(&i).copied()) {
+                self.keep_rechecked(id, read)?;
+                return Ok(Compared::Resumes);
+            }
+            // Something keeps writing them: read for ever, its torrent's commands would never run. Checked in
+            // full, they do, as while any check runs.
+            if read.again {
+                tracing::info!(id, "its files changed each time they were checked again: checked in full");
+                return Ok(self.check_in_full(id));
+            }
+        }
         if edited.is_empty() && off.is_empty() {
             return Ok(Compared::Resumes);
         }

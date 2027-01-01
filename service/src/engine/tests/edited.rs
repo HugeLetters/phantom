@@ -459,6 +459,46 @@ async fn a_file_replaced_as_its_checked_again_is_left_as_it_is() {
     engine.stop().await;
 }
 
+/// Another file of the torrent, as noted till then, edited in place while a.bin is checked again, once a.bin is read: what's
+/// read says nothing of it, so both are read before librqbit is given the pieces saved. It was Seeding with the edit's pieces
+/// counted as had, unless librqbit's sample met one: its reads are held, so that's not what finds it here.
+#[tokio::test(flavor = "multi_thread")]
+async fn another_file_edited_as_one_is_checked_again_is_checked_too() {
+    let dir = temp();
+    let gate = Arc::new(super::super::files::Gate::default());
+    let _opens = Opens(gate.clone());
+    let CheckedAgain { engine, id, rechecks } = checked_again(dir.path(), &gate, written_again).await;
+    let path = file(dir.path(), "b.bin");
+    edit(&path);
+    gate.hold(true);
+    rechecks.0.hold(false);
+    stopped_at_the_edit(engine, &gate, id, &path).await;
+}
+
+/// A file set Off deleted meanwhile (rule 6): librqbit isn't given its pieces.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_set_off_deleted_as_another_is_checked_again_has_its_pieces_dropped() {
+    let dir = temp();
+    let gate = Arc::new(super::super::files::Gate::default());
+    let _opens = Opens(gate.clone());
+    let (engine, id, _, rechecks) = seeding_beside_another(dir.path(), &gate).await;
+    let off = index_of(&engine, id, "c.bin").await;
+    engine.command(id, TorrentCommand::SetPriority { files: vec![off], priority: Priority::Off }).await.unwrap();
+    written_again(&file(dir.path(), "a.bin"));
+    gate.hold(true);
+    engine.command(id, TorrentCommand::Check).await.unwrap();
+    wait_for(&engine, id, Status::Checking).await;
+    engine.command(id, TorrentCommand::CancelCheck).await.unwrap();
+    checked_again_held(&rechecks).await;
+    std::fs::remove_file(file(dir.path(), "c.bin")).unwrap();
+    rechecks.0.hold(false);
+    until_actor(&engine, "given to librqbit", move |a| matches!(a.torrents[&id].lib, Lib::Resuming(_))).await;
+    // Two pieces a file.
+    assert_eq!(kept(&engine, id).await.0, Some(vec![0b1111_1100 & !(0b1100_0000 >> (2 * off))]));
+    gate.hold(false);
+    engine.stop().await;
+}
+
 /// Two torrents, each with a file edited in place, are checked again side by side.
 #[tokio::test(flavor = "multi_thread")]
 async fn two_torrents_have_their_files_checked_again_at_once() {

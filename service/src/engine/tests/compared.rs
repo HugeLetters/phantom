@@ -145,6 +145,7 @@ async fn added_back(count: usize, each: Duration, patience: Patience) -> (Option
     engine.stop().await;
     (back, waited)
 }
+
 /// What a person does to a file.
 #[derive(Clone, Copy, Debug)]
 enum Does {

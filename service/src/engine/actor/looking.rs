@@ -88,6 +88,12 @@ impl Torrent {
         self.looking.is_some()
     }
 
+    /// Whether its files weren't looked at since the start yet.
+    #[cfg(test)]
+    pub(in crate::engine) fn not_seen_since_start(&self) -> bool {
+        matches!(self.seen, Seen::NotSinceStart)
+    }
+
     /// Whether what librqbit wrote before a stop is being noted.
     #[cfg(test)]
     pub(in crate::engine) fn being_noted(&self) -> bool {
