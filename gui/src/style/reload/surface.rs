@@ -14,10 +14,10 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use rune::text::measure;
-use rune::{Color, El, LineCap, Live, Path, Shadow, Shape, TextCase, TextStyle, Transition, canvas_with, col, el, icon, row, text};
+use rune::{Color, El, LineCap, Path, Shadow, Shape, TextCase, TextStyle, Transition, canvas_with, col, el, icon, row, text};
 
 use super::capsule::{Body, Inks, SHADOW_SMALL};
-use super::circles::{Hole, eaten, rims};
+use super::circles::{Eaten, Hole, eaten};
 use super::fonts;
 use super::motion::{Doing, Motion, drawn, smooth};
 use super::opening::{self, Modal, Opening};
@@ -167,15 +167,14 @@ fn draw(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiring
     let frame = Frame::of(data);
     let key = data.key;
     let c = &pal.modal;
-    // The circles that eat it are cut into its elements, which no value can be bound to: it's built for each frame.
-    let gone = data.gone.get().clamp(0.0, 1.0);
-    shutter::under_a_modal(ui, gone > 0.0);
+    let leaves = !data.gone.rests();
+    shutter::under_a_modal(ui, leaves);
     // As last laid out: a closing panel is cut from outside it.
     let height = ui.local::<Rc<Cell<f32>>>(&format!("{key}\u{0}surface")).borrow().clone();
     let laid = height.clone();
     let (sheet, trashes) = (data.level == Level::Sheet, data.kind == Some(ModalKind::Destructive));
     let (w, window, free, h) = (frame.w, data.window, frame.free, height.clone());
-    let mut opening = opening::of(ui, &Modal { key, panel: &panel_key(data), pal, sheet, w, window, free, h, gone });
+    let mut opening = opening::of(ui, &Modal { key, panel: &panel_key(data), pal, sheet, w, window, free, h, gone: &data.gone });
     let was_laid_out = opening.as_ref().map(Opening::laid_out);
     let panel = col().w_full().shrink().min_h(0.0).fill(pal.skin.panel).on_layout_any(move |[_, _, _, h], tx| {
         laid.set(h);
@@ -206,19 +205,22 @@ fn draw(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiring
     };
 
     let shade = opening.as_mut().and_then(|opening| opening.shade.take());
-    let (panel, shade, rims) = match height.get() {
-        _ if gone <= 0.0 => (panel, shade, None),
-        h => {
-            let holes = holes([frame.w, h], frame.top(h), gone);
-            let cut = |el: El| el.cutout_circles(holes.map(|(at, r)| (at, r, r + 0.7))).layer_opacity(1.0 - smooth((gone - 0.8) / 0.2));
-            let pal = pal.clone();
-            let drawn = canvas_with(move |_, _| rims(holes, &pal)).pin(whole, whole, whole, whole);
-            // Only over the panel's place.
-            (cut(panel), shade.map(cut), Some(el().pin(whole, whole, whole, whole).clip_rounded(0.0).child(drawn).inert().a11y_hidden()))
+    let eaten = leaves.then(|| {
+        let of = Frame { w: frame.w, win_h: frame.win_h, free: frame.free };
+        Eaten::new(ui, &data.gone, move |[w, h], gone| holes([w, h], of.top(h), gone))
+    });
+    let (panel, shade, rims) = match eaten {
+        None => (panel, shade, None),
+        Some(eaten) => {
+            let cut = |el: El| eaten.cut(el, PAST, |gone| 1.0 - smooth((gone - 0.8) / 0.2));
+            let drawn = eaten.rims(pal).pin(whole, whole, whole, whole);
+            // Only over the panel's place, and there at once: Rune fades in what a key or a press brings.
+            let rims = el().pin(whole, whole, whole, whole).clip_rounded(0.0).child(drawn).inert().a11y_hidden();
+            (cut(panel), shade.map(cut), Some(rims.transition(Transition::none()).instant_changes()))
         }
     };
     // What's anchored in it goes before the circles are far.
-    wiring.shows(&Live::new(1.0 - smooth(3.0 * gone)));
+    wiring.shows(&data.gone.live(|gone| 1.0 - smooth(3.0 * gone)));
     let opens = opening.is_some();
     let (behind, front) = opening.map(|o| (o.behind, o.front)).unwrap_or_default();
     let place = col().w(frame.w).shrink().min_h(0.0).children(shade).children(behind).child(panel).children(rims).children(front);
@@ -237,7 +239,7 @@ fn draw(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiring
         .justify_center()
         .items_center()
         .child(place)
-        .transition(if opens { Transition::none() } else { comes(gone) });
+        .transition(if opens { Transition::none() } else { comes(leaves) });
     vec![if opens { whole.mount_whole() } else { whole }]
 }
 
@@ -246,10 +248,10 @@ fn panel_key(data: &SurfaceData) -> String {
     format!("{}-{}", data.key, if data.level == Level::Sheet { "sheet" } else { "dialog" })
 }
 
-/// It comes as the parent's does, and once it's on its way out, `gone` this far, is dropped with no more of a fade: Rune
-/// fades whatever has an entrance, so the two can't be said at once.
-fn comes(gone: f32) -> Transition {
-    if gone > 0.0 { Transition::none() } else { Transition::opacity() }
+/// It comes as the parent's does, and once it `leaves` is dropped with no more of a fade: Rune fades whatever has an
+/// entrance, so the two can't be said at once.
+fn comes(leaves: bool) -> Transition {
+    if leaves { Transition::none() } else { Transition::opacity() }
 }
 
 fn in_dialog(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiring, panel: El, frame: &Frame, pal: &Rc<Palette>) -> El {
@@ -404,19 +406,20 @@ fn marked(kind: ModalKind, top: f32, ink: Color) -> Shape {
 
 /// The dimming, in the look's own color ([`super::tokens::tokens`]).
 fn scrim(ui: &Ui, data: &ScrimData) -> El {
-    // With the modal it goes with built for each frame, there's nothing to win by binding it.
-    let gone = data.gone.get();
-    el().fill(ui.tokens().c.scrim).layer_opacity(1.0 - smooth(gone)).transition(comes(gone))
+    let scrim = el().fill(ui.tokens().c.scrim).transition(comes(!data.gone.rests()));
+    if data.gone.rests() { scrim } else { scrim.live_opacity(&data.gone.live(|gone| 1.0 - smooth(gone))).instant_changes() }
 }
+
+/// How far past its box what's drawn of a panel may go, its mark and its shadow: over it, right, under it and left.
+const PAST: [f32; 4] = [96.0, 36.0, 40.0, 87.0];
 
 /// The two circles ([`eaten`]) in a `w` by `h` panel `top` under its window's top, `gone` this far. At the end they cover
 /// all of it, its mark and its shadow.
 fn holes([w, h]: [f32; 2], top: f32, gone: f32) -> [Hole; 2] {
-    /// How far past the panel's left and right, and past its foot, it's drawn; past its top as far as its mark.
-    const PAST: [f32; 3] = [87.0, 20.0, 20.0];
-    const ABOVE: f32 = 95.0;
-    let [left, right, under] = PAST;
-    let from = [-left, -top.clamp(0.0, ABOVE)];
+    /// How far past the panel's top, right, foot and left it can be seen.
+    const SEEN: [f32; 4] = [95.0, 20.0, 20.0, 87.0];
+    let [above, right, under, left] = SEEN;
+    let from = [-left, -top.clamp(0.0, above)];
     let size = [w + right - from[0], h + under - from[1]];
     eaten([w, h], from, size, gone)
 }
