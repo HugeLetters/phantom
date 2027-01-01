@@ -53,7 +53,7 @@ fn each_program_has_its_icon_name_and_version() {
     for (program, name) in PROGRAMS {
         let exe = built(program);
         let script = "$v = (Get-Item -LiteralPath $env:PROGRAM).VersionInfo; \
-                      $v.FileDescription, $v.ProductName, $v.FileVersion, $v.ProductVersion, $v.FileVersionRaw";
+                      $v.FileDescription, $v.ProductName, $v.FileVersion, $v.ProductVersion, [string]$v.FileVersionRaw";
         let said = output(Command::new("powershell").args(["-NoProfile", "-Command", script]).env("PROGRAM", &exe));
         let version = env!("CARGO_PKG_VERSION");
         assert_eq!(said.lines().collect::<Vec<_>>(), [name, "Phantom", version, version, &format!("{version}.0")], "{program}");

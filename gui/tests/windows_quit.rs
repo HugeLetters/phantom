@@ -27,6 +27,8 @@ impl Installed {
     fn new(programs: &[&str]) -> Self {
         let installed = Self { dir: tempfile::tempdir().unwrap() };
         std::fs::create_dir(installed.path("programs")).unwrap();
+        // The pipe's name is made from the folder as it's found on disk.
+        std::fs::create_dir(installed.path("data")).unwrap();
         for program in programs {
             let built = Path::new(env!("CARGO_BIN_EXE_phantom-gui")).with_file_name(program);
             std::fs::copy(built, installed.program(program)).unwrap();
@@ -123,7 +125,7 @@ impl Drop for ItsService<'_> {
 fn with_nothing_running_it_returns_at_once() {
     let installed = Installed::new(&PROGRAMS);
     installed.quit_and_replace();
-    assert!(!installed.path("data").exists(), "it started something");
+    assert_eq!(std::fs::read_dir(installed.path("data")).unwrap().count(), 0, "it started something");
 }
 
 /// The app is asked first: it starts a service that stops again.
