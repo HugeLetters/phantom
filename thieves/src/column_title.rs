@@ -21,9 +21,6 @@ const GOES: Spring = Spring { omega: 26.0, zeta: 0.75 };
 const LINE: f32 = 18.0;
 const MARK: f32 = 14.0;
 const MARK_GAP: f32 = 2.0;
-/// How far in from the table's left end a title starts at least: clear of the band's slanted end. Only a first column with
-/// nothing before it is nearer, as the Files list's.
-const FIRST: f32 = 34.0;
 /// Past this the slab is there to see.
 const SEEN: f32 = 0.004;
 
@@ -141,8 +138,6 @@ pub fn column_title(pal: Palette, ui: &Ui, d: &TitleData, place: El) -> El {
     // Its own words lie under the slab's: they show at its column's new place while the slab glides there.
     let words = d.words(ui);
     let mark = d.mark(ui, words.ink());
-    let clear = if d.end { 0.0 } else { (FIRST - d.start - d.pad).max(0.0) };
-    let place = if clear > 0.0 { place.pl(d.pad + clear) } else { place };
     let place = place.child(words.in_cell()).children(mark);
     if !on_its_way && at.hover <= 0.001 && at.taken <= SEEN {
         return place;
@@ -161,7 +156,7 @@ pub fn column_title(pal: Palette, ui: &Ui, d: &TitleData, place: El) -> El {
     let (long, marked) = (lettering::width(&glyphs(d.title)), if d.sorted.is_some() { MARK_GAP + MARK } else { 0.0 });
     let (end, pad) = (d.end, d.pad);
     let line = Rc::new(move |a, [w, h]: [f32; 2], shape| {
-        let from = if end { w - pad - long - marked } else { pad + clear };
+        let from = if end { w - pad - long - marked } else { pad };
         underline(pal, a, (from, long), h, shape)
     });
     let mut over = layer().inert().child(draw(line));

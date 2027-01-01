@@ -1609,6 +1609,7 @@ fn a_notices_button_never_crosses_its_words() {
         assert!(text[0] + text[2] <= at[39], "{words}: {text:?}, {}", at[39]);
     }
 }
+
 /// What a screen reader meets of the bar's notice: the button that says `line`, and all in it that has a name or a value,
 /// each with its role.
 fn heard(rt: &mut Runtime<Phantom>, line: &str) -> Vec<String> {

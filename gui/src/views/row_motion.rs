@@ -32,11 +32,6 @@ fn back(s: f32, past: f32) -> f32 {
     1.0 + (past + 1.0) * x.powi(3) + past * x * x
 }
 
-/// How far past its place [`back`] goes at most, of the whole way.
-fn furthest(past: f32) -> f32 {
-    4.0 * past.powi(3) / (27.0 * (past + 1.0).powi(2))
-}
-
 fn ease(s: f32) -> f32 {
     1.0 - (1.0 - s.clamp(0.0, 1.0)).powi(3)
 }
@@ -118,10 +113,6 @@ impl Item {
             t < by.leave + by.room
         } else {
             self.x = x * (1.0 - back(part(t, by.enter), by.past));
-            let most = x * furthest(by.past);
-            if self.x < 0.0 && most > by.past_most {
-                self.x *= by.past_most / most;
-            }
             self.room = room + (1.0 - room) * ease(part(t, by.room));
             t < by.enter.max(by.room)
         }

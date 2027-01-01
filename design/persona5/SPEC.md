@@ -526,7 +526,6 @@ figures, one small wedge for › and ▸, and the chips' ☀ ☾ ◐. Punctuatio
   titles: up for the smallest first, down for the largest. A column is as wide as its title
   and that mark at least. A title at its column's end moves over the padding before it for the mark,
   so there the mark takes nearly no room. What wider titles add comes out of Name. A cell has 8 points either side.
-  The Files list's first title, at the band's slanted end, starts under the word of the pane's first tab.
 - **A title under the pointer and dragged** (`thieves/src/column_title.rs`; the user, 2026-12-28). Every
   table's titles look alike under the pointer (the user, 2026-12-30); only the torrent list's columns move.
   - **Under the pointer,** a red zigzag under the title's words, 1.9 points thick, 3 while pressed.
@@ -552,7 +551,7 @@ figures, one small wedge for › and ▸, and the chips' ☀ ☾ ◐. Punctuatio
 - **Every warning is that yellow** (the user, 2026-12-28): a setting's note, a notice's mark, the plate of the notices' count.
   Only where it can't be read is it another: white on the red band, black on an off-white slip. Errors stay red.
 - **Rows added and removed** ([clip](reference/phantom-thieves-row-added.mp4), [clip](reference/phantom-thieves-row-removed.mp4)):
-  - **Added:** slams in from the right with an overshoot (0.38 s, 8 points, inside the list's frame), from 900 points away, or the list's width in a wider window.
+  - **Added:** slams in from the right with an overshoot (0.38 s), from 900 points away, or the list's width in a wider window.
     The rows below make room as in [The list](#the-list), and the row shows no more of itself than that room.
   - **Removed:** slides out to the right, slowly at first (0.3 s), then its gap closes. It takes no press and no key: the
     list, its selection and its keys are the new ones at once.
