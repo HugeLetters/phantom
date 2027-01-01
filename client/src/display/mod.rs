@@ -36,6 +36,8 @@ pub mod undo;
 
 #[allow(unused_imports, reason = "each submodule reads the others' words through `super::*`")]
 use self::{app::*, connection::*, moving::*, notice::*, settings::*, torrents::*, undo::*};
+pub(crate) use crate::platform::words::System;
+pub use crate::platform::words::TRASH;
 pub(crate) use sentence::said;
 
 // `connection_why` and `add_failure`: the pinned words of a lost connection (#780) read them here.

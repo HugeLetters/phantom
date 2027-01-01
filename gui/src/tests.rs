@@ -2523,7 +2523,7 @@ fn the_row_menu_shows_each_items_shortcut() {
     assert_eq!(hint(REVEAL), Some(shortcuts::shown("⇧⌘O")));
     // Remove's and Delete's keys are other ones off macOS: `shortcuts`' tests spell them.
     assert_eq!(hint("Remove (keep files)"), Some(shortcuts::hint(OnTorrents::Remove)));
-    assert_eq!(hint("Delete (files to the Trash)"), Some(shortcuts::hint(OnTorrents::Delete)));
+    assert_eq!(hint(concat!("Delete (files to the ", client::trash!(), ")")), Some(shortcuts::hint(OnTorrents::Delete)));
     assert_eq!(hint("Pause"), Some(shortcuts::shown("Space")));
     assert_eq!(hint("Check"), None);
 }

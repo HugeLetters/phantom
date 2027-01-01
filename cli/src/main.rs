@@ -465,7 +465,11 @@ fn rename(name: String) -> Result<TorrentCommand> {
 
 /// What a refused clash tells the person to pass: --clash use-existing, replace or rename.
 fn clash_advice() -> &'static str {
-    "pass --clash use-existing to keep them, --clash replace to send them to the Trash and put its own in their place, or --clash rename to put its own beside them, numbered"
+    concat!(
+        "pass --clash use-existing to keep them, --clash replace to send them to the ",
+        client::trash!(),
+        " and put its own in their place, or --clash rename to put its own beside them, numbered"
+    )
 }
 
 /// `command` to torrent `id`, a Rename or a Place of files (#358): with `choice`, a clash it's refused
@@ -821,7 +825,7 @@ mod settings_tests {
         assert_eq!(resume(true), proto::TorrentCommand::Replace { keep: Default::default(), asked: None });
         let asked = Failure::Refused(Refusal::Torrent { id: 3, why: TorrentRefusal::AsksFirst { yours: Vec::new() } });
         let said = resume_fix(asked).to_string();
-        assert!(said.contains("Replace your files with the torrent's? Yours go to the Trash."), "{said}");
+        assert!(said.contains(concat!("Replace your files with the torrent's? Yours go to the ", client::trash!(), ".")), "{said}");
         assert!(said.ends_with("pass --replace to say yes"), "{said}");
     }
 
@@ -1011,7 +1015,11 @@ mod words_tests {
     fn a_clash_says_replace_sends_the_files_there_to_the_trash() {
         assert_eq!(
             clash_advice(),
-            "pass --clash use-existing to keep them, --clash replace to send them to the Trash and put its own in their place, or --clash rename to put its own beside them, numbered"
+            concat!(
+                "pass --clash use-existing to keep them, --clash replace to send them to the ",
+                client::trash!(),
+                " and put its own in their place, or --clash rename to put its own beside them, numbered"
+            )
         );
     }
 

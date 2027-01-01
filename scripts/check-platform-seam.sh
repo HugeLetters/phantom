@@ -17,9 +17,6 @@ import re, sys
 # file -> why it keeps system-specific code outside a platform module. Each is a place to look at
 # when a system arrives (Windows, #1138), or to move into a platform module, not a licence.
 ALLOWED = {
-    "client/src/display/app.rs": "the words for Reveal and Finder or Files, by cfg!(target_os = \"macos\"): wording",
-    "client/src/display/connection.rs": "what to end an older service with, Task Manager or Activity Monitor, by cfg!(windows): wording",
-    "client/src/display/torrents.rs": "the words for what Reveal does (Finder): wording",
     "gui/src/commands.rs": "REVEAL_KEYWORDS: the other word the palette finds Reveal by, wording",
     "gui/src/main.rs": "the match arm for IconChange::Theme and ::Loaded, which exist on macOS and in the tests only",
     "gui/src/model/settings/app_icon.rs": "IconChange::Theme and ::Loaded, and AppIcon::shown, are the Dock's (macOS, Linux); the tests watch them",

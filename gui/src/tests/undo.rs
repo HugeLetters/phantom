@@ -921,7 +921,7 @@ fn a_refused_undo_keeps_the_notice_and_says_why_in_its_own_words() {
     settle(&mut rt);
     let why = rt.state.why_off_note.as_ref().map(ToString::to_string).expect("the Undo is off and says why");
     assert!(why.starts_with("Couldn't be undone: "), "{why}");
-    assert!(why.contains("isn't in the Trash any more"), "{why}");
+    assert!(why.contains(concat!("isn't in the ", client::trash!(), " any more")), "{why}");
 }
 
 /// Past the last 20 the oldest leave the stack: their notices stay, saying so, which isn't an undo.
@@ -1015,7 +1015,7 @@ fn an_undo_refused_for_another_client_keeps_the_notice_and_says_why() {
     quiet(&mut rt);
     assert_eq!(shorts(&rt), ["Deleted"], "no \"is back\", no notice gone");
     let why = press_undo_of(&mut rt, "Deleted").expect("off, with why");
-    assert!(why.starts_with("Couldn't be undone: ") && why.contains("isn't in the Trash any more"), "{why}");
+    assert!(why.starts_with("Couldn't be undone: ") && why.contains(concat!("isn't in the ", client::trash!(), " any more")), "{why}");
 }
 
 /// The first Delete of a torrent failed partway; Delete again fails the same way: each is undone by a

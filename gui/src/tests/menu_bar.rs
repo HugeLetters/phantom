@@ -138,7 +138,7 @@ fn the_menus_with_a_torrent_selected() {
             "Rename…",
             "—",
             "Remove (Keep Files)  ⌫",
-            "Delete (Files to the Trash)  ⌘⌫"
+            concat!("Delete (Files to the ", client::trash!(), ")  ⌘⌫")
         ]
     );
     for (id, on) in [("pause", true), ("rename", true), ("remove", true)] {

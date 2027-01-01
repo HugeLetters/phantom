@@ -707,8 +707,14 @@ fn the_title_asks_with_a_counter_and_each_choice_says_what_it_does_on_hover() {
     select_all_three(&mut rt);
     start(&mut rt, "/Films");
     assert_eq!(super::texts(&rt, "clash-title"), ["A is already in Films\u{a0}·\u{a0}1\u{a0}of\u{a0}3"]);
-    assert_eq!(tooltip_on(&mut rt, "clash-use-existing"), ["Keep the file there; the torrent's own copy goes to the Trash"]);
-    assert_eq!(tooltip_on(&mut rt, "clash-replace"), ["The file there goes to the Trash, and the torrent's own takes its place"]);
+    assert_eq!(
+        tooltip_on(&mut rt, "clash-use-existing"),
+        [concat!("Keep the file there; the torrent's own copy goes to the ", client::trash!())]
+    );
+    assert_eq!(
+        tooltip_on(&mut rt, "clash-replace"),
+        [concat!("The file there goes to the ", client::trash!(), ", and the torrent's own takes its place")]
+    );
     assert_eq!(tooltip_on(&mut rt, "clash-rename"), ["Keep the file there, and put the torrent's beside it under another name"]);
     assert_eq!(tooltip_on(&mut rt, "clash-title"), Vec::<String>::new(), "gone once the pointer leaves");
     answer(&mut rt, Clash::Replace);

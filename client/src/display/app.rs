@@ -18,7 +18,7 @@ pub fn priority_title() -> &'static str {
 
 /// The item, in the file row menu, that sets files Off and moves them to the Trash.
 pub fn move_to_trash() -> &'static str {
-    "Move to Trash"
+    concat!("Move to ", crate::trash!())
 }
 
 /// The popover's button that dismisses every notice at once, shown while there are several.
@@ -33,23 +33,31 @@ pub fn dismiss_all_notices() -> &'static str {
 
 /// The action that shows a file in the file manager, as this platform names it ([`reveal_on`]).
 pub const fn reveal() -> &'static str {
-    reveal_on(cfg!(target_os = "macos"))
+    reveal_on(System::HERE)
 }
 
-/// The action that shows a file in the file manager: Reveal in Finder on macOS (`mac`), and
+/// The action that shows a file in the file manager: Reveal in Finder on macOS, Show in Explorer on Windows, and
 /// elsewhere Show in Files, GNOME's file manager's name.
-pub(crate) const fn reveal_on(mac: bool) -> &'static str {
-    if mac { "Reveal in Finder" } else { "Show in Files" }
+pub(crate) const fn reveal_on(system: System) -> &'static str {
+    match system {
+        System::Mac => "Reveal in Finder",
+        System::Linux => "Show in Files",
+        System::Windows => "Show in Explorer",
+    }
 }
 
 /// What the [`reveal`] icon button beside `name` is called to assistive technology.
 pub fn reveal_file(name: &str) -> String {
-    reveal_file_on(name, cfg!(target_os = "macos"))
+    reveal_file_on(name, System::HERE)
 }
 
-/// [`reveal_file`] on macOS (`mac`) or elsewhere.
-pub(crate) fn reveal_file_on(name: &str, mac: bool) -> String {
-    if mac { format!("Reveal {name} in Finder") } else { format!("Show {name} in Files") }
+/// [`reveal_file`] on `system`.
+pub(crate) fn reveal_file_on(name: &str, system: System) -> String {
+    match system {
+        System::Mac => format!("Reveal {name} in Finder"),
+        System::Linux => format!("Show {name} in Files"),
+        System::Windows => format!("Show {name} in Explorer"),
+    }
 }
 
 /// The status bar's pill after the newest notice's line: how many notices there are, a count, not
@@ -227,7 +235,7 @@ pub fn remove_choice(n: usize, keeps_files: bool) -> String {
 
 /// The menus' Delete: "Delete (files to the Trash)", "Delete 3 torrents (files to the Trash)".
 pub fn delete_choice(n: usize) -> String {
-    format!("Delete{} (files to the Trash)", several(n))
+    format!("Delete{} (files to the {TRASH})", several(n))
 }
 
 /// What Add file… does, as its tooltip says.
@@ -338,14 +346,14 @@ pub fn add_what(what: &str) -> Line {
 /// What the status bar says when opening or revealing a file in Finder failed: "Can't open the
 /// file". The path and the reason are the list's ([`show_failed_more`]).
 pub fn cant_show(action: Action) -> &'static str {
-    cant_show_on(action, cfg!(target_os = "macos"))
+    cant_show_on(action, System::HERE)
 }
 
-/// [`cant_show`] on macOS (`mac`) or elsewhere.
-pub(crate) fn cant_show_on(action: Action, mac: bool) -> &'static str {
-    match (action, mac) {
-        (Action::Reveal, true) => "Can't reveal the file",
-        (Action::Reveal, false) => "Can't show the file",
+/// [`cant_show`] on `system`.
+pub(crate) fn cant_show_on(action: Action, system: System) -> &'static str {
+    match (action, system) {
+        (Action::Reveal, System::Mac) => "Can't reveal the file",
+        (Action::Reveal, System::Linux | System::Windows) => "Can't show the file",
         _ => "Can't open the file",
     }
 }
@@ -379,23 +387,27 @@ pub fn open_many_more(rest: usize) -> String {
 /// What the status bar says when opening or revealing `n` files failed, merged into one notice:
 /// "Can't open 3 files". Each file and its reason are the list's.
 pub fn cant_show_many(action: Action, n: usize) -> String {
-    cant_show_many_on(action, n, cfg!(target_os = "macos"))
+    cant_show_many_on(action, n, System::HERE)
 }
 
-/// [`cant_show_many`] on macOS (`mac`) or elsewhere.
-pub(crate) fn cant_show_many_on(action: Action, n: usize, mac: bool) -> String {
-    let verb = match (action, mac) {
-        (Action::Reveal, true) => "reveal",
-        (Action::Reveal, false) => "show",
+/// [`cant_show_many`] on `system`.
+pub(crate) fn cant_show_many_on(action: Action, n: usize, system: System) -> String {
+    let verb = match (action, system) {
+        (Action::Reveal, System::Mac) => "reveal",
+        (Action::Reveal, System::Linux | System::Windows) => "show",
         _ => "open",
     };
     format!("Can't {verb} {n} files")
 }
 
 /// What the status bar says when Finder itself can't be started: "Can't open Finder" (Linux:
-/// "Can't open Files"). The reason is the list's.
+/// "Can't open Files", Windows: "Can't open Explorer"). The reason is the list's.
 pub fn cant_start_finder() -> &'static str {
-    if cfg!(target_os = "macos") { "Can't open Finder" } else { "Can't open Files" }
+    match System::HERE {
+        System::Mac => "Can't open Finder",
+        System::Linux => "Can't open Files",
+        System::Windows => "Can't open Explorer",
+    }
 }
 
 /// The list of a failed Open or Reveal: the path on a line of its own, then why.
@@ -576,7 +588,14 @@ pub(super) fn short_failure(failure: &TorrentFailure) -> (String, Option<Sentenc
         TorrentFailure::DiskFull => ("The disk is full".into(), None),
         TorrentFailure::NotTrashed { kept } => {
             let n = kept.len();
-            (if n == 1 { "1 file didn't go to the Trash".into() } else { format!("{n} files didn't go to the Trash") }, None)
+            (
+                if n == 1 {
+                    concat!("1 file didn't go to the ", crate::trash!()).into()
+                } else {
+                    format!("{n} files didn't go to the {TRASH}")
+                },
+                None,
+            )
         }
     }
 }

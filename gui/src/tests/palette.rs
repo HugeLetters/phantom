@@ -235,7 +235,10 @@ fn the_palette_lists_the_selected_files_commands_as_the_file_menu_words_them() {
     select(&mut rt, 1);
     cmd_p(&mut rt);
     let without: Vec<String> = drawn_palette(&rt).into_iter().map(|(l, _)| l).collect();
-    assert!(!without.iter().any(|l| l.starts_with("Priority") || l == "Move to Trash"), "no file selected: {without:?}");
+    assert!(
+        !without.iter().any(|l| l.starts_with("Priority") || l == concat!("Move to ", client::trash!())),
+        "no file selected: {without:?}"
+    );
     press(&mut rt, Key::Escape);
 
     tap(&mut rt, "files/viewport/rows/0");
@@ -258,7 +261,7 @@ fn the_palette_lists_the_selected_files_commands_as_the_file_menu_words_them() {
         .collect();
     drop(elements);
     let wording: Vec<&str> = file_menu.iter().map(|(l, _)| l.as_str()).collect();
-    assert_eq!(wording, ["Open", REVEAL, "Rename…", "Move to Folder…", "Copy", "Priority", "Move to Trash"]);
+    assert_eq!(wording, ["Open", REVEAL, "Rename…", "Move to Folder…", "Copy", "Priority", concat!("Move to ", client::trash!())]);
     press(&mut rt, Key::Escape);
 
     cmd_p(&mut rt);
@@ -302,7 +305,7 @@ fn the_palette_lists_the_selected_files_commands_as_the_file_menu_words_them() {
     }
     assert_eq!(drawn.get(drawn.len() - 5).map(|(l, _)| l.as_str()), Some("Add file…"));
     type_text(&mut rt, "move to trash");
-    assert!(labels(&rt).iter().any(|l| l == "Move to Trash"), "filtering finds a file command: {:?}", labels(&rt));
+    assert!(labels(&rt).iter().any(|l| l == concat!("Move to ", client::trash!())), "filtering finds a file command: {:?}", labels(&rt));
     press(&mut rt, Key::Enter);
     assert!(!rt.state.palette.is_open());
     let priorities: Vec<proto::Priority> = rt.state.pane.details.as_ref().expect("details").files.iter().map(|f| f.priority).collect();
@@ -746,7 +749,10 @@ fn the_palette_groups_its_commands_under_headings_naming_the_selection() {
     cmd_p(&mut rt);
     assert_eq!(headings(&rt), ["Album", "front.jpg", "Phantom", "Settings"], "one file, by its name, between the torrent's and the app's");
     let groups = drawn_groups(&rt);
-    assert!(groups[1].1.contains(&"Move to Trash".to_owned()) && !groups[0].1.contains(&"Move to Trash".to_owned()));
+    assert!(
+        groups[1].1.contains(&concat!("Move to ", client::trash!()).to_owned())
+            && !groups[0].1.contains(&concat!("Move to ", client::trash!()).to_owned())
+    );
     press(&mut rt, Key::Escape);
 
     select_two_files(&mut rt);
@@ -1264,7 +1270,7 @@ fn a_word_that_begins_a_name_ranks_over_a_whole_word_further_in() {
     assert_eq!(first("files"), if cfg!(target_os = "macos") { "Remove (keep files)" } else { "Show in Files" });
     assert_eq!(first("h"), "Copy info hash");
     assert_eq!(first("move"), "Move to…");
-    assert_eq!(first("trash"), "Delete (files to the Trash)");
+    assert_eq!(first("trash"), concat!("Delete (files to the ", client::trash!(), ")"));
     assert_eq!(first("folder"), "Move to…");
 }
 

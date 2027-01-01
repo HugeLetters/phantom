@@ -1582,7 +1582,10 @@ impl StateMachineTest for Screen {
                     press(rt, &format!("files/viewport/rows/{row}"));
                     right_click(rt, &format!("files/viewport/rows/{row}/path"));
                     if let Some(drawn) = drawn_menu(rt, "file-menu") {
-                        assert!(drawn.iter().flatten().all(|l| l != "Move to Trash" && l != "Open"), "nothing to move or open: {drawn:?}");
+                        assert!(
+                            drawn.iter().flatten().all(|l| l != concat!("Move to ", client::trash!()) && l != "Open"),
+                            "nothing to move or open: {drawn:?}"
+                        );
                         // Its folder is there: Reveal shows that, where the torrent lists it.
                         let reveal =
                             shown_torrent(&rt.state.table, &rt.state.torrents, &rt.state.pane).is_some_and(|t| t.actions.does(Do::Reveal));
@@ -1621,7 +1624,7 @@ impl StateMachineTest for Screen {
                     let (details, selected) = (s.pane.details.as_ref().expect("a file menu of the pane's files"), selected_files(&s.pane));
                     let torrent = shown_torrent(&s.table, &s.torrents, &s.pane).expect("a torrent shown");
                     let there = details.files.iter().filter(|f| selected.contains(&f.index) && f.on_disk && !f.missing).count();
-                    let trash = drawn.iter().flatten().any(|l| l == "Move to Trash");
+                    let trash = drawn.iter().flatten().any(|l| l == concat!("Move to ", client::trash!()));
                     assert_eq!(trash, there > 0 && torrent.actions.does(Do::TrashFiles), "Move to Trash while a selected file is on disk");
                     let open = drawn.iter().flatten().any(|l| l == "Open");
                     assert_eq!(open, there > 0 && torrent.actions.does(Do::Open), "Open while a selected file is on disk");
@@ -2287,7 +2290,7 @@ fn check_palette(s: &Phantom, listed: &[String], query: &str) {
                 (t.actions.does(Do::SetPriority), "Priority: Normal"),
                 (t.actions.does(Do::SetPriority), "Priority: Low"),
                 (t.actions.does(Do::SetPriority), "Priority: Off"),
-                (files.iter().any(on_disk) && t.actions.does(Do::TrashFiles), "Move to Trash"),
+                (files.iter().any(on_disk) && t.actions.does(Do::TrashFiles), concat!("Move to ", client::trash!())),
             ];
             offered.extend(names.into_iter().filter(|(shown, _)| *shown).map(|(_, name)| name.to_owned()));
             // The file menu's Copy ▸ is a command each (#87): the originals only of a placed file.

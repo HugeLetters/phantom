@@ -103,16 +103,18 @@ fn a_file_used_by_a_torrent_of_the_same_name_says_another_torrent() {
     assert_eq!(used("Film"), Reason::at("Used by Film", &at("/d/Album/a.mkv")), "another name");
 }
 
-/// Reveal is Finder's on macOS and Files' elsewhere, and this build's is its platform's.
+/// Reveal is Finder's on macOS, Explorer's on Windows and Files' elsewhere, and this build's is its platform's.
 #[test]
 fn reveal_is_named_for_each_platforms_file_manager() {
-    assert_eq!((reveal_on(true), reveal_on(false)), ("Reveal in Finder", "Show in Files"));
-    assert_eq!(
-        (reveal_file_on("a.mkv", true), reveal_file_on("a.mkv", false)),
-        ("Reveal a.mkv in Finder".into(), "Show a.mkv in Files".into())
-    );
-    let mac = cfg!(target_os = "macos");
-    assert_eq!((reveal(), reveal_file("a.mkv")), (reveal_on(mac), reveal_file_on("a.mkv", mac)));
+    let named = [
+        (System::Mac, "Reveal in Finder", "Reveal a.mkv in Finder"),
+        (System::Linux, "Show in Files", "Show a.mkv in Files"),
+        (System::Windows, "Show in Explorer", "Show a.mkv in Explorer"),
+    ];
+    for (system, command, file) in named {
+        assert_eq!((reveal_on(system), reveal_file_on("a.mkv", system).as_str()), (command, file));
+    }
+    assert_eq!((reveal(), reveal_file("a.mkv")), (reveal_on(System::HERE), reveal_file_on("a.mkv", System::HERE)));
 }
 
 /// A Rename's clash asks about the new name: the name itself when it's the one file there, else
@@ -165,7 +167,7 @@ fn a_reason_keeps_its_path_out_of_its_words() {
     let full = refused_why(&TorrentRefusal::NotMoved { name: "Album".into(), why: NotMoved::DiskFull });
     assert_eq!(full.text, "The new destination's disk is full", "no \"Not moved:\", the line says it");
     let gone = cant_undo_reason(&CantUndo::NotInTrash { path }, &[]);
-    assert_eq!((gone.text.as_str(), gone.paths.len()), ("Not in the Trash any more", 1));
+    assert_eq!((gone.text.as_str(), gone.paths.len()), (concat!("Not in the ", crate::trash!(), " any more"), 1));
     let kept = [Kept { path: at("/d/pack/a"), why: KeptWhy::Failed { detail: "Operation not permitted (os error 1)".into() } }];
     let still = refused_why(&TorrentRefusal::NotTrashed { name: "Pack".into(), kept: kept.to_vec() });
     assert_eq!(
@@ -174,7 +176,10 @@ fn a_reason_keeps_its_path_out_of_its_words() {
         "the system's words on one line, no os error code, the path under a label"
     );
     let no_trash = [Kept { path: at("/Volumes/USB/pack"), why: KeptWhy::NoTrash }];
-    assert_eq!(refused_why(&TorrentRefusal::NotTrashed { name: "Album".into(), kept: no_trash.to_vec() }).text, "The drive has no Trash");
+    assert_eq!(
+        refused_why(&TorrentRefusal::NotTrashed { name: "Album".into(), kept: no_trash.to_vec() }).text,
+        concat!("The drive has no ", crate::trash!())
+    );
 }
 
 #[test]
@@ -204,15 +209,15 @@ fn a_refused_undo_names_both_torrents_and_the_path_where_their_files_clash() {
 fn what_stayed_in_the_trash_is_said_with_its_path_on_a_line() {
     let taken = proto::InTrash { path: at("/d/A/a.flac"), why: proto::Stayed::Taken };
     let emptied = proto::InTrash { path: at("/d/A/b.flac"), why: proto::Stayed::Emptied };
-    assert_eq!(undo::stayed(&taken), format!("{} stayed in the Trash: something is already at its path", shown("/d/A/a.flac")).as_str());
-    assert_eq!(undo::stayed(&emptied), format!("{} isn't in the Trash any more", shown("/d/A/b.flac")).as_str());
+    assert_eq!(undo::stayed(&taken), format!("{} stayed in the {TRASH}: something is already at its path", shown("/d/A/a.flac")).as_str());
+    assert_eq!(undo::stayed(&emptied), format!("{} isn't in the {TRASH} any more", shown("/d/A/b.flac")).as_str());
     let lines = undo::stayed_lines(&[taken, emptied]);
     assert_eq!(
         lines,
         [
-            Line::Muted("Stayed in the Trash: something is already at its path:".into()),
+            Line::Muted(concat!("Stayed in the ", crate::trash!(), ": something is already at its path:").into()),
             Line::Path(shown("/d/A/a.flac")),
-            Line::Muted("Not in the Trash any more:".into()),
+            Line::Muted(concat!("Not in the ", crate::trash!(), " any more:").into()),
             Line::Path(shown("/d/A/b.flac")),
         ]
     );
@@ -234,8 +239,8 @@ fn a_failed_adds_list_names_the_dn_name_or_the_link() {
 #[test]
 fn a_move_to_trash_says_how_many_files_moved() {
     let files = |count| UndoAction::TrashFiles { count };
-    assert_eq!(happened(files(1), 2), "Moved a file to the Trash");
-    assert_eq!(happened(files(3), 1), "Moved 3 files to the Trash");
+    assert_eq!(happened(files(1), 2), concat!("Moved a file to the ", crate::trash!()));
+    assert_eq!(happened(files(3), 1), concat!("Moved 3 files to the ", crate::trash!()));
     let named = ["Album".to_owned(), "01 Intro.flac".to_owned()];
     assert_eq!(
         happened_listing(files(1), 1, &named).plain(),
@@ -244,13 +249,13 @@ fn a_move_to_trash_says_how_many_files_moved() {
     );
     assert_eq!(happened_listing(files(3), 3, &named[..1]).plain(), "Album\nTheir priority is now Off");
     let undo = |count| Undoable { seq: 1, action: files(count), torrents: vec![proto::Named { id: 3, name: "Album".into() }] };
-    assert_eq!(undone_line(&undo(1), &[]), "A file is back from the Trash");
+    assert_eq!(undone_line(&undo(1), &[]), concat!("A file is back from the ", crate::trash!()));
     assert_eq!(undone_listing(&undo(1), None).plain(), "Album");
     assert_eq!(undone_listing(&undo(1), Some(&named)).plain(), "Album\n01 Intro.flac", "the file is named too");
-    assert_eq!(undone_line(&undo(2), &[]), "2 files are back from the Trash");
+    assert_eq!(undone_line(&undo(2), &[]), concat!("2 files are back from the ", crate::trash!()));
     let (short, why) = cant_undo_line(&undo(2), &CantUndo::NotInTrash { path: at("/d/Album/a.flac") });
-    assert_eq!(short, "Couldn't undo the Move to Trash");
-    assert_eq!(why.plain(), format!("Album\nNot in the Trash any more\n{}", shown("/d/Album/a.flac")).as_str());
+    assert_eq!(short, concat!("Couldn't undo the Move to ", crate::trash!()));
+    assert_eq!(why.plain(), format!("Album\nNot in the {TRASH} any more\n{}", shown("/d/Album/a.flac")).as_str());
 }
 
 /// The line of an undo says what really came back (#1705): of a Move to Trash, how many of its
@@ -266,11 +271,36 @@ fn an_undo_that_left_files_behind_says_so_in_the_app_and_the_cli() {
     };
     let files = |count| UndoAction::TrashFiles { count };
     let cases = [
-        (files(1), 1, "A file couldn't come back from the Trash", "A file of Album couldn't come back from the Trash"),
-        (files(3), 3, "3 files couldn't come back from the Trash", "3 files of Album couldn't come back from the Trash"),
-        (files(3), 1, "2 of 3 files are back from the Trash", "2 of 3 files of Album are back from the Trash"),
-        (files(3), 2, "1 of 3 files is back from the Trash", "1 of 3 files of Album is back from the Trash"),
-        (files(3), 0, "3 files are back from the Trash", "3 files of Album are back from the Trash"),
+        (
+            files(1),
+            1,
+            concat!("A file couldn't come back from the ", crate::trash!()),
+            concat!("A file of Album couldn't come back from the ", crate::trash!()),
+        ),
+        (
+            files(3),
+            3,
+            concat!("3 files couldn't come back from the ", crate::trash!()),
+            concat!("3 files of Album couldn't come back from the ", crate::trash!()),
+        ),
+        (
+            files(3),
+            1,
+            concat!("2 of 3 files are back from the ", crate::trash!()),
+            concat!("2 of 3 files of Album are back from the ", crate::trash!()),
+        ),
+        (
+            files(3),
+            2,
+            concat!("1 of 3 files is back from the ", crate::trash!()),
+            concat!("1 of 3 files of Album is back from the ", crate::trash!()),
+        ),
+        (
+            files(3),
+            0,
+            concat!("3 files are back from the ", crate::trash!()),
+            concat!("3 files of Album are back from the ", crate::trash!()),
+        ),
         (UndoAction::Delete, 1, "Back in the list, but not all its files", "Album is back, but not all its files"),
         (UndoAction::Delete, 0, "Back in the list, with its files", "Album is back, with its files"),
     ];
@@ -308,8 +338,8 @@ fn a_remove_and_a_rename_have_no_note_and_a_delete_keeps_its_one() {
     let one = ["Album".to_owned()];
     assert_eq!(happened_listing(UndoAction::Remove, 1, &one).plain(), "Album");
     assert_eq!(happened_listing(UndoAction::Rename, 1, &[changed("Album", "Album 2")]).plain(), "Album → Album 2");
-    assert_eq!(happened_listing(UndoAction::Delete, 1, &one).plain(), "Album\nIts files are in the Trash");
-    assert_eq!(happened_listing(UndoAction::Delete, 2, &one).plain(), "Album\nTheir files are in the Trash");
+    assert_eq!(happened_listing(UndoAction::Delete, 1, &one).plain(), concat!("Album\nIts files are in the ", crate::trash!()));
+    assert_eq!(happened_listing(UndoAction::Delete, 2, &one).plain(), concat!("Album\nTheir files are in the ", crate::trash!()));
 }
 
 /// A Rename's undo lists "renamed → original", once this app knows what it was renamed from.
@@ -397,9 +427,9 @@ fn statuses_priorities_adds_and_link_problems_have_their_words() {
     assert_eq!(link_problem(LinkProblem::NoInfoHash), "The magnet link has no complete info hash");
     assert_eq!(adds_failed(2, 5), "Couldn't add 2 of 5");
     // A command that takes its torrents as an object counts them: "of 2 of 3" doesn't read.
-    assert_eq!(commands_failed(proto::Action::TrashFiles, 1, 1), "Couldn't move the torrent's files to the Trash");
-    assert_eq!(commands_failed(proto::Action::TrashFiles, 2, 3), "Couldn't move the files of 2 torrents to the Trash");
-    assert_eq!(commands_failed(proto::Action::TrashFiles, 1, 3), "Couldn't move the files of a torrent to the Trash");
+    assert_eq!(commands_failed(proto::Action::TrashFiles, 1, 1), concat!("Couldn't move the torrent's files to the ", crate::trash!()));
+    assert_eq!(commands_failed(proto::Action::TrashFiles, 2, 3), concat!("Couldn't move the files of 2 torrents to the ", crate::trash!()));
+    assert_eq!(commands_failed(proto::Action::TrashFiles, 1, 3), concat!("Couldn't move the files of a torrent to the ", crate::trash!()));
     assert_eq!(commands_failed(proto::Action::Delete, 2, 5), "Couldn't delete 2 of 5");
     assert_eq!(adds_failed(1, 1), "Couldn't add the torrent");
     assert_eq!(only_torrent_files(), "Phantom only opens .torrent files");
@@ -478,15 +508,13 @@ fn undo_titles_name_each_action_in_title_case() {
 #[test]
 fn a_failed_reveal_names_the_platforms_command() {
     use proto::Action;
-    assert_eq!((cant_show_on(Action::Reveal, true), cant_show_on(Action::Reveal, false)), ("Can't reveal the file", "Can't show the file"));
-    assert_eq!((cant_show_on(Action::Open, true), cant_show_on(Action::Open, false)), ("Can't open the file", "Can't open the file"));
-    assert_eq!(
-        (cant_show_many_on(Action::Reveal, 3, true), cant_show_many_on(Action::Reveal, 3, false)),
-        ("Can't reveal 3 files".into(), "Can't show 3 files".into())
-    );
-    let mac = cfg!(target_os = "macos");
-    assert_eq!(cant_show(Action::Reveal), cant_show_on(Action::Reveal, mac));
-    assert_eq!(cant_show_many(Action::Reveal, 3), cant_show_many_on(Action::Reveal, 3, mac));
+    for (system, verb) in [(System::Mac, "reveal"), (System::Linux, "show"), (System::Windows, "show")] {
+        assert_eq!(cant_show_on(Action::Reveal, system), format!("Can't {verb} the file"));
+        assert_eq!(cant_show_on(Action::Open, system), "Can't open the file");
+        assert_eq!(cant_show_many_on(Action::Reveal, 3, system), format!("Can't {verb} 3 files"));
+    }
+    assert_eq!(cant_show(Action::Reveal), cant_show_on(Action::Reveal, System::HERE));
+    assert_eq!(cant_show_many(Action::Reveal, 3), cant_show_many_on(Action::Reveal, 3, System::HERE));
 }
 
 /// Phantom's own folder is refused by name, as well as what starts with `.phantom-`.
@@ -499,7 +527,7 @@ fn the_name_problem_for_phantoms_own_names_says_both() {
 /// whoever's it is, and the torrent's own takes its place.
 #[test]
 fn replace_in_a_clash_dialog_says_where_the_file_goes() {
-    assert_eq!(clash_choice_help()[1], "The file there goes to the Trash, and the torrent's own takes its place");
+    assert_eq!(clash_choice_help()[1], concat!("The file there goes to the ", crate::trash!(), ", and the torrent's own takes its place"));
 }
 
 /// A path in a sentence is a piece of its own, and the sentence whole is the CLI's words: its paths
@@ -519,7 +547,7 @@ fn a_sentence_has_its_paths_as_pieces_and_whole_is_the_clis_words() {
         (torrent("Alpha", &used), "Alpha can't replace @: Beta uses it", 1),
         (
             files_not_trashed("Pack", &kept),
-            "Phantom stopped before moving every file to the Trash (they are still there, set to Off: @, @)",
+            concat!("Phantom stopped before moving every file to the ", crate::trash!(), " (they are still there, set to Off: @, @)"),
             2,
         ),
     ];

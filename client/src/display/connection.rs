@@ -29,10 +29,9 @@ pub fn connection_why(state: &State) -> Option<Sentence> {
 /// What to do about an older service that won't stop, for the list and the hover: the app can't end
 /// it (it never forces one), so the person does. Why it can't ([`stuck`]) is for the CLI and the log.
 pub fn stuck_hint() -> &'static str {
-    if cfg!(windows) {
-        "End phantom-service in Task Manager or restart your computer, then press Try again"
-    } else {
-        "Quit phantom-service in Activity Monitor or restart your Mac, then press Try again"
+    match System::HERE {
+        System::Mac | System::Linux => "Quit phantom-service in Activity Monitor or restart your Mac, then press Try again",
+        System::Windows => "End phantom-service in Task Manager or restart your computer, then press Try again",
     }
 }
 
