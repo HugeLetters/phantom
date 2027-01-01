@@ -5982,7 +5982,8 @@ async fn a_move_to_trash_during_a_check_can_be_undone() {
             engine.command(id, TorrentCommand::CancelCheck).await.unwrap();
             wait_for(&engine, id, Status::Unchecked).await;
         }
-        let moving = tokio::time::timeout(Duration::from_secs(5), engine.command(id, TorrentCommand::TrashFiles { files: vec![0] }));
+        // The check is held till it's answered, so an answer at all is one that didn't wait for it: the limit only bounds a hang.
+        let moving = tokio::time::timeout(STATUS_WITHIN, engine.command(id, TorrentCommand::TrashFiles { files: vec![0] }));
         moving.await.expect("{case}: never waits for the check").unwrap_or_else(|e| panic!("{case}: {e:?}"));
         assert!(!moved.exists(), "{case}: moved at once");
         assert!(gate.is_held(), "{case}: with librqbit's reads still held");
