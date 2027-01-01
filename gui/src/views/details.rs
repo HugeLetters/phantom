@@ -242,7 +242,7 @@ fn pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
     let body = match tab {
         PaneTab::Files if fetching => {
             // The header's line already says why: not on disk until its info arrives.
-            ui.empty_state(TextSize::Regular, "No files yet", "").key("no-files").h(NO_FILES)
+            ui.empty_state(TextSize::Regular, "No files yet", "", &[]).key("no-files").h(NO_FILES)
         }
         PaneTab::Files if s.pane.details.is_some() => file_table(s, ui, t.actions.does(Action::SetPriority)),
         PaneTab::Files => el().grow(1.0),

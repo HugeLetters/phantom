@@ -9,14 +9,12 @@ use crate::ui::{TextSize, Ui};
 
 pub fn empty(ui: &Ui) -> El {
     let paste = chord(Named::Letter('v'), true, false).hint();
+    let add = hint(InApp::AddFile);
     ui.empty_state(
         TextSize::Large,
         "No torrents",
-        &format!(
-            "Paste a magnet link ({paste}), drop a .torrent file here, or click {} ({})",
-            InApp::AddFile.spec().name,
-            hint(InApp::AddFile)
-        ),
+        &format!("Paste a magnet link ({paste}), drop a .torrent file here, or click {} ({add})", InApp::AddFile.spec().name),
+        &[&paste, &add],
     )
     .key("empty")
 }

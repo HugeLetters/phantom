@@ -16,6 +16,7 @@ use kit::{Cut, Ground, Plain, Role, TextData, TextSize, TextSlot, Tint, Tone, Ui
 /// The block, whole.
 pub fn block(pal: Palette, names: Names) -> TextSlot {
     TextSlot {
+        keys_apart: true,
         draw: Rc::new(move |ui, d, shown| draw(pal, names, ui, d, shown)),
         measure: Rc::new(move |ui, d, shown, wrap| measure(names, ui, d, shown, wrap)),
         plain: Rc::new(move |ui, d| plain(pal, names, ui, d)),
@@ -67,6 +68,11 @@ fn set(names: Names, ui: &Ui, d: &TextData) -> Set {
         // A panel's is a name.
         Role::Title if ui.ground() == Ground::Panel => (17.0, 22.0, names.kind()),
         Role::Title => (21.0, 26.0, Kind::Ransom(Base::Geometric)),
+        // An area that fills the list says its one thing as large as the window has room for.
+        Role::Message if large => {
+            let size = biggest(ui, d);
+            (size, 1.3 * size, Kind::Ransom(Base::Geometric))
+        }
         Role::Message => (17.0, 22.0, Kind::Ransom(Base::Geometric)),
         Role::Heading | Role::Column => (13.5, 18.0, Kind::Ransom(Base::Geometric)),
         Role::Name => (14.0, 18.0, names.kind()),
@@ -83,6 +89,17 @@ fn set(names: Names, ui: &Ui, d: &TextData) -> Set {
     // What's typed over is plain, letter for letter.
     let kind = if d.plain { Kind::Plain } else { kind };
     Set { size, line: d.line.unwrap_or(line), kind }
+}
+
+/// How large the title of an area that fills the window is, and the room left at each side of it.
+const BIGGEST: f32 = 48.0;
+const CLEAR: f32 = 40.0;
+
+/// [`BIGGEST`], or smaller where its one line has no room for that.
+fn biggest(ui: &Ui, d: &TextData) -> f32 {
+    let wide = lettering::width(&lettering::glyphs(d.text, d.text, Base::Geometric, BIGGEST, BIGGEST));
+    let room = ui.window_size().map_or(wide, |(w, _)| w - 2.0 * CLEAR);
+    BIGGEST * (room / wide.max(1.0)).min(1.0)
 }
 
 /// The one face of a text that has one: the plain one, or the face a ransom text's letters are mostly in.

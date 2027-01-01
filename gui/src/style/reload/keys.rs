@@ -212,8 +212,9 @@ pub fn ink(ui: &Ui, pal: &Palette) -> Color {
 /// `slot`, with shortcuts drawn in rings.
 pub fn over(pal: &Rc<Palette>, slot: TextSlot) -> TextSlot {
     let [inks, plains] = [(); 2].map(|()| pal.clone());
-    let TextSlot { draw, measure, plain } = slot;
+    let TextSlot { draw, measure, plain, .. } = slot;
     TextSlot {
+        keys_apart: true,
         draw: Rc::new(move |ui, d, shown| match d.role {
             Role::Key => drawn(ui, shown, LISTED, ink(ui, &inks)),
             _ => draw(ui, d, shown),

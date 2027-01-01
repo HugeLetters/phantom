@@ -25,8 +25,9 @@ const TURNED: f32 = 0.09;
 pub fn block(parent: &TextSlot) -> TextSlot {
     let [draws, measures, sets] = [parent.clone(), parent.clone(), parent.clone()];
     TextSlot {
+        keys_apart: true,
         draw: Rc::new(move |ui, d, shown| match () {
-            () if on_menu(ui, d) => menu::keys(shown),
+            () if on_menu(ui, d) || in_area(ui, d) => menu::keys(shown),
             () if title::titles_a_panel(ui, d) => title::title(draw(ui, d, shown, &draws)),
             () if on_tip(ui, d) => menu::keys_on(shown, Color::srgb(TIP_KEY)),
             () if floats::sets(ui) => floats::draw(ui, d, shown, floats::plain(ui, d, (draws.plain)(ui, d).font.line_height)),
@@ -34,7 +35,7 @@ pub fn block(parent: &TextSlot) -> TextSlot {
             () => (draws.draw)(ui, d, shown),
         }),
         measure: Rc::new(move |ui, d, shown, wrap| match () {
-            () if on_menu(ui, d) || on_tip(ui, d) => menu::keys_size(shown),
+            () if on_menu(ui, d) || on_tip(ui, d) || in_area(ui, d) => menu::keys_size(shown),
             () if floats::sets(ui) => {
                 let font = floats::plain(ui, d, (measures.plain)(ui, d).font.line_height).font;
                 if d.role == Role::Value { signed_size(shown, font, wrap) } else { rune::text::measure(shown, &[], font, wrap) }
@@ -61,6 +62,11 @@ const TIP_KEY: u32 = 0x1c3a8e;
 /// Whether it's a key a tooltip lists.
 fn on_tip(ui: &Ui, d: &TextData) -> bool {
     d.role == Role::Key && ui.ground() == Ground::Slip
+}
+
+/// Whether it's a key an empty area names among its words.
+fn in_area(ui: &Ui, d: &TextData) -> bool {
+    d.role == Role::Key && ui.ground() == Ground::Panel
 }
 
 /// Whether what `ui` draws is on a chosen row's lemon flag ([`super::flag`]): its ink says so.

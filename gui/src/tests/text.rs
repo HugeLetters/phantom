@@ -35,8 +35,12 @@ impl Style for CutOut {
         PHANTOM.settings()
     }
     fn build(&self, settings: &Values, parent: crate::style::Parent) -> Built {
-        let text =
-            TextSlot { draw: Rc::new(draw), measure: Rc::new(|ui, d, shown, wrap| lay(ui, d, shown, wrap).1), plain: Rc::new(plain) };
+        let text = TextSlot {
+            draw: Rc::new(draw),
+            measure: Rc::new(|ui, d, shown, wrap| lay(ui, d, shown, wrap).1),
+            plain: Rc::new(plain),
+            keys_apart: false,
+        };
         let mut built = PHANTOM.build(settings, parent);
         built.blocks.text = text;
         built
@@ -304,9 +308,9 @@ fn a_styles_own_lettering_fits_settings() {
     assert!(asked.said.contains(&("100%".into(), "quiet")) && asked.said.iter().all(|(_, said)| *said != "off"), "{:?}", asked.said);
 }
 
-/// Both looks draw a message, whatever its size, as they drew the large heading it was: Phantom in its body's
+/// Both looks draw a message as they drew the large heading it was: Phantom, of either size, in its body's
 /// medium, Phantom Thieves 17 on 22 in a heading's letters, each in a heading's ink. On a float Phantom set
-/// that as any heading there.
+/// that as any heading there. Phantom Thieves' large one, an area's that fills the list, is much larger.
 #[test]
 fn a_message_looks_as_a_large_heading_did() {
     for style in [&PHANTOM as &'static dyn AppStyle, &crate::style::thieves::THIEVES] {
@@ -320,10 +324,14 @@ fn a_message_looks_as_a_large_heading_did() {
                 (false, _) => TextStyle { size: 17.0, ..heading.font() }.lh(22.0),
             };
             let [large, regular] = [TextSize::Large, TextSize::Regular].map(|size| ui.text(Role::Message, "No torrents").size(size));
-            for message in [&large, &regular] {
-                assert_eq!((message.font(), message.ink()), (font, heading.ink()), "{} on {ground:?}", style.id());
+            assert_eq!((regular.font(), regular.ink()), (font, heading.ink()), "{} on {ground:?}", style.id());
+            if style.id() == PHANTOM.id() {
+                assert_eq!((large.font(), large.ink()), (font, heading.ink()), "{} on {ground:?}", style.id());
+                assert_eq!((large.width(), large.height()), (regular.width(), regular.height()), "{} on {ground:?}", style.id());
+            } else {
+                // The one thing a list with nothing in it says, as large as there's room for.
+                assert!(large.font().size > 2.0 * regular.font().size && large.ink() == heading.ink(), "{} on {ground:?}", style.id());
             }
-            assert_eq!((large.width(), large.height()), (regular.width(), regular.height()), "{} on {ground:?}", style.id());
         }
     }
 }
