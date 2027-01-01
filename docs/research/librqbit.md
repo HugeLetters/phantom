@@ -9,11 +9,11 @@ updates this file in the same PR. Drop a fact when its workaround goes.
 
 ## Which librqbit
 
-librqbit **9.1.0** plus twenty-four commits, from our fork [HugeLetters/rqbit](https://github.com/HugeLetters/rqbit),
-branch `bitv-on-pause`, which carries them all, rev `cd7ee86557f7261b4aebb83b8465721ce588d370`. The root `Cargo.toml`
+librqbit **9.1.0** plus twenty-six commits, from our fork [HugeLetters/rqbit](https://github.com/HugeLetters/rqbit),
+branch `bitv-on-pause`, which carries them all, rev `9193794d04872da8da66a87e1fe1aef2c97b27ae`. The root `Cargo.toml`
 pins it in `[patch.crates-io]`, and `service/Cargo.toml` pins the same rev twice for `sha1w` (change all three); `service/Cargo.toml` asks for `librqbit = "9.1"` with default features
 off (macOS: `default-tls`; Linux: `rust-tls`, so the build needs no OpenSSL headers). The fork is
-upstream's `v9.1.0` tag (`4309d387`) and twenty-four commits. Cargo takes librqbit's sibling crates (core, dht,
+upstream's `v9.1.0` tag (`4309d387`) and twenty-six commits. Cargo takes librqbit's sibling crates (core, dht,
 peer-protocol, tracker-comms, lsd, upnp, bencode, …) from the same rev.
 
 Upstream `main` was at [`f23bacdd`](https://github.com/ikatson/rqbit/commit/f23bacdddcc5318caa813418b8eb1b1d7307faaa)
@@ -159,8 +159,16 @@ traces how it ended. The tick also polled each task again, which would have hidd
 tasks wait on tokio's own primitives, or hand their waker on to them. Its test: `test_waiting_task_is_not_woken`. Not offered upstream; that needs
 the user's OK. **Drop it** when upstream stops ticking.
 
+**A peer isn't lost as files are selected** (#1809, `9193794d`): when the last selected piece arrives, upstream disconnects
+every peer that has the whole torrent, and a selection of more files connects them again. With the two at once, a peer was lost
+for good in either order: still connected as the selection looked, then let go of; or connected again, and its new entry taken out by
+its old connection's end. With no other peer the download stood still until a pause and a resume. The fork asks again, with each
+peer locked, whether the torrent is finished, and a connection ends only its own entry in the peer table. Its tests:
+`select_more_as_it_finishes` in `tests/stream_faults.rs`. A peer kept this way asks for the new files' pieces within 5 s, as any
+connected peer with nothing to ask for does: a selection doesn't wake it. Not looked for in upstream's `main`; not offered upstream, which needs
+the user's OK. **Drop it** when upstream does the like.
 Source paths below are under `crates/librqbit/src/` at that rev (in
-`~/.cargo/git/checkouts/rqbit-*/cd7ee86/` after a build). **Unverified** marks what we couldn't check
+`~/.cargo/git/checkouts/rqbit-*/9193794/` after a build). **Unverified** marks what we couldn't check
 there. The state of upstream issues and PRs is as of when we last looked, and may have changed.
 
 ## Adding and checking
@@ -394,6 +402,7 @@ Each is described above; this is the list to scan, with what removes it.
 | a speed limit waits on a thread of its own, all waiters racing | the fork queues them on tokio's timer | upstream waits on tokio |
 | each torrent's speed sampled every 100 ms, idle or not | the fork waits while the counters can't move | upstream stops sampling idle torrents |
 | each task woken every 5 s to trace that it runs | the fork only awaits it (#478) | upstream stops |
+| a peer is lost as files are selected just as the torrent finishes | the fork (#1809) | upstream does the like |
 | one piece can't be withdrawn | clear its bits in the `.bitv`, add back | not expected |
 | files download in name order only | the fork's `set_file_order` | rqbit#759 |
 | the UPnP forwarder keeps the address it first had | the fork asks again at each renewal | upstream does |
