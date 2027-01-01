@@ -412,7 +412,7 @@ mod tests {
             (HIDDEN_COLUMNS): ["size"],
             (PANE_HEIGHT): 0.0,
             (PANE_TAB): "info",
-            (RECENT): ["/Volumes/Films"],
+            (RECENT): [proto::platform::test_path("/Volumes/Films")],
             (SAVED): [],
         });
         std::fs::write(&path, serde_json::to_vec(&file).unwrap()).unwrap();

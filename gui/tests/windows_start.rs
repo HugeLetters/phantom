@@ -21,7 +21,7 @@ impl Drop for Started {
     fn drop(&mut self) {
         let _ = self.0.kill();
         let _ = self.0.wait();
-        if let Ok(mut client) = Client::connect() {
+        if let Ok(mut client) = Client::open() {
             let _ = client.shutdown();
             let _ = client.wait_closed();
         }
@@ -73,10 +73,11 @@ fn window(pid: u32, title: &str) -> Option<isize> {
     look.2
 }
 
-/// The names of the service's torrents, once it has `count`.
+/// The names of the service's torrents, once it has `count`. Connected as it is (`open`): `connect` looks for the service beside
+/// this test's own program, which isn't where the app's is.
 fn torrents(count: usize) -> Vec<String> {
     until(&format!("{count} torrents in the service"), || {
-        let list = Client::connect().ok()?.list().ok()?;
+        let list = Client::open().ok()?.list().ok()?;
         (list.len() == count).then(|| list.into_iter().map(|t| t.name.unwrap_or_default()).collect())
     })
 }

@@ -55,20 +55,20 @@ impl MemoryService {
 
     /// `folder` holds a file of every torrent's already: a Move into it clashes.
     pub fn holding(mut self, folder: impl Into<PathBuf>) -> Self {
-        self.holding.insert(folder.into());
+        self.holding.insert(proto::platform::native(folder.into()));
         self
     }
 
     /// `folder` holds every file of every torrent's already: a Move into it clashes, about them all.
     pub fn holding_all(mut self, folder: impl Into<PathBuf>) -> Self {
-        let folder = folder.into();
+        let folder = proto::platform::native(folder.into());
         self.holding_all.insert(folder.clone());
         self.holding(folder)
     }
 
     /// Torrent `id`'s files are in `folder`, its destination.
     pub fn kept_in(mut self, id: TorrentId, folder: impl Into<PathBuf>) -> Self {
-        self.destinations.insert(id, folder.into());
+        self.destinations.insert(id, proto::platform::native(folder.into()));
         let refresh = self.torrents.iter().any(|t| t.id == id);
         if refresh {
             self.refresh(id);
@@ -78,7 +78,7 @@ impl MemoryService {
 
     /// A Move into `folder` fails halfway, for `why`.
     pub fn move_failing(mut self, folder: impl Into<PathBuf>, why: NotMoved) -> Self {
-        self.move_failing.insert(folder.into(), why);
+        self.move_failing.insert(proto::platform::native(folder.into()), why);
         self
     }
 

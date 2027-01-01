@@ -3331,7 +3331,7 @@ fn settings_zoomed(s: &mut SettingsWindow, tab: Tab, settings: Settings) {
 
 /// `inside` the volume Archive, where this system mounts the person's volumes.
 fn on_a_volume(inside: &str) -> std::path::PathBuf {
-    platform::volumes().into_iter().next().unwrap_or_else(|| "/Volumes".into()).join("Archive").join(inside)
+    platform::volumes().into_iter().next().unwrap_or_else(|| proto::platform::native("/Volumes")).join("Archive").join(inside)
 }
 
 /// The demo settings with a default folder far longer than its line.

@@ -109,7 +109,7 @@ pub fn data_home() -> Option<PathBuf> {
     xdg.or_else(|| Some(home()?.join(".local/share")))
 }
 
-/// A test's absolute path, written as Unix writes one: `/x/a` is itself, and `C:/x/a` on Windows,
+/// A test's absolute path, written as Unix writes one: `/x/a` is itself, and `C:\x\a` on Windows,
 /// where a path with no drive isn't absolute.
 ///
 /// # Panics
@@ -118,8 +118,19 @@ pub fn data_home() -> Option<PathBuf> {
 pub fn test_path(path: impl AsRef<str>) -> crate::AbsolutePath {
     let path = path.as_ref();
     assert!(path.starts_with('/'), "a test's path starts with /: {path}");
-    let drive = if cfg!(windows) { "C:" } else { "" };
-    crate::AbsolutePath::new(format!("{drive}{path}")).expect("absolute")
+    crate::AbsolutePath::new(native(path)).expect("absolute")
+}
+
+/// A test's path, written as Unix writes one, as this system does: itself, and on Windows with `\` between its parts and from a
+/// drive's root if it's from the root. One with a drive already keeps it.
+#[cfg(any(test, feature = "harness"))]
+pub fn native(path: impl AsRef<Path>) -> PathBuf {
+    let path = path.as_ref();
+    if !cfg!(windows) {
+        return path.to_owned();
+    }
+    let written = path.to_str().expect("UTF-8").replace('/', r"\");
+    if path.has_root() && !path.is_absolute() { PathBuf::from(format!("C:{written}")) } else { PathBuf::from(written) }
 }
 
 /// What `user-dirs.dirs` says, which Windows has none of.

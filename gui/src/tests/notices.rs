@@ -982,13 +982,18 @@ fn a_move_whose_new_folder_changed_while_it_waited_is_listed_with_why() {
     tap(&mut rt, "clash-apply-to-rest");
     super::moving::answer(&mut rt, proto::Clash::Replace);
     super::wait(&mut rt, 0.5);
-    disk.change(crate::service::DiskChange::Rewritten("/Films".into()));
+    disk.change(crate::service::DiskChange::Rewritten(proto::platform::native("/Films")));
     super::wait(&mut rt, 3.0);
     only_fixed_words(&mut rt, from, &[LONG], "a Move of a selection one of which was refused at its turn");
     assert_eq!(super::notice(&rt), Some("Moved 1 of 2"));
     let id = rt.state.bar.entries().last().expect("told").id;
     let list = list_of(&mut rt, id);
-    assert!(list.contains(LONG) && list.contains("Its new folder changed while it waited\n/Films/"), "the path on its own line: {list:?}");
+    assert!(
+        list.contains(LONG)
+            && super::slashed(&list)
+                .contains(&super::slashed(&format!("Its new folder changed while it waited\n{}", super::written("/Films/")))),
+        "the path on its own line: {list:?}"
+    );
 }
 
 /// The connection's state, while it's wrong, has a button in the list's area (#87): Show log, which
@@ -1023,7 +1028,10 @@ fn a_wrong_connection_offers_its_button_in_the_list() {
         super::generated::texts_under(&rt, "unavailable"),
         [
             "An older Phantom service won't stop",
-            "Quit phantom-service in Activity Monitor or restart your Mac, then press Try again",
+            match cfg!(windows) {
+                true => "End phantom-service in Task Manager or restart your computer, then press Try again",
+                false => "Quit phantom-service in Activity Monitor or restart your Mac, then press Try again",
+            },
             "Try again"
         ],
         "what to do, in words a person can act on"
@@ -1267,7 +1275,7 @@ fn a_remove_lists_no_note_and_a_delete_keeps_its_files_note() {
 #[test]
 fn a_notice_whose_path_is_on_disk_offers_reveal() {
     use proto::{CantUndo, Named, NotBack, UndoAction};
-    let stranded = std::path::PathBuf::from("/d/Big Buck Bunny");
+    let stranded = proto::platform::native("/d/Big Buck Bunny");
     let tell = |rt: &mut Runtime<Phantom>| {
         let not = NotBack {
             torrent: Named { id: 2, name: "Sintel".into() },
@@ -1547,7 +1555,7 @@ fn a_notices_title_has_the_torrents_name_cut_in_the_middle_to_fit_the_bar() {
         rt.set_viewport((640.0, 400.0), 2.0);
         let title = |name: &str| client::display::torrents::command_failed_of(action, name).to_string();
         let fixed = title("");
-        assert!(fixed.chars().count() <= 40, "Phantom's own words stay short: {fixed:?}");
+        assert!(fixed.chars().count() <= 35 + TRASH.len(), "Phantom's own words stay short: {fixed:?}");
         rt.update(|s, _| s.bar.tell(Notice::error(client::display::torrents::command_failed_of(action, "Sintel (4K)"))));
         settle(&mut rt);
         let drawn = |rt: &Runtime<Phantom>| rt.elements().into_iter().find(|e| e.key.as_deref() == Some("notice-text")).expect("the line");

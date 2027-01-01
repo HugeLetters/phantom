@@ -270,7 +270,7 @@ fn each_of_the_persons_files_is_asked_about_and_those_kept_are_sent_by_index() {
     for (i, key) in ["replace-replace", "replace-keep", "replace-replace", "replace-keep"].into_iter().enumerate() {
         let asked = format!("Replace your {i}.flac with the torrent's? Yours goes to the {TRASH} · {} of 4", i + 1);
         assert_eq!(title(&rt).map(|t| t.replace('\u{a0}', " ")), Some(asked));
-        assert_eq!(texts(&rt, "replace-body"), [format!("Album/disc/{i}.flac")]);
+        assert_eq!(texts(&rt, "replace-body").iter().map(|t| super::slashed(t)).collect::<Vec<_>>(), [format!("Album/disc/{i}.flac")]);
         assert!(rt.find("replace-reveal").is_some());
         assert!(replaces_with_keep(&probe).is_empty(), "nothing before the last answer");
         tap(&mut rt, key);
@@ -439,7 +439,10 @@ fn a_long_path_in_the_dialog_is_cut_once() {
         row_pick(&mut rt, 1, "Resume");
         let path = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("replace-path")).expect("the path, by paths::path");
         let text = path.text.clone().unwrap_or_default();
-        assert!(text.contains('…') && text.starts_with("Album/") && text.ends_with("/Track.flac"), "{w}x{h}: cut, its name kept: {text:?}");
+        assert!(
+            text.contains('…') && super::slashed(&text).starts_with("Album/") && text.ends_with("/Track.flac"),
+            "{w}x{h}: cut, its name kept: {text:?}"
+        );
         // Cut once, by paths::path: what it shows fits the line it's drawn in, so the text cuts no more.
         let (needs, _) = rune::text::measure(&text, &[], font, None);
         assert!(needs <= path.rect[2] + 0.5, "{w}x{h}: {text:?} needs {needs} but is drawn {} wide", path.rect[2]);

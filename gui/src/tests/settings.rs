@@ -314,6 +314,11 @@ impl Other {
     }
 }
 
+/// The folder at `i` of [`FOLDERS`], as this system writes it.
+fn folder(i: usize) -> PathBuf {
+    proto::platform::native(FOLDERS[i])
+}
+
 fn others() -> Vec<Other> {
     vec![
         Other::Port(40_001),
@@ -985,7 +990,7 @@ fn start_model(restarts_fail: bool, theme: Theme, mut saved: Vec<SavedTheme>, cu
     }
     let mut m = Model {
         stored: Stored {
-            folder: Some(PathBuf::from(crate::service::DOWNLOADS)),
+            folder: Some(proto::platform::native(crate::service::DOWNLOADS)),
             port: ListenPort::Picked(NonZeroU16::new(51413).unwrap()),
             upnp: true,
             keep_awake: false,
@@ -1688,8 +1693,8 @@ impl Model {
             Other::Upnp(on) => self.stored.upnp = on,
             Other::KeepAwake(on) => self.stored.keep_awake = on,
             Other::DownloadLimit(limit) => self.stored.speed_limits.download = limit,
-            Other::Folder(i) if self.gone.contains_key(&PathBuf::from(FOLDERS[i])) => {}
-            Other::Folder(i) => self.stored.folder = Some(FOLDERS[i].into()),
+            Other::Folder(i) if self.gone.contains_key(&folder(i)) => {}
+            Other::Folder(i) => self.stored.folder = Some(folder(i)),
         }
         self.follow(&before);
     }
@@ -1880,9 +1885,9 @@ fn act(mut m: Model, step: &Step) -> Model {
         }
         Step::ChooseFolder(None) => {}
         // A folder set is one that can be reached.
-        Step::ChooseFolder(Some(i)) if *i == GONE || m.gone.contains_key(&PathBuf::from(FOLDERS[*i])) => m.folder_refused = true,
+        Step::ChooseFolder(Some(i)) if *i == GONE || m.gone.contains_key(&folder(*i)) => m.folder_refused = true,
         Step::ChooseFolder(Some(i)) => {
-            m.stored.folder = Some(FOLDERS[*i].into());
+            m.stored.folder = Some(folder(*i));
             m.folder_refused = false;
         }
         Step::ClearFolder => {
@@ -2160,7 +2165,7 @@ impl StateMachineTest for Sheet {
             }
             Step::ChooseFolder(folder) => {
                 press(d, "choose-folder");
-                d.settings.resolve_file_dialog(folder.map(|i| FOLDERS[i].into())).expect("the picker asks");
+                d.settings.resolve_file_dialog(folder.map(self::folder)).expect("the picker asks");
             }
             Step::ClearFolder => press(d, "clear-folder"),
             Step::FolderGone(i) => {
@@ -3305,7 +3310,7 @@ fn folder_row(service: MemoryService, size: (f32, f32)) -> (Desk, [f32; 4]) {
 /// height; the path is on hover (#87).
 #[test]
 fn the_default_folder_row_keeps_its_height_when_its_drive_goes() {
-    let folder = "/Volumes/MyDisk/Torrents";
+    let folder = &*super::written("/Volumes/MyDisk/Torrents");
     for size in [(600.0, 460.0), (480.0, 320.0)] {
         let here = || MemoryService::new().with_default_destination(Some(folder.into()));
         let (d, before) = folder_row(here(), size);
@@ -3329,7 +3334,8 @@ fn the_default_folder_row_keeps_its_height_when_its_drive_goes() {
 #[test]
 fn the_path_in_the_warning_is_cut_with_its_own_hover() {
     let Some(home) = proto::platform::home() else { return };
-    let folder = home.join("Torrents/Some very long folder name/Another quite long nested folder/Downloads/Finished");
+    let folder =
+        proto::platform::native(home.join("Torrents/Some very long folder name/Another quite long nested folder/Downloads/Finished"));
     let gone = MemoryService::new()
         .with_default_destination(Some(folder.clone()))
         .unreachable(folder.clone(), Unavailable::FolderMissing { path: proto::AbsolutePath::new(folder.clone()).unwrap() });
@@ -3339,7 +3345,10 @@ fn the_path_in_the_warning_is_cut_with_its_own_hover() {
     assert_eq!(warning.label, Some(format!("Folder {whole} doesn't exist")), "read whole");
     let path = element(&d.settings, "sentence-path-0");
     let said = path.text.clone().unwrap_or_default();
-    assert!(said.starts_with("~/Torrents/") && said.contains('…') && said.ends_with("/Finished"), "{said}");
+    assert!(
+        said.contains('…') && super::slashed(&said).starts_with("~/Torrents/") && super::slashed(&said).ends_with("/Finished"),
+        "{said}"
+    );
     assert_eq!((path.help.as_deref(), warning.help.as_deref()), (Some(whole.as_str()), None), "the whole path on its own hover");
     let line = element(&d.settings, "default_destination-problem-line");
     assert!(warning.rect[0] + warning.rect[2] <= line.rect[0] + line.rect[2] + 0.5, "the words after it fit too");
@@ -3349,11 +3358,11 @@ fn the_path_in_the_warning_is_cut_with_its_own_hover() {
 /// hover, a folder icon before it: it's a value you can change (#87).
 #[test]
 fn a_long_default_folder_is_cut_in_the_middle_with_the_whole_path_on_hover() {
-    let long = "/Volumes/Archive/Torrents/Some very long folder name/Another quite long nested folder/Downloads/Finished";
+    let long = &*super::written("/Volumes/Archive/Torrents/Some very long folder name/Another quite long nested folder/Downloads/Finished");
     let (d, _) = folder_row(MemoryService::new().with_default_destination(Some(long.into())), (480.0, 320.0));
     let path = element(&d.settings, "default_destination-path");
     let shown = path.text.clone().unwrap_or_default();
-    assert!(shown.contains('…') && shown.ends_with("/Finished"), "cut in the middle, its end kept: {shown}");
+    assert!(shown.contains('…') && super::slashed(&shown).ends_with("/Finished"), "cut in the middle, its end kept: {shown}");
     assert!(path.rect[2] <= element(&d.settings, "default_destination-path-line").rect[2], "inside its line");
     assert_eq!(path.help.as_deref(), Some(long), "the whole path on hover");
     assert!(d.settings.find("default_destination-path-icon").is_some(), "the folder icon");
@@ -3367,7 +3376,7 @@ fn a_default_folder_in_the_home_folder_shows_as_tilde() {
     let folder = home.join("Torrents");
     let (d, _) = folder_row(MemoryService::new().with_default_destination(Some(folder.clone())), (600.0, 460.0));
     let path = element(&d.settings, "default_destination-path");
-    assert_eq!(path.text.as_deref(), Some("~/Torrents"));
+    assert_eq!(path.text, Some(super::written("~/Torrents")));
     assert_eq!(path.help, Some(folder.display().to_string()));
 }
 

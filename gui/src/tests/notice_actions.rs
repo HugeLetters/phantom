@@ -283,7 +283,7 @@ fn a_long_path_is_cut_in_the_middle_with_its_hover_and_a_long_reason_wraps_whole
 /// ask the clash dialog instead: `tests::renaming`.)
 #[test]
 fn a_rename_that_found_something_there_offers_rename_and_reveal() {
-    let taken = std::path::Path::new(crate::service::DOWNLOADS).join("a");
+    let taken = proto::platform::native(crate::service::DOWNLOADS).join("a");
     let album = proto::File {
         original: None,
         index: 0,
@@ -349,7 +349,7 @@ fn a_restart_that_could_not_start_offers_try_again_which_restarts() {
 fn a_move_whose_target_vanished_still_offers_move_to_but_not_try_again() {
     let (mut rt, id) = partial_move();
     let disk = crate::platform::Shown::default();
-    disk.lose(std::path::Path::new("/Films"));
+    disk.lose(&proto::platform::native("/Films"));
     rt.state.desktop = Box::new(disk);
     settle(&mut rt);
     let list = list_of(&mut rt, id);

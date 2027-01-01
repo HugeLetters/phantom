@@ -1055,7 +1055,7 @@ impl MemoryService {
 
     /// Torrent `id` was added into `folder`.
     pub fn with_destination(mut self, id: TorrentId, folder: PathBuf) -> Self {
-        self.destinations.insert(id, folder);
+        self.destinations.insert(id, proto::platform::native(folder));
         for i in 0..self.torrents.len() {
             let location = self.location(&self.torrents[i]);
             self.torrents[i].location = location;
@@ -1066,7 +1066,7 @@ impl MemoryService {
     /// Where adds that name no destination go; `None`: they're refused, so the app asks first.
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn with_default_destination(self, folder: Option<PathBuf>) -> Self {
-        let folder = folder.map(|f| proto::platform::test_path(f.to_str().expect("UTF-8")));
+        let folder = folder.map(|f| AbsolutePath::new(proto::platform::native(f)).expect("absolute"));
         self.configured(|settings| settings.default_destination = folder)
     }
 
@@ -1125,7 +1125,7 @@ impl MemoryService {
     /// Setting `folder` as the default destination is refused, for `reason`; an undo back to it
     /// sets it all the same, and says why it can't be reached.
     pub fn unreachable(mut self, folder: impl Into<PathBuf>, reason: Unavailable) -> Self {
-        self.unreachable.insert(folder.into(), reason);
+        self.unreachable.insert(proto::platform::native(folder.into()), reason);
         self
     }
 

@@ -209,8 +209,7 @@ mod tests {
     }
 
     fn paths(fake: &MemoryService) -> Vec<(String, Option<String>)> {
-        let shown = |p: &Option<PathBuf>| p.as_ref().map(|p| p.to_string_lossy().into_owned());
-        fake.files[&0].iter().map(|f| (f.path.to_string_lossy().into_owned(), shown(&f.original))).collect()
+        fake.files[&0].iter().map(|f| (written(&f.path), f.original.as_deref().map(written))).collect()
     }
 
     /// Placed, a file shows its new path, and its info's as the original; placed back there, none.
@@ -257,8 +256,8 @@ mod tests {
         let mut fake = show().taken_on_disk("/Users/me/Downloads/Show/S1/e01.mkv");
         let Err(TorrentRefusal::Clash { files }) = fake.place_files(0, &to(&[(0, "S1/e01.mkv")]), None) else { panic!("a clash") };
         assert_eq!(
-            files.iter().map(|f| f.path.to_string_lossy().into_owned()).collect::<Vec<_>>(),
-            ["/Users/me/Downloads/Show/S1/e01.mkv"]
+            files.iter().map(|f| f.path.clone()).collect::<Vec<_>>(),
+            [proto::platform::test_path("/Users/me/Downloads/Show/S1/e01.mkv")]
         );
         let answer = proto::Answered::all(proto::Clash::Replace, files);
         assert!(matches!(fake.place_files(0, &to(&[(0, "S1/e01.mkv")]), Some(&answer)), Ok(Some(_))));

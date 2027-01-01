@@ -677,7 +677,7 @@ impl OnTorrents {
                 name: display::app::delete(),
                 icon: Some(Icon::Trash),
                 keys: DELETE_KEYS,
-                keywords: &["erase", "remove", "trash", "bin"],
+                keywords: if cfg!(windows) { &["erase", "remove", "trash"] } else { &["erase", "remove", "trash", "bin"] },
                 scope,
                 when: Some(|ctx, c| ctx.focus != Focus::Field && ctx.any(c)),
                 run: |s, _, ids, _| crate::model::remove(s, ids, true),
@@ -1062,7 +1062,8 @@ impl OnFiles {
                 name: display::app::move_to_trash(),
                 icon: Some(Icon::Trash),
                 keys: DELETE_KEYS,
-                keywords: &["delete", "erase", "bin", "discard"],
+                // What the systems call it besides the name here.
+                keywords: if cfg!(windows) { &["delete", "erase", "trash", "discard"] } else { &["delete", "erase", "bin", "discard"] },
                 scope,
                 when: Some(|ctx, c| ctx.some_file_on_disk() && ctx.pane(c)),
                 run: |s, _, _| trash_selected_files(s),

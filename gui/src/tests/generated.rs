@@ -1345,7 +1345,7 @@ impl StateMachineTest for Screen {
                     let t = rt.state.torrents.iter().find(|t| t.id == *id).expect("listed");
                     assert_eq!(title, client::display::moving::move_picker(t.display_name()), "the picker's title");
                     assert_eq!(directory.as_deref(), t.location.as_deref().and_then(|l| l.parent()), "the picker starts where it is");
-                    rt.resolve_file_dialog(folder.map(|f| f.path().into())).unwrap();
+                    rt.resolve_file_dialog(folder.map(|f| proto::platform::native(f.path()))).unwrap();
                     // The service says which clash first, then the Move is sent: two answers, no time on the app clock.
                     for _ in 0..3 {
                         step(rt);
@@ -1764,7 +1764,7 @@ impl StateMachineTest for Screen {
         // The clash dialog is open exactly while the model says, over its torrent and folder.
         assert_eq!(
             s.moving.dialog().map(|c| (c.id, c.to.to_path_buf())),
-            rows.clash.map(|(id, f)| (id, f.path().into())),
+            rows.clash.map(|(id, f)| (id, proto::platform::native(f.path()))),
             "the clash dialog"
         );
         assert_eq!(rt.find("clash-dialog").is_some(), rows.clash.is_some(), "the clash dialog drawn while it's open");
@@ -1772,7 +1772,7 @@ impl StateMachineTest for Screen {
         for (id, folder) in &rows.at {
             if let Some(t) = s.torrents.iter().find(|t| t.id == *id).filter(|_| rows.moving.as_ref().is_none_or(|m| m.id != *id)) {
                 let parent = t.location.as_deref().and_then(|l| l.parent());
-                assert_eq!(parent, Some(std::path::Path::new(folder.path())), "torrent {id} moved into {folder:?}: {t:?}");
+                assert_eq!(parent, Some(&*proto::platform::native(folder.path())), "torrent {id} moved into {folder:?}: {t:?}");
             }
         }
         // The status bar tells of no failed add but as an error.
@@ -2906,7 +2906,7 @@ fn a_double_click_opens_a_torrent_whose_info_comes_with_its_first_press() {
     assert_eq!(added.status, Status::FetchingInfo, "the app doesn't know of its info yet");
     assert!(sut.probe.holding(), "the stream holds it back");
     double_click(rt, "rows/2/name");
-    assert_eq!(sut.shown.all(), [("/srv/torrents/Magnet 0".into(), Show::Open)]);
+    assert_eq!(sut.shown.all(), [(proto::platform::native("/srv/torrents/Magnet 0"), Show::Open)]);
 }
 
 /// Runs `steps` in a screen set up as `setup`, the model and the checks after each step as in the

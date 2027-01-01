@@ -1069,7 +1069,7 @@ fn a_move_drops_the_undo_of_a_move_to_trash_of_its_torrent_and_its_notice_says_w
     super::pick_choice(&mut rt, "row-menu", "Other…");
     super::choose(&mut rt, Some("/Films"));
     quiet(&mut rt);
-    assert_eq!(rt.state.torrents[0].location.as_deref(), Some(std::path::Path::new("/Films/Zero")), "moved");
+    assert_eq!(rt.state.torrents[0].location, Some(proto::platform::test_path("/Films/Zero")), "moved");
     assert!(rt.state.undo.is_empty(), "the Move to Trash left the stack");
     assert_eq!(press_undo_of(&mut rt, &trashed), Some("Something changed since".to_owned()));
 }

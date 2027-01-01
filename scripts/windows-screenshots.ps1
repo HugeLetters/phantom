@@ -7,6 +7,8 @@ Add-Type -Namespace Native -Name User -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
 [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int w, int h, uint how);
 [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out System.Drawing.Rectangle edges);
+[DllImport("user32.dll")] public static extern void mouse_event(uint what, int dx, int dy, uint data, UIntPtr extra);
+[DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint what, UIntPtr extra);
 '@ -ReferencedAssemblies System.Drawing, System.Drawing.Primitives
 [Native.User]::SetProcessDPIAware() | Out-Null
 New-Item -ItemType Directory -Force $out | Out-Null
@@ -48,8 +50,15 @@ foreach ($look in @('phantom light', 'phantom dark', 'phantom-thieves dark', 'fu
         [Native.User]::GetWindowRect($app.MainWindowHandle, [ref]$edges) | Out-Null
         # A rectangle's Width is where Windows wrote the right edge. Maximize is the middle one of three buttons of 46.
         [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point ($edges.Width - 75), ($edges.Y + 20)
+        # A pointer that moves, as a person's does (MOUSEEVENTF_MOVE).
+        1..10 | ForEach-Object { [Native.User]::mouse_event(1, 1 - 2 * ($_ % 2), 0, 0, 0); Start-Sleep -Milliseconds 100 }
         Start-Sleep 3
         Shoot 'snap-layouts'
+        # Win+Z, which opens them from the keyboard; Escape closes them.
+        foreach ($key in @(@(0x5B, 0), @(0x5A, 0), @(0x5A, 2), @(0x5B, 2))) { [Native.User]::keybd_event($key[0], 0, $key[1], 0) }
+        Start-Sleep 3
+        Shoot 'snap-layouts-by-key'
+        [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
         [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point ($edges.X + 300), ($edges.Y + 300)
         Start-Sleep 1
         [System.Windows.Forms.SendKeys]::SendWait('^,')

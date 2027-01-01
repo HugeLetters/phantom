@@ -304,7 +304,7 @@ fn the_palette_lists_the_selected_files_commands_as_the_file_menu_words_them() {
         }
     }
     assert_eq!(drawn.get(drawn.len() - 5).map(|(l, _)| l.as_str()), Some("Add file…"));
-    type_text(&mut rt, "move to trash");
+    type_text(&mut rt, &format!("move to {}", client::display::TRASH.to_lowercase()));
     assert!(labels(&rt).iter().any(|l| l == concat!("Move to ", client::trash!())), "filtering finds a file command: {:?}", labels(&rt));
     press(&mut rt, Key::Enter);
     assert!(!rt.state.palette.is_open());
@@ -786,9 +786,10 @@ fn a_heading_is_hidden_once_nothing_under_it_matches() {
         press(&mut rt, Key::Backspace);
     }
     assert_eq!(headings(&rt), ["Album", "front.jpg", "Phantom", "Settings"], "the text cleared, all are back");
-    type_text(&mut rt, "trash");
+    let trash = client::display::TRASH.to_lowercase();
+    type_text(&mut rt, &trash);
     assert_eq!(headings(&rt), ["front.jpg", "Album"], "the Trash commands of the file, which match best, then the torrent's");
-    for _ in 0.."trash".len() {
+    for _ in 0..trash.len() {
         press(&mut rt, Key::Backspace);
     }
     type_text(&mut rt, "move to t");
@@ -1266,8 +1267,8 @@ fn a_word_that_begins_a_name_ranks_over_a_whole_word_further_in() {
         crate::model::palette::listed(&rt.state).first().map(|e| e.label.clone()).unwrap_or_default()
     };
     assert_eq!(first("the"), "Themes");
-    // Elsewhere the reveal command is "Show in Files".
-    assert_eq!(first("files"), if cfg!(target_os = "macos") { "Remove (keep files)" } else { "Show in Files" });
+    // On Linux the reveal command is "Show in Files".
+    assert_eq!(first("files"), if cfg!(target_os = "linux") { "Show in Files" } else { "Remove (keep files)" });
     assert_eq!(first("h"), "Copy info hash");
     assert_eq!(first("move"), "Move to…");
     assert_eq!(first("trash"), concat!("Delete (files to the ", client::trash!(), ")"));

@@ -93,7 +93,14 @@ fn cmd_z_is_refused_while_another_torrent_has_the_place() {
         assert_eq!((notice.short.as_str(), notice.severity), ("Couldn't undo the Remove", Severity::Error), "{other}");
         assert_eq!(
             list_of(&mut rt),
-            ["Couldn't undo the Remove", "Album", "Its files would clash with another torrent's:", name, PATH, "Copy magnet link"],
+            [
+                "Couldn't undo the Remove",
+                "Album",
+                "Its files would clash with another torrent's:",
+                name,
+                &super::written(PATH),
+                "Copy magnet link"
+            ],
             "{other}: both names, told apart"
         );
         assert_eq!(notice.actions.iter().map(|a| a.title.as_str()).collect::<Vec<_>>(), ["Copy magnet link"], "{other}");
@@ -146,7 +153,7 @@ fn the_removes_notice_says_why_its_undo_is_off() {
     let off = first.notice.actions.iter().find(|a| a.undo).and_then(|a| a.off.as_ref()).and_then(|off| off(&rt.state));
     assert_eq!(
         off.map(|off| off.to_string()),
-        Some(format!("Couldn't be undone: its files would clash with another torrent's, Album, at {PATH}"))
+        Some(format!("Couldn't be undone: its files would clash with another torrent's, Album, at {}", super::written(PATH)))
     );
 }
 

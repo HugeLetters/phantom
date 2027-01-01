@@ -23,7 +23,7 @@ impl MemoryService {
     /// Something is at `path` on the pretend disk: a Rename to it, or back to it, is refused.
     #[cfg(any(test, feature = "headless"))]
     pub fn taken_on_disk(mut self, path: impl Into<PathBuf>) -> Self {
-        self.taken_on_disk.insert(path.into());
+        self.taken_on_disk.insert(proto::platform::native(path.into()));
         self
     }
 
@@ -31,7 +31,7 @@ impl MemoryService {
     /// when it's inside a torrent's own folder.
     #[cfg(any(test, feature = "headless"))]
     pub fn folder_on_disk(mut self, path: impl Into<PathBuf>) -> Self {
-        self.folders_on_disk.insert(path.into());
+        self.folders_on_disk.insert(proto::platform::native(path.into()));
         self
     }
 
