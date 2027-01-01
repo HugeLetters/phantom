@@ -8,6 +8,19 @@ use directories::{BaseDirs, UserDirs};
 
 pub mod own;
 
+/// The hidden window through which the service is asked to quit (`WM_CLOSE`, as `taskkill` asks), by its class.
+pub const QUIT_WINDOW: &str = "PhantomService";
+
+/// `text` as Windows' calls take it.
+pub fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain([0]).collect()
+}
+
+/// A call's yes or no as a result, with Windows' own word on a no.
+pub fn succeeded(done: windows_sys::core::BOOL) -> std::io::Result<()> {
+    if done == 0 { Err(std::io::Error::last_os_error()) } else { Ok(()) }
+}
+
 /// The profile folder, `C:\Users\<name>`.
 pub(super) fn home() -> Option<PathBuf> {
     Some(BaseDirs::new()?.home_dir().to_owned())

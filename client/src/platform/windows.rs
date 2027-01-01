@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use proto::platform::SERVICE_EXE;
-use proto::platform::own::{QUIT_WINDOW, owns, wide};
+use proto::platform::own::owns;
+use proto::platform::{QUIT_WINDOW, SERVICE_EXE, succeeded, wide};
 use windows_sys::Win32::Foundation::{
     ERROR_BROKEN_PIPE, ERROR_INVALID_PARAMETER, ERROR_INVALID_WINDOW_HANDLE, ERROR_IO_PENDING, ERROR_PIPE_BUSY, ERROR_PIPE_NOT_CONNECTED,
     HANDLE_FLAG_INHERIT, SetHandleInformation, WAIT_OBJECT_0, WAIT_TIMEOUT,
@@ -27,11 +27,8 @@ use windows_sys::Win32::System::Threading::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowExW, GetWindowThreadProcessId, PostMessageW, WM_CLOSE};
 
+use super::Error;
 use crate::connection::TellRefusal;
-
-fn succeeded(done: windows_sys::core::BOOL) -> io::Result<()> {
-    if done == 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
-}
 
 fn is(e: &io::Error, code: u32) -> bool {
     e.raw_os_error() == Some(code as i32)
@@ -133,6 +130,8 @@ impl Pipe {
         {
             return Err(e);
         }
+        #[cfg(test)]
+        tests::under_way();
         let within = within.map_or(INFINITE, |d| u32::try_from(d.as_millis()).unwrap_or(INFINITE - 1));
         // SAFETY: two open events.
         let woke = unsafe { WaitForMultipleObjects(2, either.as_ptr(), 0, within) };
@@ -232,21 +231,6 @@ pub fn service(exe: &Path, log: File) -> io::Result<()> {
     // SAFETY: both just opened, and nobody else's.
     drop(unsafe { [OwnedHandle::from_raw_handle(started.hProcess), OwnedHandle::from_raw_handle(started.hThread)] });
     Ok(())
-}
-
-/// Why a process can't be told to quit.
-#[derive(Debug)]
-pub enum Error {
-    /// It's gone: there's nothing to tell.
-    Gone,
-    /// It can't or mustn't be told, for the reason given.
-    Refused(TellRefusal),
-}
-
-impl From<TellRefusal> for Error {
-    fn from(refusal: TellRefusal) -> Self {
-        Self::Refused(refusal)
-    }
 }
 
 /// Whom a Terminate tells: the process on a connection, held so that its pid can't become another's. It's this user's, as the

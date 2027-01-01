@@ -438,6 +438,28 @@ fn a_private_folder_is_nobody_elses_nor_whats_in_it() {
     assert_eq!(std::fs::read(&before).unwrap(), b"a", "still mine");
 }
 
+/// Its owner can always rewrite its rights, so another's folder can't be made private.
+#[test]
+fn another_users_folder_is_refused() {
+    let dir = folder();
+    // The system's, by the SID: CI's runner is an administrator, who may hand a folder to anyone.
+    let out = Command::new("icacls").arg(dir.path()).args(["/setowner", "*S-1-5-18"]).output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let refused = make_private(dir.path()).unwrap_err();
+    assert_eq!(refused.kind(), std::io::ErrorKind::PermissionDenied, "{refused}");
+    assert!(refused.to_string().contains("isn't this user's folder"), "{refused}");
+}
+
+#[test]
+fn a_folder_is_this_users_or_an_elevated_ones_administrators() {
+    let (me, other, administrators) = ("S-1-5-21-1", "S-1-5-21-2", "S-1-5-32-544");
+    for elevated in [false, true] {
+        assert!(is_theirs(me, me, elevated));
+        assert!(!is_theirs(other, me, elevated));
+        assert_eq!(is_theirs(administrators, me, elevated), elevated);
+    }
+}
+
 /// Windows itself lists what keeps the computer awake while it's held, and no longer once it's let go. `powercfg` answers
 /// only an administrator, as CI's runner is.
 #[test]
@@ -478,7 +500,7 @@ async fn the_process_is_asked_to_quit_through_its_window() {
 /// The window this process is asked to quit through.
 fn quit_window() -> windows_sys::Win32::Foundation::HWND {
     use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowExW, GetWindowThreadProcessId};
-    let class = proto::platform::own::wide(proto::platform::own::QUIT_WINDOW);
+    let class = proto::platform::wide(proto::platform::QUIT_WINDOW);
     let none = std::ptr::null_mut();
     let mut window = none;
     loop {

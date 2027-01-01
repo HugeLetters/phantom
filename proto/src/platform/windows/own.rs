@@ -2,30 +2,25 @@
 //! their SID, the same whether a program runs elevated or not; what an elevated one makes would otherwise belong to all
 //! administrators.
 
+use std::fs::OpenOptions;
 use std::io;
+use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
+use std::path::Path;
 
 use windows_sys::Win32::Foundation::{HANDLE, LocalFree};
 use windows_sys::Win32::Security::Authorization::{
-    ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, GetSecurityInfo, SDDL_REVISION_1, SE_KERNEL_OBJECT,
+    ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, GetSecurityInfo, SDDL_REVISION_1, SE_FILE_OBJECT,
+    SE_KERNEL_OBJECT, SE_OBJECT_TYPE,
 };
 use windows_sys::Win32::Security::{
     ACL, GetSecurityDescriptorDacl, GetTokenInformation, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES,
-    TOKEN_QUERY, TOKEN_USER, TokenUser,
+    TOKEN_ELEVATION, TOKEN_QUERY, TOKEN_USER, TokenElevation, TokenUser,
 };
+use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_BACKUP_SEMANTICS, READ_CONTROL};
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
-/// The hidden window through which the service is asked to quit (`WM_CLOSE`, as `taskkill` asks), by its class.
-pub const QUIT_WINDOW: &str = "PhantomService";
-
-/// `text` as Windows' calls take it.
-pub fn wide(text: &str) -> Vec<u16> {
-    text.encode_utf16().chain([0]).collect()
-}
-
-fn succeeded(done: windows_sys::core::BOOL) -> io::Result<()> {
-    if done == 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
-}
+use crate::platform::{succeeded, wide};
 
 /// A block Windows allocated for us.
 struct Local(*mut core::ffi::c_void);
@@ -37,13 +32,30 @@ impl Drop for Local {
     }
 }
 
-/// Who runs this program, as `S-1-5-21-…`.
-pub fn user() -> io::Result<String> {
+/// What says who this program runs as.
+fn token() -> io::Result<OwnedHandle> {
     let mut token: HANDLE = std::ptr::null_mut();
     // SAFETY: the process's own pseudo handle, and a place for the token's.
     succeeded(unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) })?;
     // SAFETY: just opened, and nobody else's.
-    let token = unsafe { OwnedHandle::from_raw_handle(token) };
+    Ok(unsafe { OwnedHandle::from_raw_handle(token) })
+}
+
+/// Whether this program runs elevated, with an administrator's rights.
+pub fn elevated() -> io::Result<bool> {
+    let token = token()?;
+    let mut told = TOKEN_ELEVATION::default();
+    let mut len = 0;
+    // SAFETY: a buffer of the length told, for the class's own struct.
+    succeeded(unsafe {
+        GetTokenInformation(token.as_raw_handle(), TokenElevation, (&raw mut told).cast(), size_of_val(&told) as u32, &mut len)
+    })?;
+    Ok(told.TokenIsElevated != 0)
+}
+
+/// Who runs this program, as `S-1-5-21-…`.
+pub fn user() -> io::Result<String> {
+    let token = token()?;
     // As aligned as a TOKEN_USER is, with room for the longest SID (68 bytes) after it.
     let mut told = [0u64; 16];
     let mut len = 0;
@@ -118,19 +130,29 @@ impl Descriptor {
 
 /// Whether what's open as `handle`, a pipe say, belongs to this user: only they, or an administrator, can have made it so.
 pub fn owns(handle: RawHandle) -> io::Result<bool> {
+    Ok(owner(handle, SE_KERNEL_OBJECT)? == Some(user()?))
+}
+
+/// Who the file or folder at `path` belongs to, as [`user`] tells them; none where nothing says.
+pub fn owner_of(path: &Path) -> io::Result<Option<String>> {
+    // A folder opens only with this flag, and its owner is read with this right alone.
+    let open = OpenOptions::new().access_mode(READ_CONTROL).custom_flags(FILE_FLAG_BACKUP_SEMANTICS).open(path)?;
+    owner(open.as_raw_handle(), SE_FILE_OBJECT)
+}
+
+fn owner(handle: RawHandle, kind: SE_OBJECT_TYPE) -> io::Result<Option<String>> {
     let (mut owner, mut descriptor) = (std::ptr::null_mut(), std::ptr::null_mut());
     let none = std::ptr::null_mut();
     // SAFETY: an open handle, and places for the answers asked for.
-    let told = unsafe {
-        GetSecurityInfo(handle, SE_KERNEL_OBJECT, OWNER_SECURITY_INFORMATION, &mut owner, none, none.cast(), none.cast(), &mut descriptor)
-    };
+    let told =
+        unsafe { GetSecurityInfo(handle, kind, OWNER_SECURITY_INFORMATION, &mut owner, none, none.cast(), none.cast(), &mut descriptor) };
     if told != 0 {
         return Err(io::Error::from_raw_os_error(told as i32));
     }
     let _freed = Local(descriptor);
     if owner.is_null() {
-        return Ok(false);
+        return Ok(None);
     }
     // SAFETY: the owner's SID, in the descriptor held here.
-    Ok(unsafe { text_of(owner)? } == user()?)
+    unsafe { text_of(owner) }.map(Some)
 }

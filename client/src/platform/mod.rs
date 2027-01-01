@@ -25,6 +25,23 @@ use macos as system;
 #[cfg(unix)]
 pub use system::service;
 #[cfg(unix)]
-pub use unix::{Error, Stream, Target};
+pub use unix::{Stream, Target};
 #[cfg(windows)]
-pub use windows::{Error, Stream, Target, service};
+pub use windows::{Stream, Target, service};
+
+use crate::connection::TellRefusal;
+
+/// Why a process can't be told to quit.
+#[derive(Debug)]
+pub enum Error {
+    /// It's gone: there's nothing to tell.
+    Gone,
+    /// It can't or mustn't be told, for the reason given.
+    Refused(TellRefusal),
+}
+
+impl From<TellRefusal> for Error {
+    fn from(refusal: TellRefusal) -> Self {
+        Self::Refused(refusal)
+    }
+}

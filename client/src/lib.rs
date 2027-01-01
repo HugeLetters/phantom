@@ -28,7 +28,7 @@ mod platform;
 pub mod setting;
 #[cfg(test)]
 mod terminate_tests;
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod words_tests;
 
 use platform::{Error as PeerError, Stream, Target};

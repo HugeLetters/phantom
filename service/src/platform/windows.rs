@@ -8,8 +8,7 @@ use std::convert::Infallible;
 use std::io;
 use std::path::Path;
 
-use anyhow::Result;
-use proto::platform::own::Descriptor;
+use proto::platform::own::{self, Descriptor};
 use windows_sys::Win32::Security::Authorization::{SE_FILE_OBJECT, SetNamedSecurityInfoW};
 use windows_sys::Win32::Security::{DACL_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION};
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
@@ -66,9 +65,14 @@ pub(super) fn composed(name: &str) -> String {
     name.to_owned()
 }
 
-/// Lets no other user into `folder`, nor at what's in it already: here each file has its own say, which the folder's doesn't
-/// overrule. A drive that keeps no such thing (FAT) fails it.
+/// Lets no other user into `folder`, which must be this user's: its owner can always rewrite its rights. What's in it takes the
+/// folder's rights, but a file with rights of its own keeps them. A drive that keeps no such thing (FAT) fails it.
 pub fn make_private(folder: &Path) -> io::Result<()> {
+    let (user, elevated) = (own::user()?, own::elevated()?);
+    if !own::owner_of(folder)?.is_some_and(|owner| is_theirs(&owner, &user, elevated)) {
+        let why = format!("{} isn't this user's folder", folder.display());
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, why));
+    }
     let (path, mine) = (wide(folder)?, Descriptor::private_folder()?);
     let none = std::ptr::null_mut();
     let what = DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION;
@@ -77,6 +81,11 @@ pub fn make_private(folder: &Path) -> io::Result<()> {
         0 => Ok(()),
         code => Err(io::Error::from_raw_os_error(code as i32)),
     }
+}
+
+/// Whether what `owner` has is `user`'s. What an elevated program makes is the administrators' (`S-1-5-32-544`).
+fn is_theirs(owner: &str, user: &str, elevated: bool) -> bool {
+    owner == user || elevated && owner == "S-1-5-32-544"
 }
 
 /// Fills `bits` from the system's random source.

@@ -1,13 +1,39 @@
 //! The pipe from the client's side, against a server in this process.
 
+use std::cell::Cell;
 use std::io::{Read, Write};
 use std::net::Shutdown;
 use std::path::PathBuf;
+use std::sync::mpsc;
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use proto::platform::testing::{Connection, Listener};
 
 use super::*;
+
+thread_local! {
+    /// Where this thread says that Windows has its read or write.
+    static UNDER_WAY: Cell<Option<mpsc::Sender<()>>> = const { Cell::new(None) };
+}
+
+/// Called once a read or a write is started, before it's waited for.
+pub(super) fn under_way() {
+    if let Some(tell) = UNDER_WAY.take() {
+        let _ = tell.send(());
+    }
+}
+
+/// `read` on a thread of its own, once Windows has its read.
+fn reading<T: Send + 'static>(read: impl FnOnce() -> T + Send + 'static) -> JoinHandle<T> {
+    let (tell, told) = mpsc::channel();
+    let thread = std::thread::spawn(move || {
+        UNDER_WAY.set(Some(tell));
+        read()
+    });
+    told.recv_timeout(Duration::from_secs(20)).expect("a read under way");
+    thread
+}
 
 /// A pipe's name of this test's own.
 fn name(of: &str) -> PathBuf {
@@ -25,7 +51,7 @@ fn pair(of: &str) -> (Stream, Connection) {
 fn it_writes_while_it_waits_to_read() {
     let (mut ours, mut theirs) = pair("both");
     let mut writer = ours.try_clone().unwrap();
-    let reading = std::thread::spawn(move || {
+    let reading = reading(move || {
         let mut got = [0; 6];
         ours.read_exact(&mut got).map(|()| got)
     });
@@ -41,7 +67,7 @@ fn it_writes_while_it_waits_to_read() {
 fn a_clone_ends_a_read_under_way() {
     let (mut ours, _theirs) = pair("end");
     let ender = ours.try_clone().unwrap();
-    let reading = std::thread::spawn(move || ours.read(&mut [0; 8]));
+    let reading = reading(move || ours.read(&mut [0; 8]));
     ender.shutdown(Shutdown::Both).unwrap();
     assert_eq!(reading.join().unwrap().unwrap(), 0, "as when the service closes it");
 }

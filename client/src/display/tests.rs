@@ -40,12 +40,23 @@ fn a_torrent_list_set_aside_says_where_the_damaged_file_went() {
 }
 
 /// What the connection couldn't do, each as it read when it was text (#780): the OS's own words
-/// for its error, the path or pid with them. Unix: the OS's words are its own.
-#[cfg(unix)]
+/// for its error, the path or pid with them.
 #[test]
 fn each_thing_a_connection_cant_do_says_so() {
     let os = |code| OsError { kind: std::io::Error::from_raw_os_error(code).kind(), code: Some(code) };
+    // A file that isn't there, and one this user may not have, as each system numbers and words them.
+    #[cfg(unix)]
     let (enoent, eacces) = (os(libc::ENOENT), os(libc::EACCES));
+    #[cfg(windows)]
+    let (enoent, eacces) = (os(2), os(5));
+    let here = |words: &str| {
+        if cfg!(not(windows)) {
+            return words.to_owned();
+        }
+        words
+            .replace("No such file or directory (os error 2)", "The system cannot find the file specified. (os error 2)")
+            .replace("Permission denied (os error 13)", "Access is denied. (os error 5)")
+    };
     let tell = |refusal| cant(&Cant::Tell(refusal));
     let exe = std::path::PathBuf::from("/A/phantom-service");
     for (said, words) in [
@@ -69,7 +80,7 @@ fn each_thing_a_connection_cant_do_says_so() {
         (tell(TellRefusal::UnsupportedHere), "unsupported here: telling which process the service is"),
         (other_build("abc", "def").into(), "the running service is build abc; this Phantom starts build def"),
     ] {
-        assert_eq!(said, words);
+        assert_eq!(said.as_str(), here(words));
     }
 }
 

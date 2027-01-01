@@ -69,7 +69,8 @@ fn rotate_if_full(log: &Path, cap: u64, now: &File) -> io::Result<Option<File>> 
     // The one replaced below takes no more room only once it's let go of.
     drop(RETIRED.lock().unwrap_or_else(|e| e.into_inner()).take());
     std_fs::rename(log, rotated(log))?;
-    std_fs::rename(new, log)?;
+    // With no file at its path the log would never be rotated again: it goes back, and the next check tries.
+    std_fs::rename(new, log).inspect_err(|_| _ = std_fs::rename(rotated(log), log))?;
     Ok(Some(next))
 }
 
@@ -104,6 +105,22 @@ mod tests {
         assert!(rotate_if_full(&log, 10, &next).unwrap().is_some());
         assert_eq!(std_fs::read(rotated(&log)).unwrap(), b"new1234567");
         assert_eq!(std_fs::read_dir(dir.path()).unwrap().count(), 2, "no stray file");
+    }
+
+    #[test]
+    fn a_rotation_that_fails_halfway_is_tried_again() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("service.log");
+        let mut out = append(&log);
+        out.write_all(b"0123456789").unwrap();
+        // The new file held by a program that lets it be read and written, not renamed.
+        let held = OpenOptions::new().append(true).create(true).share_mode(1 | 2).open(dir.path().join("service.log.new")).unwrap();
+        assert!(rotate_if_full(&log, 10, &out).is_err());
+        assert_eq!(std_fs::read(&log).unwrap(), b"0123456789", "the log is back");
+        drop(held);
+        assert!(rotate_if_full(&log, 10, &out).unwrap().is_some());
+        assert_eq!(std_fs::read(rotated(&log)).unwrap(), b"0123456789");
     }
 
     #[test]

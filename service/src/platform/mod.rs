@@ -62,7 +62,7 @@
 //! | [`leave_start_folder`] | the working folder moved to the top of the data folder's drive |
 //! | [`Assertion`] | a power request, for the system alone |
 //! | [`Quit`] | a hidden window's `WM_CLOSE` and `WM_ENDSESSION`; Ctrl+C, Ctrl+Break and the terminal closed |
-//! | [`make_private`] | the folder's own list of rights, passed on to what's in it: this user, the system, its administrators |
+//! | [`make_private`] | a folder that's this user's: its own list of rights, passed on to what's in it: this user, the system, its administrators |
 //! | [`rotate_stderr`] | the file renamed, a new one made stderr's handle |
 //! | [`raise_open_files`] | nothing to raise |
 //! | [`exit_now`] | `TerminateProcess` |
