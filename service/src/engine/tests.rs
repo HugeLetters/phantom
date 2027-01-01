@@ -7023,3 +7023,42 @@ fn a_network_drive_is_no_destination_and_says_why() {
     assert!(matches!(refused, Err(proto::Unavailable::NetworkDrive { .. })), "{refused:?}");
     parsed(dir.path());
 }
+
+/// Windows: a drive that isn't NTFS (`PHANTOM_TEST_DRIVES`, where CI made some) is refused as it's chosen, for an add and a
+/// Move alike, and nothing is left on it. A torrent already there shows why.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_drive_that_isnt_ntfs_is_no_destination_and_gets_nothing() {
+    let drives = std::env::var("PHANTOM_TEST_DRIVES").unwrap_or_default();
+    let on = |root: &Path| std::fs::read_dir(root).unwrap().map(|entry| entry.unwrap().file_name()).collect::<Vec<_>>();
+    for root in drives.split(';').filter(|root| !root.is_empty()).map(Path::new) {
+        if crate::platform::fs_kind(root).unwrap() == "ntfs" {
+            continue;
+        }
+        let before = on(root);
+        let chosen = AbsolutePath::new(root).unwrap();
+        assert!(Destination::parse(chosen.clone()).is_err(), "{}", root.display());
+
+        let dir = temp();
+        let engine = engine(dir.path()).await;
+        let id = add_made(&engine, &dir.path().join("downloads"), complete_torrent(dir.path()).await, false).await.unwrap().id;
+        wait_for(&engine, id, Status::Seeding).await;
+        let moved = engine.command(id, TorrentCommand::Move { to: chosen, clash: None, name: None }).await;
+        assert!(moved.is_err(), "{}: {moved:?}", root.display());
+        assert_eq!(on(root), before, "{}", root.display());
+
+        // Its folder is the drive now, by a junction.
+        engine.kill().await;
+        let downloads = dir.path().join("downloads");
+        std::fs::remove_dir_all(&downloads).unwrap();
+        let out = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&downloads).arg(root).output().unwrap();
+        assert!(out.status.success(), "{out:?}");
+        let engine = self::engine(dir.path()).await;
+        until(&engine, id, |status| matches!(status, Status::DestinationUnavailable { .. })).await;
+        let status = find(&engine, id).await.status;
+        assert!(format!("{status:?}").contains("NeedsNtfs"), "{status:?}");
+        engine.kill().await;
+        std::fs::remove_dir(&downloads).unwrap();
+        assert_eq!(on(root), before, "{}", root.display());
+    }
+}
