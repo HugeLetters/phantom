@@ -238,6 +238,7 @@ fn clear_of(mut slab: Vec<[f32; 2]>, [left, right]: [f32; 2], h: f32, k: f32) ->
 }
 
 /// What [`rests`] draws, and the leaned box that takes the pointer: the smallest that holds the slab and its rim.
+#[cfg(any(test, feature = "harness"))]
 pub fn idle(key: &str, w: f32, h: f32) -> (Vec<[f32; 2]>, Leaned) {
     let slab = rests(key, w, h);
     let hit = cover(&inflate(&slab, RIM));
