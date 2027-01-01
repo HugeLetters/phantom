@@ -183,7 +183,7 @@ mod tests {
 
     fn settings() -> impl Strategy<Value = GuiSettings> {
         let recent = proptest::collection::vec("/[a-z]{1,6}(/[a-z]{1,6})?", 0..=5)
-            .prop_map(|paths| paths.into_iter().map(|p| proto::platform::test_path(p)).collect::<Vec<_>>());
+            .prop_map(|paths| paths.into_iter().map(proto::platform::test_path).collect::<Vec<_>>());
         let zoom =
             proptest::option::of(proptest::sample::select(crate::model::zoom::STEPS.to_vec()).prop_map(|p| Zoom::try_from(p).unwrap()));
         let size = proptest::option::of((1u16..4000, 1u16..4000).prop_map(|(w, h)| Size::try_from([f32::from(w), f32::from(h)]).unwrap()));

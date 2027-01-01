@@ -23,7 +23,7 @@ fn speed() -> impl Strategy<Value = SpeedLimit> {
 
 fn setting() -> impl Strategy<Value = Setting> {
     let direction = prop_oneof![Just(Direction::Download), Just(Direction::Upload)];
-    let folder = prop_oneof![Just(GONE), Just("/films"), Just("/music")].prop_map(|f| proto::platform::test_path(f));
+    let folder = prop_oneof![Just(GONE), Just("/films"), Just("/music")].prop_map(proto::platform::test_path);
     let port = prop_oneof![Just(TAKEN), Just(51413u16), Just(6881)].prop_map(|p| NonZeroU16::new(p).unwrap());
     prop_oneof![
         proptest::option::of(folder).prop_map(Setting::DefaultDestination),
