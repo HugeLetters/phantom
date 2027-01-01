@@ -16,14 +16,17 @@ use super::palette::{CREAM, ERROR, LEMON, NAVY, PALE};
 use super::shapes::ease;
 use super::sway::swaying;
 
-/// How much of a float's content shows while it comes.
+/// How much of a float's content shows while it comes; and for a menu or a sign, which come as one piece, its size and how
+/// far it's turned.
 #[derive(Clone, Copy)]
 pub struct Pose {
     pub shows: f32,
+    pub grown: f32,
+    pub turn: f32,
 }
 
 impl Pose {
-    pub const REST: Pose = Pose { shows: 1.0 };
+    pub const REST: Pose = Pose { shows: 1.0, grown: 1.0, turn: 0.0 };
 }
 
 /// A float on its way in: how long ago it came, and how much of its content shows by then.
@@ -34,24 +37,46 @@ pub struct Comes {
     pose: Option<fn(f32) -> Pose>,
     began: Option<f64>,
     pub secs: f32,
-    shows: Live<f32>,
+    pub shows: Live<f32>,
+    pub grown: Live<f32>,
+    pub turn: Live<f32>,
 }
 
 impl Default for Comes {
     fn default() -> Comes {
-        Comes { still: false, lasts: 0.0, pose: None, began: None, secs: 0.0, shows: Live::new(1.0) }
+        let [shows, grown, turn] = [1.0, 1.0, 0.0].map(Live::new);
+        Comes { still: false, lasts: 0.0, pose: None, began: None, secs: 0.0, shows, grown, turn }
+    }
+}
+
+impl Comes {
+    /// Where it is now.
+    pub fn pose(&self) -> Pose {
+        self.pose.filter(|_| self.secs < self.lasts).map_or(Pose::REST, |pose| pose(self.secs))
     }
 }
 
 impl Moves for Comes {
     fn step(&mut self, now: f64) -> bool {
-        self.secs = if self.still { self.lasts } else { ((now - *self.began.get_or_insert(now)) as f32).min(self.lasts) };
-        let over = self.secs >= self.lasts;
-        let pose = self.pose.filter(|_| !over).map_or(Pose::REST, |pose| pose(self.secs));
+        // Come under Reduce Motion, it doesn't come again once that's off.
+        if self.still {
+            self.began = Some(f64::NEG_INFINITY);
+        }
+        self.secs = ((now - *self.began.get_or_insert(now)) as f32).min(self.lasts);
+        let pose = self.pose();
         // Never quite 0: Rune takes what's at 0 as hidden, and the focus would miss it.
         self.shows.set(pose.shows.clamp(0.001, 1.0));
-        !over
+        self.grown.set(pose.grown);
+        self.turn.set(pose.turn);
+        self.secs < self.lasts
     }
+}
+
+/// What comes under `key`, moved as it's painted: `lasts` seconds, as `pose` has it that long in. With Reduce Motion it's
+/// there at once.
+pub fn comes(ui: &Ui, key: &str, lasts: f32, pose: fn(f32) -> Pose) -> Rc<RefCell<Moving<Comes>>> {
+    let still = ui.reduced_motion();
+    ui.moves::<Comes>(key, |c| (c.still, c.lasts, c.pose) = (still, lasts, Some(pose)))
 }
 
 /// A float being drawn: how it comes, and how far it's gone.
@@ -65,9 +90,7 @@ impl Coming {
     /// The float `d`, which takes `lasts` seconds to come, its content as `pose` has it that long in. With Reduce Motion
     /// it's there at once.
     pub fn new(ui: &Ui, d: &BackdropData, lasts: f32, pose: fn(f32) -> Pose) -> Coming {
-        let still = ui.reduced_motion();
-        let way = ui.moves::<Comes>(d.key, |c| (c.still, c.lasts, c.pose) = (still, lasts, Some(pose)));
-        Coming { way, gone: d.gone.clone(), lasts }
+        Coming { way: comes(ui, d.key, lasts, pose), gone: d.gone.clone(), lasts }
     }
 
     /// How many seconds in it was at the last frame.

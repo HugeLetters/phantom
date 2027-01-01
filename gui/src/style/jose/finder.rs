@@ -66,7 +66,7 @@ fn holds(el: &El, key: &str) -> bool {
 /// The panel behind the search row and the rows. It comes as a menu does.
 pub fn panel(ui: &Ui, d: &BackdropData, el: El) -> El {
     let nothing = holds(&el, "empty");
-    let coming = Coming::new(ui, d, COMES, |secs| Pose { shows: (secs / 0.09).min(1.0) });
+    let coming = Coming::new(ui, d, COMES, |secs| Pose { shows: (secs / 0.09).min(1.0), ..Pose::REST });
     // It pops as a menu does: the view is built for that until it has.
     let age = coming.secs();
     if age < POPS {

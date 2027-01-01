@@ -28,7 +28,7 @@ const STAR: f32 = 11.0;
 
 pub fn popover(ui: &Ui, d: &BackdropData, mut panel: El, at: Option<f32>) -> El {
     // The plate and the words come with the comet.
-    let coming = Coming::new(ui, d, lasts(FLIGHT), |secs| Pose { shows: ease(0.03, 0.18, secs) });
+    let coming = Coming::new(ui, d, lasts(FLIGHT), |secs| Pose { shows: ease(0.03, 0.18, secs), ..Pose::REST });
     for part in &mut panel.children {
         let was = std::mem::replace(part, el());
         *part = coming.carried(was);
