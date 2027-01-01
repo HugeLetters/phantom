@@ -539,7 +539,8 @@ pub fn stage(
         }
         make_folders(&plan.staging, item.at_new(), &mut Vec::new()).map_err(Stop::Failed)?;
         // None: not tried, as the two are on different drives.
-        let renamed = plan.renames.then(|| crate::platform::rename_excl(&old, &at));
+        let rename = if plan.within { rename_excl } else { crate::platform::rename_at_once };
+        let renamed = plan.renames.then(|| rename(&old, &at));
         // A Place never copies: one that can't be renamed (another volume mounted in the folder) fails it.
         let renamed = match renamed {
             Some(Ok(())) => true,

@@ -82,6 +82,11 @@ pub fn rename_excl(from: &Path, to: &Path) -> io::Result<()> {
     }
 }
 
+/// [`rename_excl`], which never waits here, for a caller that copies what can't be renamed.
+pub fn rename_at_once(from: &Path, to: &Path) -> io::Result<()> {
+    rename_excl(from, to)
+}
+
 /// Moves the file or folder `from` to `to`, on the same drive, never over anything at `to`: renamed
 /// ([`rename_excl`]), or on a drive that can't do that (NFS, some FUSE): a file linked at `to` (a hard
 /// link never replaces: EEXIST) and then its name at `from` removed; a folder renamed only if nothing

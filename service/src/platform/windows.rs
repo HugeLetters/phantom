@@ -1,15 +1,14 @@
 //! Windows. What the engine does with files is real: which file one is, opening, reading and writing it (`fs`), renames
-//! and flushed folders (`moves`), drives and what they hold (`volume`). So are the log's cap (`log`), being asked to quit
-//! (`quit`), keeping awake (`power`) and the private data folder. The rest, below, stands in for what
+//! and flushed folders (`moves`), drives and what they hold (`volume`), the Recycle Bin (`bin`). So are the log's cap (`log`),
+//! being asked to quit (`quit`), keeping awake (`power`) and the private data folder. The rest, below, stands in for what
 //! `unix.rs`, `macos.rs` or `linux.rs` do, and fails as unsupported: the service doesn't run there yet
 //! (docs/platform-parity.md, "Windows gaps").
 
 use std::convert::Infallible;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use anyhow::Result;
-use proto::KeptWhy;
 use proto::platform::own::Descriptor;
 use windows_sys::Win32::Security::Authorization::{SE_FILE_OBJECT, SetNamedSecurityInfoW};
 use windows_sys::Win32::Security::{DACL_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION};
@@ -17,6 +16,9 @@ use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess}
 
 use super::Interface;
 
+mod bin;
+#[cfg(test)]
+mod bin_tests;
 pub mod fs;
 mod log;
 mod moves;
@@ -28,6 +30,7 @@ mod testing;
 mod tests;
 mod volume;
 
+pub use bin::{trash, untrashed};
 pub use log::rotate_stderr;
 pub use moves::*;
 pub use power::*;
@@ -56,12 +59,6 @@ impl MountEvents {
 pub const FOLDED_EVENTS: bool = false;
 
 pub const LOCAL_NETWORK_PRIVACY: bool = false;
-
-pub fn trash(_path: &Path) -> Result<Option<PathBuf>, KeptWhy> {
-    Err(KeptWhy::Failed { detail: unsupported("the Recycle Bin").to_string() })
-}
-
-pub fn untrashed(_in_trash: &Path) {}
 
 /// `name` as it is: NTFS tells Unicode's forms apart.
 pub(super) fn composed(name: &str) -> String {

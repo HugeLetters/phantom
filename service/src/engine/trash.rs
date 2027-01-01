@@ -72,7 +72,7 @@ pub fn identity(path: &Path) -> Option<Seen> {
 }
 
 /// The system's Trash ([`crate::platform::trash`]: Finder's on macOS, through `NSFileManager
-/// trashItemAtURL`).
+/// trashItemAtURL`; Windows' Recycle Bin, by a rename).
 pub fn system() -> Trash {
     Arc::new(System)
 }
@@ -576,15 +576,11 @@ impl Bin for Folder {
             let no_name = |c: char| std::path::is_separator(c) || (cfg!(windows) && matches!(c, ':' | '?'));
             let name = format!("{n}%{}", path.to_string_lossy().trim_start_matches('/').replace(no_name, "%"));
             let to = self.dir.join(name);
-            // Windows renames no folder while a file in it is open, if only to look at it for a moment. The real put back
-            // (an undo's) has the same trouble and doesn't try again: #597 settles it with the Recycle Bin.
-            let mut tries = if cfg!(windows) { 100 } else { 0 };
-            loop {
-                match std::fs::rename(path, &to) {
-                    Err(e) if tries > 0 && e.kind() == std::io::ErrorKind::PermissionDenied => tries -= 1,
-                    done => break done.map_err(|e| KeptWhy::Failed { detail: e.to_string() })?,
-                }
-                std::thread::sleep(std::time::Duration::from_millis(10));
+            // On Windows as the real bin does, which waits for what's in use; elsewhere a drive may have no such rename.
+            if cfg!(windows) {
+                put(path, &to).map_err(|detail| KeptWhy::Failed { detail })?;
+            } else {
+                std::fs::rename(path, &to).map_err(|e| KeptWhy::Failed { detail: e.to_string() })?;
             }
             Ok(Some(to))
         })()
@@ -1063,9 +1059,10 @@ mod tests {
         assert!(plan(&path, std::slice::from_ref(&path), true, &folders(&path, &[])).items.is_empty());
     }
 
-    /// An example, not generated: the real Trash. It touches the user's Trash, so it runs on request: `cargo test -p service -- --ignored system_trash`.
+    /// An example, not generated: the real Trash. It touches the user's Trash, so off Windows, whose tests only CI runs, it runs on
+    /// request: `cargo test -p service -- --ignored system_trash`.
     #[test]
-    #[ignore = "uses the user's Trash; run by hand"]
+    #[cfg_attr(not(windows), ignore = "uses the user's Trash; run by hand")]
     fn the_system_trash_takes_a_file_away() {
         struct Remove(Option<PathBuf>);
         impl Drop for Remove {
@@ -1119,6 +1116,96 @@ mod tests {
             assert_eq!(std::fs::read(&file).unwrap(), b"old");
             assert!(!sandbox.lists(&old_to, &file), "what's back isn't listed");
             assert!(sandbox.lists(&new_to, &file), "the newer is still in the trash");
+        }
+    }
+
+    /// Windows' Recycle Bin, the real one ([`system`]), of whoever runs the tests: each takes out what it put in.
+    #[cfg(windows)]
+    mod recycle_bin {
+        use super::*;
+
+        fn info(in_bin: &Path) -> PathBuf {
+            in_bin.with_file_name(in_bin.file_name().unwrap().to_str().unwrap().replacen("$R", "$I", 1))
+        }
+
+        /// The items a test put in the bin, erased at its end.
+        struct Went(Vec<Trashed>);
+
+        impl Drop for Went {
+            fn drop(&mut self) {
+                for to in self.0.iter().filter_map(|item| item.to.as_deref()) {
+                    let _ = std::fs::remove_file(info(to));
+                    let _ = std::fs::remove_file(to).or_else(|_| std::fs::remove_dir_all(to));
+                }
+            }
+        }
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(48))]
+
+            /// A Delete into the bin: each item is there, listed, and its undo brings the same bytes back and leaves nothing
+            /// of it in the bin. An item emptied meanwhile stays gone, one the person put back is left alone, and one whose
+            /// path is taken stays in the bin; the rest go back.
+            #[test]
+            fn an_undo_brings_back_what_a_delete_put_in_the_bin(t in trees(), pick in any::<prop::sample::Index>(), meanwhile in 0..4) {
+                let root = tempfile::tempdir().unwrap();
+                let (location, files) = build(root.path(), &t);
+                let before = contents(root.path());
+                let went = Went(delete(&location, &files, t.single, &system(), |_| {}).moved);
+                let moved = &went.0;
+                for item in moved {
+                    let to = item.to.as_deref().unwrap();
+                    prop_assert!(to.exists() && info(to).exists() && !item.from.exists());
+                }
+                prop_assume!(!moved.is_empty());
+                let one = &moved[pick.index(moved.len())];
+                let to = one.to.as_deref().unwrap();
+                std::fs::create_dir_all(one.from.parent().unwrap()).unwrap();
+                let expected = match meanwhile {
+                    0 => Item::PutBack,
+                    1 => {
+                        std::fs::rename(to, root.path().join("emptied")).unwrap();
+                        Item::Stays(Stayed::Emptied)
+                    }
+                    2 => {
+                        std::fs::rename(to, &one.from).unwrap();
+                        Item::LeftAlone
+                    }
+                    _ => {
+                        std::fs::write(&one.from, b"mine").unwrap();
+                        Item::Stays(Stayed::Taken)
+                    }
+                };
+                let done = did(&put_back(moved, root.path(), &system(), &|_| false));
+                for item in moved {
+                    prop_assert_eq!(&done[&item.from], if item.from == one.from { &expected } else { &Item::PutBack });
+                    let to = item.to.as_deref().unwrap();
+                    if done[&item.from] == Item::PutBack {
+                        prop_assert!(!to.exists() && !info(to).exists());
+                    }
+                }
+                match meanwhile {
+                    0 | 2 => prop_assert_eq!(contents(root.path()), before),
+                    1 => prop_assert!(!one.from.exists()),
+                    _ => prop_assert!(to.exists() && std::fs::read(&one.from).unwrap() == b"mine"),
+                }
+            }
+        }
+
+        /// Of two items deleted from one path, an undo puts back the one it took, the older here.
+        #[test]
+        fn an_undo_puts_back_its_own_item_of_two_deleted_from_one_path() {
+            let root = tempfile::tempdir().unwrap();
+            let file = root.path().join("a.bin");
+            let take = |bytes: &[u8]| {
+                std::fs::write(&file, bytes).unwrap();
+                delete(&file, std::slice::from_ref(&file), true, &system(), |_| {}).moved.remove(0)
+            };
+            let went = Went(vec![take(b"old"), take(b"new")]);
+            let back = put_back(&went.0[..1], root.path(), &system(), &|_| false);
+            assert_eq!(back, vec![(went.0[0].clone(), Item::PutBack)]);
+            assert_eq!(std::fs::read(&file).unwrap(), b"old");
+            assert_eq!(std::fs::read(went.0[1].to.as_ref().unwrap()).unwrap(), b"new");
         }
     }
 }

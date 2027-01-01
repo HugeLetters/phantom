@@ -1,13 +1,16 @@
 //! Paths as Windows' own calls take them, renames that never replace, and folders flushed.
 
+use std::cell::Cell;
 use std::fs::OpenOptions;
 use std::io;
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Component, Path, Prefix};
+use std::time::{Duration, Instant};
 
+use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION};
 use windows_sys::Win32::Storage::FileSystem::{
-    FILE_APPEND_DATA, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, MOVEFILE_WRITE_THROUGH, MoveFileExW,
+    DELETE, FILE_APPEND_DATA, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, MOVEFILE_WRITE_THROUGH, MoveFileExW,
 };
 
 /// `path` for a call of Windows', as long as it likes: read as std reads it (`std::path::absolute`), then written `\\?\`,
@@ -30,6 +33,11 @@ pub(super) fn wide(path: &Path) -> io::Result<Vec<u16>> {
     Ok(starts.encode_utf16().chain(rest).chain([0]).collect())
 }
 
+/// `text` as it is, ended by a zero: for the calls that take no `\\?\`.
+pub(super) fn zero_ended(text: &Path) -> Vec<u16> {
+    text.as_os_str().encode_wide().chain([0]).collect()
+}
+
 /// The tests' drive with no exclusive rename (`unix.rs`): while it's set, [`rename_excl`] fails as one would.
 #[cfg(test)]
 pub static NO_EXCLUSIVE_RENAME: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -38,19 +46,78 @@ pub static NO_EXCLUSIVE_RENAME: std::sync::atomic::AtomicBool = std::sync::atomi
 /// only by case is free, as `to` is then the file itself. On another drive it fails ([`super::super::Why::OtherDrive`]):
 /// Windows would copy only if asked to. Returns once it's on the drive (`MOVEFILE_WRITE_THROUGH`).
 pub fn rename_excl(from: &Path, to: &Path) -> io::Result<()> {
+    can()?;
+    rename(from, to)
+}
+
+/// [`rename_excl`] for a caller that copies what can't be renamed: what's in use fails at once.
+pub fn rename_at_once(from: &Path, to: &Path) -> io::Result<()> {
+    can()?;
+    try_rename(from, to)
+}
+
+fn can() -> io::Result<()> {
     #[cfg(test)]
     if NO_EXCLUSIVE_RENAME.load(std::sync::atomic::Ordering::SeqCst) {
         return Err(io::Error::from_raw_os_error(windows_sys::Win32::Foundation::ERROR_NOT_SUPPORTED as i32));
     }
-    rename(from, to)
+    Ok(())
 }
 
-fn rename(from: &Path, to: &Path) -> io::Result<()> {
+/// How long the renames of one operation wait in all for what's in use: as long as Go's own tools do for one, and a tenth
+/// of what a stop of the service allows with no item moved.
+const PATIENCE: Duration = Duration::from_secs(2);
+
+thread_local! {
+    /// When a rename on this thread last found something in use, and how long they had waited by then. An operation runs on
+    /// one thread, its renames one right after the other: one more than a second later is taken for another operation's.
+    static WAITED: Cell<Option<(Instant, Duration)>> = const { Cell::new(None) };
+}
+
+/// Renames `from` to `to`, never over anything. A file held by a program that lets no other rename it, or a folder with
+/// any file in it open, is tried again while the operation has [`PATIENCE`]: an antivirus and Phantom's own looks hold one
+/// for a moment, and Windows tells nobody when it's let go of. One still in use then fails as Windows says it: of a folder,
+/// only that access is denied.
+pub(super) fn rename(from: &Path, to: &Path) -> io::Result<()> {
+    let before = WAITED.get().filter(|(last, _)| last.elapsed() < Duration::from_secs(1)).map_or(Duration::ZERO, |(_, waited)| waited);
+    let (began, mut pause) = (Instant::now(), Duration::from_millis(1));
+    loop {
+        let Err(e) = try_rename(from, to) else { return Ok(()) };
+        if !in_use(&e, from, to) {
+            return Err(e);
+        }
+        let waited = before + began.elapsed();
+        WAITED.set(Some((Instant::now(), waited)));
+        if waited >= PATIENCE {
+            return Err(e);
+        }
+        std::thread::sleep(pause);
+        pause = (pause * 2).min(Duration::from_millis(50));
+    }
+}
+
+fn try_rename(from: &Path, to: &Path) -> io::Result<()> {
     let (from, to) = (wide(from)?, wide(to)?);
     // SAFETY: two paths that end in a zero and live through the call.
     match unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), MOVEFILE_WRITE_THROUGH) } {
         0 => Err(io::Error::last_os_error()),
         _ => Ok(()),
+    }
+}
+/// Whether renaming `from` to `to` failed, as `e`, because something is in use. A folder with an open file in it is refused
+/// as one this user may not rename is, so what's left is that they may: take it from where it is, and put one where it goes.
+fn in_use(e: &io::Error, from: &Path, to: &Path) -> bool {
+    let may = |folder: &Path, what| {
+        let flags = FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT;
+        OpenOptions::new().access_mode(what).custom_flags(flags).open(folder).is_ok()
+    };
+    match e.raw_os_error().map(|code| code as u32) {
+        Some(ERROR_SHARING_VIOLATION | ERROR_LOCK_VIOLATION) => true,
+        Some(ERROR_ACCESS_DENIED) => {
+            let folder = std::fs::symlink_metadata(from).is_ok_and(|m| m.is_dir());
+            folder && may(from, DELETE) && to.parent().is_some_and(|parent| may(parent, FILE_APPEND_DATA))
+        }
+        _ => false,
     }
 }
 

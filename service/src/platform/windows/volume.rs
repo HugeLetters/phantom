@@ -23,12 +23,12 @@ use super::super::{Drive, Figures, Fresh};
 use super::moves::wide;
 
 /// What's written in `buffer`, up to its first zero.
-fn text(buffer: &[u16]) -> OsString {
+pub(super) fn text(buffer: &[u16]) -> OsString {
     OsString::from_wide(buffer.split(|c| *c == 0).next().unwrap_or_default())
 }
 
 /// `path` as a person writes it: without the `\\?\` a long one is asked with.
-fn plain(path: OsString) -> PathBuf {
+pub(super) fn plain(path: OsString) -> PathBuf {
     let Some(path) = path.to_str() else { return path.into() };
     match (path.strip_prefix(r"\\?\UNC\"), path.strip_prefix(r"\\?\")) {
         (Some(share), _) => PathBuf::from(format!(r"\\{share}")),
@@ -38,12 +38,12 @@ fn plain(path: OsString) -> PathBuf {
 }
 
 /// What's at `path`, open for nothing but to be asked about: a folder too, through links.
-fn open(path: &Path) -> io::Result<File> {
+pub(super) fn open(path: &Path) -> io::Result<File> {
     OpenOptions::new().access_mode(0).custom_flags(FILE_FLAG_BACKUP_SEMANTICS).open(path)
 }
 
 /// Where the file open as `file` really is, every link on the way followed.
-fn real(file: &File) -> Option<OsString> {
+pub(super) fn real(file: &File) -> Option<OsString> {
     let mut buffer = vec![0u16; 512];
     loop {
         // SAFETY: an open handle, and a place of the length told.
@@ -59,7 +59,7 @@ fn real(file: &File) -> Option<OsString> {
 }
 
 /// Where the volume `path` is on is mounted: `D:\`, or a folder. Ends with a `\`, as every call takes it.
-fn root(path: &Path) -> Option<OsString> {
+pub(super) fn root(path: &Path) -> Option<OsString> {
     let path = wide(path).ok()?;
     let mut buffer = vec![0u16; path.len() + 2];
     // SAFETY: a path that ends in a zero, and a place of the length told; the root is no longer than the path.
@@ -80,19 +80,27 @@ fn label(root: &Path) -> io::Result<OsString> {
     if told == 0 { Err(io::Error::last_os_error()) } else { Ok(text(&buffer)) }
 }
 
+/// What this person may use of a volume, in all and now, quotas counted.
+pub(super) struct Space {
+    pub whole: u64,
+    pub free: u64,
+}
+
+/// That of the volume mounted at `root` (`GetDiskFreeSpaceExW`).
+pub(super) fn space(root: &Path) -> Option<Space> {
+    let (root, mut space) = (wide(root).ok()?, Space { whole: 0, free: 0 });
+    // SAFETY: a path that ends in a zero, two places for the answers, and none for the third.
+    let told = unsafe { GetDiskFreeSpaceExW(root.as_ptr(), &mut space.free, &mut space.whole, std::ptr::null_mut()) };
+    (told != 0).then_some(space)
+}
+
 /// The volume `folder` is really on, through any link: its root, its label (none if it has none, as most of a computer's
-/// own: it's called by its root then) and what this person may still use of it (`GetDiskFreeSpaceExW`, quotas counted).
+/// own: it's called by its root then) and what this person may still use of it ([`space`]).
 /// Windows shows no other figure for free space.
 pub(in super::super) fn figures(folder: &Path, _fresh: Fresh) -> Option<Figures> {
     let there = open(folder).ok()?;
     let root = PathBuf::from(root(&real(&there).map_or_else(|| folder.to_owned(), PathBuf::from))?);
-    let mut free = 0;
-    let at = wide(&root).ok()?;
-    let none = std::ptr::null_mut();
-    // SAFETY: a path that ends in a zero, a place for the answer, and none for the rest.
-    if unsafe { GetDiskFreeSpaceExW(at.as_ptr(), &mut free, none, none) } == 0 {
-        return None;
-    }
+    let free = space(&root)?.free;
     let name = label(&root).ok().map(|name| name.to_string_lossy().into_owned());
     Some(Figures { mount: plain(root.into()), statfs_free: free, important_free: None, name })
 }
