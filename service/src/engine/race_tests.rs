@@ -1647,6 +1647,8 @@ fn librqbit_side_disagrees(actor: &mut Actor) -> Vec<String> {
                 );
                 in_session && !out
             }
+            // At a start, not before its first look.
+            Lib::Out if *phase == Phase::Ready => t.not_seen_since_start(),
             // Out only while it needn't run: never added, an error, away, missing files, not checked,
             // or being deleted.
             Lib::Out => matches!(

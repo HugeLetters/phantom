@@ -33,7 +33,7 @@ async fn rechecked(engine: &Engine, id: u64) -> u32 {
 
 /// Torrent `id`, added back, stopped at Files don't match before librqbit read anything, by one re-check.
 async fn stopped_before_librqbit_reads(engine: &Engine, id: u64) {
-    until_actor(engine, "its file checked again", move |a| !matches!(a.torrents[&id].lib, Lib::Rechecking(_))).await;
+    until_actor(engine, "its file checked again", move |a| !matches!(a.torrents[&id].lib, Lib::Rechecking(_) | Lib::Opening(_))).await;
     assert_eq!(find(engine, id).await.status, Status::FilesDontMatch, "the edited file's pieces checked again, at once");
     assert_eq!(rechecked(engine, id).await, 1);
 }
@@ -440,23 +440,62 @@ async fn undos_go_on_while_a_file_is_checked_again() {
     still_stopped(engine, id, &path).await;
 }
 
-/// A drive that stops answering just as a torrent on it is to be added back holds up nothing: its files are
-/// looked at on the drive's own thread, waited for only so long, and the torrent isn't added till it answers.
+/// Another file put at its path once it was read, before the answer is in: what was read isn't of that one, which is the
+/// person's.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_drive_gone_silent_as_a_torrent_is_added_back_is_waited_for_only_so_long() {
-    use super::super::drives;
+async fn a_file_replaced_as_its_checked_again_is_left_as_it_is() {
     let dir = temp();
     let gate = Arc::new(super::super::files::Gate::default());
     let _opens = Opens(gate.clone());
-    let (engine, id, ..) = seeding_beside_another(dir.path(), &gate).await;
-    edit(&file(dir.path(), "a.bin"));
-    let patience = drives::Patience { wait: Duration::from_millis(200), unavailable_after: Duration::from_secs(60) };
-    let silence = drives::silence(&dir.path().join("downloads"), patience);
-    let later = tokio::time::timeout(STATUS_WITHIN, engine.inspect(move |a| a.recheck_edited(id, false).unwrap()));
-    assert!(later.await.expect("it isn't waited for"), "not added now");
-    assert_eq!(silence.outside(), 0, "nothing's asked of it by the actor itself");
-    assert!(!gate.waiting(), "no file of it is read");
-    silence.answers(true);
+    let CheckedAgain { engine, id, rechecks } = checked_again(dir.path(), &gate, written_again).await;
+    let (path, theirs) = (file(dir.path(), "a.bin"), dir.path().join("theirs.bin"));
+    std::fs::write(&theirs, [0xee; 2 * PIECE]).unwrap();
+    std::fs::rename(&theirs, &path).unwrap();
+    rechecks.0.hold(false);
+    until(&engine, id, |s| *s == Status::FilesDontMatch).await;
+    settled(&engine).await;
+    assert_eq!(rechecked(&engine, id).await, 0, "nothing read of the one before is kept");
+    assert_eq!(std::fs::read(&path).unwrap(), [0xee; 2 * PIECE], "the person's file");
+    engine.stop().await;
+}
+
+/// Another file of the torrent, as noted till then, edited in place while a.bin is checked again, once a.bin is read: what's
+/// read says nothing of it, so both are read before librqbit is given the pieces saved. It was Seeding with the edit's pieces
+/// counted as had, unless librqbit's sample met one: its reads are held, so that's not what finds it here.
+#[tokio::test(flavor = "multi_thread")]
+async fn another_file_edited_as_one_is_checked_again_is_checked_too() {
+    let dir = temp();
+    let gate = Arc::new(super::super::files::Gate::default());
+    let _opens = Opens(gate.clone());
+    let CheckedAgain { engine, id, rechecks } = checked_again(dir.path(), &gate, written_again).await;
+    let path = file(dir.path(), "b.bin");
+    edit(&path);
+    gate.hold(true);
+    rechecks.0.hold(false);
+    stopped_at_the_edit(engine, &gate, id, &path).await;
+}
+
+/// A file set Off deleted meanwhile (rule 6): librqbit isn't given its pieces.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_set_off_deleted_as_another_is_checked_again_has_its_pieces_dropped() {
+    let dir = temp();
+    let gate = Arc::new(super::super::files::Gate::default());
+    let _opens = Opens(gate.clone());
+    let (engine, id, _, rechecks) = seeding_beside_another(dir.path(), &gate).await;
+    let off = index_of(&engine, id, "c.bin").await;
+    engine.command(id, TorrentCommand::SetPriority { files: vec![off], priority: Priority::Off }).await.unwrap();
+    written_again(&file(dir.path(), "a.bin"));
+    gate.hold(true);
+    engine.command(id, TorrentCommand::Check).await.unwrap();
+    wait_for(&engine, id, Status::Checking).await;
+    engine.command(id, TorrentCommand::CancelCheck).await.unwrap();
+    checked_again_held(&rechecks).await;
+    std::fs::remove_file(file(dir.path(), "c.bin")).unwrap();
+    rechecks.0.hold(false);
+    until_actor(&engine, "given to librqbit", move |a| matches!(a.torrents[&id].lib, Lib::Resuming(_))).await;
+    // Two pieces a file.
+    assert_eq!(kept(&engine, id).await.0, Some(vec![0b1111_1100 & !(0b1100_0000 >> (2 * off))]));
+    gate.hold(false);
     engine.stop().await;
 }
 

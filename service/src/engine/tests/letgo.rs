@@ -1106,7 +1106,7 @@ fn a_start_forgets_what_librqbit_saved_of_a_torrent_whose_let_go_a_crash_cut_sho
         record
     };
     let mut records = [record("aa", 1, true), record("bb", 2, false)];
-    super::super::actor::checks_at_start(&mut records, &session, &Default::default());
+    super::super::actor::end_let_gos(&mut records, &session, &Default::default());
     assert!(!super::super::bitv::path(&session, "aa").exists(), "forgotten: checked in full");
     assert!(!records[0].phase.letting_go(), "cleared");
     assert!(super::super::bitv::path(&session, "bb").exists(), "kept");

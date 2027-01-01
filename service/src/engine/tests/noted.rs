@@ -60,7 +60,7 @@ async fn differs(engine: &Engine, id: u64) -> bool {
     engine
         .inspect(move |a| {
             let record = &a.torrents[&id].record;
-            super::super::notes::start_checks(&record.notes, &record.normal(), &record.paths())
+            super::super::notes::start_checks(&record.notes, &record.normal(), super::super::notes::at_paths(&record.paths()))
         })
         .await
 }
@@ -501,6 +501,17 @@ async fn an_edit_of_a_file_set_off_isnt_noted_by_a_look_begun_before_it() {
     engine.stop().await;
 }
 
+/// Torrent `id`, whose files can be reached again, is added back, or stopped as its files were compared.
+async fn added_back(engine: &Engine, id: u64) {
+    use super::super::machine::librqbit::Lib;
+    until_actor(engine, "it's added back", move |a| {
+        let torrent = &a.torrents[&id];
+        !matches!(torrent.lifecycle.phase, lifecycle::Phase::DestinationUnavailable { .. })
+            && !matches!(torrent.lib, Lib::Opening(_) | Lib::Rechecking(_))
+    })
+    .await;
+}
+
 /// A file whose time wasn't settled as its folder went is edited while it's away: the look that finds the folder back
 /// doesn't note it before its pieces are checked again.
 #[tokio::test(flavor = "multi_thread")]
@@ -517,7 +528,7 @@ async fn an_edit_while_the_folder_is_away_isnt_noted_by_the_look_that_finds_it_b
     engine.inspect(|a| a.coarse = None).await;
     std::fs::rename(&away, &half.folder).unwrap();
     // None of c.bin's bytes are the torrent's now.
-    until_status(engine, id, |status| matches!(status, Status::Downloading | Status::FilesDontMatch)).await;
+    added_back(engine, id).await;
     assert_eq!(find(engine, id).await.status, Status::FilesDontMatch, "the edited piece counts as downloaded");
     engine.stop().await;
 }
@@ -532,7 +543,7 @@ async fn an_edit_while_a_hung_drive_is_unavailable_is_told_once_it_answers() {
     until_status(engine, id, |status| matches!(status, Status::DestinationUnavailable { .. })).await;
     write(&half.folder, &[0xee; PIECE], 0);
     drop(drive);
-    until_status(engine, id, |status| matches!(status, Status::Downloading | Status::FilesDontMatch)).await;
+    added_back(engine, id).await;
     assert_eq!(find(engine, id).await.status, Status::FilesDontMatch, "the edited piece counts as downloaded");
     engine.stop().await;
 }
