@@ -184,7 +184,61 @@ pub(super) fn rests(key: &str, w: f32, h: f32) -> Vec<[f32; 2]> {
     loose(w, h, h * 0.5, key_seed(key))
 }
 
-/// It, and the leaned box that takes the pointer: the smallest that holds the slab and its rim.
+/// How wide a label is as [`lettered`] and [`onward`] set it.
+fn letters_width(b: &ButtonData, label: &str, hint: Option<&str>, k: f32) -> f32 {
+    let letters = set(label, k);
+    let words: f32 =
+        letters.iter().map(|l| rune::text::measure(&l.glyph, &[], l.font, None).0 + if l.boxed { 2.0 * BOX * k } else { 0.0 }).sum();
+    let hint = hint.map_or(0.0, |keys| HINT_GAP * k + shortcut_size(keys, k).0);
+    let into = match b.after {
+        Some(After::Icon(icon)) => (INTO_GAP + room_of(icon)) * k / 0.8,
+        _ => 0.0,
+    };
+    words + hint + into
+}
+
+/// The slab's idle shape in its `w` × `h` box: the sketch's loose cut, its slanted sides moved out where the letters on it would
+/// touch them.
+fn slab_of(b: &ButtonData) -> Vec<[f32; 2]> {
+    let (w, h, k, _) = measure(b);
+    clear_of(rests(b.key, w, h), label_ends(b), h, k)
+}
+
+/// From where to where in the button's box its label goes, the longer of the two where it asks first.
+fn label_ends(b: &ButtonData) -> [f32; 2] {
+    let (w, _, k, hint) = measure(b);
+    let labels = [Some(b.label), b.asks.map(|asks| asks.other)];
+    let widest = labels.into_iter().flatten().map(|label| letters_width(b, label, hint.map(|(keys, _)| keys), k)).fold(0.0, f32::max);
+    [(w - widest) / 2.0, (w + widest) / 2.0]
+}
+
+/// How far a button's letters keep from its slab's sides, and from where to where down its height the letters are.
+const CLEAR: f32 = 2.5;
+const LETTERS: [f32; 2] = [0.27, 0.75];
+/// How much a side still leans once it's moved, of the height.
+const LEAST_LEAN: f32 = 0.15;
+
+/// `slab`, its sides further out where they'd come nearer than [`CLEAR`] to what's on it from `left` to `right`. A side turns
+/// about its far corner first, and moves whole once it leans by no more than [`LEAST_LEAN`].
+fn clear_of(mut slab: Vec<[f32; 2]>, [left, right]: [f32; 2], h: f32, k: f32) -> Vec<[f32; 2]> {
+    // Each side's corner nearest the letters, its other one, which way is out, and the letters' end and height there.
+    for (near, far, out, end, y) in [(0, 3, -1.0, left, LETTERS[0] * h), (2, 1, 1.0, right, LETTERS[1] * h)] {
+        let ([nx, ny], [fx, fy]) = (slab[near], slab[far]);
+        let part = (fy - y) / (fy - ny);
+        let over = (end + out * CLEAR * k - (fx + (nx - fx) * part)) * out;
+        if over <= 0.0 {
+            continue;
+        }
+        let turns = (over / part).min(((fx - nx) * out - LEAST_LEAN * h).max(0.0));
+        let rest = (over - turns * part).clamp(0.0, PAD - RIM);
+        slab[near][0] += out * (turns + rest);
+        slab[far][0] += out * rest;
+    }
+    slab
+}
+
+/// What [`rests`] draws, and the leaned box that takes the pointer: the smallest that holds the slab and its rim.
+#[cfg(any(test, feature = "harness"))]
 pub fn idle(key: &str, w: f32, h: f32) -> (Vec<[f32; 2]>, Leaned) {
     let slab = rests(key, w, h);
     let hit = cover(&inflate(&slab, RIM));
@@ -218,13 +272,15 @@ pub fn slab(pal: Palette, ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El 
         return wiring.attach(el().size(w, h).child(drawn));
     }
     let tiny = b.size == Size::Tiny;
-    let hit = if tiny { cover(&inflate(&plate(w, h, k), RIM_SMALL)) } else { idle(b.key, w, h).1 };
+    let hit = if tiny { cover(&inflate(&plate(w, h, k), RIM_SMALL)) } else { cover(&inflate(&slab_of(b), RIM)) };
     let part = wired(ui, b, wiring, [hit, hit], [w, h], move |s, b, a, seed| face(pal, s.ui, b, a, seed));
     // A plate keeps a little more of the words before it off what it draws past itself, and its copies reach on into the
     // gap its neighbours keep.
     let (before, side_room) = if tiny { (ui.spacing().s1, 0.0) } else { (0.0, PAD) };
     let part = part.pin(Some(before + side_room + hit.x), Some(PAD + hit.y), None, None);
-    el().size(before + w + 2.0 * side_room, h + 2.0 * PAD).child(part)
+    let button = el().size(before + w + 2.0 * side_room, h + 2.0 * PAD).child(part);
+    // A tiny one follows words, which change at once: gliding after them it would cross them.
+    if tiny { button.instant_changes() } else { button }
 }
 
 /// The slab of a button that isn't quiet, with its letters, in its box, before the pose.
@@ -237,13 +293,17 @@ fn face(pal: Palette, ui: &Ui, b: &ButtonData, amounts: Amounts, seed: u32) -> E
     let wiped_as = pressed_as(ui, b, prs);
     let to_paper = wiped_as == Emphasis::Destructive;
 
-    let slab = if tiny { plate(w, h, k) } else { rests(b.key, w, h) };
+    let slab = if tiny { plate(w, h, k) } else { slab_of(b) };
     // How far its rim reaches out, and how far off its shadow and the focus's copy lie.
     let (rim, drop) = if tiny { (RIM_SMALL, 4.0 * k) } else { (RIM, 4.0) };
     let e = hov.max(0.0);
     let living = {
         let slab = slab.clone();
-        move |t: f32| living_face(&slab, [w, h], k, amounts, t, seed)
+        let ends = (!tiny).then(|| label_ends(b));
+        move |t: f32| {
+            let face = living_face(&slab, [w, h], k, amounts, t, seed);
+            if let Some(ends) = ends { clear_of(face, ends, h, k) } else { face }
+        }
     };
     let (outline, colors) = (living.clone(), copy_colors(pal, emphasis, if to_paper { prs } else { 0.0 }, pal.primary));
     let back = drifting_layer(ui, amounts, w, h, move |t| copies(&outline(t), k, amounts, t, colors));
@@ -759,12 +819,24 @@ fn zigzag(shape: Shape, w: f32, h: f32, k: f32, width: f32, color: Color) -> Sha
     Zigzag { x0: 4.0 * k, x1: w - 4.0 * k, y: h - 3.0 * k, pitch: 6.0 * k, amp: 3.5 * k }.draw(shape, width, color)
 }
 
-/// `word` as ransom letters in `ink` on a face of `ground`, as the sketch sets them: a serif
+/// A letter of a button's label as it's set ([`set`]).
+struct Letter {
+    glyph: String,
+    font: TextStyle,
+    /// In the other color, in a box of the ink.
+    boxed: bool,
+    turn: f32,
+}
+
+/// How far a boxed letter's box goes on past it at each side.
+const BOX: f32 = 1.5;
+
+/// `word` as ransom letters, as the sketch sets them: a serif
 /// capital, the rest rounded with some letters in other faces, each tilted a little; at least one
-/// letter and at most half go lowercase (vowels first), and one letter (never the first) is boxed;
-/// then the hint ([`shortcut`]). The letters are picked from the word in capitals, so a label sets
+/// letter and at most half go lowercase (vowels first), and one letter (never the first) is boxed.
+/// The letters are picked from the word in capitals, so a label sets
 /// alike whatever its case. `k` scales it.
-fn lettered(word: &str, hint: Option<(&str, Keys)>, ink: Color, ground: Color, k: f32) -> El {
+fn set(word: &str, k: f32) -> Vec<Letter> {
     let upper = word.to_uppercase();
     let seed = key_seed(&upper);
     let chars: Vec<char> = upper.chars().collect();
@@ -781,8 +853,7 @@ fn lettered(word: &str, hint: Option<(&str, Keys)>, ink: Color, ground: Color, k
     }
     lower.truncate((after.len() / 2).max(1));
     let face = |name: &'static str, size: f32, weight: f32| TextStyle::new(size * k, weight).family(Family::Named(name));
-    let mut r = row().items_end();
-    for (i, ch) in chars.iter().enumerate() {
+    let letter = |(i, ch): (usize, &char)| {
         let n = seed.wrapping_add(i as u32 * 13);
         let (glyph, font) = if i == 0 {
             (ch.to_string(), face(fonts::SERIF, 18.0, 900.0))
@@ -794,12 +865,21 @@ fn lettered(word: &str, hint: Option<(&str, Keys)>, ink: Color, ground: Color, k
         } else {
             (ch.to_string(), face(fonts::ROUNDED, 14.0, 700.0))
         };
+        Letter { glyph, font, boxed: Some(i) == boxed, turn: (noise(n + 2) - 0.5) * 0.12 }
+    };
+    chars.iter().enumerate().map(letter).collect()
+}
+
+/// `word` as ransom letters ([`set`]) in `ink` on a face of `ground`, then the hint ([`shortcut`]). `k` scales it.
+fn lettered(word: &str, hint: Option<(&str, Keys)>, ink: Color, ground: Color, k: f32) -> El {
+    let mut r = row().items_end();
+    for (i, Letter { glyph, font, boxed, turn }) in set(word, k).into_iter().enumerate() {
         let t = text(glyph).font(font);
-        let letter = if Some(i) == boxed { el().fill(ink).px(1.5 * k).child(t.color(ground)) } else { el().child(t.color(ink)) };
-        r = r.child(letter.rotate((noise(n + 2) - 0.5) * 0.12).mb(if i == 0 { -1.0 } else { 0.0 }));
+        let letter = if boxed { el().fill(ink).px(BOX * k).child(t.color(ground)) } else { el().child(t.color(ink)) };
+        r = r.child(letter.rotate(turn).mb(if i == 0 { -1.0 } else { 0.0 }));
     }
     if let Some((hint, keys)) = hint {
-        r = r.child(shortcut(hint, keys, k).ml(6.0 * k).mb(2.0 * k));
+        r = r.child(shortcut(hint, keys, k).ml(HINT_GAP * k).mb(2.0 * k));
     }
     // Rune draws each turned letter in a pass of its own: kept as one picture, they cost none until they change.
     r.cache()
@@ -814,6 +894,8 @@ struct Keys {
 
 /// How big a hint's letters are, against the ransom letters of a button's label.
 const HINT: f32 = 0.75;
+/// The gap before a hint.
+const HINT_GAP: f32 = 6.0;
 
 /// A shortcut hint as ransom keys, each on its own chip. `k` scales it.
 fn shortcut(hint: &str, keys: Keys, k: f32) -> El {
@@ -868,13 +950,18 @@ pub(super) fn keys(pal: Palette, ui: &Ui, keys: &str) -> El {
     shortcut(keys, key_colors(pal, ui), KEY)
 }
 
-/// How large [`keys`] is.
-pub(super) fn keys_size(keys: &str) -> (f32, f32) {
-    let s = KEY * HINT;
+/// How large [`shortcut`] is.
+fn shortcut_size(keys: &str, k: f32) -> (f32, f32) {
+    let s = k * HINT;
     let chips = kit::keys_of(keys).into_iter().enumerate().map(|(i, key)| rune::text::measure(key, &[], chip_face(i, s), None));
     let (w, h, n) = chips
         .fold((0.0, 0.0, 0.0), |(w, h, n), (cw, ch)| (w + f32::max(cw + 2.0 * CHIP_PAD * s, CHIP_LEAST * s), f32::max(h, ch), n + 1.0));
     (w + CHIP_GAP * s * f32::max(n - 1.0, 0.0), h)
+}
+
+/// How large [`keys`] is.
+pub(super) fn keys_size(keys: &str) -> (f32, f32) {
+    shortcut_size(keys, KEY)
 }
 
 #[cfg(test)]
@@ -893,6 +980,51 @@ mod tests {
                 assert!(wipe(&rim, w, 1.0).0 <= left + 1e-3, "{key} {w}: a sliver on the left while held");
             }
         }
+    }
+
+    /// Of every button with letters, none touches its slab's slanted sides, at rest and as the hover reshapes it; the slabs
+    /// that have room for theirs are the sketch's (#1864).
+    #[test]
+    fn a_buttons_letters_keep_clear_of_its_sides() {
+        let button = |key, label, size| ButtonData {
+            key,
+            label,
+            icon: None,
+            picture: None,
+            selected: false,
+            emphasis: Emphasis::Secondary,
+            size,
+            fill: false,
+            after: None,
+            flags: Default::default(),
+            opens: None,
+            asks: None,
+        };
+        let mut moved = 0;
+        let labels =
+            ["Add", "Move", "New Folder…", "Cancel", "Rename…", "Use Existing", "Replace", "Edit…", "Choose…", "Clear", "Actual Size"];
+        for (key, label) in
+            ["add", "folders-move", "folders-new", "clash-rename", "choose-folder"].into_iter().flat_map(|key| labels.map(|l| (key, l)))
+        {
+            for size in [Size::Regular, Size::Small] {
+                let b = button(key, label, size);
+                let ((w, h, k, _), at) = (measure(&b), format!("{label}, keyed {key}, {size:?}"));
+                let wide = letters_width(&b, label, None, k);
+                let (slab, drawn) = (slab_of(&b), rests(key, w, h));
+                moved += usize::from(slab != drawn);
+                for (hov, t) in [(0.0, 0.0), (0.5, 0.3), (1.0, 0.0), (1.0, 1.3), (1.1, 2.9)] {
+                    let a = Amounts { hov, prs: 0.0, dis: 0.0, foc: 0.0, at_once: false };
+                    let p = clear_of(living_face(&slab, [w, h], k, a, t, 7), label_ends(&b), h, k);
+                    for y in [LETTERS[0] * h, LETTERS[1] * h] {
+                        let side = |(a, b): ([f32; 2], [f32; 2])| a[0] + (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]);
+                        let (left, right) = (side((p[0], p[3])), side((p[1], p[2])));
+                        assert!((w - wide) / 2.0 >= left + CLEAR * k - 0.01, "{at}, hovered {hov}: {left}");
+                        assert!((w + wide) / 2.0 <= right - CLEAR * k + 0.01, "{at}, hovered {hov}: {right}");
+                    }
+                }
+            }
+        }
+        assert!((20..80).contains(&moved), "some have to, most don't: {moved} of 110");
     }
 
     #[test]

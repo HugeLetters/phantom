@@ -197,6 +197,26 @@ fn an_off_files_bar_is_grey() {
     assert_eq!(share(&mut rt, at, Palette::default().primary_deep), 0.0);
 }
 
+/// A paused bar shows a block of its grey however little is there, as SPEC has the smallest stub (#1864).
+#[test]
+fn a_paused_bar_is_never_empty() {
+    let grey = Palette::default().frozen;
+    let drawn = |percent: u64| {
+        let content = Content { size_bytes: 1000, full_size_bytes: 1000, progress_bytes: Some(percent * 10) };
+        let t = TorrentInfo { content: Some(content), status: proto::Status::Paused, download_bytes_per_sec: 0, ..torrent(1, "Album") };
+        let mut rt = in_style_with(&THIEVES, MemoryService::new().with_torrents(vec![t]).paused());
+        for _ in 0..3 {
+            settle(&mut rt);
+        }
+        let at = cell(&rt, "table", 1, "progress");
+        share(&mut rt, at, grey)
+    };
+    let least = drawn(0);
+    assert!(least > 0.005, "nothing shows at 0: {least}");
+    assert!([1, 5, 9].map(drawn).iter().all(|shown| (shown - least).abs() < 0.001), "one block till the second");
+    assert!(drawn(50) > 2.0 * least, "half of it");
+}
+
 /// Down and up at once, one of them the chosen row.
 fn busy(down: u64) -> Runtime<Phantom> {
     let t = |id, name| TorrentInfo { download_bytes_per_sec: down, upload_bytes_per_sec: 3 << 19, ..torrent(id, name) };

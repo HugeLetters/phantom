@@ -347,7 +347,8 @@ whatever the primary (the user, #1690): a green Delete warns of nothing.
 - **Rest:**
   - **Primary (Add):** a paper slab with red letters.
   - **Secondary:** a black slab with paper letters.
-  - **Both:** cut on the slant, over a black shadow.
+  - **Both:** cut on the slant, over a black shadow. The letters keep 2.5 points clear of the slanted sides, hovered too: where a
+    label is too wide for its slab's slant, that side leans less.
 - **Hover:**
   - **Face:** the slab morphs into a living slab whose corners drift, 4 points in from the box.
     It keeps its own colors.
@@ -508,7 +509,7 @@ figures, one small wedge for › and ▸, and the chips' ☀ ☾ ◐. Punctuatio
 - **Selection:**
   - **Band:** a red band with a wedge inside the row's left edge and its right end 3 points past the row's, on the
     panel's black, so the last column's text lies whole on it. It's cut fresh for each selection: its sides lean
-    3.2 to 8 points, it turns 0.2 to 0.55 degrees, and the wedge's point sits up to 2 points in and
+    3.2 to 8 points, it turns 0.2 to 0.55 degrees (less in a row wider than 960 points, so its ends rise no further), and the wedge's point sits up to 2 points in and
     up to 2.5 above or below the middle. A tab's or a segment's slab leans 2.4 to 5.6 points.
     It slams in from the left with an overshoot and, deselected, draws back to the left. Over the
     last third of its width it fades out, its sliver with it, so no thin strip is left to see. A tab's or a
@@ -715,7 +716,7 @@ once the service is lost. A change takes about half a second; then it stands sti
 **The notice** (the user, 2026-12-28) is the mark, the words and a tiny button that has
 [› after it](#buttons), with how many there are from two notices up, in the worst one's colors. The words are the
 button's label: pointing at them hovers it and a press on them presses it. In a small window they give way and the button
-stays whole. Its hover stays clear of the line over the bar, which falls to the right; where the notice ends at the
+stays whole. A new notice's button is beside its words at once: it doesn't glide there. Its hover stays clear of the line over the bar, which falls to the right; where the notice ends at the
 window's right side, the two just meet.
 
 ## Persona 5: Jose's shop
