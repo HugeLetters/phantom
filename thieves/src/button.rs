@@ -880,8 +880,7 @@ fn lettered(word: &str, hint: Option<(&str, Keys)>, ink: Color, ground: Color, k
     if let Some((hint, keys)) = hint {
         r = r.child(shortcut(hint, keys, k).ml(HINT_GAP * k).mb(2.0 * k));
     }
-    // Rune draws each turned letter in a pass of its own: kept as one picture, they cost none until they change.
-    r.cache()
+    r
 }
 
 /// A shortcut hint's colors: its chips and their letters.

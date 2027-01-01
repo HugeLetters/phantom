@@ -29,6 +29,7 @@ mod jose_menu;
 mod jose_palette;
 mod jose_settings;
 mod jose_sky;
+mod kept;
 mod layers;
 mod lights;
 // The menu bar is macOS's alone, its keys and names too.
