@@ -698,7 +698,7 @@ fn copy_noting(
     #[cfg(not(test))]
     let keeps_times = true;
     if keeps_times {
-        dst.set_modified(time).map_err(Copy::Write)?;
+        crate::platform::sent(&dst).and_then(|()| dst.set_modified(time)).map_err(Copy::Write)?;
     }
     crate::platform::sync(&dst).and_then(|()| made(&dst)).map_err(Copy::Write)?;
     Ok(unwritten.then_some(seen))

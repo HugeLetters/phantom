@@ -280,6 +280,15 @@ pub fn sync(file: &std::fs::File) -> std::io::Result<()> {
     }
 }
 
+/// Before a file just written is given its time: a Mac sends what was written to an SMB share only as it's flushed, and the server
+/// may then stamp it with that moment instead.
+pub fn sent(file: &std::fs::File) -> std::io::Result<()> {
+    #[cfg(target_os = "macos")]
+    unix::fsync(file)?;
+    let _ = file;
+    Ok(())
+}
+
 #[cfg(test)]
 mod fake {
     use std::path::{Path, PathBuf};
