@@ -63,7 +63,7 @@ pub struct Built {
     pub pane_motion: PaneMotion,
     /// How a torrent's row comes to the list and leaves it; `None` has it there at once, and Rune fade it out.
     pub row_motion: Option<RowMotion>,
-    /// The shaders whose picture its blocks have Rune keep ([`Ui::shaders_ready`](crate::Ui::shaders_ready)).
+    /// The shaders whose picture its blocks have Rune keep ([`Shaders::keep`](crate::Shaders::keep)).
     pub shaders: Vec<&'static Shader>,
     /// What its color settings come to, and its warnings about its settings, for the settings screen.
     pub resolved: Resolved,

@@ -4,7 +4,7 @@
 //! `style/thieves/cut.rs` draws them in pieces.
 
 use rune::render::{Instance, KIND_LAYER, KIND_LAYER_END};
-use rune::{Env, Runtime};
+use rune::{Env, RendererKind, Runtime};
 
 use super::progress::in_style;
 use super::settings::manifest;
@@ -340,5 +340,20 @@ fn a_shaded_picture_is_kept_once_its_shader_is_ready() {
         let before = kept(&rt);
         compiled(&mut rt, style);
         assert!(kept(&rt) > before, "{}: {before} kept before", style.name());
+    }
+}
+
+/// A window drawn on the processor has no shader in it: its first pictures on Windows and Linux, and all of them without a
+/// graphics card. With one in the first picture Rune waits for the graphics chip and shows an empty window meanwhile, and without
+/// a card that's up to a minute (#1910). The scenery comes once the chip draws the window, and not before.
+#[test]
+fn a_window_drawn_on_the_processor_has_no_shader() {
+    for style in [&THIEVES as &dyn AppStyle, &JOSE, reload::BOTH[0], reload::BOTH[1]] {
+        let mut rt = window_in("thieves-details", style, (960.0, 600.0));
+        for (kind, shaded) in [(RendererKind::Gpu, true), (RendererKind::Cpu, false), (RendererKind::Gpu, true)] {
+            rt.set_renderer_kind(kind);
+            rt.frame(FRAME);
+            assert_eq!(!rt.element_shaders().is_empty(), shaded, "{}, on the {kind:?}", style.name());
+        }
     }
 }

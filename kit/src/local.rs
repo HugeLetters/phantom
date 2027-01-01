@@ -20,6 +20,7 @@ use super::amount::Amount;
 use super::exit::Exits;
 use super::hover_tip::Hovered;
 use super::layer::Modals;
+use super::shaders::Shaders;
 use crate::style::{PowerSaving, PowerState};
 
 /// A window's local state, every element's; cheap to clone (one store). Each window keeps its
@@ -40,8 +41,8 @@ struct Store {
     passing: Cell<bool>,
     /// The window reduces motion, as its view last told Rune ([`Ui::motion`]).
     reduced: Cell<bool>,
-    /// The look's shaders are compiled, as its view last asked Rune ([`Ui::motion`]).
-    shaders_ready: Cell<bool>,
+    /// What the window can do with its look's shaders, as its view last asked Rune ([`Ui::motion`]).
+    shaders: Cell<Shaders>,
     /// Whether this window has the keys, and what says whether the app is in front from that ([`Locals::follow_front`]).
     focused: Cell<bool>,
     front: RefCell<Option<InFront>>,
@@ -441,9 +442,9 @@ impl Locals {
         self.0.reduced.set(reduced);
     }
 
-    /// Whether the look's shaders are compiled for the window.
-    pub(super) fn set_shaders_ready(&self, ready: bool) {
-        self.0.shaders_ready.set(ready);
+    /// What the window can do with its look's shaders.
+    pub(super) fn set_shaders(&self, shaders: Shaders) {
+        self.0.shaders.set(shaders);
     }
 
     /// The view has said all that decides whether endless motion runs, and is built by it: the poll builds it again
@@ -658,11 +659,9 @@ impl Ui {
         self.locals.0.reduced.get()
     }
 
-    /// Whether the window's shaders are compiled, which may take seconds: only then may Rune keep a picture of what one draws
-    /// (`El::cache`). It keeps what's drawn without the shader just the same, and a picture that stands still would never
-    /// get it. The view is built again once they are. Never in a headless run, whose every frame waits for its shaders.
-    pub fn shaders_ready(&self) -> bool {
-        self.locals.0.shaders_ready.get()
+    /// What the window can do with the look's shaders: whether any runs, and whether they're compiled, which may take seconds.
+    pub fn shaders(&self) -> Shaders {
+        self.locals.0.shaders.get()
     }
 
     /// Whether what never stops stands still (a pattern racing through a bar, a shape whose corners drift): under

@@ -34,7 +34,7 @@ use super::backdrop::behind;
 use super::nebula::{CELL, CELLS, FIELD, Nebulae, SECOND, light};
 use super::palette::PALE_LEMON;
 use super::shapes::{self, noise};
-use kit::Ui;
+use kit::{Shaders, Ui};
 
 /// Seconds once through the loop: the heap goes four times round a strip of 3,660 points, at 21 points a second. `shared.wgsl`
 /// has the same. Whatever moves goes round a whole number of times in it.
@@ -85,7 +85,7 @@ fn pictures() -> Rc<Pictures> {
 
 /// The sky of the window keyed `key`, as large as it and taking no pointer.
 pub fn sky(ui: &Ui, key: &str) -> El {
-    let (still, kept, pictures) = (ui.reduced_motion(), ui.shaders_ready(), pictures());
+    let (still, shaders, pictures) = (ui.reduced_motion(), ui.shaders(), pictures());
     let size: [f32; 2] = ui.window_size().map_or([960.0, 600.0], Into::into);
     let stars_then = RefCell::new((-1.0, Shape::new()));
     behind(ui.turning(&format!("{key}\u{0}sky"), el(), [LOOP, PICTURE], move |at, _| {
@@ -101,10 +101,10 @@ pub fn sky(ui: &Ui, key: &str) -> El {
         let whole = |shape: Shape| canvas(shape).absolute(0.0, 0.0).size(size[0], size[1]).instant_changes().pixel_snap(false);
         el().w_full()
             .h_full()
-            .child(ground(then, size, &pictures, kept))
+            .child(ground(then, size, &pictures, shaders))
             .child(whole(stars_then.1.clone()))
             .child(whole(comets(at, size)))
-            .child(glow(at, size))
+            .child(glow(at, size, shaders))
             .children(things(at, size).into_iter().map(|thing| drawn(thing, &pictures)))
             .child(whole(glints(at, size)))
     }))
@@ -147,9 +147,9 @@ fn clouds(at: f32) -> [[f32; 3]; 15] {
 
 /// What `shader` makes of what's in `held`, in a box of `size` points, [`COARSE`] times smaller and before it's enlarged. It's
 /// shaded a pixel past every side (`place` in `shared.wgsl`): enlarged, a picture's own edge fades out.
-fn soft(held: El, shader: ElementShader, size: [f32; 2]) -> El {
+fn soft(shaders: Shaders, held: El, shader: ElementShader, size: [f32; 2]) -> El {
     let [w, h] = size.map(|side| (side / COARSE).ceil() + 2.0);
-    let shaded = held.size(w, h).shader(shader);
+    let shaded = shaders.on(held.size(w, h), shader);
     el().absolute(0.0, 0.0).size(w, h).origin(0.0, 0.0).instant_changes().child(shaded)
 }
 
@@ -161,8 +161,8 @@ fn enlarged(soft: El, larger: f32, left: f32) -> El {
 }
 
 /// What's soft in the night, in a window of `size` points. Rune keeps its picture for as long as nothing in it changes: it's
-/// one for a window of any size. `kept`: its shader is ready ([`Ui::shaders_ready`]).
-fn ground(at: f32, size: [f32; 2], pictures: &Pictures, kept: bool) -> El {
+/// one for a window of any size.
+fn ground(at: f32, size: [f32; 2], pictures: &Pictures, shaders: Shaders) -> El {
     let all = ShaderUniforms::new().f32(at).f32(COARSE).vec2(FULL);
     let all = clouds(at).into_iter().flatten().fold(all, ShaderUniforms::f32);
     let under = under(at, pictures).map(|(picture, [x, y, w, h])| {
@@ -171,8 +171,8 @@ fn ground(at: f32, size: [f32; 2], pictures: &Pictures, kept: bool) -> El {
         el().absolute(0.0, 0.0).w_full().h_full().pixels_wrap(&picture, place, PixelsWrap::Repeat)
     });
     let (larger, left) = shown(size);
-    let ground = soft(el().clip_rounded(0.0).children(under), ElementShader::new(&*GROUND).uniforms(all), FULL);
-    enlarged(if kept { ground.cache() } else { ground }, larger, left)
+    let ground = soft(shaders, el().clip_rounded(0.0).children(under), ElementShader::new(&*GROUND).uniforms(all), FULL);
+    enlarged(shaders.keep(ground), larger, left)
 }
 
 /// A disc `r` points in radius.
@@ -260,12 +260,12 @@ fn stars(at: f32, size: [f32; 2]) -> Shape {
 }
 
 /// The light round the heap and the glints, in a strip along the foot as high as they reach.
-fn glow(at: f32, [w, h]: [f32; 2]) -> El {
+fn glow(at: f32, [w, h]: [f32; 2], shaders: Shaders) -> El {
     // What's half in at a side is part of a pile that goes on rising there. `glow.wgsl` has the same numbers.
     let side = 1.0 + 170.0 / w;
     let high = (90.0 + (80.0 + 190.0 * side * side) * (h / 600.0).min(1.0)).ceil().min(h);
     let all = ShaderUniforms::new().f32(at).f32(COARSE).vec2([w, h]).f32(h - high);
-    let light = enlarged(soft(el(), ElementShader::new(&*GLOW).uniforms(all), [w, high]), 1.0, 0.0);
+    let light = enlarged(soft(shaders, el(), ElementShader::new(&*GLOW).uniforms(all), [w, high]), 1.0, 0.0);
     el().absolute(0.0, h - high).size(w, high).instant_changes().child(light)
 }
 

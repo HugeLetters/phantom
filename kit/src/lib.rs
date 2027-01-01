@@ -38,6 +38,7 @@ mod progress;
 mod scroll_bar;
 mod scroll_fade;
 pub mod segments;
+mod shaders;
 mod sheet;
 mod shortcut;
 pub mod signs;
@@ -88,6 +89,7 @@ pub use picture::{Art, Drawing, InAppearance, PictureData, Pictured, Swatch};
 pub use popover::Said;
 pub use progress::{Bar, Doing, ProgressData, percent};
 pub use segments::{OneWiring, Segment, Segments, SegmentsData, SegmentsSlot, SegmentsWiring};
+pub use shaders::Shaders;
 pub use sheet::{Fit, HEADER, Halves, HalvesOn, IMAGES, ListRowParts, natural_width, titlebar};
 #[cfg(feature = "harness")]
 pub use sheet::{NAME_LH, ROW_PAD, ROW_PIC};
@@ -200,8 +202,8 @@ impl Ui {
         &self.spacing
     }
 
-    /// Tells Rune, once a view, whether this look's window reduces motion, and asks it whether the look's shaders are
-    /// compiled, to be built again once they are (`ui.motion(cx)`): Follow leaves Rune's reading of the Mac's Reduce Motion alone. Blocks
+    /// Tells Rune, once a view, whether this look's window reduces motion, and asks it what the window can do with the look's
+    /// shaders ([`Ui::shaders`], `ui.motion(cx)`): Follow leaves Rune's reading of the Mac's Reduce Motion alone. Blocks
     /// read it back ([`Ui::reduced_motion`]).
     pub fn motion<S: 'static>(&self, cx: &mut rune::Cx<S>) {
         if self.motion != Motion::Follow {
@@ -212,7 +214,7 @@ impl Ui {
         self.locals.set_saving(self.power_saving);
         self.locals.built_as_it_runs();
         self.locals.set_apart::<S>();
-        self.locals.set_shaders_ready(self.shaders.iter().all(|shader| cx.is_shader_ready(shader)));
+        self.locals.set_shaders(Shaders::of(cx, &self.shaders));
     }
 
     #[cfg(feature = "harness")]

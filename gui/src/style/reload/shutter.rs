@@ -293,13 +293,13 @@ pub fn letters(ui: &Ui, key: &str, when: When, words: El, size: f32, wide: f32) 
     let told = ui.local::<Told>(key).borrow().clone();
     let teller = told.teller(ui, when, move |[w, h]| Place::of_line(size, wide.min(w), h));
     let words = words.min_w(0.0).shrink();
-    row().min_w(0.0).shrink().child(teller).child(if shutters(ui) { words.shader(told.shader(false)) } else { words })
+    row().min_w(0.0).shrink().child(teller).child(if shutters(ui) { ui.shaders().on(words, told.shader(false)) } else { words })
 }
 
 /// `mark`, a drawing in one ink as large as what it's put in, which rests as an outline and is filled as it shutters.
 pub fn hollow(ui: &Ui, key: &str, when: When, mark: El, place: impl Fn([f32; 2]) -> Place + 'static) -> [El; 2] {
     let told = ui.local::<Told>(key).borrow().clone();
-    [told.teller(ui, when, place), mark.shader(told.shader(true))]
+    [told.teller(ui, when, place), ui.shaders().on(mark, told.shader(true))]
 }
 
 #[cfg(test)]
