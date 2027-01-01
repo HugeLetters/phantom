@@ -92,8 +92,8 @@ fn set(names: Names, ui: &Ui, d: &TextData) -> Set {
 }
 
 /// How large the title of an area that fills the window is, and the room left at each side of it.
-const BIGGEST: f32 = 48.0;
-const CLEAR: f32 = 40.0;
+const BIGGEST: f32 = 56.0;
+const CLEAR: f32 = 56.0;
 
 /// [`BIGGEST`], or smaller where its one line has no room for that.
 fn biggest(ui: &Ui, d: &TextData) -> f32 {

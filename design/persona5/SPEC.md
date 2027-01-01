@@ -331,6 +331,8 @@ whatever the primary (the user, #1690): a green Delete warns of nothing.
   inverted in a box. The rest is Nunito Bold in names and Jost Heavy in titles and headings. The
   letters are picked from the whole text, so a name looks the same cut or whole, on every launch.
   Besley has no Cyrillic, so Jost stands in; Japanese takes only the box; right-to-left text is plain.
+  The message of an area that fills the list is 56 points, smaller where one line of it has no room, 56 points in from
+  each side of the window.
 - **A heading's plate:** straight on the window, a dialog or a sheet a heading is black on a slanted off-white plate over a
   black shadow (Settings' Themes, the App icon sheet's Pairs and Icons). On a panel it's off-white with no plate.
 - **Plain** (Nunito Bold): paths, tabs, files, folders, setting names, checkbox lines, and any text
