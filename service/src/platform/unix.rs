@@ -7,6 +7,7 @@ use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
+use proto::{AbsolutePath, Unavailable};
 use tokio::signal::unix::{Signal, SignalKind, signal};
 
 use super::Interface;
@@ -136,9 +137,9 @@ pub(super) fn c_path(path: &Path) -> io::Result<CString> {
     CString::new(path.as_os_str().as_bytes()).map_err(io::Error::other)
 }
 
-/// Whether the folder at `path` is on a network drive Phantom can't use: only Windows has any.
-pub fn refuses_network_drive(_path: &Path) -> bool {
-    false
+/// Why Phantom takes no folder of the drive `_folder` is on: only Windows has any such.
+pub fn refused_drive(_folder: &AbsolutePath) -> Option<Unavailable> {
+    None
 }
 
 /// Nothing more to do for a file's new name once its folder is flushed (`sync_dir`).

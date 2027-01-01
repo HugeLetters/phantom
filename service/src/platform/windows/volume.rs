@@ -108,7 +108,12 @@ pub(in super::super) fn figures(folder: &Path, _fresh: Fresh) -> Option<Figures>
 /// The kind of file system `path` is on, named as macOS's `statfs` would (`ntfs`, `refs`, `exfat`, and `msdos` for every
 /// FAT), or `None` when it can't be reached.
 pub fn fs_kind(path: &Path) -> Option<String> {
-    let there = open(path).ok()?;
+    let name = fs_name(&open(path).ok()?)?.to_lowercase();
+    Some(if name.starts_with("fat") { "msdos".to_owned() } else { name })
+}
+
+/// The file system of what's open as `there`, as Windows names it: `NTFS`, `exFAT`, `FAT32`.
+pub(super) fn fs_name(there: &File) -> Option<String> {
     let mut buffer = [0u16; 64];
     let none = std::ptr::null_mut();
     // SAFETY: an open handle, a place of the length told, and none for the rest.
@@ -124,11 +129,7 @@ pub fn fs_kind(path: &Path) -> Option<String> {
             buffer.len() as u32,
         )
     };
-    if told == 0 {
-        return None;
-    }
-    let name = text(&buffer).to_string_lossy().to_lowercase();
-    Some(if name.starts_with("fat") { "msdos".to_owned() } else { name })
+    (told != 0).then(|| text(&buffer).to_string_lossy().into_owned())
 }
 
 /// How coarse the modified times of the file system `path` is on are ([`fs_kind`]): NTFS keeps them to 100 ns, so none,

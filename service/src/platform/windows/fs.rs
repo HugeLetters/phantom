@@ -15,8 +15,9 @@ use std::fs::{File, OpenOptions};
 use std::io;
 use std::os::windows::fs::{FileExt as _, MetadataExt as _, OpenOptionsExt as _};
 use std::os::windows::io::AsRawHandle;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
+use proto::{AbsolutePath, Unavailable};
 use windows_sys::Wdk::Storage::FileSystem::{FileFsDeviceInformation, NtQueryVolumeInformationFile};
 use windows_sys::Wdk::System::SystemServices::{FILE_FS_DEVICE_INFORMATION, FILE_REMOTE_DEVICE};
 use windows_sys::Win32::Foundation::{
@@ -35,6 +36,7 @@ use windows_sys::Win32::System::IO::{DeviceIoControl, IO_STATUS_BLOCK};
 use windows_sys::Win32::System::Ioctl::FSCTL_SET_SPARSE;
 
 pub use super::super::Why;
+use super::volume;
 
 /// What `T` holds, `class`, of the file open as `file`.
 ///
@@ -133,10 +135,16 @@ fn refused(why: &str) -> io::Error {
     io::Error::new(io::ErrorKind::Unsupported, why)
 }
 
-/// Whether the folder at `path` is on a network drive, which Phantom can't use yet.
-pub fn refuses_network_drive(path: &Path) -> bool {
-    let there = OpenOptions::new().access_mode(0).custom_flags(FILE_FLAG_BACKUP_SEMANTICS).open(path);
-    there.and_then(|there| refused_as_network(&there)).unwrap_or(false)
+/// Why Phantom takes no folder of the drive `folder` is on, through any link: a network drive, or one that isn't NTFS.
+pub fn refused_drive(folder: &AbsolutePath) -> Option<Unavailable> {
+    let there = volume::open(folder).ok()?;
+    if refused_as_network(&there).unwrap_or(false) {
+        return Some(Unavailable::NetworkDrive { path: folder.to_owned() });
+    }
+    let file_system = volume::fs_name(&there).filter(|name| name != "NTFS")?;
+    let really = volume::real(&there).map_or_else(|| folder.to_path_buf(), PathBuf::from);
+    let path = AbsolutePath::new(volume::plain(volume::root(&really)?)).ok()?;
+    Some(Unavailable::UnsupportedDrive { path, file_system })
 }
 
 /// Whether what's open as `file` is on a network drive, which its handle says whatever its path is. Every one is refused for
