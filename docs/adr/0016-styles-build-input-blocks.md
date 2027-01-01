@@ -519,7 +519,7 @@ is the [Backdrop](#the-backdrop)'s.
 
 The Backdrop is the slot of the Ground part ([design/ui-kit.md](../../design/ui-kit.md) §2, part 1): the
 background of a window, of a panel on it (the list, the details pane, the status bar), of Settings' cards and of each of their
-rows, of the line of a list's column titles, and of every line between two groups (`Backing::Rule`): a menu's, those between a card's rows, the one where a sheet's body or
+rows, of a heading among a theme's editor's rows (`Backing::Heading`), of the line of a list's column titles, and of every line between two groups (`Backing::Rule`): a menu's, those between a card's rows, the one where a sheet's body or
 the notices scroll under what stays, and those across a theme's editor's halves. `Fn(&Ui, &BackdropData, El) -> El`: the slot gets the element as the kit laid it out, with its content,
 and draws behind and around it. It takes no wiring.
 
@@ -560,6 +560,9 @@ is a `ui.joined_card`, not a `ui.card`, so the view says which it is and a style
   and can be drawn as one shape (the toothed field). One with a line between rows (`CardRows::Hairline`) draws it as any
   card.
 - A row's place changes as one comes or goes, so a slot that keeps a row's drawing keeps it by its place too.
+
+A heading in a theme's editor is a background of its own too, the whole line of it, in either half its look's: Phantom,
+Phantom Thieves and Persona 3 have a band of the window's color there, Jose's shop nothing, its sheet's glass being one.
 
 Phantom's own slot fills them as before; a row, a panel at the foot and a list's header have nothing of
 their own there.
