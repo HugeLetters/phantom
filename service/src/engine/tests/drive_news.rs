@@ -108,12 +108,15 @@ async fn news_that_a_drive_is_back_starts_nothing_by_itself() {
 }
 
 /// The system tells of a real drive ejected and back: the watch says so with its next poll hours away.
-// macOS only: the disk is an image `hdiutil` makes.
-#[cfg(target_os = "macos")]
+// macOS and Windows: the disk is an image `hdiutil` or `diskpart` makes. Linux's events have a test of their own (`mounts`).
+#[cfg(any(target_os = "macos", windows))]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_drives_eject_and_return_are_told_of_by_the_systems_events() {
     let dir = temp();
+    #[cfg(target_os = "macos")]
     let Some(disk) = SmallDisk::new(dir.path()) else { return };
+    #[cfg(windows)]
+    let disk = crate::platform::VirtualDisk::new(dir.path(), 'V');
     let films = AbsolutePath::new(disk.mount.join("films")).unwrap();
     std::fs::create_dir(&films).unwrap();
     let (tells, mut told) = tokio::sync::mpsc::unbounded_channel();
@@ -126,15 +129,21 @@ async fn a_drives_eject_and_return_are_told_of_by_the_systems_events() {
     };
     says(true).await;
     for _ in 0..2 {
+        #[cfg(target_os = "macos")]
         if disk.eject().is_none() {
             return;
         }
+        #[cfg(windows)]
+        disk.eject();
         let gone = std::time::Instant::now();
         says(false).await;
         eprintln!("told {:?} after the eject", gone.elapsed());
+        #[cfg(target_os = "macos")]
         if disk.back().is_none() {
             return;
         }
+        #[cfg(windows)]
+        disk.back();
         let back = std::time::Instant::now();
         says(true).await;
         eprintln!("told {:?} after its return", back.elapsed());

@@ -1,10 +1,8 @@
-//! Windows. What the engine does with files is real: which file one is, opening, reading and writing it (`fs`), renames
-//! and flushed folders (`moves`), drives and what they hold (`volume`), the Recycle Bin (`bin`). So are the log's cap (`log`),
-//! being asked to quit (`quit`), keeping awake (`power`), the clients' connections (`socket`) and the private data folder. The
-//! rest, below, stands in for what `unix.rs`, `macos.rs` or `linux.rs` do, and fails as unsupported: the service doesn't run
-//! there for people yet (docs/platform-parity.md, "Windows gaps").
+//! Windows. What the engine does with files: which file one is, opening, reading and writing it (`fs`), renames and flushed
+//! folders (`moves`), drives and what they hold (`volume`), the Recycle Bin (`bin`). What the service asks beside them: the
+//! log's cap (`log`), being asked to quit and word of drives (`window`), keeping awake (`power`), the clients' connections
+//! (`socket`), the network's addresses (`network`), the private data folder and the rest, below.
 
-use std::convert::Infallible;
 use std::io;
 use std::path::Path;
 
@@ -13,48 +11,36 @@ use windows_sys::Win32::Security::Authorization::{SE_FILE_OBJECT, SetNamedSecuri
 use windows_sys::Win32::Security::{DACL_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION};
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
 
-use super::Interface;
-
 mod bin;
 #[cfg(test)]
 mod bin_tests;
 pub mod fs;
 mod log;
 mod moves;
+mod network;
 mod power;
-mod quit;
 pub mod socket;
 #[cfg(test)]
 mod testing;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod virtual_disk;
 mod volume;
+mod window;
 
 pub use bin::{trash, untrashed};
 pub use log::rotate_stderr;
 pub use moves::*;
+pub use network::interfaces;
 pub use power::*;
-pub use quit::Quit;
 #[cfg(test)]
 pub use testing::*;
+#[cfg(test)]
+pub use virtual_disk::VirtualDisk;
 pub use volume::*;
-
-fn unsupported(what: &str) -> io::Error {
-    io::Error::new(io::ErrorKind::Unsupported, format!("unsupported on Windows: {what}"))
-}
-
-/// Told of none.
-pub(super) struct MountEvents(Infallible);
-
-impl MountEvents {
-    pub(super) fn new() -> io::Result<Self> {
-        Err(unsupported("word of mounts"))
-    }
-
-    pub(super) fn wait(&mut self) -> io::Result<()> {
-        match self.0 {}
-    }
-}
+pub(super) use window::MountEvents;
+pub use window::Quit;
 
 pub const FOLDED_EVENTS: bool = false;
 
@@ -94,10 +80,6 @@ pub fn random(bits: &mut [u8]) -> io::Result<()> {
     // SAFETY: no algorithm of its own, as the flag asks, and a buffer as long as told.
     let status = unsafe { BCryptGenRandom(std::ptr::null_mut(), bits.as_mut_ptr(), bits.len() as u32, BCRYPT_USE_SYSTEM_PREFERRED_RNG) };
     if status < 0 { Err(io::Error::other(format!("no random bits: status {status:#x}"))) } else { Ok(()) }
-}
-
-pub fn interfaces() -> Vec<Interface> {
-    Vec::new()
 }
 
 /// What the limit was and is, as on Unix (`nofile::Raised`).

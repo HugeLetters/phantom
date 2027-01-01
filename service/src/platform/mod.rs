@@ -1,6 +1,5 @@
 //! The few things the service asks of the OS that differ between macOS and Linux. Each is a thin function; what's done
-//! with its answer stays in the module that asks. On Windows what's asked of files is real, below the tables, and
-//! `windows.rs` stands in for the rest, which fails as unsupported (docs/platform-parity.md, "Windows gaps").
+//! with its answer stays in the module that asks. What Windows does is below the tables.
 //!
 //! | What | macOS | Linux |
 //! |---|---|---|
@@ -54,13 +53,15 @@
 //! | `cases` | the folder's own flag (`FileCaseSensitiveInfo`) |
 //! | `windows_names`, `composed` | every drive; as it is |
 //!
-//! What else is real there:
+//! What else the service asks of it:
 //!
 //! | What | How |
 //! |---|---|
 //! | [`socket`] | a named pipe, tokio's: this user's alone, and none of the network's |
 //! | [`leave_start_folder`] | the working folder moved to the top of the data folder's drive |
 //! | [`Assertion`] | a power request, for the system alone |
+//! | [`mounts()`] | the same hidden window's `WM_DEVICECHANGE`: a letter given to a drive or a share, or taken from it |
+//! | [`interfaces`] | `GetAdaptersAddresses`; a tunnel by the adapter's type |
 //! | [`Quit`] | a hidden window's `WM_CLOSE` and `WM_ENDSESSION`; Ctrl+C, Ctrl+Break and the terminal closed |
 //! | [`make_private`] | a folder that's this user's: its own list of rights, passed on to what's in it: this user, the system, its administrators |
 //! | [`rotate_stderr`] | the file renamed, a new one made stderr's handle |
