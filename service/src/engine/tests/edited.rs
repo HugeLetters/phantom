@@ -458,6 +458,7 @@ async fn a_file_replaced_as_its_checked_again_is_left_as_it_is() {
     assert_eq!(std::fs::read(&path).unwrap(), [0xee; 2 * PIECE], "the person's file");
     engine.stop().await;
 }
+
 /// Two torrents, each with a file edited in place, are checked again side by side.
 #[tokio::test(flavor = "multi_thread")]
 async fn two_torrents_have_their_files_checked_again_at_once() {
