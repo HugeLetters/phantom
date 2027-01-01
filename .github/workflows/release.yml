@@ -155,9 +155,43 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
-  # A Windows package job goes here: it needs `check`, uploads an artifact named package-windows,
-  # and joins `needs` below.
-
+  # Not for people yet: no release carries it, and none waits for it. To publish it, name the artifact package-windows and add
+  # `windows` to what the release job needs.
+  windows:
+    name: Windows (x86_64)
+    needs: check
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/rust-toolchain
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about@0.9.3
+      - name: Package
+        shell: bash
+        run: scripts/package-windows.sh
+      # Installs it, updates it while it runs and while its service hangs, and removes it.
+      - name: Check the package
+        env:
+          PHANTOM_DATA_DIR: ${{ runner.temp }}\phantom-data
+          PHANTOM_DOWNLOAD_DIR: ${{ runner.temp }}\phantom-downloads
+          # Phantom refuses to run for a person until it's finished there.
+          PHANTOM_UNFINISHED_WINDOWS: 1
+        run: scripts/windows-setup-test.ps1 "dist\Phantom-$env:VERSION-windows-x86_64-setup.exe"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: setup-logs-windows
+          path: ${{ runner.temp }}/setup-logs
+      - uses: actions/upload-artifact@v7
+        with:
+          name: unpublished-windows
+          path: dist/Phantom-${{ needs.check.outputs.version }}-windows-x86_64-setup.exe
+          if-no-files-found: error
+          compression-level: 0
   release:
     name: Draft release
     needs: [check, mac, linux]
