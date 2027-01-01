@@ -174,10 +174,14 @@ impl Actor {
     /// shows Waiting for drive till then.
     pub(super) async fn first_looks_land(&mut self) {
         let over = tokio::time::Instant::now() + drives::PATIENCE.glance();
-        let waits = self.torrents.values().filter(|t| t.looking.is_some()).count();
-        let mut came = Vec::new();
-        while came.len() < waits && tokio::time::timeout_at(over, self.looks.recv_many(&mut came, waits)).await.is_ok() {}
-        self.looks_landed(came).await;
+        // One can have another follow it ([`Actor::first_seen`]).
+        while self.torrents.values().any(|t| t.looking.is_some()) {
+            let mut came = Vec::new();
+            if tokio::time::timeout_at(over, self.looks.recv_many(&mut came, LAND_AT_ONCE)).await.is_err() {
+                break;
+            }
+            self.looks_landed(came).await;
+        }
     }
 
     /// The looks that `came` are over: the steps that waited for them start next ([`Actor::run_steps`]). As many as are there are taken at a
@@ -423,12 +427,13 @@ impl Actor {
             bitv::forget(&pieces);
         }
         let had = super::saved_progress(&session, record).unwrap_or_else(|| record.had.clone());
-        if had != torrent.polled.file_progress {
-            torrent.polled = super::Polled::kept(record, had);
-            return true;
+        let nothing = |had: &[u64]| had.iter().all(|had| *had == 0);
+        let other = had != torrent.polled.file_progress && !(nothing(&had) && nothing(&torrent.polled.file_progress));
+        torrent.polled = super::Polled::kept(record, had);
+        if !other {
+            torrent.keep_had();
         }
-        torrent.keep_had();
-        false
+        other
     }
 
     /// The list shows what `look` found of torrent `id`'s files.

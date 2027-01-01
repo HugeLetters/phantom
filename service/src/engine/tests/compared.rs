@@ -102,9 +102,50 @@ async fn a_launch_measured() {
     println!(
         "MEASURED files={files} each={each:?}: up in {up:?}, added in {added:?}, checked in full: {checked}, elsewhere {elsewhere:?} at most, waited out {waited:?}"
     );
+    let (back, waited) = added_back(files, each, drives::PATIENCE).await;
+    println!("MEASURED added back after an undone Remove in {back:?}, waited out {}", waited.len());
 }
 
-/// What a person does to a file, and the bytes it has then.
+/// ⌘Z of a Remove on such a drive: the torrent is added back with what it had, and nothing waits out a question. Its files
+/// asked of at once took longer than the drive is waited for, each time, so it never came back.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_torrent_of_many_files_is_added_back_on_a_slow_drive() {
+    let (back, waited) = added_back(FILES, SLOW, PATIENCE).await;
+    assert!(back.is_some(), "never added back: {waited:?}");
+    assert_eq!(waited, Vec::<String>::new(), "the engine waited for the drive");
+}
+
+/// How long till librqbit has a torrent of `count` files again after ⌘Z of its Remove, on a drive that takes `each` a
+/// question, if it does within a minute and a half; and what the engine waited out meanwhile.
+async fn added_back(count: usize, each: Duration, patience: Patience) -> (Option<Duration>, Vec<String>) {
+    let dir = temp();
+    let engine = engine(dir.path()).await;
+    let downloads = dir.path().join("downloads");
+    let id = add(&engine, &downloads, many_in(&downloads, count).await, true).await.unwrap().id;
+    wait_for(&engine, id, Status::Done { reached: None }).await;
+    settled(&engine).await;
+    engine.command(id, TorrentCommand::Remove).await.unwrap();
+    let drive = drives::silence(&downloads, patience);
+    drive.answers(true);
+    drive.slow(each);
+    let begun = std::time::Instant::now();
+    let undone = tokio::spawn(engine.undo_later());
+    let back = loop {
+        if engine.inspect(move |a| a.torrents.get(&id).is_some_and(|t| t.lib.torrent().is_some())).await {
+            break Some(begun.elapsed());
+        }
+        if begun.elapsed() > Duration::from_secs(90) {
+            break None;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    };
+    let waited = drive.who_waited();
+    drive.slow(Duration::ZERO);
+    undone.await.unwrap().unwrap();
+    engine.stop().await;
+    (back, waited)
+}
+/// What a person does to a file.
 #[derive(Clone, Copy, Debug)]
 enum Does {
     Cuts,
