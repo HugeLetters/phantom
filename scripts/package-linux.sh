@@ -67,8 +67,9 @@ Run it
   Keep this folder where you want Phantom to live (~/Apps/phantom, say), then, in a terminal
   in it, run
       ./phantom-gui
-  once. Phantom adds itself to the app menu, so from then on you can start it from
-  there or pin it to the dock.
+  once. Phantom adds itself to the app menu. Closing the terminal closes this first
+  window, so quit Phantom (Ctrl+Q) and from then on start it from the menu, or pin it
+  to the dock.
 
   Closing the window leaves Phantom running in the background; start it again from the menu
   to bring the window back. Ctrl+Q quits it.
