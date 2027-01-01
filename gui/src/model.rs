@@ -337,6 +337,14 @@ impl Batch {
 
     /// Nothing of the batch is left to answer: its failures, if any, are reported as one entry.
     fn finish(self, s: &mut Phantom) {
+        // The field refuses its own link, while it still holds it: pressing Add again is trying again.
+        let refused = self.field.as_deref().is_some_and(|link| s.magnet.text.trim() == link);
+        if let ([failed], true) = (&self.failed[..], refused)
+            && failed.why.paths.is_empty()
+        {
+            s.add_note = Some(AddNote::about(&s.magnet, failed.why.text.as_str()));
+            return;
+        }
         if !self.failed.is_empty() {
             s.bar.tell(FailedAdds { total: self.total, failed: self.failed }.notice());
         }

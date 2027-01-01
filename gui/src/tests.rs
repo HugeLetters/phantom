@@ -1898,10 +1898,10 @@ fn a_copy_told_while_the_list_is_open_starts_no_clock_until_it_closes() {
     assert_eq!(told(&rt), 0);
 }
 
-/// What the service refuses ("No peers have this torrent") is a notice, as any failed add's: no
-/// tooltip by Add, and Add as it always is. The link stays in the field, to try again.
+/// What the service refuses ("No peers have this torrent") is said by the field, as a link that's no link is: no notice, and
+/// Add as it always is. The link stays in the field, to try again.
 #[test]
-fn a_refused_add_from_the_field_is_a_notice_and_the_link_stays() {
+fn a_refused_add_from_the_field_is_said_by_the_field_and_the_link_stays() {
     let mut rt = app(MemoryService::new().rejecting_links());
     tap(&mut rt, "magnet-field");
     rt.paste(MAGNET);
@@ -1909,13 +1909,23 @@ fn a_refused_add_from_the_field_is_a_notice_and_the_link_stays() {
     settle(&mut rt);
 
     assert_eq!(rt.state.magnet.text, MAGNET, "the link stays");
-    assert!(rt.state.add_note.is_none() && rt.find("add-note-content").is_none(), "nothing by Add");
-    assert_eq!(
-        listed(&mut rt),
-        vec![["Couldn't add the torrent", "Big Buck Bunny", "No peers have this torrent", "Try again"]],
-        "an error notice, why in its list"
-    );
+    assert!(rt.find("add-note-content").is_some(), "why, by the field");
+    assert_eq!(told(&rt), 0, "no notice says it too");
     assert!(enabled(&rt, "add"), "which can be tried again");
+}
+
+/// The field changed while its link was on the way: the failure is a notice, which says what it's about.
+#[test]
+fn a_refused_add_the_field_no_longer_holds_is_a_notice() {
+    let mut rt = app(MemoryService::new().rejecting_links().adds_after(0.5, 0.5));
+    tap(&mut rt, "magnet-field");
+    rt.paste(MAGNET);
+    rt.key(KeyEvent { key: Key::Enter, mods: Default::default() });
+    rt.paste("x");
+    wait(&mut rt, 1.0);
+
+    assert!(rt.state.add_note.is_none(), "nothing by the field");
+    assert_eq!(listed(&mut rt), vec![["Couldn't add the torrent", "Big Buck Bunny", "No peers have this torrent", "Try again"]]);
 }
 
 #[test]
