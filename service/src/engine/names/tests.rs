@@ -151,3 +151,43 @@ fn a_file_goes_to_the_nearest_name_that_fits() {
         assert_eq!(fitted.on_disk.as_deref(), Some("a long long.txt"), "{files:?}");
     }
 }
+
+/// Windows' drives, and FAT and exFAT on Linux.
+impl Drive for Names {
+    fn key(&self, name: &str) -> String {
+        Names::key(self, name.as_ref())
+    }
+
+    fn takes(&self, path: &Path) -> bool {
+        path.iter().all(|part| self.has_characters_for(&part.to_string_lossy()))
+    }
+}
+
+/// #1924: a name Windows forbids keeps its letters, and a colon leaves it one name; two that come to one stay two files.
+#[test]
+fn a_name_windows_forbids_is_changed_as_little_as_it_takes() {
+    let (long, cut) = (format!("CON.{}", "a".repeat(300)), format!("CON_.{}", "a".repeat(250)));
+    for (files, want) in [
+        (vec!["CON.txt", "aux", "nul.tar.gz", "Prn. x"], vec!["CON_.txt", "aux_", "nul_.tar.gz", "Prn_. x"]),
+        (vec!["COM1.log", "com¹", "LPT9", "conin$.a"], vec!["COM1_.log", "com¹_", "LPT9_", "conin$_.a"]),
+        (vec!["aux ", "s/CON .txt", "con.", &long], vec!["aux_", "s/CON_ .txt", "con_", &cut]),
+        (vec!["CON/a", "CON/b", "s/NUL/c"], vec!["CON_/a", "CON_/b", "s/NUL_/c"]),
+        (vec!["CONSOLE.txt", "COM10", "x.con", "CON_"], vec!["CONSOLE.txt", "COM10", "x.con", "CON_"]),
+        (vec!["a:b.txt", "s/a:b.txt", "Part 1: x.txt", "s/C:"], vec!["a_b.txt", "s/a_b.txt", "Part 1_ x.txt", "s/C_"]),
+        (vec!["con.txt", "CON.txt", "con_.txt"], vec!["con_ (2).txt", "CON_ (3).txt", "con_.txt"]),
+        (vec!["a:b.txt", "a?b.txt", "A_b.txt"], vec!["a_b (2).txt", "a_b (3).txt", "A_b.txt"]),
+    ] {
+        let mut fitted = record("t", false, files.iter().map(PathBuf::from).collect());
+        fit(&mut fitted, &BTreeSet::new(), &Names::windows());
+        assert_eq!(paths(&fitted), want.iter().map(PathBuf::from).collect::<Vec<_>>());
+    }
+    // The torrent's own, a file's or its folder's.
+    for (name, want) in [("aux.mkv", "aux_.mkv"), ("M: a film.mkv", "M_ a film.mkv")] {
+        for is_file in [true, false] {
+            let mut fitted = record(name, is_file, vec![if is_file { name } else { "a" }.into()]);
+            let told = fit(&mut fitted, &BTreeSet::new(), &Names::windows());
+            assert_eq!(told, [(name.into(), want.into())]);
+            assert_eq!(fitted.location().unwrap(), proto::platform::test_path("/d").join(want));
+        }
+    }
+}

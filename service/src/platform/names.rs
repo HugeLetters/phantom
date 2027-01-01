@@ -41,6 +41,12 @@ impl Names {
         }
     }
 
+    /// Those of a drive held to Windows' names.
+    #[cfg(test)]
+    pub fn windows() -> Self {
+        Self { windows: true, ..Self::default() }
+    }
+
     /// Whether the drive has a place for each character of `name`, where that's known without asking it: some
     /// say so only as a file is made.
     pub fn has_characters_for(&self, name: &str) -> bool {
