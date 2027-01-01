@@ -6531,6 +6531,8 @@ fn the_same_steps_land_their_results_in_the_same_order() {
     let case = |stalls: bool| {
         let (landed, skipped) = (std::cell::RefCell::default(), std::cell::RefCell::new(Vec::new()));
         replay_with(&steps, |n, sut| {
+            // A grant is over in one slice, and lands once, however slow the machine.
+            sut.rt.block_on(sut.engine().inspect(|a| a.hooks.slice = Some(Duration::from_secs(60))));
             // One replay's drive takes longer to answer than `PATIENCE` waits, as on a loaded machine (#1298).
             if stalls && matches!(steps[n], LastFirst(_)) {
                 let stall = super::drives::PATIENCE.wait + Duration::from_millis(500);

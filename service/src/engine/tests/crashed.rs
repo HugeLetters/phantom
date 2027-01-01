@@ -186,11 +186,8 @@ async fn interrupted(at: At, gone: &[&str], put: Put, when: When, off: bool, cra
     }
     match put {
         Put::Own => {
-            let deadline = std::time::Instant::now() + Duration::from_secs(10);
-            while find(&engine, id).await.status != Status::Seeding {
-                assert!(std::time::Instant::now() < deadline, "{case}: own files refused, {:?}", find(&engine, id).await.status);
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
+            eprintln!("{case}: own files are taken");
+            wait_for(&engine, id, Status::Seeding).await;
         }
         Put::Other | Put::Part => {
             // A size check sees the files, and a check ends: what it read of them is the gate's to judge.

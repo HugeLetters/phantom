@@ -33,14 +33,14 @@ struct Held {
     beside: u64,
     downloads: PathBuf,
     gate: Opens,
-    /// Keeps the drive's patience.
-    _patience: drives::Silence,
+    /// Keeps the drive's patience: soon silent while it's held.
+    patience: drives::Silence,
 }
 
 /// How long the drive is silent before it's unavailable: only after a test has acted.
 const LATER: Duration = Duration::from_secs(60);
 
-async fn engine_holding(dir: &Path, at: At, unavailable_after: Duration) -> Held {
+async fn engine_holding(dir: &Path, at: At) -> Held {
     let gate = Arc::new(Gate::default());
     let engine = engine_factory(dir, Factory::new(Arc::new(super::super::files::init_in)).with_gate(at, gate.clone())).await;
     let downloads = dir.join("downloads");
@@ -49,14 +49,21 @@ async fn engine_holding(dir: &Path, at: At, unavailable_after: Duration) -> Held
     for id in [elsewhere, beside] {
         wait_for(&engine, id, Status::Seeding).await;
     }
-    let patience = drives::silence(&downloads, drives::Patience { wait: Duration::from_millis(500), unavailable_after });
+    let patience = drives::silence(&downloads, drives::PATIENCE);
     patience.answers(true);
-    Held { engine, elsewhere, beside, downloads, gate: Opens(gate), _patience: patience }
+    Held { engine, elsewhere, beside, downloads, gate: Opens(gate), patience }
 }
 
 impl Held {
     async fn waits(&self) {
         assert!(eventually(10, || self.gate.0.waiting()).await, "nothing is granted");
+        self.patience.waited_for(drives::Patience { wait: Duration::from_millis(500), unavailable_after: LATER });
+    }
+
+    /// The grant goes on, and the drive answers.
+    fn opens(&self) {
+        self.patience.waited_for(drives::PATIENCE);
+        self.gate.0.hold(false);
     }
 
     /// `command` of torrent `id`, answered while the grant is held.
@@ -83,12 +90,12 @@ impl Held {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_starts_held_grant_holds_up_no_other_torrent() {
     let dir = temp();
-    let held = engine_holding(dir.path(), At::Making, LATER).await;
+    let held = engine_holding(dir.path(), At::Making).await;
     held.gate.0.hold(true);
     let id = add(&held.engine, &held.downloads, torrent_of(3), false).await.unwrap().id;
     held.waits().await;
     held.others_go_on().await;
-    held.gate.0.hold(false);
+    held.opens();
     until_actor(&held.engine, "it starts", move |a| a.torrents[&id].started == 1).await;
     held.engine.stop().await;
 }
@@ -111,7 +118,7 @@ async fn runs_with_the_first(engine: &Engine, id: u64, count: usize) {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_set_prioritys_held_grant_holds_up_no_other_torrent() {
     let dir = temp();
-    let held = engine_holding(dir.path(), At::Growing, LATER).await;
+    let held = engine_holding(dir.path(), At::Growing).await;
     let id = add(&held.engine, &held.downloads, torrent_of(3), true).await.unwrap().id;
     runs_with_the_first(&held.engine, id, 3).await;
     held.gate.0.hold(true);
@@ -119,7 +126,7 @@ async fn a_set_prioritys_held_grant_holds_up_no_other_torrent() {
     let chosen = tokio::spawn(held.engine.sent(id, set).await);
     held.waits().await;
     held.others_go_on().await;
-    held.gate.0.hold(false);
+    held.opens();
     chosen.await.unwrap().unwrap();
     until_actor(&held.engine, "librqbit gets them", move |a| a.torrents[&id].chosen_running == 1).await;
     held.engine.stop().await;
@@ -129,7 +136,7 @@ async fn a_set_prioritys_held_grant_holds_up_no_other_torrent() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_removed_torrents_late_slice_isnt_taken_for_the_one_added_again_elsewhere() {
     let dir = temp();
-    let held = engine_holding(dir.path(), At::Made, LATER).await;
+    let held = engine_holding(dir.path(), At::Made).await;
     held.gate.0.hold(true);
     let id = add(&held.engine, &held.downloads, torrent_of(3), false).await.unwrap().id;
     held.waits().await;
@@ -137,7 +144,7 @@ async fn a_removed_torrents_late_slice_isnt_taken_for_the_one_added_again_elsewh
     let again = add(&held.engine, &dir.path().join("again"), torrent_of(3), true).await.unwrap().id;
     wait_for(&held.engine, again, Status::Paused).await;
     assert!(held.gate.0.waiting(), "the slice is still held");
-    held.gate.0.hold(false);
+    held.opens();
     assert!(eventually(15, || drives::ask(&held.downloads, || ()).is_ok()).await, "it's over");
     settled(&held.engine).await;
     assert_eq!(find(&held.engine, again).await.status, Status::Paused);
@@ -311,7 +318,7 @@ async fn between_slices_the_torrents_files_are_looked_at_by_no_poll_change_or_si
 async fn a_torrents_own_commands_during_a_held_grant_are_answered() {
     side_by_side(4, 0..8, |n: usize| async move {
         let dir = temp();
-        let held = engine_holding(dir.path(), At::Making, LATER).await;
+        let held = engine_holding(dir.path(), At::Making).await;
         held.gate.0.hold(true);
         let id = add(&held.engine, &held.downloads.join("in"), torrent_of(3), false).await.unwrap().id;
         held.waits().await;
@@ -332,7 +339,7 @@ async fn a_torrents_own_commands_during_a_held_grant_are_answered() {
         assert_eq!(answer.is_ok(), done, "{command:?}: {answer:?}");
         let pack = held.downloads.join("in/pack");
         assert_eq!(in_pack(&pack), []);
-        held.gate.0.hold(false);
+        held.opens();
         match n {
             0 | 2 => {
                 settled(&held.engine).await;
@@ -360,7 +367,7 @@ async fn a_grant_that_ends_after_its_torrent_was_removed_changes_nothing() {
     let cases = [At::Made, At::Growing].into_iter().flat_map(|at| (0..3).map(move |by| (at, by)));
     side_by_side(3, cases, |(at, by)| async move {
         let dir = temp();
-        let held = engine_holding(dir.path(), at, LATER).await;
+        let held = engine_holding(dir.path(), at).await;
         held.gate.0.hold(true);
         let downloads = held.downloads.join("in");
         let id = add(&held.engine, &downloads, torrent_of(3), false).await.unwrap().id;
@@ -379,7 +386,7 @@ async fn a_grant_that_ends_after_its_torrent_was_removed_changes_nothing() {
         if let Some(name) = theirs {
             std::fs::write(pack.join(name), mine()).unwrap();
         }
-        held.gate.0.hold(false);
+        held.opens();
         assert!(eventually(20, || drives::ask(&downloads, || ()).is_ok()).await, "the grant is over");
         settled(&held.engine).await;
         for (name, len) in in_pack(&pack) {
@@ -412,11 +419,11 @@ async fn a_stop_or_a_crash_as_files_are_granted_loses_none() {
                 (engine, id, pack, gate, None)
             }
             Some(at) => {
-                let held = engine_holding(dir.path(), at, LATER).await;
+                let held = engine_holding(dir.path(), at).await;
                 held.gate.0.hold(true);
                 let id = add(&held.engine, &held.downloads.join("in"), torrent_of(3), false).await.unwrap().id;
                 held.waits().await;
-                (held.engine, id, held.downloads.join("in/pack"), held.gate, Some(held._patience))
+                (held.engine, id, held.downloads.join("in/pack"), held.gate, Some(held.patience))
             }
         };
         if crash && at.is_some() {
@@ -589,8 +596,7 @@ async fn kept_bytes_slower_to_write_than_a_drive_may_be_silent_are_written_once(
     let downloads = dir.path().join("downloads");
     let id = add(&engine, &downloads, swarm.source(), true).await.unwrap().id;
     wait_for(&engine, id, Status::Paused).await;
-    let patience = drives::Patience { wait: Duration::from_millis(200), unavailable_after: Duration::from_millis(1000) };
-    let patience = drives::silence(&downloads, patience);
+    let patience = drives::silence(&downloads, drives::PATIENCE);
     patience.answers(true);
     let path = first_path(&engine, id).await;
     let piece = swarm.files[path.file_name().unwrap().to_str().unwrap()][..PIECE].to_vec();
@@ -599,6 +605,8 @@ async fn kept_bytes_slower_to_write_than_a_drive_may_be_silent_are_written_once(
     // Longer than the drive watch takes to ask (every 2 s), and the silence after that.
     slow.store(5000, SeqCst);
     engine.command(id, TorrentCommand::Resume).await.unwrap();
+    assert!(eventually(20, || writes.load(SeqCst) == 1).await, "never written");
+    patience.waited_for(drives::Patience { wait: Duration::from_millis(200), unavailable_after: Duration::from_millis(1000) });
     until(&engine, id, |s| matches!(s, Status::DestinationUnavailable { .. })).await;
     starts(&engine, id).await;
     assert_eq!(writes.load(SeqCst), 1, "written once");
@@ -627,6 +635,7 @@ async fn keeps(engine: &Engine, id: u64, bytes: &[u8], times: u64) {
 /// Torrent `id`, on a drive where granting its file takes longer than one may be silent, starts, and `beside`, on
 /// the same drive, seeds all along: the drive answers in between.
 async fn starts_while_another_seeds(held: &Held, id: u64) {
+    held.patience.waited_for(drives::Patience { wait: Duration::from_millis(500), unavailable_after: SILENT_FOR });
     held.engine.command(id, TorrentCommand::Resume).await.unwrap();
     let began = std::time::Instant::now();
     while held.engine.inspect(move |a| a.torrents[&id].started).await == 0 {
@@ -646,7 +655,7 @@ const STEPS: u64 = (1 << 20) / super::super::storage::STEP;
 #[tokio::test(flavor = "multi_thread")]
 async fn a_file_slow_to_lengthen_leaves_its_drives_other_torrents_running() {
     let dir = temp();
-    let held = engine_holding(dir.path(), At::Making, SILENT_FOR).await;
+    let held = engine_holding(dir.path(), At::Making).await;
     let id = add(&held.engine, &held.downloads, torrent_of_len(1, 1 << 20), true).await.unwrap().id;
     wait_for(&held.engine, id, Status::Paused).await;
     super::super::storage::ZEROS_TAKE.store(200, SeqCst);
@@ -659,7 +668,7 @@ async fn a_file_slow_to_lengthen_leaves_its_drives_other_torrents_running() {
 #[tokio::test(flavor = "multi_thread")]
 async fn many_kept_bytes_slow_to_write_leave_their_drives_other_torrents_running() {
     let dir = temp();
-    let held = engine_holding(dir.path(), At::Making, SILENT_FOR).await;
+    let held = engine_holding(dir.path(), At::Making).await;
     let id = add(&held.engine, &held.downloads, torrent_of_len(1, 1 << 20), true).await.unwrap().id;
     wait_for(&held.engine, id, Status::Paused).await;
     let step = vec![3; super::super::storage::STEP as usize];
@@ -678,7 +687,7 @@ async fn many_kept_bytes_slow_to_write_leave_their_drives_other_torrents_running
 #[tokio::test(flavor = "multi_thread")]
 async fn a_quit_notes_a_file_as_it_is_after_its_first_byte() {
     let dir = temp();
-    let held = engine_holding(dir.path(), At::Lasting, LATER).await;
+    let held = engine_holding(dir.path(), At::Lasting).await;
     held.gate.0.hold(true);
     let id = add(&held.engine, &held.downloads, torrent_of(1), false).await.unwrap().id;
     held.waits().await;
@@ -790,7 +799,8 @@ async fn a_grant_that_ends_without_letting_its_torrent_run_leaves_no_file_open()
         let dir = temp();
         let Between { engine, id, pack, gate, .. } = between(dir.path()).await;
         let open = super::super::storage::open_on(&pack.join("f0"));
-        assert_eq!(open(), 1, "{ends:?}: open between slices");
+        // A look at the file, under way as the slice ended, has it open for a moment too on Windows.
+        assert!(eventually(15, || open() == 1).await, "{ends:?}: {} open between slices", open());
         let downloads = dir.path().join("downloads");
         let patience = drives::Patience { wait: Duration::from_millis(200), unavailable_after: Duration::from_millis(500) };
         let silence = (ends == Silent).then(|| drives::silence(&downloads, patience));
@@ -1222,7 +1232,8 @@ struct Stepped {
     /// Where a slice still at it is held.
     held: Opens,
     ends: EndsSlice,
-    patience: Option<drives::Silence>,
+    /// Keeps the drive's patience: soon silent while a slice of a grant is held.
+    patience: drives::Silence,
 }
 
 /// An engine that holds its `nth` grant to come to `at`, if any, and ends a slice where `ends` says; `weak`: on a drive
@@ -1270,8 +1281,9 @@ impl Stepped {
         let engine = stepping(dir.path(), at.map(|at| (at, index)), held.0.clone(), ends.clone(), weak).await;
         let id = add(&engine, &downloads, swarm.source(), true).await.unwrap().id;
         wait_for(&engine, id, Status::Paused).await;
-        let mut torrent = Self { f1: downloads.join("pack/f1"), dir, swarm, engine, id, index, held, ends, patience: None };
-        torrent.patience(stops);
+        let patience = drives::silence(&downloads, drives::PATIENCE);
+        patience.answers(true);
+        let torrent = Self { f1: downloads.join("pack/f1"), dir, swarm, engine, id, index, held, ends, patience };
         match at {
             Some(_) => {
                 torrent.held.0.hold(true);
@@ -1287,17 +1299,13 @@ impl Stepped {
                 assert_eq!(whole, midway == Midway::Whole, "{midway:?}: {:?} long", len(&torrent.f1));
             }
         }
+        torrent.patience(stops);
         torrent
     }
 
-    fn patience(&mut self, stops: StopsAt) {
+    fn patience(&self, stops: StopsAt) {
         let unavailable_after = if stops == StopsAt::Silent { Duration::from_millis(800) } else { LATER };
-        let patience = drives::Patience { wait: Duration::from_millis(300), unavailable_after };
-        // One at a time of a folder.
-        self.patience = None;
-        let silence = drives::silence(&self.dir.path().join("downloads"), patience);
-        silence.answers(true);
-        self.patience = Some(silence);
+        self.patience.waited_for(drives::Patience { wait: Duration::from_millis(300), unavailable_after });
     }
 
     fn ends_once(&self, here: impl Fn() -> bool + Send + 'static) {
@@ -1358,7 +1366,7 @@ impl Stepped {
         }
         self.held.0.hold(false);
         gate.hold(false);
-        self.patience(StopsAt::Quit);
+        self.patience.waited_for(drives::PATIENCE);
         self.ends = EndsSlice::default();
         self.engine = stepping(self.dir.path(), None, Arc::default(), self.ends.clone(), false).await;
     }
@@ -1390,11 +1398,11 @@ impl Stepped {
             }
             StopsAt::Silent => {
                 if !self.held.0.waiting() {
-                    self.patience.as_ref().unwrap().answers(false);
+                    self.patience.answers(false);
                     self.lets_go().await;
                 }
                 until(&self.engine, self.id, |s| matches!(s, Status::DestinationUnavailable { .. })).await;
-                self.patience.as_ref().unwrap().answers(true);
+                self.patience.answers(true);
             }
             StopsAt::Refused => {
                 let writable = |mode| crate::platform::set_mode(&self.f1, mode).unwrap();
@@ -1409,6 +1417,7 @@ impl Stepped {
             self.set(Priority::Off).await;
         }
         self.lets_go().await;
+        self.patience.waited_for(drives::PATIENCE);
         self.answers().await;
         if stops == StopsAt::Remove {
             self.engine.undo_later().await.unwrap();
@@ -1538,7 +1547,6 @@ async fn a_file_whose_kept_bytes_were_partly_written_in_is_downloaded_once_norma
         torrent.stopped(Off).await;
         torrent.rest_downloads().await;
         assert_eq!(torrent.kept().await, 600_000, "{says}: all of it is kept aside");
-        torrent.patience(stops);
         let id = torrent.id;
         let slots = torrent.engine.inspect(move |a| a.factory.storage().torrent(&a.torrents[&id].record.info_hash).slots.clone()).await;
         let (f1, index) = (torrent.f1.clone(), torrent.index);
@@ -1549,6 +1557,7 @@ async fn a_file_whose_kept_bytes_were_partly_written_in_is_downloaded_once_norma
         let set = TorrentCommand::SetPriority { files: vec![index], priority: Priority::Normal };
         let normal = tokio::spawn(torrent.engine.sent(id, set).await);
         torrent.between().await;
+        torrent.patience(stops);
         let kept = torrent.kept().await;
         assert_eq!((kept < 600_000, len(&torrent.f1) == Some(600_000)), (partly, partly), "{says}: {kept} kept");
         torrent.stopped(stops).await;

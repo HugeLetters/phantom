@@ -1859,14 +1859,15 @@ impl World {
     /// the drive answers (#1407).
     async fn late(&mut self, by: By) {
         let Some(folder) = self.folder.parent().map(Path::to_owned) else { return };
-        let patience = drives::Patience { wait: Duration::from_millis(100), unavailable_after: PATIENCE };
-        let drive = drives::silence(&folder, patience);
+        let drive = drives::silence(&folder, drives::PATIENCE);
         drive.answers(true);
         self.making.hold(true);
         self.did(Do::Resume, None).await;
         if eventually(2, || self.making.waiting()).await {
             self.power.reached.insert("a grant given up on");
         }
+        // Soon silent, now that it's held.
+        drive.waited_for(drives::Patience { wait: Duration::from_millis(100), unavailable_after: PATIENCE });
         self.did(Do::Remove, None).await;
         self.by(by).await;
         self.making.hold(false);

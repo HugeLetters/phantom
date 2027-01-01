@@ -3786,7 +3786,10 @@ async fn a_limit_set_while_downloading_applies_at_once() {
 
     let limit = proto::SpeedLimit::new(LIMIT).unwrap();
     engine.set_limits(proto::SpeedLimits { download: Some(limit), upload: None });
-    let (set_at, before) = (std::time::Instant::now(), progress().await);
+    let set_at = std::time::Instant::now();
+    // What's shown is as of the last poll, and unlimited till now: count from one made since.
+    polls(&engine, 1).await;
+    let before = progress().await;
     let mut elapsed = Duration::ZERO;
     while elapsed < Duration::from_secs(4) {
         tokio::time::sleep(Duration::from_millis(50)).await;

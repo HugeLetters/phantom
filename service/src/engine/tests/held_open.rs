@@ -26,8 +26,8 @@ struct Held {
     elsewhere: u64,
     downloads: PathBuf,
     gate: Opens,
-    /// Keeps the drive's patience: soon silent.
-    _patience: drives::Silence,
+    /// Keeps the drive's patience: soon silent while it's held.
+    patience: drives::Silence,
 }
 
 async fn engine_holding(dir: &Path) -> Held {
@@ -37,15 +37,21 @@ async fn engine_holding(dir: &Path) -> Held {
     let engine = engine_factory(dir, Factory::new(holding(downloads.clone(), gate.clone()))).await;
     let elsewhere = add_to(&engine, complete_torrent_in(dir, "other", 7).await, false, &dir.join("other")).await.unwrap().id;
     wait_for(&engine, elsewhere, Status::Seeding).await;
-    let patience =
-        drives::silence(&downloads, drives::Patience { wait: Duration::from_millis(200), unavailable_after: Duration::from_secs(60) });
+    let patience = drives::silence(&downloads, drives::PATIENCE);
     patience.answers(true);
-    Held { engine, elsewhere, downloads, gate: Opens(gate), _patience: patience }
+    Held { engine, elsewhere, downloads, gate: Opens(gate), patience }
 }
 
 impl Held {
     async fn waits(&self) {
         assert!(eventually(10, || self.gate.0.waiting()).await, "nothing is opened");
+        self.patience.waited_for(drives::Patience { wait: Duration::from_millis(200), unavailable_after: Duration::from_secs(60) });
+    }
+
+    /// The open goes on, and the drive answers.
+    fn opens(&self) {
+        self.patience.waited_for(drives::PATIENCE);
+        self.gate.0.hold(false);
     }
 
     /// A Check of the torrent elsewhere, which takes it out of librqbit and adds it back, is answered.
@@ -70,7 +76,7 @@ async fn a_first_adds_held_open_holds_up_no_torrent_elsewhere() {
     let id = held.engine.add(super::super::fetched(source).await.unwrap(), false, parsed(&held.downloads)).await.unwrap().id;
     held.waits().await;
     held.elsewhere_goes_on().await;
-    held.gate.0.hold(false);
+    held.opens();
     wait_for(&held.engine, id, Status::Seeding).await;
     held.engine.stop().await;
 }
@@ -87,7 +93,7 @@ async fn an_add_backs_held_open_holds_up_no_torrent_elsewhere() {
     let undone = tokio::spawn(held.engine.undo_later());
     held.waits().await;
     held.elsewhere_goes_on().await;
-    held.gate.0.hold(false);
+    held.opens();
     undone.await.unwrap().unwrap();
     wait_for(&held.engine, id, Status::Seeding).await;
     held.engine.stop().await;
@@ -147,7 +153,7 @@ async fn a_torrents_own_commands_during_a_held_open_are_answered_and_change_no_f
             assert!(matches!(refusal(answer), (_, TorrentRefusal::DestinationUnavailable { .. })), "{command:?}");
         }
         assert_eq!(on_disk(dir.path()), before, "{command:?} changes no file");
-        held.gate.0.hold(false);
+        held.opens();
         match command {
             TorrentCommand::Remove => {
                 settled(&held.engine).await;
@@ -177,7 +183,7 @@ async fn a_remove_during_a_first_adds_held_open_leaves_nothing() {
     let removed = tokio::time::timeout(ANSWERED_WITHIN, held.engine.command(id, TorrentCommand::Remove)).await;
     removed.expect("answered").unwrap();
     assert!(held.gate.0.waiting(), "the open is still held");
-    held.gate.0.hold(false);
+    held.opens();
     settled(&held.engine).await;
     assert_eq!(held.engine.listing().await.len(), 1, "only the one elsewhere");
     assert_eq!(held.engine.inspect(|a| a.session.with_torrents(|all| all.count())).await, 1, "nor has librqbit it");

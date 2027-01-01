@@ -215,7 +215,7 @@ async fn a_remove_waits_for_the_bytes_kept_aside_and_so_does_a_quit_after_it() {
     side_by_side(2, [false, true], |quits| async move {
         let dir = temp();
         let t = stopped(dir.path()).await;
-        let _patience = patient(dir.path());
+        let patience = patient(dir.path());
         t.writes.0.hold(true);
         t.normal().await;
         let gate = t.writes.0.clone();
@@ -226,6 +226,8 @@ async fn a_remove_waits_for_the_bytes_kept_aside_and_so_does_a_quit_after_it() {
             if quits {
                 stop_begun(&t.engine).await;
             }
+            // It answers from here, however slow the machine: a stop waits no longer for one that doesn't.
+            patience.waited_for(drives::Patience { wait: Duration::from_secs(20), unavailable_after: Duration::from_secs(60) });
             t.writes.0.hold(false);
         };
         let stops = async {
