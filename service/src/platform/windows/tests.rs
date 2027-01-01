@@ -13,7 +13,7 @@ use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE}
 
 use super::fs::{self, FileExt, MetadataExt, OpenOptionsExt, Why, why};
 use super::*;
-use crate::platform::{Names, disk};
+use crate::platform::{Hold, Names, disk};
 
 fn folder() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
@@ -407,4 +407,89 @@ fn a_program_that_shares_less_is_the_one_refused() {
     assert!(rename_excl(&a, &dir.path().join("b")).is_err(), "renamed under a player that doesn't allow it");
     drop(player);
     rename_excl(&a, &dir.path().join("b")).unwrap();
+}
+
+/// Whoever could read or write in the folder, and in what was in it already, no longer can.
+#[test]
+fn a_private_folder_is_nobody_elses_nor_whats_in_it() {
+    let dir = folder();
+    let icacls = |path: &Path, args: &[&str]| {
+        let out = Command::new("icacls").arg(path).args(args).output().unwrap();
+        assert!(out.status.success(), "{out:?}");
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    // Everyone, by the SID.
+    icacls(dir.path(), &["/grant", "*S-1-1-0:(OI)(CI)F"]);
+    let data = dir.path().join("data");
+    std::fs::create_dir(&data).unwrap();
+    let before = data.join("before");
+    std::fs::write(&before, b"a").unwrap();
+    assert!(icacls(&before, &[]).contains("Everyone"), "as it was");
+    make_private(&data).unwrap();
+    // Again changes nothing.
+    make_private(&data).unwrap();
+    let after = data.join("after");
+    std::fs::write(&after, b"a").unwrap();
+    for path in [&data, &before, &after] {
+        let rights = icacls(path, &[]);
+        assert_eq!(rights.matches(":(").count(), 3, "me, the system and its administrators: {rights}");
+        assert!(!rights.contains("Everyone"), "{rights}");
+    }
+    assert_eq!(std::fs::read(&before).unwrap(), b"a", "still mine");
+}
+
+/// Windows itself lists what keeps the computer awake while it's held, and no longer once it's let go. `powercfg` answers
+/// only an administrator, as CI's runner is.
+#[test]
+fn windows_lists_what_keeps_it_awake_while_held() {
+    let name = format!("Phantom's test {}", std::process::id());
+    let listed = || {
+        let out = Command::new("powercfg").arg("/requests").output().unwrap();
+        assert!(out.status.success(), "{out:?}");
+        String::from_utf8_lossy(&out.stdout).contains(&name)
+    };
+    let held = prevent_idle_sleep(&name, Hold::Sleep).unwrap();
+    assert!(listed(), "held");
+    release(held).unwrap();
+    assert!(!listed(), "let go");
+}
+
+/// Asked as `taskkill` asks, and told that the session ends: heard each time, and the process isn't ended meanwhile.
+#[tokio::test]
+async fn the_process_is_asked_to_quit_through_its_window() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE, WM_ENDSESSION, WM_QUERYENDSESSION};
+    let mut quit = Quit::watch().unwrap();
+    let window = quit_window();
+    let post = |message, w| {
+        // SAFETY: a window of this process, and a message that carries no pointer.
+        assert_ne!(unsafe { PostMessageW(window, message, w, 0) }, 0, "{}", std::io::Error::last_os_error());
+    };
+    post(WM_CLOSE, 0);
+    assert_eq!(quit.asked().await, "WM_CLOSE");
+    // Another program may call the end off: then it's none.
+    post(WM_QUERYENDSESSION, 0);
+    post(WM_ENDSESSION, 0);
+    post(WM_CLOSE, 0);
+    assert_eq!(quit.asked().await, "WM_CLOSE", "an end called off isn't one");
+    post(WM_ENDSESSION, 1);
+    assert_eq!(quit.asked().await, "WM_ENDSESSION");
+}
+
+/// The window this process is asked to quit through.
+fn quit_window() -> windows_sys::Win32::Foundation::HWND {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowExW, GetWindowThreadProcessId};
+    let class = proto::platform::own::wide(proto::platform::own::QUIT_WINDOW);
+    let none = std::ptr::null_mut();
+    let mut window = none;
+    loop {
+        // SAFETY: a class name that ends in a zero, and the window found before.
+        window = unsafe { FindWindowExW(none, window, class.as_ptr(), std::ptr::null()) };
+        assert!(!window.is_null(), "it has none");
+        let mut pid = 0;
+        // SAFETY: a window, and a place for its process.
+        unsafe { GetWindowThreadProcessId(window, &mut pid) };
+        if pid == std::process::id() {
+            return window;
+        }
+    }
 }

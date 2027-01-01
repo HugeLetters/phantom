@@ -1,0 +1,136 @@
+//! What's this user's alone: a security descriptor made for them, and whether something open is theirs. The user is told by
+//! their SID, the same whether a program runs elevated or not; what an elevated one makes would otherwise belong to all
+//! administrators.
+
+use std::io;
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
+
+use windows_sys::Win32::Foundation::{HANDLE, LocalFree};
+use windows_sys::Win32::Security::Authorization::{
+    ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, GetSecurityInfo, SDDL_REVISION_1, SE_KERNEL_OBJECT,
+};
+use windows_sys::Win32::Security::{
+    ACL, GetSecurityDescriptorDacl, GetTokenInformation, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES,
+    TOKEN_QUERY, TOKEN_USER, TokenUser,
+};
+use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+
+/// The hidden window through which the service is asked to quit (`WM_CLOSE`, as `taskkill` asks), by its class.
+pub const QUIT_WINDOW: &str = "PhantomService";
+
+/// `text` as Windows' calls take it.
+pub fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain([0]).collect()
+}
+
+fn succeeded(done: windows_sys::core::BOOL) -> io::Result<()> {
+    if done == 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
+}
+
+/// A block Windows allocated for us.
+struct Local(*mut core::ffi::c_void);
+
+impl Drop for Local {
+    fn drop(&mut self) {
+        // SAFETY: allocated by a call that says to free it so, once.
+        unsafe { LocalFree(self.0) };
+    }
+}
+
+/// Who runs this program, as `S-1-5-21-…`.
+pub fn user() -> io::Result<String> {
+    let mut token: HANDLE = std::ptr::null_mut();
+    // SAFETY: the process's own pseudo handle, and a place for the token's.
+    succeeded(unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) })?;
+    // SAFETY: just opened, and nobody else's.
+    let token = unsafe { OwnedHandle::from_raw_handle(token) };
+    // As aligned as a TOKEN_USER is, with room for the longest SID (68 bytes) after it.
+    let mut told = [0u64; 16];
+    let mut len = 0;
+    // SAFETY: a buffer of the length told, for the class's own struct.
+    succeeded(unsafe {
+        GetTokenInformation(token.as_raw_handle(), TokenUser, told.as_mut_ptr().cast(), size_of_val(&told) as u32, &mut len)
+    })?;
+    // SAFETY: filled with a TOKEN_USER, whose SID is in the same buffer.
+    unsafe { text_of((*told.as_ptr().cast::<TOKEN_USER>()).User.Sid) }
+}
+
+/// # Safety
+/// `sid` must be a valid SID.
+unsafe fn text_of(sid: PSID) -> io::Result<String> {
+    let mut text = std::ptr::null_mut();
+    // SAFETY: a valid SID, by this function's own terms.
+    succeeded(unsafe { ConvertSidToStringSidW(sid, &mut text) })?;
+    let _freed = Local(text.cast());
+    // SAFETY: text that ends in a zero, ours until it's freed.
+    Ok(unsafe {
+        let len = (0..).take_while(|&n| *text.add(n) != 0).count();
+        String::from_utf16_lossy(std::slice::from_raw_parts(text, len))
+    })
+}
+
+/// Who may do what with something, for the calls that make it.
+pub struct Descriptor(Local);
+
+// SAFETY: never changed once made, and freed once.
+unsafe impl Send for Descriptor {}
+// SAFETY: as above.
+unsafe impl Sync for Descriptor {}
+
+impl Descriptor {
+    /// Belongs to this user, who alone may do anything with it.
+    pub fn private() -> io::Result<Self> {
+        let user = user()?;
+        Self::written(&format!("O:{user}D:P(A;;FA;;;{user})"))
+    }
+
+    /// A folder of this user's, and all that's in it: nobody else's but the system's and its administrators', whom nothing keeps
+    /// out anyway, as Windows has the profile folder. It takes nothing over from the folder above.
+    pub fn private_folder() -> io::Result<Self> {
+        let user = user()?;
+        Self::written(&format!("D:P(A;OICI;FA;;;{user})(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"))
+    }
+
+    /// As `text` says, in the security descriptor definition language.
+    fn written(text: &str) -> io::Result<Self> {
+        let mut descriptor: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+        let text = wide(text);
+        // SAFETY: text that ends in a zero, and a place for what's made.
+        succeeded(unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(text.as_ptr(), SDDL_REVISION_1, &mut descriptor, std::ptr::null_mut())
+        })?;
+        Ok(Self(Local(descriptor)))
+    }
+
+    /// For a call that makes something: valid while this is.
+    pub fn attributes(&self) -> SECURITY_ATTRIBUTES {
+        SECURITY_ATTRIBUTES { nLength: size_of::<SECURITY_ATTRIBUTES>() as u32, lpSecurityDescriptor: self.0.0, bInheritHandle: 0 }
+    }
+
+    /// Its list of who may do what: valid while this is.
+    pub fn list(&self) -> io::Result<*const ACL> {
+        let (mut there, mut defaulted, mut list) = (0, 0, std::ptr::null_mut());
+        // SAFETY: a valid descriptor, and places for the answers.
+        succeeded(unsafe { GetSecurityDescriptorDacl(self.0.0, &mut there, &mut list, &mut defaulted) })?;
+        Ok(list)
+    }
+}
+
+/// Whether what's open as `handle`, a pipe say, belongs to this user: only they, or an administrator, can have made it so.
+pub fn owns(handle: RawHandle) -> io::Result<bool> {
+    let (mut owner, mut descriptor) = (std::ptr::null_mut(), std::ptr::null_mut());
+    let none = std::ptr::null_mut();
+    // SAFETY: an open handle, and places for the answers asked for.
+    let told = unsafe {
+        GetSecurityInfo(handle, SE_KERNEL_OBJECT, OWNER_SECURITY_INFORMATION, &mut owner, none, none.cast(), none.cast(), &mut descriptor)
+    };
+    if told != 0 {
+        return Err(io::Error::from_raw_os_error(told as i32));
+    }
+    let _freed = Local(descriptor);
+    if owner.is_null() {
+        return Ok(false);
+    }
+    // SAFETY: the owner's SID, in the descriptor held here.
+    Ok(unsafe { text_of(owner)? } == user()?)
+}

@@ -118,11 +118,20 @@ which fail as unsupported, and `main` refuses before any of them is reached.
 | A longer file takes all its room at once, and a write far into it waits for zeros before it | Files are marked sparse as they're lengthened, and stay so | `a_hole_takes_no_room` |
 | Whether a folder's flush reaches the drive isn't promised by Microsoft | Asked for all the same, and each rename is written through. After a power cut a new or renamed file may be under its old name or gone: the next start's check finds that. Within one drive no file's bytes are lost; for a Move between two drives that's unproven, as Microsoft documents flushing for files and volumes, not for a folder's entries | not testable |
 
+### What Windows does otherwise with the service
+
+| What | Phantom | Shown by |
+|---|---|---|
+| No SIGTERM: a program is asked to quit through a window | The service has a hidden one. `WM_CLOSE` (what `taskkill` sends) and `WM_ENDSESSION` (logging off, shutting down) stop it as SIGTERM does; run in a terminal, so do Ctrl+C, Ctrl+Break and closing it | `the_process_is_asked_to_quit_through_its_window` |
+| Windows waits about 5 s for a program with no window to be seen, then ends it | A stop that takes longer at logging off (a Delete of many files) is cut short, as by a crash; the next start puts it right | not tested |
+| A file's own list of rights counts, not its folder's | The data folder is taken from other users with all that's in it, at each start | `a_private_folder_is_nobody_elses_nor_whats_in_it` |
+| Keeping awake is a power request, for the computer alone (the display may turn off) | `powercfg /requests` lists it as "Phantom is downloading". Not tried on a laptop on its battery, where Windows may put it to sleep all the same | `windows_lists_what_keeps_it_awake_while_held` |
+| An `.exe` has no build id | The id of its debug info, which the linker writes into each | `the_service_has_its_linkers_id_and_its_id_is_that` |
 ### Fails to compile (found by the check)
 
 | Gap | Where | Stand-in on Windows |
 |---|---|---|
-| The rest of the service's `platform`: its socket, being asked to quit, the Recycle Bin, word of drives that come and go, keeping awake, the log's cap, a private data folder, the network's addresses. What each real one needs is listed on [#597](https://github.com/HugeLetters/phantom/issues/597) | `service/src/platform/windows.rs`; `service/tests/*.rs` (`#![cfg(unix)]`) aren't compiled, and the unit tests that need these are ignored | `main` fails with "unsupported on Windows" |
+| The rest of the service's `platform`: its socket, the Recycle Bin, word of drives that come and go, the network's addresses. What each real one needs is listed on [#597](https://github.com/HugeLetters/phantom/issues/597) | `service/src/platform/windows.rs`; `service/tests/*.rs` (`#![cfg(unix)]`) aren't compiled, and the unit tests that need these are ignored | `main` fails with "unsupported on Windows" |
 | The client's connection: a Unix socket to the service, and starting the service in its own process group | `client/src/platform` (`Stream`, `service`) | `Stream::connect` fails with `Unsupported`, as its reads and writes would; the process isn't detached |
 | Telling a service of another build that won't go to quit: the socket's peer (`SO_PEERCRED`, `LOCAL_PEERPID`), its executable, and a SIGTERM | `client/src/platform` (`Target`) | a Terminate fails with "unsupported on Windows: telling the service to quit", so the connection is Stuck, saying so |
 | The main window's band: Rune's `App::titlebar` draws Windows' caption buttons at the right and keeps Aero Snap, so the adapter will be `Linux`'s with the buttons always at the right. `Windows` in the band seam has `unimplemented!` for `install` and `buttons` (its `menu` says yes: no menu bar there either) | `gui/src/platform/band.rs`, `Windows` (`WINDOWS GAP`, `grep -rn "WINDOWS GAP" gui/src`) | it type-checks, but `main` refuses ("unsupported on Windows: the main window's band"), before the app is built, so the stubs are never reached |
