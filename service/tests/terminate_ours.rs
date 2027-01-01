@@ -1,8 +1,6 @@
 //! A service of the client's own build, met when it would tell the old one to quit (one started in
 //! the moment since its last look), is connected to, never told to quit.
 
-#![cfg(unix)]
-
 use std::path::Path;
 
 use client::Socket;

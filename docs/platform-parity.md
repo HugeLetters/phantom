@@ -81,14 +81,14 @@ works there.
 
 ## Windows gaps
 
-Nothing runs on Windows, and nothing is meant to yet. What exists is a **type-check**: with the
+Nothing runs on Windows for a person yet: the service and `phantom` do in CI's tests, the app doesn't. There's a **type-check**: with the
 laptop up, `scripts/windows-check.sh` checks that the workspace compiles for
 `x86_64-pc-windows-msvc` (through `heavy.sh`; [step 4 of the workflow](agent-workflow.md)), so code
 outside the seam that only works on Unix or macOS shows up as a failure, and what's missing for
 Windows is the list below.
 
 CI's Windows job type-checks the same way and runs the tests of the platform-free crates (`proto`, `machine`,
-`lifecycle`, `undo`, `settings_changes`, `cases`): a failure there is a fault like any other.
+`lifecycle`, `undo`, `settings_changes`, `cases`), and for a PR that can affect them those of `service`, `client` and `cli`: a failure there is a fault like any other.
 
 **A new failure of that check means code outside the seam, or a new gap to list here.**
 Fix the first (put it behind `platform` or add the `cfg`); list the second in this table.
@@ -100,8 +100,8 @@ The service's **file operations are real** (#597, `service/src/platform/windows/
 never through a link, reads and writes at an offset, renames that never replace, flushing, drives, free space and the Recycle Bin.
 CI's Windows job runs every service test, on NTFS, and the file operations' on small FAT32, exFAT and ReFS drives it
 makes too (`scripts/windows-test-drives.ps1`). One that Windows can't pass is ignored there by itself, with why:
-`grep -rn 'cfg_attr(windows' service`. The rest of its `platform` is stand-ins in `windows.rs`,
-which fail as unsupported, and `main` refuses before any of them is reached.
+`grep -rn 'cfg_attr(windows' service`. What's left of its `platform` is stand-ins in `windows.rs`,
+which fail as unsupported.
 
 ### What Windows does otherwise with files
 
@@ -127,16 +127,17 @@ which fail as unsupported, and `main` refuses before any of them is reached.
 |---|---|---|
 | No SIGTERM: a program is asked to quit through a window | The service has a hidden one. `WM_CLOSE` (what `taskkill` sends) and `WM_ENDSESSION` (logging off, shutting down) stop it as SIGTERM does; run in a terminal, so do Ctrl+C, Ctrl+Break and closing it | `the_process_is_asked_to_quit_through_its_window` |
 | Windows waits about 5 s for a program with no window to be seen, then ends it | A stop that takes longer at logging off (a Delete of many files) is cut short, as by a crash; the next start puts it right | not tested |
-| A file's own list of rights counts, not its folder's | The data folder is taken from other users with all that's in it, at each start | `a_private_folder_is_nobody_elses_nor_whats_in_it` |
+| A file's own list of rights counts, not its folder's; an owner can always rewrite the list | At each start the data folder is taken from other users, and what's in it takes the folder's rights; a file given rights of its own keeps them. A folder that isn't this user's is refused: an elevated service also takes the administrators', whose folders a normal one then refuses | `a_private_folder_is_nobody_elses_nor_whats_in_it`, `another_users_folder_is_refused` |
 | Keeping awake is a power request, for the computer alone (the display may turn off) | `powercfg /requests` lists it as "Phantom is downloading". Not tried on a laptop on its battery, where Windows may put it to sleep all the same | `windows_lists_what_keeps_it_awake_while_held` |
 | An `.exe` has no build id | The id of its debug info, which the linker writes into each | `the_service_has_its_linkers_id_and_its_id_is_that` |
+| A named pipe is in no folder, and its name is anyone's to take | The service's is named after its data folder. Only this user may connect, and only from this computer. Service and client each refuse a pipe that isn't this user's. Another local user can take the name first, and the service then refuses to start | `only_this_user_may_use_the_pipe`, `a_pipe_another_program_made_isnt_served_on`, `a_pipe_that_isnt_this_users_is_refused` |
+| A program holds the folder it was started in, and is given what its starter lets any program have | The service moves to the top of its data folder's drive, and gets its log and nothing else | `a_command_starts_the_service_and_leaves_it_running_on_its_own` |
+| A window is reached only from its own session | A service of another build started over ssh can't be told to quit by the app, nor the other way round, if it doesn't stop when asked: the connection is Stuck, saying so. Nor does a normal client's message reach an elevated service | not tested |
 ### Fails to compile (found by the check)
 
 | Gap | Where | Stand-in on Windows |
 |---|---|---|
-| The rest of the service's `platform`: its socket, word of drives that come and go, the network's addresses. What each real one needs is listed on [#597](https://github.com/HugeLetters/phantom/issues/597) | `service/src/platform/windows.rs`; `service/tests/*.rs` (`#![cfg(unix)]`) aren't compiled, and the unit tests that need these are ignored | `main` fails with "unsupported on Windows" |
-| The client's connection: a Unix socket to the service, and starting the service in its own process group | `client/src/platform` (`Stream`, `service`) | `Stream::connect` fails with `Unsupported`, as its reads and writes would; the process isn't detached |
-| Telling a service of another build that won't go to quit: the socket's peer (`SO_PEERCRED`, `LOCAL_PEERPID`), its executable, and a SIGTERM | `client/src/platform` (`Target`) | a Terminate fails with "unsupported on Windows: telling the service to quit", so the connection is Stuck, saying so |
+| The rest of the service's `platform`: word of drives that come and go, the network's addresses. What each real one needs is listed on [#597](https://github.com/HugeLetters/phantom/issues/597) | `service/src/platform/windows.rs`; the tests that need these are ignored | `phantom` and `phantom-service` refuse a person ("unsupported on Windows", `proto::platform::unfinished`); `PHANTOM_UNFINISHED_WINDOWS` set, as CI has it, lets Phantom's own tests past |
 | The main window's band: Rune's `App::titlebar` draws Windows' caption buttons at the right and keeps Aero Snap, so the adapter will be `Linux`'s with the buttons always at the right. `Windows` in the band seam has `unimplemented!` for `install` and `buttons` (its `menu` says yes: no menu bar there either) | `gui/src/platform/band.rs`, `Windows` (`WINDOWS GAP`, `grep -rn "WINDOWS GAP" gui/src`) | it type-checks, but `main` refuses ("unsupported on Windows: the main window's band"), before the app is built, so the stubs are never reached |
 | The GUI's other non-macOS arms are Linux's, taken as they are: the single-instance claim (`rune::single_instance`), the launcher's `.desktop` file, no App icon; the menu bar's items are the band's main menu | `gui/src/platform/` | they type-check; none is known to work on Windows (and `main` refuses anyway) |
 | A magnet link or `.torrent` path in a launch's arguments: `launch_args` re-executes the GUI with them in the forms Rune routes, byte-wise through `std::os::unix` (`OsStrExt`, `CommandExt::exec`) | `gui/src/platform/launch_args.rs` (`#[cfg(target_os = "linux")]`), `gui/tests/launch_forward.rs` | not compiled on Windows; a launch with a magnet there is left to Rune, which drops a bare `magnet:?…` |

@@ -15,6 +15,25 @@ use super::Interface;
 pub mod socket {
     pub use tokio::net::unix::{OwnedReadHalf as ReadHalf, OwnedWriteHalf as WriteHalf};
     pub use tokio::net::{UnixListener as Listener, UnixStream as Stream};
+
+    /// Removes the socket at `path`, if one is there.
+    pub fn remove(path: &std::path::Path) {
+        let _ = std::fs::remove_file(path);
+    }
+
+    /// A client's end, for a test.
+    #[cfg(test)]
+    pub async fn connect(path: &std::path::Path) -> std::io::Result<Stream> {
+        Stream::connect(path).await
+    }
+}
+
+/// Nothing here: the folder a program was started in can be renamed and deleted all the same.
+///
+/// # Safety
+/// None needed; Windows' own has a rule.
+pub unsafe fn leave_start_folder() -> io::Result<()> {
+    Ok(())
 }
 
 /// Flushes `dir`'s entries to the drive itself (`F_FULLFSYNC`; `fsync` where that isn't had), so

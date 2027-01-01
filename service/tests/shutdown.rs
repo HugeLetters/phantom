@@ -3,7 +3,6 @@
 //! answering (`phantom undo` right after a stop was refused as stopping, by the service it had just
 //! stopped). Generated over the requests sent after it, the other clients connected meanwhile, and
 //! whether the asking client did something first; each case is a real service, in a temp dir.
-#![cfg(unix)] // the service is Unix-only (docs/platform-parity.md, Windows gaps)
 
 mod fake;
 
@@ -42,7 +41,7 @@ fn answered(ask: Ask) -> Option<String> {
 /// answered as stopping, or closed.
 fn hello() -> Option<String> {
     use std::io::{BufRead, Write};
-    let mut stream = std::os::unix::net::UnixStream::connect(proto::files::socket_path()).ok()?;
+    let mut stream = proto::platform::testing::connect(&proto::files::socket_path()).ok()?;
     let mut line = serde_json::to_vec(&proto::Request::Hello).unwrap();
     line.push(b'\n');
     stream.write_all(&line).ok()?;
@@ -78,7 +77,7 @@ proptest! {
         }
         // It goes before its temp dir does.
         let deadline = Instant::now() + Duration::from_secs(10);
-        while proto::files::socket_path().exists() {
+        while fake::serving() {
             prop_assert!(Instant::now() < deadline, "the service never stopped");
             std::thread::sleep(Duration::from_millis(20));
         }

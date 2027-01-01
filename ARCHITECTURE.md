@@ -2,7 +2,7 @@
 
 Phantom is a BitTorrent client for macOS (it builds and its tests run on Linux too). A background
 **service** runs the torrents, on librqbit; the **app** (GUI) and the **`phantom` command** are
-clients that talk to it over a Unix socket. This page is the map of the crates; each crate's own doc
+clients that talk to it over a Unix socket (on Windows a named pipe). This page is the map of the crates; each crate's own doc
 goes one level down.
 
 Words follow [GLOSSARY.md](GLOSSARY.md) and the glossary of the domain you touch

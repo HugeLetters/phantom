@@ -1,12 +1,13 @@
 use proptest::prelude::*;
-use proto::{AbsolutePath, Needs};
+use proto::Needs;
+use proto::platform::test_path;
 
 use super::*;
 
 /// A disk with `free` GiB and torrents 0, 1, … needing `needs` GiB each.
 fn volume(mount: &str, name: &str, free: u64, needs: &[u64]) -> Volume {
     Volume {
-        mount: AbsolutePath::new(mount).unwrap(),
+        mount: test_path(mount),
         name: name.into(),
         free_bytes: Some(free << 30),
         needs: needs.iter().enumerate().map(|(id, gib)| Needs { id: id as u64, bytes: gib << 30 }).collect(),
@@ -26,7 +27,7 @@ proptest! {
 
 #[test]
 fn a_disk_with_no_name_is_called_by_its_mount() {
-    assert_eq!(disk(&volume("/Volumes/MyDisk", "", 3, &[12])), "/Volumes/MyDisk");
+    assert_eq!(disk(&volume("/Volumes/MyDisk", "", 3, &[12])), test_path("/Volumes/MyDisk").display().to_string().as_str());
 }
 
 #[test]

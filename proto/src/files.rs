@@ -20,8 +20,14 @@ pub fn data_dir() -> PathBuf {
 }
 
 /// Where the service listens and clients find it: part of the contract, like the messages.
+/// A Unix socket; on Windows a named pipe.
 pub fn socket_path() -> PathBuf {
-    data_dir().join("service.sock")
+    socket_in(&data_dir())
+}
+
+/// [`socket_path`] of the service that keeps its data in `dir`.
+pub fn socket_in(dir: &Path) -> PathBuf {
+    crate::platform::socket_in(dir)
 }
 
 /// Held by the service for its whole life, from before it binds the socket until after it has

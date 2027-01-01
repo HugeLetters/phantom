@@ -1,6 +1,5 @@
 //! What the service found wrong at its start, as `phantom list` and `phantom settings` tell it: all
 //! three, through a real service (the one beside `phantom`, built with the workspace).
-#![cfg(unix)] // the service is Unix-only (docs/platform-parity.md, Windows gaps)
 
 use std::path::Path;
 use std::process::Command;
@@ -28,7 +27,7 @@ fn list_and_settings_say_what_the_service_found_wrong_at_its_start() {
         std::env::set_var("PHANTOM_DATA_DIR", &data);
         std::env::set_var("PHANTOM_DOWNLOAD_DIR", dir.path().join("downloads"));
     }
-    let service = Path::new(env!("CARGO_BIN_EXE_phantom")).with_file_name("phantom-service");
+    let service = Path::new(env!("CARGO_BIN_EXE_phantom")).with_file_name(proto::platform::SERVICE_EXE);
     // A first start makes the database; a record no start can read is then put there by hand.
     let mut client = Client::connect_or_spawn(&service).unwrap();
     client.shutdown().unwrap();

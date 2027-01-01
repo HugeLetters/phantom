@@ -26,9 +26,9 @@ pub mod display;
 mod link;
 mod platform;
 pub mod setting;
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod terminate_tests;
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod words_tests;
 
 use platform::{Error as PeerError, Stream, Target};
@@ -119,7 +119,7 @@ pub fn absolute(path: &Path) -> Result<AbsolutePath> {
 
 /// `phantom-service` next to the running executable, where every client expects it.
 pub fn sibling_service_exe() -> Result<PathBuf> {
-    Ok(std::env::current_exe()?.with_file_name("phantom-service"))
+    Ok(std::env::current_exe()?.with_file_name(proto::platform::SERVICE_EXE))
 }
 
 /// Blocking client. Each open `Client` keeps the service alive.

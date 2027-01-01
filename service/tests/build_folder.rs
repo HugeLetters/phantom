@@ -2,8 +2,6 @@
 //! exit 2 and one line, before its data dir, log, lock or socket (#1088). This test's binary is in
 //! `target/`, so it is the case.
 
-#![cfg(unix)]
-
 use std::io::Read;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};

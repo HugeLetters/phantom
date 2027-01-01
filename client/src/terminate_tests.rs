@@ -2,10 +2,10 @@
 //! target's failure only counts when it's the one to be told.
 
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::net::UnixListener;
 use std::sync::{Arc, Mutex};
 
 use proto::files::socket_path;
+use proto::platform::testing::Listener;
 use proto::{Request, Response};
 
 use super::*;
@@ -13,13 +13,13 @@ use crate::connection::TellRefusal;
 
 /// Answers every hello on the socket with whatever `build` holds (`None`: closes unanswered).
 fn serve(build: &Arc<Mutex<Option<String>>>) {
-    let listener = UnixListener::bind(socket_path()).unwrap();
+    let listener = Listener::bind(&socket_path()).unwrap();
     let build = Arc::clone(build);
     std::thread::spawn(move || {
-        for stream in listener.incoming() {
+        loop {
+            let stream = listener.accept().unwrap();
             let build = Arc::clone(&build);
             std::thread::spawn(move || {
-                let stream = stream.unwrap();
                 let mut writer = stream.try_clone().unwrap();
                 for line in BufReader::new(stream).lines() {
                     let Ok(Request::Hello) = serde_json::from_str::<Request>(&line.unwrap()) else { break };

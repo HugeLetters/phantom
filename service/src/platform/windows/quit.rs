@@ -12,7 +12,7 @@
 use std::io;
 use std::sync::OnceLock;
 
-use proto::platform::own::{QUIT_WINDOW, wide};
+use proto::platform::{QUIT_WINDOW, wide};
 use tokio::signal::windows::{CtrlBreak, CtrlC, CtrlClose, ctrl_break, ctrl_c, ctrl_close};
 use tokio::sync::mpsc;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};

@@ -1,14 +1,12 @@
 //! A SIGTERM the moment the service's socket appears (a link may tell it to quit as soon as it's
 //! on the socket) stops it as any SIGTERM does: handled, never the default action that ends it
-//! without its stop.
+//! without its stop. On Windows the same of `taskkill`, which asks through the service's window.
 
-#![cfg(unix)]
-
-use std::os::unix::process::ExitStatusExt;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use proto::files::socket_path;
+use proto::platform::testing::listening;
 
 mod fake;
 
@@ -25,15 +23,16 @@ fn a_sigterm_as_the_socket_appears_is_handled() {
         .spawn()
         .unwrap();
     let until = Instant::now() + Duration::from_secs(15);
-    while !socket_path().exists() {
+    while !listening(&socket_path()) {
         assert!(Instant::now() < until, "the service never bound its socket");
         std::thread::sleep(Duration::from_micros(200));
     }
-    // SAFETY: kill has no memory preconditions; the pid is our child's, not yet waited for.
-    assert_eq!(unsafe { libc::kill(service.id() as libc::pid_t, libc::SIGTERM) }, 0);
+    let pid = service.id().to_string();
+    let args: &[&str] = if cfg!(windows) { &["taskkill", "/PID", &pid] } else { &["kill", "-TERM", &pid] };
+    let told = Command::new(args[0]).args(&args[1..]).output().unwrap();
+    assert!(told.status.success(), "{told:?}");
     let status = service.wait().unwrap();
-    assert_eq!(status.signal(), None, "ended by the SIGTERM's default action: {status}");
-    assert!(status.success(), "{status}");
+    assert!(status.success(), "ended without its stop: {status}");
     let log = std::fs::read_to_string(&log).unwrap();
-    assert!(log.contains("SIGTERM"), "{log}");
+    assert!(log.contains(fake::TOLD), "{log}");
 }

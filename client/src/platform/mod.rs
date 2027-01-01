@@ -1,32 +1,47 @@
-//! What the client asks of the system, which differs between macOS, Linux and a system the service
-//! doesn't run on: a module each, `macos`, `linux` and `unsupported` (Windows for now), with what
-//! the first two share in `unix`. Each offers the same items; what's done with them stays in
-//! `lib.rs`.
+//! What the client asks of the system, which differs between macOS, Linux and Windows: a module each, with what the first two
+//! share in `unix`. Each offers the same items; what's done with them stays in `lib.rs`.
 //!
-//! | What | macOS | Linux | Unsupported |
+//! | What | macOS | Linux | Windows |
 //! |---|---|---|---|
-//! | [`Stream`]: the connection to the service | a Unix socket | a Unix socket | a stand-in whose `connect` fails |
-//! | [`Target::of`]: who's at the other end | `LOCAL_PEERPID`, `getpeereid` | `SO_PEERCRED` | refused |
-//! | [`Target::terminate`]: ending it, once its executable is `phantom-service` | `kill(pid)` | a pidfd, `kill(pid)` without | refused |
-//! | [`service`]: starting the service | own process group; an installed app's service is its own responsible process (Local Network, #818) | own process group | a plain child |
+//! | [`Stream`]: the connection to the service | a Unix socket | a Unix socket | a named pipe, only if it's this user's |
+//! | [`Target::of`]: who's at the other end | `LOCAL_PEERPID`, `getpeereid` | `SO_PEERCRED` | `GetNamedPipeServerProcessId` |
+//! | [`Target::terminate`]: ending it, once its executable is `phantom-service` | `kill(pid)` | a pidfd, `kill(pid)` without | `WM_CLOSE` to its hidden window |
+//! | [`service`]: starting the service | own process group; an installed app's service is its own responsible process (Local Network, #818) | own process group | no console, and none of the client's handles |
 
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(unix)]
 mod unix;
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-mod unsupported;
+#[cfg(windows)]
+mod windows;
 
 #[cfg(target_os = "linux")]
 use linux as system;
 #[cfg(target_os = "macos")]
 use macos as system;
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(unix)]
 pub use system::service;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub use unix::{Error, Stream, Target};
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-pub use unsupported::{Error, Stream, Target, service};
+#[cfg(unix)]
+pub use unix::{Stream, Target};
+#[cfg(windows)]
+pub use windows::{Stream, Target, service};
+
+use crate::connection::TellRefusal;
+
+/// Why a process can't be told to quit.
+#[derive(Debug)]
+pub enum Error {
+    /// It's gone: there's nothing to tell.
+    Gone,
+    /// It can't or mustn't be told, for the reason given.
+    Refused(TellRefusal),
+}
+
+impl From<TellRefusal> for Error {
+    fn from(refusal: TellRefusal) -> Self {
+        Self::Refused(refusal)
+    }
+}

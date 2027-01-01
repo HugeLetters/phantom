@@ -7,13 +7,15 @@
 //! macOS and Linux: `$HOME`; the Downloads folder is `~/Downloads`, or on Linux the desktop's own.
 //! Windows: its known folders (`windows`), which the person may have moved.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
+#[cfg(feature = "harness")]
+pub mod testing;
 #[cfg(windows)]
 mod windows;
 
 #[cfg(windows)]
-pub use windows::own;
+pub use windows::{QUIT_WINDOW, own, succeeded, wide};
 
 /// The user's home folder: `$HOME`, on Windows the profile folder.
 pub fn home() -> Option<PathBuf> {
@@ -55,7 +57,7 @@ fn xdg_download_dir(text: &str) -> Option<String> {
 /// A value's path: `$HOME` or `${HOME}` at its start is the home folder; anything else must be
 /// absolute. The home folder itself (what the spec says to use for "no such folder") is none.
 #[cfg(not(windows))]
-fn resolve_xdg(value: &str, home: &std::path::Path) -> Option<PathBuf> {
+fn resolve_xdg(value: &str, home: &Path) -> Option<PathBuf> {
     let rest = value.strip_prefix("$HOME").or_else(|| value.strip_prefix("${HOME}"));
     let path = match rest {
         Some(rest) => PathBuf::from(format!("{}{rest}", home.display())),
@@ -79,6 +81,25 @@ pub(crate) fn default_data_dir() -> PathBuf {
         }
         data_home().expect("HOME is not set").join("phantom")
     }
+}
+
+/// The service's executable, next to every client's.
+pub const SERVICE_EXE: &str = if cfg!(windows) { "phantom-service.exe" } else { "phantom-service" };
+
+/// Where the service that keeps its data in `dir` listens: a Unix socket in it. On Windows a named pipe, which is in no folder:
+/// its name is made from the folder's path, however that's written, so each folder has its own.
+pub(crate) fn socket_in(dir: &Path) -> PathBuf {
+    #[cfg(windows)]
+    return windows::pipe_of(dir);
+    #[cfg(not(windows))]
+    dir.join("service.sock")
+}
+
+/// Why this program doesn't run here yet, for the person who started it: on Windows it isn't finished (#597). Phantom's
+/// own tests say they know with `PHANTOM_UNFINISHED_WINDOWS`.
+pub fn unfinished() -> Option<&'static str> {
+    let refuses = cfg!(windows) && std::env::var_os("PHANTOM_UNFINISHED_WINDOWS").is_none();
+    refuses.then_some("unsupported on Windows: Phantom isn't finished there (docs/platform-parity.md, Windows gaps)")
 }
 
 /// The user's data home on Linux: `$XDG_DATA_HOME` when it's an absolute path (the spec ignores a
@@ -105,7 +126,6 @@ pub fn test_path(path: impl AsRef<str>) -> crate::AbsolutePath {
 #[cfg(all(test, not(windows)))]
 mod tests {
     use super::*;
-    use std::path::Path;
 
     fn downloads_in(text: &str) -> Option<PathBuf> {
         xdg_download_dir(text).and_then(|value| resolve_xdg(&value, Path::new("/home/me")))

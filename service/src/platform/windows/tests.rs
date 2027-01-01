@@ -438,6 +438,28 @@ fn a_private_folder_is_nobody_elses_nor_whats_in_it() {
     assert_eq!(std::fs::read(&before).unwrap(), b"a", "still mine");
 }
 
+/// Its owner can always rewrite its rights, so another's folder can't be made private.
+#[test]
+fn another_users_folder_is_refused() {
+    let dir = folder();
+    // The system's, by the SID: CI's runner is an administrator, who may hand a folder to anyone.
+    let out = Command::new("icacls").arg(dir.path()).args(["/setowner", "*S-1-5-18"]).output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let refused = make_private(dir.path()).unwrap_err();
+    assert_eq!(refused.kind(), std::io::ErrorKind::PermissionDenied, "{refused}");
+    assert!(refused.to_string().contains("isn't this user's folder"), "{refused}");
+}
+
+#[test]
+fn a_folder_is_this_users_or_an_elevated_ones_administrators() {
+    let (me, other, administrators) = ("S-1-5-21-1", "S-1-5-21-2", "S-1-5-32-544");
+    for elevated in [false, true] {
+        assert!(is_theirs(me, me, elevated));
+        assert!(!is_theirs(other, me, elevated));
+        assert_eq!(is_theirs(administrators, me, elevated), elevated);
+    }
+}
+
 /// Windows itself lists what keeps the computer awake while it's held, and no longer once it's let go. `powercfg` answers
 /// only an administrator, as CI's runner is.
 #[test]
@@ -478,7 +500,7 @@ async fn the_process_is_asked_to_quit_through_its_window() {
 /// The window this process is asked to quit through.
 fn quit_window() -> windows_sys::Win32::Foundation::HWND {
     use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowExW, GetWindowThreadProcessId};
-    let class = proto::platform::own::wide(proto::platform::own::QUIT_WINDOW);
+    let class = proto::platform::wide(proto::platform::QUIT_WINDOW);
     let none = std::ptr::null_mut();
     let mut window = none;
     loop {
@@ -492,4 +514,69 @@ fn quit_window() -> windows_sys::Win32::Foundation::HWND {
             return window;
         }
     }
+}
+
+fn pipe_name(of: &str) -> std::path::PathBuf {
+    format!(r"\\.\pipe\phantom-test-{of}-{}", std::process::id()).into()
+}
+
+/// Many clients at once, each its own connection, whether or not the ones before it were answered.
+#[tokio::test]
+async fn many_clients_have_the_pipe_at_once() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let path = pipe_name("many");
+    let listener = socket::Listener::bind(&path).unwrap();
+    let mut both = Vec::new();
+    for n in 0..20u8 {
+        let client = socket::connect(&path).await.unwrap();
+        both.push((n, client, listener.accept().await.unwrap().0.into_split()));
+    }
+    for (n, client, (_, writer)) in &mut both {
+        writer.write_all(&[*n]).await.unwrap();
+        assert_eq!(client.read_u8().await.unwrap(), *n);
+    }
+}
+
+/// The name taken first by a program that isn't this user's service: it isn't served through.
+#[tokio::test]
+async fn a_pipe_another_program_made_isnt_served_on() {
+    let path = pipe_name("taken");
+    let _taken = proto::platform::testing::Listener::bind_as_any_program(&path).unwrap();
+    let refused = socket::Listener::bind(&path).err().expect("refused");
+    assert_eq!(refused.kind(), std::io::ErrorKind::PermissionDenied);
+    assert!(refused.to_string().contains("another program has the pipe"), "{refused}");
+}
+
+/// Windows' own word on who may use the pipe: this user, and nobody else.
+#[tokio::test]
+async fn only_this_user_may_use_the_pipe() {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Authorization::{
+        ConvertSecurityDescriptorToStringSecurityDescriptorW, GetSecurityInfo, SDDL_REVISION_1, SE_KERNEL_OBJECT,
+    };
+    use windows_sys::Win32::Security::{DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION};
+    let path = pipe_name("rights");
+    let _listener = socket::Listener::bind(&path).unwrap();
+    let client = socket::connect(&path).await.unwrap();
+    let asked = OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION;
+    let (none, mut descriptor, mut text) = (std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut());
+    // SAFETY: an open pipe and places for the answers; the text ends in a zero, and both are freed once, after their last use.
+    let said = unsafe {
+        let told = GetSecurityInfo(client.as_raw_handle(), SE_KERNEL_OBJECT, asked, none, none, none.cast(), none.cast(), &mut descriptor);
+        assert_eq!(told, 0, "{}", std::io::Error::from_raw_os_error(told as i32));
+        let written =
+            ConvertSecurityDescriptorToStringSecurityDescriptorW(descriptor, SDDL_REVISION_1, asked, &mut text, std::ptr::null_mut());
+        assert_ne!(written, 0, "{}", std::io::Error::last_os_error());
+        let len = (0..).take_while(|&n| *text.add(n) != 0).count();
+        let said = String::from_utf16_lossy(std::slice::from_raw_parts(text, len));
+        LocalFree(text.cast());
+        LocalFree(descriptor);
+        said
+    };
+    let me = proto::platform::own::user().unwrap();
+    let rights: Vec<&str> = said.split('(').skip(1).collect();
+    assert_eq!(rights.len(), 1, "one right: {said}");
+    // `LA`: how Windows shortens the built-in Administrator's.
+    assert!(rights[0].starts_with("A;;") && (rights[0].contains(&me) || rights[0].ends_with(";LA)")), "mine: {said}");
 }

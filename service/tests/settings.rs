@@ -17,8 +17,6 @@
 //! restart; then a torrent downloading, the setting turned off and on again, and a stop. So whatever
 //! was generated, each case shows a limit applied and kept, the actor hearing of the setting, and
 //! releasing at a stop.
-// Unix: it reads the listening ports with `lsof`; the power assertion is read with `pmset` on macOS only.
-#![cfg(unix)]
 
 mod fake;
 
@@ -226,13 +224,29 @@ fn limits_applied() -> Option<SpeedLimits> {
     Some(SpeedLimits { download: bps("download_bps"), upload: bps("upload_bps") })
 }
 
-/// The pid of the service holding the data dir's lock.
+/// The pid of the service running on the data dir.
 fn service_pid() -> String {
-    let out = Command::new("lsof").args(["-t"]).arg(proto::files::lock_path()).output().unwrap();
-    String::from_utf8(out.stdout).unwrap().lines().next().expect("a service holds the lock").to_owned()
+    proto::platform::testing::server_pid(&proto::files::socket_path()).unwrap().to_string()
 }
 
 /// The TCP ports the service listens on: one librqbit session's peer listener.
+#[cfg(windows)]
+fn listening(pid: &str) -> Vec<u16> {
+    let out = Command::new("netstat").args(["-ano"]).output().unwrap();
+    let mut ports: Vec<u16> = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|line| match line.split_whitespace().collect::<Vec<_>>()[..] {
+            ["TCP", at, _, "LISTENING", owner] if owner == pid => at.rsplit(':').next()?.parse().ok(),
+            _ => None,
+        })
+        .collect();
+    ports.sort();
+    ports.dedup();
+    ports
+}
+
+/// The TCP ports the service listens on: one librqbit session's peer listener.
+#[cfg(unix)]
 fn listening(pid: &str) -> Vec<u16> {
     let out = Command::new("lsof").args(["-nP", "-a", "-p", pid, "-iTCP", "-sTCP:LISTEN", "-Fn"]).output().unwrap();
     let mut ports: Vec<u16> =
@@ -251,7 +265,7 @@ fn keeps_awake(pid: &str) -> Option<bool> {
 }
 
 /// `None`: nothing here says whether the service keeps the machine awake (Linux's locks are logind's, which a
-/// session-less runner has none of; `awake::held_exactly_while_on_and_downloading` covers the rule).
+/// session-less runner has none of; Windows lists power requests by program, so another test's would count; `awake::held_exactly_while_on_and_downloading` covers the rule).
 #[cfg(not(target_os = "macos"))]
 fn keeps_awake(_pid: &str) -> Option<bool> {
     None
@@ -334,7 +348,7 @@ impl Case {
         let since = || service_log().split_off(logged_before);
         self.client.shutdown().unwrap();
         // The socket goes last.
-        while proto::files::socket_path().exists() {
+        while fake::serving() {
             if since().contains(LET_GO) {
                 prop_assert_ne!(keeps_awake(&pid), Some(true), "let go, but still kept awake");
             }

@@ -236,6 +236,9 @@ fn main() -> Result<()> {
     // connection, start, restart or replace of one (from Cargo's build folder, only on a data dir it was told: #1088).
     let cli = Cli::parse();
     proto::build_folder::require_data_dir();
+    if let Some(why) = proto::platform::unfinished() {
+        anyhow::bail!(why);
+    }
 
     if let Command::Stop = cli.command {
         match Client::connect() {
@@ -508,7 +511,7 @@ fn into_folder(details: &Details, folder: &str, files: &[usize]) -> Result<BTree
 fn renamed_file(details: &Details, index: usize, name: String) -> Result<BTreeMap<usize, FilePath>> {
     let name = FileName::new(name).map_err(|p| anyhow::anyhow!("{}", display::name_problem(p)))?;
     let path = listed_file(details, index)?.path.with_file_name(name.as_str());
-    Ok([(index, folder_path(&path.to_string_lossy())?)].into())
+    Ok([(index, FilePath::of(&path).map_err(|p| anyhow::anyhow!("{}", display::name_problem(p)))?)].into())
 }
 
 fn listed_file(details: &Details, index: usize) -> Result<&proto::File> {
@@ -709,14 +712,15 @@ fn print_files(details: &Details) {
 
 #[cfg(test)]
 mod settings_tests {
-    use proto::{AbsolutePath, ListenPort, Settings, Unavailable};
+    use proto::platform::test_path;
+    use proto::{ListenPort, Settings, Unavailable};
 
     use super::destination_lines;
 
     fn settings(folder: Option<&str>, unavailable: Option<Unavailable>) -> Settings {
         let port = std::num::NonZeroU16::new(51413).unwrap();
         Settings {
-            default_destination: folder.map(|f| AbsolutePath::new(f).unwrap()),
+            default_destination: folder.map(test_path),
             default_destination_unavailable: unavailable,
             listen_port: ListenPort::Picked(port),
             listening_on: port,
@@ -775,7 +779,7 @@ mod settings_tests {
         let pinned = Settings { listen_port: ListenPort::Pinned(std::num::NonZeroU16::new(6881).unwrap()), ..settings(None, None) };
         assert_eq!(undone_line(&undone(proto::SettingName::ListenPort, pinned)), "Port is back to 6881");
         let folder = undone(proto::SettingName::DefaultDestination, settings(Some("/srv/t"), None));
-        assert_eq!(undone_line(&folder), "Default folder is back to /srv/t");
+        assert_eq!(undone_line(&folder), format!("Default folder is back to {}", test_path("/srv/t").display()));
         assert_eq!(undone_line(&undone(proto::SettingName::Upnp, settings(None, None))), "UPnP is back to on");
     }
 
@@ -826,9 +830,12 @@ mod settings_tests {
         let drive = Unavailable::DriveNotConnected { name: "MyDisk".into() };
         assert_eq!(
             destination_lines(&settings(Some("/Volumes/MyDisk/t"), Some(drive))),
-            ["default-destination  /Volumes/MyDisk/t", "                     Drive MyDisk isn't connected"]
+            [
+                format!("default-destination  {}", test_path("/Volumes/MyDisk/t").display()),
+                "                     Drive MyDisk isn't connected".to_owned()
+            ]
         );
-        assert_eq!(destination_lines(&settings(Some("/srv/t"), None)), ["default-destination  /srv/t"]);
+        assert_eq!(destination_lines(&settings(Some("/srv/t"), None)), [format!("default-destination  {}", test_path("/srv/t").display())]);
         assert_eq!(destination_lines(&settings(None, None)), ["default-destination  none (every add needs --destination)"]);
     }
 }
@@ -955,7 +962,7 @@ mod place_tests {
             id: 3,
             is_file: false,
             files: vec![file(0, "e01.mkv"), file(1, "S1/e02.mkv")],
-            location: proto::AbsolutePath::new("/d/Show").unwrap(),
+            location: proto::platform::test_path("/d/Show"),
             tells_cases: false,
         }
     }

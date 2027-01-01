@@ -4,16 +4,29 @@
 //! sentence.
 
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::fs::PermissionsExt;
-use std::os::unix::net::UnixListener;
 use std::path::Path;
 
 use proto::files::socket_path;
+use proto::platform::testing::Listener;
 use proto::{Request, Response};
 
 use super::*;
 use crate::connection::{Event, Lost, Step, decide};
 use crate::display::connection_why;
+
+/// The hover over an older service that won't stop.
+const STUCK: &str = if cfg!(windows) {
+    "End phantom-service in Task Manager or restart your computer, then press Try again"
+} else {
+    "Quit phantom-service in Activity Monitor or restart your Mac, then press Try again"
+};
+
+/// The system's words for a file that isn't there.
+const NO_FILE: &str =
+    if cfg!(windows) { "The system cannot find the file specified. (os error 2)" } else { "No such file or directory (os error 2)" };
+
+/// The system's words for a file with nothing it can run, as this test writes one.
+const NOT_RUN: &str = if cfg!(windows) { "%1 is not a valid Win32 application. (os error 193)" } else { "Permission denied (os error 13)" };
 
 /// The hover over the status bar once `what` is seen while connecting: lost, with why.
 fn lost_with(what: Observed) -> String {
@@ -24,11 +37,11 @@ fn lost_with(what: Observed) -> String {
 
 /// Answers every hello on the socket as `build`.
 fn serve(build: &'static str) {
-    let listener = UnixListener::bind(socket_path()).unwrap();
+    let listener = Listener::bind(&socket_path()).unwrap();
     std::thread::spawn(move || {
-        for stream in listener.incoming() {
+        loop {
+            let stream = listener.accept().unwrap();
             std::thread::spawn(move || {
-                let stream = stream.unwrap();
                 let mut writer = stream.try_clone().unwrap();
                 for line in BufReader::new(stream).lines() {
                     let Ok(Request::Hello) = serde_json::from_str::<Request>(&line.unwrap()) else { break };
@@ -59,7 +72,7 @@ fn each_way_a_connection_fails_says_why() {
     .into_iter()
     .chain([
         (State::Outdated, "Phantom was updated: restart the app"),
-        (State::Stuck { refused: None }, "Quit phantom-service in Activity Monitor or restart your Mac, then press Try again"),
+        (State::Stuck { refused: None }, STUCK),
     ]) {
         assert_eq!(connection_why(&state).as_ref().map(crate::display::Sentence::as_str), Some(said), "{state:?}");
     }
@@ -78,19 +91,24 @@ fn each_cause_on_the_socket_says_why() {
     let mut socket = Socket::new(&exe);
 
     // Our own build can't be read: the CLI's error, and the hover.
-    let missing = format!("can't read {}: No such file or directory (os error 2)", exe.display());
+    let missing = format!("can't read {}: {NO_FILE}", exe.display());
     let cli = Client::connect_or_spawn(&exe).err().expect("no service to reach");
     assert_eq!(cli.to_string(), missing);
     assert_eq!(format!("{cli:#}"), missing);
     assert_eq!(lost_with(socket.run(&Do::Hello)), display::sentence(&missing));
 
     std::fs::write(&exe, "ours").unwrap();
-    std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o644)).unwrap();
+    // Nobody may run it.
+    #[cfg(unix)]
+    std::fs::set_permissions(&exe, std::os::unix::fs::PermissionsExt::from_mode(0o644)).unwrap();
     let ours = proto::files::exe_id(&exe).unwrap();
 
     // The data dir's lock can't be read (root reads it anyway).
+    // Windows has no such rights to take from a file.
     // SAFETY: geteuid has no preconditions.
+    #[cfg(unix)]
     if unsafe { libc::geteuid() } != 0 {
+        use std::os::unix::fs::PermissionsExt;
         let lock = proto::files::lock_path();
         std::fs::write(&lock, "").unwrap();
         std::fs::set_permissions(&lock, std::fs::Permissions::from_mode(0o000)).unwrap();
@@ -99,11 +117,12 @@ fn each_cause_on_the_socket_says_why() {
     }
 
     // Starting it fails: it can't be run, or the data dir can't be made.
-    assert_eq!(lost_with(socket.run(&Do::Spawn)), format!("Failed to start {}: Permission denied (os error 13)", exe.display()));
+    assert_eq!(lost_with(socket.run(&Do::Spawn)), format!("Failed to start {}: {NOT_RUN}", exe.display()));
     let file = dir.join("a-file");
     std::fs::write(&file, "").unwrap();
     set_data_dir(&file.join("data"));
-    assert_eq!(lost_with(socket.run(&Do::Spawn)), "Not a directory (os error 20)");
+    let no_dir = std::fs::create_dir_all(file.join("data")).unwrap_err();
+    assert_eq!(lost_with(socket.run(&Do::Spawn)), no_dir.to_string());
     set_data_dir(&data);
 
     serve("another");
@@ -118,10 +137,7 @@ fn each_cause_on_the_socket_says_why() {
     let stuck = decide(&telling, &Event::Observed { what, at }).unwrap();
     assert!(matches!(stuck, State::Stuck { .. }), "{stuck:?}");
     // The window says what to do; the technical reason is the CLI's and the log's.
-    assert_eq!(
-        connection_why(&stuck).as_ref().map(crate::display::Sentence::as_str),
-        Some("Quit phantom-service in Activity Monitor or restart your Mac, then press Try again")
-    );
+    assert_eq!(connection_why(&stuck).as_ref().map(crate::display::Sentence::as_str), Some(STUCK));
     let State::Stuck { refused } = stuck else { unreachable!() };
     let said = Failure::Stuck { refused }.to_string();
     let (start, end) = (
@@ -137,6 +153,6 @@ fn each_cause_on_the_socket_says_why() {
     std::fs::write(&exe, "changing").unwrap();
     assert_eq!(lost_with(socket.run(&Do::Hello)), format!("{} is changing", exe.display()));
     std::fs::remove_file(&exe).unwrap();
-    assert_eq!(lost_with(socket.run(&Do::Hello)), format!("Can't read {}: No such file or directory (os error 2)", exe.display()));
+    assert_eq!(lost_with(socket.run(&Do::Hello)), format!("Can't read {}: {NO_FILE}", exe.display()));
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -18,13 +18,13 @@ import re, sys
 # when a system arrives (Windows, #1138), or to move into a platform module, not a licence.
 ALLOWED = {
     "client/src/display/app.rs": "the words for Reveal and Finder or Files, by cfg!(target_os = \"macos\"): wording",
+    "client/src/display/connection.rs": "what to end an older service with, Task Manager or Activity Monitor, by cfg!(windows): wording",
     "client/src/display/torrents.rs": "the words for what Reveal does (Finder): wording",
     "gui/src/commands.rs": "REVEAL_KEYWORDS: the other word the palette finds Reveal by, wording",
     "gui/src/main.rs": "the match arm for IconChange::Theme and ::Loaded, which exist on macOS and in the tests only",
     "gui/src/model/settings/app_icon.rs": "IconChange::Theme and ::Loaded, and AppIcon::shown, are the Dock's (macOS, Linux); the tests watch them",
     "gui/src/shortcuts.rs": "a dead_code allow: accelerator is the macOS menu bar's",
     # The service is being moved behind platform by #597 (#1153): each entry goes as that lands.
-    "service/src/main.rs": "#597: the service is Unix-only: its modules and main are cfg(unix), a stand-in main elsewhere (#1153)",
     "service/src/spawn_lock.rs": "#597: a dead_code allow, only macOS's tests spawn a child",
 }
 

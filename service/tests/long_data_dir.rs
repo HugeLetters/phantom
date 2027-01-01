@@ -2,7 +2,7 @@
 //! (about 90 bytes on a Mac, 94 on Linux) said "the service didn't start" and nothing else useful (#1157,
 //! T8): the log now says why.
 
-#![cfg(unix)]
+#![cfg(unix)] // a Windows pipe's name is as long whatever the folder's
 
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};

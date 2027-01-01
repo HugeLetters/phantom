@@ -325,7 +325,7 @@ async fn serve_until_stopped() -> Result<()> {
     // the engine as they do while it restarts (#746).
     let socket = proto::files::socket_path();
     platform::socket_path_fits(&socket)?;
-    let _ = fs::remove_file(&socket);
+    socket::remove(&socket);
     let listener = socket::Listener::bind(&socket)?;
     info!(socket = %socket.display(), pid = std::process::id(), "service listening");
 
@@ -401,7 +401,7 @@ async fn serve_until_stopped() -> Result<()> {
     }
 
     // The socket goes last: until then a client meets a service that refuses, and waits for it to go.
-    let _ = fs::remove_file(&socket);
+    socket::remove(&socket);
     info!("stopped");
     Ok(())
 }
@@ -541,7 +541,7 @@ impl Service {
     ) -> Watched {
         let socket = socket.to_owned();
         watch_stop(progress, patience, look, move || {
-            let _ = fs::remove_file(&socket);
+            socket::remove(&socket);
             exit();
         })
     }
@@ -1516,7 +1516,8 @@ mod stop_tests {
         }
         exited.recv_timeout(Duration::from_secs(5)).expect("exited");
         assert_eq!(looked, patience.exit_after, "after its looks without progress");
-        assert!(!socket.exists(), "its socket removed first");
+        // Windows' pipe goes with the process.
+        assert!(cfg!(windows) || !socket.exists(), "its socket removed first");
         assert!(gate.waiting(), "while the engine is still held");
         gate.hold(false);
         stopping.await.unwrap();
@@ -1525,17 +1526,19 @@ mod stop_tests {
     /// While the service stops, a hello is answered with how far the stop has got, as it rises,
     /// so a client that asked for the stop can tell one that goes on from one that's stuck (#625);
     /// any other request is refused as stopping.
-    #[cfg(unix)] // no socket on Windows yet
     #[tokio::test]
     async fn a_hello_while_stopping_is_answered_with_how_far_the_stop_has_got() {
         let dir = tempfile::tempdir().unwrap();
         let service = set_tests::service(dir.path(), State::Stopping, None);
-        let (ours, theirs) = socket::Stream::pair().unwrap();
+        let path = proto::files::socket_in(dir.path());
+        let listener = socket::Listener::bind(&path).unwrap();
+        let ours = socket::connect(&path).await.unwrap();
+        let (theirs, _) = listener.accept().await.unwrap();
         let serving = tokio::spawn({
             let service = service.clone();
             async move { serve_requests(theirs, &service).await }
         });
-        let (reader, mut writer) = ours.into_split();
+        let (reader, mut writer) = tokio::io::split(ours);
         let mut lines = BufReader::new(reader).lines();
         let mut ask = async |request: Request| {
             send_request(&mut writer, &request).await;
@@ -1550,13 +1553,12 @@ mod stop_tests {
         progress.made();
         assert!(matches!(ask(Request::Hello).await, Response::Stopping { progress: 3 }), "as it rises");
         assert!(matches!(ask(Request::Settings).await, Response::Refused(Refusal::Stopping)));
-        drop(ask);
-        drop(writer);
+        // Both halves: the connection closes with the last.
+        drop((lines, writer));
         serving.await.unwrap().unwrap();
     }
 
-    #[cfg(unix)]
-    async fn send_request(writer: &mut socket::WriteHalf, request: &Request) {
+    async fn send_request(writer: &mut (impl tokio::io::AsyncWrite + Unpin), request: &Request) {
         let mut line = serde_json::to_vec(request).unwrap();
         line.push(b'\n');
         writer.write_all(&line).await.unwrap();
