@@ -268,6 +268,8 @@ fn pattern(
         }
         Design::Paused => {
             const PITCH: f32 = 10.0;
+            // The first moon is whole however little is there: the smallest stub.
+            let fill = fill.max(6.0 + PITCH + 2.0);
             let moons =
                 || (0..).map(|j| 6.0 + PITCH * j as f32).take_while(|x| *x < fill - 2.0).map(|x| (x, ease(0.0, PITCH, fill - 2.0 - x)));
             for (x, grown) in moons() {
@@ -275,9 +277,8 @@ fn pattern(
                     shape = shape.fill_gradient(piece, flat(lemon.alpha(0.5 * grown * strong)));
                 }
             }
-            // Two z's rise from every other one; from the start, while there's no moon yet.
-            let first = moons().next().is_none().then_some((-2.0, 1.0));
-            for (j, (x, grown)) in moons().chain(first).enumerate().step_by(2) {
+            // Two z's rise from every other one.
+            for (j, (x, grown)) in moons().enumerate().step_by(2) {
                 for k in 0..2 {
                     let up = (t * 0.4 + f64::from(k) * 0.5 + j as f64 * 0.37).fract() as f32;
                     let shown = (1.0 - up) * ease(0.0, 0.2, up) * grown * strong;

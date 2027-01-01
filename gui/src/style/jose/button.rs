@@ -56,6 +56,8 @@ pub fn button(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, parent: &Button) -
     let sizes = match b.size {
         Size::Regular => REGULAR,
         Size::Small => SMALL,
+        // A tiny one follows words, which change at once: gliding after them it would cross them.
+        Size::Tiny => return parent(ui, b, wiring).instant_changes(),
         _ => return parent(ui, b, wiring),
     };
     let plain = b.picture.is_none() && (b.icon.is_some() || !b.label.is_empty());
