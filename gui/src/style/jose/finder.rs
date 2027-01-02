@@ -12,7 +12,7 @@ use super::backdrop::behind;
 use super::flag::flag;
 use super::floats::{At, Coming, Pose};
 use super::fonts::face;
-use super::menu::{CORNER, crescent, glass, ring_shape, shadow};
+use super::menu::{CORNER, crescent, glass, holds, ring_shape, shadow};
 use super::palette::{INK, LEMON, LEMON_GLOW, NAVY, PALE_LEMON, SMOKE, TAPE};
 use super::shapes::{Outline, crescent as sleeper, ease, flat, glow, moved, tape, turned, wave};
 use super::stars;
@@ -58,14 +58,9 @@ pub fn is_open(ui: &Ui) -> bool {
     ui.local::<Opened>(OPENED).borrow().0.is_some()
 }
 
-/// Whether `el` holds what's keyed `key`.
-fn holds(el: &El, key: &str) -> bool {
-    el.key_ref() == Some(key) || el.children.iter().any(|part| holds(part, key))
-}
-
 /// The panel behind the search row and the rows. It comes as a menu does.
 pub fn panel(ui: &Ui, d: &BackdropData, el: El) -> El {
-    let nothing = holds(&el, "empty");
+    let nothing = holds(&el, &|key| key == "empty");
     let coming = Coming::new(ui, d, COMES, |secs| Pose { shows: (secs / 0.09).min(1.0), ..Pose::REST });
     // It pops as a menu does: the view is built for that until it has.
     let age = coming.secs();

@@ -62,7 +62,9 @@ fn a_submenu_opened_as_its_menu_comes_grows_with_it() {
     rt.pointer_down(x + w / 2.0, y + h / 2.0);
     rt.pointer_up(x + w / 2.0, y + h / 2.0);
     let widths = |rt: &Runtime<Phantom>| {
-        let menus: Vec<f32> = rt.elements().into_iter().filter(|e| !e.exiting && e.role == "menu").map(|e| e.rect[2]).collect();
+        // The rows' boxes: the one the menu's role is on stands round the pane, unscaled.
+        let drawn = rt.elements().into_iter().filter(|e| !e.exiting);
+        let menus: Vec<f32> = drawn.filter(|e| e.key.as_deref().is_some_and(|k| k.ends_with("-menu"))).map(|e| e.rect[2]).collect();
         <[f32; 2]>::try_from(menus).ok()
     };
     let seen: Vec<[f32; 2]> = (0..30)

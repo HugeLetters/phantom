@@ -51,7 +51,7 @@ fn a_dialog_and_a_menu_come_without_the_view() {
     let mut rt = app(with_an_album().paused());
     in_style(&mut rt, &JOSE);
     settle(&mut rt);
-    let mut comes = |rt: &mut Runtime<Phantom>, frames: u32| {
+    let comes = |rt: &mut Runtime<Phantom>, frames: u32| {
         // The first builds it, and the one after it what that took the focus for.
         (0..3).for_each(|_| _ = rt.frame(FRAME));
         let built = rt.state.screen.locals.views();
