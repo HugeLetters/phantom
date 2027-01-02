@@ -1047,6 +1047,47 @@ fn in_styles_whose_rows_step_the_pointer_over_the_rows_builds_no_view() {
     }
 }
 
+/// In Persona 3's styles a row's light comes and goes under the pointer and its name turns with it, in the list and in
+/// Files, the chosen row's list too, and the view isn't built (#1768).
+#[test]
+fn in_persona_3_the_pointer_over_the_rows_builds_no_view() {
+    for style in crate::style::reload::BOTH {
+        let album = super::files::album([false; 3], [false; 3], None);
+        let mut rt = app(album.with_torrents(vec![torrent(2, "Two"), torrent(3, "Three")]).paused());
+        super::progress::in_style(&mut rt, style);
+        resize(&mut rt, 960.0, 600.0);
+        rt.state.screen.locals.hold_turning(true);
+        rt.check_live_only(false);
+        tap(&mut rt, "rows/1");
+        super::wait(&mut rt, 1.5);
+        let ink = |rt: &Runtime<Phantom>, i: usize| super::text_color(rt, &format!("rows/{}/", i + 2), ["Two", "Three"][i]);
+        let rest = ink(&rt, 0);
+        let mut views = rt.state.screen.locals.views();
+        for (list, rows, column) in [("rows", [2, 3], "name"), ("files/viewport/rows", [0, 1], "path")] {
+            let paths = rows.map(|row| format!("{list}/{row}"));
+            let shots = |rt: &mut Runtime<Phantom>| {
+                paths.each_ref().map(|path| rt.capture_subtree_pixels(path).expect("drawn on the CPU").rgba().to_vec())
+            };
+            let dark = shots(&mut rt);
+            for on in [0, 1, 0] {
+                let (x, y) = rt.find(&format!("{}/{column}", paths[on])).expect("a row");
+                rt.pointer_move(x, y);
+                super::wait(&mut rt, 0.6);
+                assert_eq!(rt.state.screen.locals.views(), views, "{style}, {list}: views built");
+                let now = shots(&mut rt);
+                assert_eq!([0, 1].map(|i| now[i] != dark[i]), [0, 1].map(|i| i == on), "{style}, {list}: row {on} alone is lit");
+                if list == "rows" {
+                    assert_eq!([0, 1].map(|i| ink(&rt, i) != rest), [0, 1].map(|i| i == on), "{style}: its name alone turns");
+                }
+                rt.update(|_, _| ());
+                super::wait(&mut rt, 0.6);
+                assert!(shots(&mut rt) == now, "{style}, {list}: row {on} looks as a view built for it has it");
+                views = rt.state.screen.locals.views();
+            }
+        }
+    }
+}
+
 /// With motion reduced a row is there and gone at once, painted again though nothing moves and no view is built (#1768).
 #[test]
 fn with_motion_reduced_the_pointer_over_the_rows_shows_at_once() {

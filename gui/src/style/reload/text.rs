@@ -70,6 +70,9 @@ const LEANS: f32 = 2.5;
 /// A line of either.
 const LINE: f32 = 20.0;
 
+/// What a name's element is keyed in the list, unless whoever builds it keys it.
+pub const NAMED: &str = "named";
+
 /// A status word's size.
 const STATUS: f32 = 13.2;
 
@@ -87,6 +90,10 @@ pub fn block(pal: &Rc<Palette>, parents: Sets) -> TextSlot {
         }
         let how = set(ui, d);
         let words = one_face(ui, d, shown, how);
+        // A list's row finds its name by this, to light it ([`super::highlight`]). A dialog's names stand one under the
+        // other, where they can't share a key.
+        let listed = d.role == Role::Name && matches!(ui.ground(), Ground::Panel | Ground::Chosen);
+        let words = if listed { words.key(NAMED) } else { words };
         if let Some(kind) = capitals(ui, d) {
             return lettering(ui, d, shown, kind, how, words, &drawn);
         }

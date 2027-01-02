@@ -364,7 +364,8 @@ segment's Tab stop, a list's cursor), so the core's own key and focus are off.
 - `wiring.moves_on_hover(&moving, change)` has the pointer move what the style keeps on springs (`Ui::moves`) itself, with
   no view built (#1768). `hovered` stays true to the pointer in a view built for anything else, and the style says the same
   from it there. What moves is drawn at rest too as it can set off at any time, from `Live` values or on a canvas; one with
-  a `LiveRev` of its own is painted again only as its own row moves. Nothing in the content may go by the flag.
+  a `LiveRev` of its own is painted again only as its own row moves. Nothing in the content may go by the
+  flag, unless the style binds it to a `Live` value that moves too, as Persona 3's row does its name's ink.
 - A list's selection stays the list's: a click, ⌘ and ⇧ with a click, a double-click, the keys
   (arrows, ⌘A, Return) are rune-kit's table's own and live on the list, not on a row; a row's
   wiring is its menu and its flags.

@@ -11,11 +11,12 @@
 
 use std::rc::Rc;
 
-use rune::{El, Shape as Drawing, ShapeGradient, Transition, canvas_with, el, row};
+use rune::{Color, El, Live, LiveRev, Shape as Drawing, ShapeGradient, el, row};
 
 use super::capsule::{Body, Inks};
 use super::motion::{self, Motion, drawn};
 use super::palette::Palette;
+use super::text::NAMED;
 use super::{field, has_bar, plunge, segments};
 use kit::Ground;
 use kit::{Glide, HighlightAttach, HighlightData, HighlightWiring, Moves, Shape, Spring, Ui};
@@ -45,6 +46,9 @@ pub(super) const SLIDES: [Spring; 2] = [Spring { omega: 80.0, zeta: 1.0 }, Sprin
 /// The light under the pointer comes and goes.
 const LIT: Spring = Spring { omega: 50.0, zeta: 1.0 };
 
+/// A name turns white under it and back.
+const TURNS: rune::Spring = rune::Spring::new(0.15, 0.0);
+
 /// The Highlight's slot, in `pal`.
 pub fn highlight(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiring, pal: &Rc<Palette>) -> El {
     let row = lit(ui, h, content, wiring, pal);
@@ -70,17 +74,26 @@ fn lit(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiring, pal: &
         let content = if headroom > 0.0 { content.pt(headroom) } else { content };
         if on_dialog { content.pl(field::TEXT) } else { content }.no_focus_ring()
     };
-    let content = dress(content);
+    let mut content = dress(content);
     let still = ui.reduced_motion();
-    let light = ui.moves::<Light>(h.key, |l| (l.on, l.still) = (f.hovered && !f.selected && !f.off, still));
-
+    let shows = !f.selected && !f.off;
     let doing = Doing { strip: f.selected || f.in_use, bar: has_bar(f), piece: f.focused };
+    let inks = [pal.skin.name, pal.skin.strip_ink];
+    let light = ui.moves::<Light>(h.key, |l| (l.on, l.still, l.inks) = (f.hovered && shows, still, inks));
+    // In a list the pointer moves the light with no view built. An icon's row is told of the pointer for its picture.
+    let listed = h.shape == Shape::Row && h.index.is_some();
+    if listed {
+        wiring.moves_on_hover(&light, move |l, over| (l.on, l.still, l.inks) = (over && shows, still, inks));
+        if shows && !f.in_use {
+            lights_name(&mut content, &light.borrow().ink);
+        }
+    }
+
     let spans = if h.shape == Shape::Row { h.bleed.max(0.0) } else { 0.0 };
     let room = if ui.ground() == Ground::Panel { h.room.clamp(0.0, spans) } else { 0.0 };
     let short = if room > 0.0 { SHORT } else { 0.0 };
     let piece = if h.bleed > 0.0 { PIECE } else { PIECE_SMALL };
-    let cut = Cut { short, headroom, piece, on_bar: h.several };
-    let lit = light.borrow().at;
+    let cut = Cut { side: 0.0, short, headroom, piece, on_bar: h.several };
     if let Some(mut passing) = h.passing() {
         passing.content = dress(passing.content);
         let (light, pal) = (light.clone(), pal.clone());
@@ -88,23 +101,23 @@ fn lit(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiring, pal: &
             bar(doing.draw(&pal, [w, h], cut, light.borrow().at), &pal, [w, h], [at[0] * h, at[1] * h], cut)
         });
     }
-    let on_its_way = light.borrow().on_its_way();
-    let drawing = if on_its_way {
-        let (light, pal) = (light.clone(), pal.clone());
-        let next = still_to_go(light.clone());
-        ui.canvas_on_clock(next, move |size, _, _| doing.draw(&pal, size, cut, light.borrow().at))
-    } else if doing == Doing::default() && lit == 0.0 {
-        return content;
-    } else {
-        let pal = pal.clone();
-        canvas_with(move |size, _| doing.draw(&pal, size, cut, lit))
-    };
-    let (all, side) = (Some(0.0), Some(spans - room));
-    // At once: by default an element fades, and the bar would with it, under words already in its ink.
-    let behind = el().pin(side, all, side, all).instant_changes().transition(Transition::none());
-    let behind = behind.paint_order(-1).inert().a11y_hidden();
-    content.child(behind.child(drawing.pin(all, all, all, all)))
+    // On the row itself, drawn again only as its own light moves: an element more in each of a list's rows would cost in
+    // every view and as it's scrolled.
+    let (now, pal, cut) = (light.clone(), pal.clone(), Cut { side: spans - room, ..cut });
+    content.shape_with_live(&light.borrow().rev, move |size, _, _| doing.draw(&pal, size, cut, now.borrow().at))
 }
+
+/// The name in `content`, if it has one, in `ink`, which it goes to as Rune eases a text's color when a view changes it.
+fn lights_name(content: &mut El, ink: &Live<Color>) -> bool {
+    content.children.iter_mut().any(|part| {
+        let named = part.key_ref() == Some(NAMED);
+        if named {
+            *part = std::mem::replace(part, el()).live_text_color(ink.smooth(TURNS));
+        }
+        named || lights_name(part, ink)
+    })
+}
+
 /// A menu's row: under the pointer or the keys, or while its submenu is open, on a flat slab ([`super::float`]), which is
 /// there and gone at once as Rune paints it.
 fn in_menu(ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiring) -> El {
@@ -143,11 +156,6 @@ fn title(h: &HighlightData, content: El, pal: &Palette) -> El {
     content.no_focus_ring().children(lines.into_iter().flatten())
 }
 
-/// For a canvas drawn from `moving`: it's drawn again while that's on its way.
-fn still_to_go<T: 'static>(moving: std::rc::Rc<std::cell::RefCell<kit::Moving<T>>>) -> impl Fn(f64) -> f64 {
-    move |_| if moving.borrow().on_its_way() { 0.0 } else { f64::INFINITY }
-}
-
 /// What a row shows at rest.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Doing {
@@ -159,6 +167,8 @@ struct Doing {
 /// How a row's place in its list cuts what's drawn in it.
 #[derive(Clone, Copy)]
 struct Cut {
+    /// How far inside the row's left and right it is.
+    side: f32,
     /// How far short of the row's right side it ends.
     short: f32,
     /// The row's room at its top ([`HEADROOM`]), or 0.
@@ -177,16 +187,17 @@ impl Doing {
             return bar(d, pal, [w, h], [0.0, 0.0], cut);
         }
         let (top, foot) = if cut.headroom > 0.0 { (cut.headroom, 0.0) } else { (INSET, INSET) };
-        let inside = |w: f32| [0.0, top, w, h - top - foot];
+        let (x, w) = (cut.side, w - 2.0 * cut.side);
+        let inside = |w: f32| [x, top, w, h - top - foot];
         let d = if self.strip { d.rect(inside(w - cut.short - EDGE[2]), pal.skin.strip) } else { d };
         let d = if lit > 0.0 && !self.strip {
             let (to, ink) = (w - cut.short - EDGE[2], pal.skin.light);
             let stops = LIGHT.map(|(at, much)| (at, ink.alpha(much * pal.shares.lit * lit)));
-            d.rect_gradient(inside(to), ShapeGradient::linear([0.0, 0.0], [to, 0.0], stops))
+            d.rect_gradient(inside(to), ShapeGradient::linear([x, 0.0], [x + to, 0.0], stops))
         } else {
             d
         };
-        if self.piece { piece(d, pal, cut.headroom, h, cut.piece) } else { d }
+        if self.piece { piece(d, pal, [x, cut.headroom, h], cut.piece) } else { d }
     }
 }
 
@@ -194,37 +205,54 @@ impl Doing {
 /// each this far under the row's own place. While they're apart, the edge reaches over the bar whole. In a row with room at
 /// its top the edge is in that room and the bar under it; a tile with none has the edge over it.
 fn bar(d: Drawing, pal: &Palette, [w, h]: [f32; 2], [bar, edge]: [f32; 2], cut: Cut) -> Drawing {
-    let w = w - cut.short;
+    let (x, w) = (cut.side, w - 2.0 * cut.side - cut.short);
     let [over, foot, past] = EDGE;
     let right = |r: f32| [0.0, r, r, 0.0];
     let (from, to) = (bar + cut.headroom, bar + h);
     let (top, end) = ((edge + cut.headroom - over).min(from), (edge + h - foot).max(to - 2.0));
-    let d = d.rounded_rect_corners([0.0, top, w, end - top], right(ROUND[1]), pal.skin.edge).rounded_rect_corners(
-        [0.0, from, w - past, to - from],
+    let d = d.rounded_rect_corners([x, top, w, end - top], right(ROUND[1]), pal.skin.edge).rounded_rect_corners(
+        [x, from, w - past, to - from],
         right(ROUND[0]),
         pal.skin.bar,
     );
-    if cut.on_bar { piece(d, pal, from, to, cut.piece) } else { d }
+    if cut.on_bar { piece(d, pal, [x, from, to], cut.piece) } else { d }
 }
-/// The keyboard's piece at the left end of a row, `from` its top `to` its foot.
-fn piece(d: Drawing, pal: &Palette, from: f32, to: f32, [wide, lean]: [f32; 2]) -> Drawing {
-    d.fill([[0.0, from], [wide, from], [wide - lean * (to - from), to], [0.0, to]], pal.skin.light)
+/// The keyboard's piece at the left end of a row, at `x`, `from` its top `to` its foot.
+fn piece(d: Drawing, pal: &Palette, [x, from, to]: [f32; 3], [wide, lean]: [f32; 2]) -> Drawing {
+    d.fill([[x, from], [x + wide, from], [x + wide - lean * (to - from), to], [x, to]], pal.skin.light)
 }
 
 /// The light under the pointer.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 struct Light {
     on: bool,
     still: bool,
+    /// Its row's name's ink, off it and on it.
+    inks: [Color; 2],
+    ink: Live<Color>,
     glide: Glide,
     at: f32,
+    /// Moved on as `at` changes.
+    rev: LiveRev,
+}
+
+impl Default for Light {
+    fn default() -> Self {
+        let ink = Color::TRANSPARENT;
+        Light { on: false, still: false, inks: [ink; 2], ink: Live::new(ink), glide: Glide::default(), at: 0.0, rev: LiveRev::new() }
+    }
 }
 
 impl Moves for Light {
     fn step(&mut self, now: f64) -> bool {
+        self.ink.set(self.inks[usize::from(self.on)]);
         let to = f32::from(u8::from(self.on));
         let at = if self.still { self.glide.land(to, now) } else { self.glide.toward(to, LIT, now) };
-        self.at = at.clamp(0.0, 1.0);
+        let at = at.clamp(0.0, 1.0);
+        if at != self.at {
+            self.at = at;
+            self.rev.bump();
+        }
         !self.glide.rests()
     }
 }
