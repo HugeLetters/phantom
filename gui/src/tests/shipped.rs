@@ -64,7 +64,7 @@ mod compiled {
     use rune::render::element_shader::{abi::build_base, compile_pipeline_checked};
     use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
 
-    use super::{FRAME, ShaderSpec, shaders};
+    use super::{ShaderSpec, shaders};
     use crate::style::shipped::register;
 
     /// What was compiled: a shader with Rune's part, which of its two functions, and the outcome.
