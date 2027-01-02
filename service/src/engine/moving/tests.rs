@@ -832,6 +832,32 @@ fn staged_on_exfat(dir: &Path, theirs: Option<&[u8]>) -> (Plan, Trash) {
     (plan, trash)
 }
 
+/// #1932: where the drive has no exclusive rename, a move takes every file twice, one it could have
+/// renamed within the drive too. The try that tells leaves nothing, and one a crash left changes nothing.
+#[test]
+fn a_drive_with_no_exclusive_rename_needs_room_twice() {
+    for renames in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let (plan, _, _) = set_up(dir.path(), None, None, renames);
+        let all: u64 = files().iter().map(|(_, path)| meta(&plan.from.join(path)).unwrap().blocks() * 512).sum();
+        let room_in = |free| {
+            crate::platform::fake_disk(&plan.to, free, None);
+            super::room(&plan)
+        };
+        // Renamed within a drive that can, nothing is copied.
+        let once = if renames { 0 } else { all };
+        assert!(room_in(once), "renames {renames}: a drive that can rename takes it once");
+        NO_EXCLUSIVE_RENAME.store(true, Ordering::SeqCst);
+        assert!(!room_in(2 * all - 1), "renames {renames}");
+        assert!(room_in(2 * all), "renames {renames}");
+        assert!(!plan.staging.exists(), "renames {renames}: nothing left of the try");
+        std::fs::create_dir(&plan.staging).unwrap();
+        std::fs::write(plan.staging.join(".phantom-try"), b"").unwrap();
+        assert!(!room_in(2 * all - 1), "renames {renames}: a crash's leftover");
+        NO_EXCLUSIVE_RENAME.store(false, Ordering::SeqCst);
+    }
+}
+
 /// #904: a drive with no exclusive rename (exFAT) takes each file by a copy made with `O_EXCL`;
 /// the staged names stay until the landing is written ahead, then go with the notes.
 #[test]

@@ -64,6 +64,7 @@ test(=engine::moving::tests::a_copy_a_crash_cut_short_on_exfat_or_fat_doesnt_blo
 | test(=engine::tests::the_free_space_shown_follows_writes_and_deletes_on_the_disk)
 | test(=engine::tests::volume_inside::a_place_and_a_move_back_refused_at_a_volume_inside_the_torrents_folder_name_that_folder)
 | test(=engine::tests::volume_inside::an_undo_of_a_rename_refused_at_a_volume_inside_the_torrents_folder_names_that_folder)
+| test(=engine::tests::moving::a_move_onto_exfat_needs_room_for_every_file_twice)
 '''
 test-group = 'disk-image'
 

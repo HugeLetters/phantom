@@ -261,6 +261,8 @@ pub fn same_volume(a: &Path, b: &Path) -> bool {
 /// Whether the new destination has room for what `plan` copies (the blocks its files take: a
 /// file not downloaded in full has holes, which stay holes). One renamed needs none: on the same
 /// drive, but not one on another volume mounted inside the torrent's folder, which is copied.
+/// A drive with no exclusive rename ([`renames_excl`]) takes every file twice, renamed nowhere: its
+/// staged copy stays until the one [`land_by_copy`] made of it is in place.
 pub fn room(plan: &Plan) -> bool {
     if plan.within {
         return true;
@@ -268,11 +270,41 @@ pub fn room(plan: &Plan) -> bool {
     let Ok(to_dev) = fs::metadata(&plan.to).map(|m| m.dev()) else { return true };
     let copied = |m: &fs::Metadata| !plan.renames || m.dev() != to_dev;
     let sources = plan.items.iter().filter(|i| !i.kept && i.source.is_some()).filter_map(|i| meta(&plan.old(i)));
-    let needed: u64 = sources.filter(copied).map(|m| m.blocks() * 512).sum();
-    if needed == 0 {
+    let (mut all, mut once) = (0, 0);
+    for m in sources {
+        let bytes = m.blocks() * 512;
+        all += bytes;
+        once += if copied(&m) { bytes } else { 0 };
+    }
+    if all == 0 {
         return true;
     }
-    crate::platform::disk(&plan.to, crate::platform::Fresh::Now).is_none_or(|disk| disk.free_bytes >= needed)
+    let disk = crate::platform::disk(&plan.to, crate::platform::Fresh::Now);
+    // The drive is tried only where its answer counts.
+    disk.is_none_or(|disk| disk.free_bytes >= 2 * all || disk.free_bytes >= once && renames_excl(plan))
+}
+
+/// Whether the new destination's drive can rename without replacing, asked as [`place`] asks it: by
+/// one such rename, of an empty file of its own in the staging folder. One that can't be tried counts
+/// as able: the move itself says what's wrong.
+fn renames_excl(plan: &Plan) -> bool {
+    let made = std::fs::create_dir(&plan.staging).is_ok();
+    // [`stage`] refuses anything else there, and nothing is made through a link.
+    if !meta(&plan.staging).is_some_and(|m| m.file_type().is_dir()) {
+        return true;
+    }
+    let (from, to) = (plan.staging.join(".phantom-try"), plan.staging.join(".phantom-tried"));
+    let tried = std::fs::OpenOptions::new().write(true).create_new(true).open(&from).is_ok();
+    let renamed = rename_excl(&from, &to);
+    if renamed.is_ok() {
+        let _ = std::fs::remove_file(&to);
+    } else if tried {
+        let _ = std::fs::remove_file(&from);
+    }
+    if made {
+        remove_empty(&plan.staging);
+    }
+    !renamed.is_err_and(|e| excl_unsupported(&e))
 }
 
 /// The files at `files`' paths in `to` (each with its path inside the destination), as a clash

@@ -177,7 +177,7 @@ pub fn replace_help() -> [&'static str; 2] {
 pub fn not_moved(why: &NotMoved) -> Sentence {
     match why {
         NotMoved::Unavailable { reason } => unavailable(reason),
-        NotMoved::DiskFull => "The new destination's disk is full".into(),
+        NotMoved::DiskFull => "Not enough room on the new destination's disk".into(),
         NotMoved::CopyGone { path } => said![path, " went from the new destination while it was copied"],
         NotMoved::NotAFolder { path } => said!["Something at ", path, " is in the way"],
         NotMoved::Taken { path } => said!["Something was put at ", path, " while it moved"],
