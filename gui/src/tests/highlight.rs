@@ -183,8 +183,8 @@ fn in_every_style_every_highlight_is_hovered_and_picked_at_its_edges_steadily() 
 fn in_every_style_a_highlight_picked_hovered_or_the_cursor_draws_otherwise_than_at_rest() {
     for style in every_style() {
         for case in CASES {
-            // The shop's tab bar draws all that a tab is doing, and its choice all that a segment is.
-            if style.id() == "joses-shop" && matches!(case.0, Shape::Tab | Shape::Segment) {
+            // Phantom Thieves' and the shop's tab bars draw all that a tab is doing, and the shop's choice all that a segment is.
+            if matches!((style.id(), case.0), ("phantom-thieves" | "joses-shop", Shape::Tab) | ("joses-shop", Shape::Segment)) {
                 continue;
             }
             let at = format!("{}: {case:?}", style.id());
@@ -296,6 +296,40 @@ fn in_every_style_a_tab_bar_picks_on_a_click_and_on_the_arrows() {
     }
 }
 
+/// Phantom Thieves' tabs take the pointer where they lie, whatever their cards do, and a pick is drawn as it's painted: no
+/// view is built for its frames.
+#[test]
+fn a_slapped_tab_moves_no_place_and_builds_no_view_on_its_way() {
+    for on in [Ground::Panel, Ground::Main] {
+        let look = Look::build(&ThemeHalf::defaults(&crate::style::thieves::THIEVES));
+        let state = Tabs { ui: look.ui, locals: Locals::default(), on, selected: 0 };
+        let mut rt = Runtime::new(state, tabs_view, (500.0, 80.0), Env { system_dark: true, scale: 2.0 });
+        rt.poll = Some(|s: &mut Tabs, now, tx| s.locals.poll(now, tx));
+        (0..3).for_each(|_| _ = rt.frame(FRAME));
+        let places = |rt: &Runtime<Tabs>| {
+            let tabs = rt.elements().into_iter().filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with("tab-")));
+            tabs.map(|e| e.rect).collect::<Vec<_>>()
+        };
+        let drawn = |rt: &mut Runtime<Tabs>| rt.capture_subtree_pixels("root").expect("the window draws on the CPU").rgba().to_vec();
+        let rest = places(&rt);
+        let (x, y) = rt.find("tab-info").expect("Info is drawn");
+        rt.pointer_move(x, y);
+        rt.frame(FRAME);
+        rt.pointer_down(x, y);
+        (0..6).for_each(|_| _ = rt.frame(FRAME));
+        assert_eq!(places(&rt), rest, "{on:?}: held down");
+        rt.pointer_up(x, y);
+        (0..2).for_each(|_| _ = rt.frame(FRAME));
+        assert_eq!(rt.state.selected, 1, "{on:?}");
+        let (views, before) = (rt.state.locals.views(), drawn(&mut rt));
+        for _ in 0..4 {
+            rt.frame(FRAME);
+            assert_eq!(places(&rt), rest, "{on:?}: on its way");
+        }
+        assert_eq!(rt.state.locals.views(), views, "{on:?}: views built on its way");
+        assert!(drawn(&mut rt) != before, "{on:?}: it moved");
+    }
+}
 /// Whether `style` draws the tab bar itself, or leaves it to Phantom's.
 fn draws_its_own_tabs(style: &'static dyn AppStyle) -> bool {
     crate::style::tests::draws_its_own(style, |blocks| &blocks.segments.draw)

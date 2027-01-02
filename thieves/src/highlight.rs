@@ -1,18 +1,18 @@
 //! The Phantom Thieves' Highlight ([SPEC: List](../../design/persona5/SPEC.md#list), and the
-//! menu's and the tabs' designs on the desk), one design in all four shapes, drawn round the
+//! menu's design on the desk), one design in all its shapes but a tab's, which [`super::segments`] draws, drawn round the
 //! content from amounts that spring toward what it's doing ([ADR 0010]), kept as its local state:
 //! - **chosen** (selected, the palette's highlighted item, the segment picked): the red band, cut
 //!   fresh each time, slams in from the left with an overshoot and draws back to the left, fading out at the end. On a row
 //!   and an item it has a wedge at the left edge and a living cyan sliver under its right part,
-//!   and tilts a little; on a tab or a segment it's a slanted slab, wiped in from its left end and
+//!   and tilts a little; on a segment it's a slanted slab, wiped in from its left end and
 //!   out to it (the user, `fc196a2b`: a wipe, not a slide);
 //! - **hovered** and not chosen: on a row or an item, a red shard points at it and a red zigzag
-//!   runs under it (a list's row steps in 8 points too); on a tab or a segment, a short red zigzag
+//!   runs under it (a list's row steps in 8 points too); on a segment, a short red zigzag
 //!   under the label. The zigzag is the quiet button's ([`Zigzag`]). A press shows nothing of its
 //!   own: it stays a hover (desk b78475dc: not every state needs telling);
 //! - **focused** (the list's cursor, or the keyboard focus): on a row or an item, a cyan shard
-//!   points at it (the user, `61155e8c`); on a tab or a segment, a cyan sliver runs along its foot
-//!   (the user, `4db16bef` for tabs, `2f6e5a27` for both);
+//!   points at it (the user, `61155e8c`); on a segment, a cyan sliver runs along its foot
+//!   (the user, `2f6e5a27`);
 //! - **in use** and not chosen: nothing, as what's in the row says it (an App icon's chips; the user, 2026-12-28);
 //! - **off**: no hover.
 //!
@@ -37,7 +37,6 @@
 use rune::{El, Live, LiveRev, Shape as Drawing, canvas_with, canvas_with_live, el};
 
 use super::palette::Palette;
-use super::segments::plate;
 use super::shapes::{Zigzag, activation_seed, blade, clip_convex, key_seed, living, moved, noise, nth_seed, tilt, turned};
 use kit::{Glide, Ground, HighlightData, HighlightWiring, Moves, Shape, Spring, Ui};
 
@@ -77,8 +76,6 @@ pub(super) const MENU_BLEED: f32 = 34.0;
 /// The widest a row can be and have its band turn by its whole tilt: a wider one's turns less, so that its ends rise and
 /// fall no further and the figures there stay on it.
 const WIDE: f32 = 960.0;
-/// How far a tab's slab reaches past its label, each side.
-pub(super) const TAB_REACH: f32 = 8.0;
 
 /// How many times it was chosen, and whether it was last frame: each one lands its shape afresh, and a count
 /// repeats it. Its hovers are counted in its [`Springs`].
@@ -138,8 +135,6 @@ struct Cut {
     /// How far in from the box's left edge the hover's zigzag starts: its round end keeps off the list's edge where the
     /// box reaches nearly to it.
     wave: f32,
-    /// Which tab it is, where tabs lie on plates of their own ([`super::segments`]): it keeps inside its plate.
-    plate: Option<usize>,
 }
 
 /// What it's doing, as the view or the pointer last said: what the springs go toward.
@@ -257,9 +252,6 @@ fn fades(k: f32) -> f32 {
 /// The drawing behind the content at `t` seconds, in a box `w` × `h`.
 fn draw(pal: Palette, c: Cut, a: Shown, t: f32, w: f32, h: f32) -> Drawing {
     let mut d = Drawing::new();
-    if let Some(i) = c.plate {
-        return on_plate(pal, a, &plate(i, w), w, h);
-    }
     match c.shape {
         Shape::Row | Shape::Item => {
             let level = |pts: Vec<[f32; 2]>| levelled(pts, a.turned, [w, h]);
@@ -293,9 +285,6 @@ fn draw(pal: Palette, c: Cut, a: Shown, t: f32, w: f32, h: f32) -> Drawing {
             }
         }
         Shape::Tab | Shape::Segment | Shape::Heading => {
-            // The box reaches past the label by `TAB_REACH` on a tab: the slab covers it, the
-            // zigzag stays under the label.
-            let (x0, x1) = if c.shape == Shape::Tab { (TAB_REACH, w - TAB_REACH) } else { (4.0, w - 4.0) };
             let lean = 2.4 + 3.2 * noise(c.band_seed);
             if a.band > 0.001 {
                 // A red slanted slab, cut fresh each time, wiped in from its left end and out to it.
@@ -305,7 +294,7 @@ fn draw(pal: Palette, c: Cut, a: Shown, t: f32, w: f32, h: f32) -> Drawing {
                 // A short red zigzag under the label. A folding title's box ends closer under its words, and the next card
                 // lies over what's past it.
                 let (y, amp) = if c.shape == Shape::Heading { (h - 2.0, 1.5) } else { (h - 6.0, 2.5) };
-                d = Zigzag { x0, x1, y, pitch: 6.0, amp }.draw(d, 2.0, pal.primary_on_black.alpha(a.hover));
+                d = Zigzag { x0: 4.0, x1: w - 4.0, y, pitch: 6.0, amp }.draw(d, 2.0, pal.primary_on_black.alpha(a.hover));
             }
             // The keyboard focus: a thin cyan sliver along the foot, from a little past its left
             // end to short of its right, thinning to the right. A folding title's is a row's cyan shard, beside the chevron.
@@ -327,26 +316,6 @@ fn levelled(pts: Vec<[f32; 2]>, by: f32, [w, h]: [f32; 2]) -> Vec<[f32; 2]> {
         return pts;
     }
     turned(&pts, by * (WIDE / w - 1.0), w / 2.0, h / 2.0)
-}
-
-/// A tab's drawing on its plate `q`: the red wiped over all of it from its left side, at the plate's own
-/// lean; the zigzag under its label; the keyboard's sliver along its foot, clear of the edge.
-fn on_plate(pal: Palette, a: Shown, q: &[[f32; 2]; 4], w: f32, h: f32) -> Drawing {
-    let mut d = Drawing::new();
-    if a.band > 0.001 {
-        let at = -4.0 + (w + 12.0) * a.band.clamp(0.0, 1.0);
-        let wiped = clip_convex(q, &[[-30.0, -8.0], [at + 4.0, -8.0], [at - 4.0, h + 8.0], [-30.0, h + 8.0]]);
-        if wiped.len() > 2 {
-            d = d.fill(wiped, pal.primary.alpha(a.strength));
-        }
-    }
-    if a.hover > 0.001 {
-        d = Zigzag { x0: 13.5, x1: w - 13.5, y: h - 6.5, pitch: 6.0, amp: 2.5 }.draw(d, 2.0, pal.primary_on_black.alpha(a.hover));
-    }
-    if a.focus > 0.001 {
-        d = d.fill(vec![[5.0, h - 5.0], [w - 7.0, h - 5.5], [w - 8.0, h - 3.0], [4.5, h - 1.5]], pal.cyan.alpha(a.focus));
-    }
-    d
 }
 
 /// How much the sides of a row's or an item's band lean, for `seed`.
@@ -402,13 +371,13 @@ fn title_shard(h: f32, seed: u32) -> Vec<[f32; 2]> {
     moved(&shard, 3.0 - right, -2.0)
 }
 
-/// A tab's or a segment's keyboard mark under the `w` × `h` box: a thin cyan sliver along its
+/// A segment's keyboard mark under the `w` × `h` box: a thin cyan sliver along its
 /// foot, 4 points tall at its left end and 2 at its right, slanting up a little to the right.
 fn foot(w: f32, h: f32) -> Vec<[f32; 2]> {
     vec![[-2.0, h + 0.5], [w - 6.0, h - 1.5], [w - 7.0, h + 2.5], [-3.0, h + 3.0]]
 }
 
-/// A tab's or a segment's slab over the `w` × `h` box, its sides leaning by `lean`, wiped in to
+/// A segment's slab over the `w` × `h` box, its sides leaning by `lean`, wiped in to
 /// `k` (0–1, past 1 on the slam, which stretches it): the whole cut shown up to where the wipe is,
 /// so however little shows, it keeps its shape and its sides never cross.
 fn slab(w: f32, h: f32, lean: f32, k: f32) -> Vec<[f32; 2]> {
@@ -432,6 +401,10 @@ fn line(pal: Palette, side: f32) -> El {
 
 /// The Highlight's slot ([`kit::blocks::Highlight`]).
 pub fn highlight(pal: Palette, ui: &Ui, h: &HighlightData, content: El, wiring: &HighlightWiring) -> El {
+    // The row of tabs draws all that its tabs do ([`super::segments`]).
+    if h.shape == Shape::Tab {
+        return wiring.attach(content);
+    }
     let f = h.flags;
     let key = h.key;
     // What's chosen: the selected one. A segment whose group slides an indicator leaves its
@@ -487,11 +460,8 @@ pub fn highlight(pal: Palette, ui: &Ui, h: &HighlightData, content: El, wiring: 
         focus_seed: key_seed(key),
         reach,
         wave: if h.shape == Shape::Row && past(EDGE) > 0.0 { EDGE } else { 0.0 },
-        plate: (h.shape == Shape::Tab && ui.ground() == Ground::Main).then_some(index),
     };
 
-    // On a tab, from a little under the bar's top: the tab is as tall as the bar.
-    let top = if h.shape == Shape::Tab && cut.plate.is_none() { 4.0 } else { 0.0 };
     // While it's on its way, it's drawn from its springs as it's painted, and the view isn't built again
     // for it; nor for the band's sliver, which moves for as long as the band shows, but stands still while
     // the window reduces motion or saves power, and in a menu, which is open for a moment. At rest it's a plain drawing, which costs nothing to keep;
@@ -511,13 +481,13 @@ pub fn highlight(pal: Palette, ui: &Ui, h: &HighlightData, content: El, wiring: 
         canvas_with(move |[w, h], _| draw(pal, cut, at, 0.0, w, h))
     };
     // Behind the content, and never taking the pointer: the drawing, turned on a row or an item.
-    let behind = el().pin(Some(left), Some(top), Some(right), Some(0.0)).instant_changes().paint_order(-1).inert();
+    let behind = el().pin(Some(left), Some(0.0), Some(right), Some(0.0)).instant_changes().paint_order(-1).inert();
     let behind = match &springs.borrow().turned {
         turned if on_its_way && in_list => behind.live_rotation(turned),
         turned => behind.rotate(turned.get()),
     };
     let behind = behind.child(drawing.pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)));
-    // The keyboard focus is the shard (a segment's and a tab's, the sliver), never Rune's ring.
+    // The keyboard focus is the shard (a segment's, the sliver), never Rune's ring.
     let content = if h.indicator { content } else { content.no_focus_ring() };
     match h.shape {
         // The whole row steps, over the empty room at its table's right end (SPEC: "Rows: step right at random
@@ -553,12 +523,7 @@ pub fn highlight(pal: Palette, ui: &Ui, h: &HighlightData, content: El, wiring: 
         Shape::Item => content.child(behind),
         // The indicator slides between the segments as Phantom's does.
         Shape::Segment if h.indicator => content.token_motion(ui.tokens().motion.control).child(behind),
-        Shape::Segment | Shape::Heading => content.child(behind),
-        // As large as its plate already.
-        Shape::Tab if cut.plate.is_some() => content.child(behind),
-        // A tab's content is its label: the tab is the label over the bar's bottom, the drawing
-        // reaching past it each side.
-        Shape::Tab => rune::col().h_full().justify_end().pb(ui.spacing().tab_mark_gap + 2.0).px(TAB_REACH).child(behind).child(content),
+        Shape::Tab | Shape::Segment | Shape::Heading => content.child(behind),
     }
 }
 

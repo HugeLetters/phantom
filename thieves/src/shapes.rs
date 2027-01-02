@@ -1,6 +1,8 @@
 //! The geometry and the numbers the Phantom Thieves' blocks are cut with: polygons as point lists
 //! and noise seeded from keys and activations, so a shape stays put between frames.
 
+use rune::{Color, ShapeGradient};
+
 /// A small deterministic noise, 0–1.
 pub fn noise(seed: u32) -> f32 {
     let mut x = seed.wrapping_mul(747_796_405).wrapping_add(2_891_336_453);
@@ -259,6 +261,12 @@ pub fn circle(x: f32, y: f32, r: f32) -> Vec<[f32; 2]> {
         18
     };
     (0..n).map(|i| i as f32 * std::f32::consts::TAU / n as f32).map(|a| [x + a.cos() * r, y + a.sin() * r]).collect()
+}
+
+/// `color` for a shape that's another on every frame: `fill_gradient` with this, not `fill`, whose triangles Rune cuts anew
+/// for every shape.
+pub fn flat(color: Color) -> ShapeGradient {
+    ShapeGradient::linear([0.0, 0.0], [0.0, 1.0], [(0.0, color), (1.0, color)])
 }
 
 /// Whether `p` is inside the convex polygon `poly`.
