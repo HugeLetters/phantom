@@ -14,7 +14,7 @@ use proto::platform::own::owns;
 use proto::platform::{QUIT_WINDOW, SERVICE_EXE, succeeded, wide};
 use windows_sys::Win32::Foundation::{
     ERROR_BROKEN_PIPE, ERROR_INVALID_PARAMETER, ERROR_INVALID_WINDOW_HANDLE, ERROR_IO_PENDING, ERROR_PIPE_BUSY, ERROR_PIPE_NOT_CONNECTED,
-    HANDLE_FLAG_INHERIT, SetHandleInformation, WAIT_OBJECT_0, WAIT_TIMEOUT,
+    HANDLE_FLAG_INHERIT, HWND, LPARAM, SetHandleInformation, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_OVERLAPPED, ReadFile, SECURITY_IDENTIFICATION, WriteFile};
 use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
@@ -25,7 +25,8 @@ use windows_sys::Win32::System::Threading::{
     PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, QueryFullProcessImageNameW, STARTF_USESTDHANDLES, STARTUPINFOEXW, SetEvent,
     UpdateProcThreadAttribute, WaitForMultipleObjects, WaitForSingleObject,
 };
-use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowExW, GetWindowThreadProcessId, PostMessageW, WM_CLOSE};
+use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetClassNameW, GetWindowThreadProcessId, PostMessageW, WM_CLOSE};
+use windows_sys::core::BOOL;
 
 use super::Error;
 use crate::connection::TellRefusal;
@@ -290,23 +291,33 @@ impl Target {
     /// Asks through its window. It has one from before it's on the pipe; none is found where it runs in another session (one
     /// started over ssh, say).
     fn close(&self) -> io::Result<()> {
-        let class = wide(QUIT_WINDOW);
-        let (none, mut window) = (std::ptr::null_mut(), std::ptr::null_mut());
-        loop {
-            // SAFETY: a class name that ends in a zero, and the window found before, or none.
-            window = unsafe { FindWindowExW(none, window, class.as_ptr(), std::ptr::null()) };
-            if window.is_null() {
-                return Err(io::Error::from_raw_os_error(ERROR_INVALID_WINDOW_HANDLE as i32));
-            }
-            let mut pid = 0;
-            // SAFETY: a window, or one gone since, and a place for its process.
-            unsafe { GetWindowThreadProcessId(window, &mut pid) };
-            if pid == self.pid {
-                // SAFETY: a message that carries no pointer.
-                return succeeded(unsafe { PostMessageW(window, WM_CLOSE, 0, 0) });
-            }
-        }
+        let window = window_of(self.pid, QUIT_WINDOW).ok_or_else(|| io::Error::from_raw_os_error(ERROR_INVALID_WINDOW_HANDLE as i32))?;
+        // SAFETY: a message that carries no pointer.
+        succeeded(unsafe { PostMessageW(window, WM_CLOSE, 0, 0) })
     }
+}
+
+/// The window of class `class` that process `pid` has. All windows are listed first: `FindWindowExW`, going from one to the
+/// next, ends early if the one it found last, another program's, has closed since.
+fn window_of(pid: u32, class: &str) -> Option<HWND> {
+    unsafe extern "system" fn list(window: HWND, into: LPARAM) -> BOOL {
+        // SAFETY: the list below, for as long as `EnumWindows` runs.
+        unsafe { &mut *(into as *mut Vec<HWND>) }.push(window);
+        1
+    }
+    let mut windows: Vec<HWND> = Vec::new();
+    // SAFETY: a function of the kind asked for, and the list it writes in. If it fails, less is found.
+    unsafe { EnumWindows(Some(list), &raw mut windows as LPARAM) };
+    let class = wide(class);
+    windows.into_iter().find(|&window| {
+        let (mut of, mut name) = (0, [0u16; 256]);
+        // SAFETY: a window, or one gone since, and places for its process and its class, of the length told.
+        let len = unsafe {
+            GetWindowThreadProcessId(window, &mut of);
+            GetClassNameW(window, name.as_mut_ptr(), name.len() as i32)
+        };
+        of == pid && name[..len as usize] == class[..class.len() - 1]
+    })
 }
 
 #[cfg(test)]

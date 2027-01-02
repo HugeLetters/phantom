@@ -12,12 +12,12 @@ use std::io;
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::{Path, PathBuf};
-use std::ptr::{null, null_mut};
+use std::ptr::null;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use proto::platform::{QUIT_WINDOW, SERVICE_EXE, succeeded, wide};
-use windows_sys::Win32::Foundation::{ERROR_INVALID_WINDOW_HANDLE, ERROR_MORE_DATA};
+use windows_sys::Win32::Foundation::{ERROR_INVALID_WINDOW_HANDLE, ERROR_MORE_DATA, HWND, LPARAM};
 use windows_sys::Win32::System::RestartManager::{
     CCH_RM_SESSION_KEY, RM_PROCESS_INFO, RmEndSession, RmGetList, RmRegisterResources, RmStartSession,
 };
@@ -25,8 +25,9 @@ use windows_sys::Win32::System::Threading::{
     OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, QueryFullProcessImageNameW, WaitForSingleObject,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    ENDSESSION_CLOSEAPP, FindWindowExW, GetWindowThreadProcessId, PostMessageW, SendNotifyMessageW, WM_CLOSE, WM_ENDSESSION,
+    ENDSESSION_CLOSEAPP, EnumWindows, GetClassNameW, GetWindowThreadProcessId, PostMessageW, SendNotifyMessageW, WM_CLOSE, WM_ENDSESSION,
 };
+use windows_sys::core::BOOL;
 
 const APP_EXE: &str = "phantom-gui.exe";
 const CLI_EXE: &str = "phantom.exe";
@@ -113,21 +114,8 @@ impl User {
         }
     }
 
-    fn window(&self, class: &str) -> io::Result<windows_sys::Win32::Foundation::HWND> {
-        let (class, mut window) = (wide(class), null_mut());
-        loop {
-            // SAFETY: a class name that ends in a zero, and the window found before, or none.
-            window = unsafe { FindWindowExW(null_mut(), window, class.as_ptr(), null()) };
-            if window.is_null() {
-                return Err(io::Error::from_raw_os_error(ERROR_INVALID_WINDOW_HANDLE as i32));
-            }
-            let mut pid = 0;
-            // SAFETY: a window, or one gone since, and a place for its process.
-            unsafe { GetWindowThreadProcessId(window, &mut pid) };
-            if pid == self.pid {
-                return Ok(window);
-            }
-        }
+    fn window(&self, class: &str) -> io::Result<HWND> {
+        window_of(self.pid, class).ok_or_else(|| io::Error::from_raw_os_error(ERROR_INVALID_WINDOW_HANDLE as i32))
     }
 
     /// Until it has ended, for `within` at most.
@@ -141,6 +129,29 @@ impl User {
             None => std::thread::sleep(within.min(LOOK_AGAIN)),
         }
     }
+}
+
+/// The window of class `class` that process `pid` has. All windows are listed first: `FindWindowExW`, going from one to the
+/// next, ends early if the one it found last, another program's, has closed since.
+fn window_of(pid: u32, class: &str) -> Option<HWND> {
+    unsafe extern "system" fn list(window: HWND, into: LPARAM) -> BOOL {
+        // SAFETY: the list below, for as long as `EnumWindows` runs.
+        unsafe { &mut *(into as *mut Vec<HWND>) }.push(window);
+        1
+    }
+    let mut windows: Vec<HWND> = Vec::new();
+    // SAFETY: a function of the kind asked for, and the list it writes in. If it fails, less is found.
+    unsafe { EnumWindows(Some(list), &raw mut windows as LPARAM) };
+    let class = wide(class);
+    windows.into_iter().find(|&window| {
+        let (mut of, mut name) = (0, [0u16; 256]);
+        // SAFETY: a window, or one gone since, and places for its process and its class, of the length told.
+        let len = unsafe {
+            GetWindowThreadProcessId(window, &mut of);
+            GetClassNameW(window, name.as_mut_ptr(), name.len() as i32)
+        };
+        of == pid && name[..len as usize] == class[..class.len() - 1]
+    })
 }
 
 /// The name of the file `process` runs.
