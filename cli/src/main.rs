@@ -248,6 +248,12 @@ fn main() -> Result<()> {
     // connection, start, restart or replace of one (from Cargo's build folder, only on a data dir it was told: #1088).
     let cli = Cli::parse();
     proto::build_folder::require_data_dir();
+    // An installer has to close even an unfinished Phantom, to update or remove it.
+    #[cfg(windows)]
+    if let Command::Quit { within } = cli.command {
+        return platform::quit(std::time::Duration::from_secs(within));
+    }
+
     if let Some(why) = proto::platform::unfinished() {
         anyhow::bail!(why);
     }
@@ -258,11 +264,6 @@ fn main() -> Result<()> {
             Err(_) => println!("service is not running"),
         }
         return Ok(());
-    }
-
-    #[cfg(windows)]
-    if let Command::Quit { within } = cli.command {
-        return platform::quit(std::time::Duration::from_secs(within));
     }
 
     // Only looks: it starts no service.

@@ -30,6 +30,8 @@ DisableDirPage=yes
 DisableProgramGroupPage=yes
 ; `phantom quit` closes it instead (below): this would close the app alone, and the service by force.
 CloseApplications=no
+; Two at once would mix their files.
+SetupMutex=PhantomSetup
 ChangesAssociations=yes
 ChangesEnvironment=yes
 UninstallDisplayName=Phantom
@@ -86,6 +88,8 @@ Filename: "{app}\phantom-gui.exe"; Description: "Open Phantom"; Flags: postinsta
 Filename: "ms-settings:defaultapps?registeredAppUser=Phantom"; Description: "Choose the app for magnet links and .torrent files in Windows' Settings"; Flags: postinstall shellexec nowait skipifsilent unchecked
 
 [Code]
+function RegGetValue(Key: Cardinal; Sub, Name: String; Flags, Kind, Data, Size: Cardinal): Integer;
+  external 'RegGetValueW@advapi32.dll stdcall';
 function AssocQueryString(Flags, What: Cardinal; Scheme, Verb, Told: String; var Size: Cardinal): Integer;
   external 'AssocQueryStringW@shlwapi.dll stdcall';
 
@@ -103,6 +107,18 @@ begin
     ((AssocQueryString(0, 20, 'magnet', 'open', Id, Size) = 0) and (CompareText(Copy(Id, 1, Size - 1), 'magnet') <> 0));
 end;
 
+// Adds `Name` of the installed Phantom to `List` if it's in use: Windows lets nobody write into a running program's file.
+procedure AddIfInUse(Name: String; var List: String);
+begin
+  if not FileExists(ExpandConstant('{app}\') + Name) then
+    exit;
+  try
+    TFileStream.Create(ExpandConstant('{app}\') + Name, fmOpenReadWrite or fmShareDenyNone).Free;
+  except
+    List := List + #13#10 + Name;
+  end;
+end;
+
 // Has the installed Phantom quit, the app and then the service. Empty once its files can be replaced; otherwise what to tell.
 function Quit: String;
 var
@@ -112,40 +128,54 @@ var
 begin
   Result := '';
   Phantom := ExpandConstant('{app}\phantom.exe');
-  if not FileExists(Phantom) then
-    exit;
-  if not ExecAndCaptureOutput(Phantom, 'quit', '', SW_SHOWNORMAL, ewWaitUntilTerminated, Code, Said) then
-    Why := SysErrorMessage(Code)
-  else if Code = 0 then
-    exit
-  else
+  if FileExists(Phantom) and ExecAndCaptureOutput(Phantom, 'quit', '', SW_SHOWNORMAL, ewWaitUntilTerminated, Code, Said) then begin
+    if Code = 0 then
+      exit;
     Why := StringJoin(#13#10, Said.StdErr);
+  end else begin
+    // It's missing, damaged or blocked: that alone mustn't stop a repair or a removal.
+    Why := '';
+    AddIfInUse('phantom-gui.exe', Why);
+    AddIfInUse('phantom-service.exe', Why);
+    if Why = '' then
+      exit;
+    Why := 'In use:' + Why;
+  end;
   Result := 'Phantom couldn''t be closed, so nothing was changed.' + #13#10#13#10 + Why;
 end;
 
 // Puts Phantom's folder in the user's PATH, or takes it out. The other entries stay as they are.
 procedure SetInPath(Wanted: Boolean);
 var
-  Path, Dir: String;
+  Path, Dir, Bare: String;
   At: Integer;
 begin
   Path := '';
   if not RegQueryStringValue(HKCU, 'Environment', 'Path', Path) and RegValueExists(HKCU, 'Environment', 'Path') then
     exit; // There's one that can't be read: it's not to be written over.
   Dir := ExpandConstant('{app}');
+  // The person's own entry for it, in quotes or with a closing \, counts too.
+  Bare := ';' + Lowercase(Path) + ';';
+  StringChangeEx(Bare, '"', '', True);
+  StringChangeEx(Bare, '\;', ';', True);
   At := Pos(Lowercase(';' + Dir + ';'), Lowercase(';' + Path + ';'));
-  if Wanted = (At > 0) then
+  if Wanted and (Pos(Lowercase(';' + Dir + ';'), Bare) > 0) or not Wanted and (At = 0) then
     exit;
   if not Wanted then begin
     if At > 1 then
       At := At - 1; // The ; before it goes with it; at the start, the one after it.
     Delete(Path, At, Length(Dir) + 1);
-  end else if (Path = '') or (Path[Length(Path)] = ';') then
-    Path := Path + Dir
+  end else if Path = '' then
+    Path := Dir
+  else if Path[Length(Path)] = ';' then
+    Path := Path + Dir + ';'
   else
     Path := Path + ';' + Dir;
   if Path = '' then
     RegDeleteValue(HKCU, 'Environment', 'Path')
+  // HKCU, and RRF_RT_REG_SZ or RRF_NOEXPAND: whether it's a REG_SZ, which it then stays.
+  else if RegGetValue($80000001, 'Environment', 'Path', $10000002, 0, 0, 0) = 0 then
+    RegWriteStringValue(HKCU, 'Environment', 'Path', Path)
   else
     RegWriteExpandStringValue(HKCU, 'Environment', 'Path', Path);
 end;

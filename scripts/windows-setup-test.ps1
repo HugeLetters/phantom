@@ -107,17 +107,50 @@ $capabilities = "HKCU:\$((Get-ItemProperty 'HKCU:\Software\RegisteredApplication
 Check "Windows' Settings offer it for .torrent" ((Get-Item "$capabilities\FileAssociations").GetValue('.torrent') -eq 'Phantom.Torrent')
 $released = Hashes
 
+"`nA second setup while one runs"
+Mark
+$marked = Hashes
+# The mutex a running setup holds.
+$other = New-Object System.Threading.Mutex($false, 'PhantomSetup')
+try { Check 'an exit code that says so' ((Run 'second' $Setup) -ne 0) } finally { $other.Dispose() }
+Check 'nothing is replaced' (Same $marked (Hashes))
+
 "`nAn update over the app and its service"
 Mark
 Start-Process "$app\phantom-gui.exe"
 & "$app\phantom.exe" add $torrent --destination $env:PHANTOM_DOWNLOAD_DIR
 BothRun
 $log = "$env:PHANTOM_DATA_DIR\service.log"
+# As a person has it: without what lets Phantom's own tests run it there.
+$env:PHANTOM_UNFINISHED_WINDOWS = $null
 Check 'exit code 0' ((Run 'update' $Setup) -eq 0)
+$env:PHANTOM_UNFINISHED_WINDOWS = 1
 Check 'nothing runs' (-not (Running))
 Check 'the programs are replaced' (Same $released (Hashes))
 Check 'the service finished its stop' ((Get-Content -Raw $log) -match 'stopped')
 Check 'the PATH has it once' ((PathNow) -ceq "$long;$app|ExpandString")
+
+"`nA phantom.exe that can't start"
+$cli = "$env:RUNNER_TEMP\phantom.exe"
+Copy-Item "$app\phantom.exe" $cli
+Start-Process "$app\phantom-gui.exe"
+BothRun
+foreach ($how in 'damaged', 'missing') {
+    if ($how -eq 'damaged') { [IO.File]::WriteAllText("$app\phantom.exe", 'not a program') } else { Remove-Item "$app\phantom.exe" }
+    foreach ($try in @('update', $Setup), @('remove', "$app\unins000.exe")) {
+        $code = Run "$how-$($try[0])" $try[1]
+        Check "$how, $($try[0]) with the app running: an exit code that says so" ($code -ne 0)
+        $said = Get-Content -Raw "$logs\$how-$($try[0]).txt"
+        Check "$how, $($try[0]): it names what's in use" ($said -match "couldn't be closed" -and $said -match 'phantom-gui\.exe')
+        Check "$how, $($try[0]): the app stays installed" ((Test-Path "$app\phantom-gui.exe") -and (Test-Path $menu) -and (Test-Path "HKCU:\$($ours[-1])"))
+        BothRun
+    }
+}
+Copy-Item $cli "$app\phantom.exe"
+& "$app\phantom.exe" quit
+Check 'quit' ($LASTEXITCODE -eq 0)
+[IO.File]::WriteAllText("$app\phantom.exe", 'not a program')
+Check 'nothing running, a damaged one is repaired' ((Run 'repair' $Setup) -eq 0 -and (Same $released (Hashes)))
 
 "`nA service that hangs"
 Mark
@@ -158,9 +191,18 @@ Check "with no other client it opens both ($(Opens 'magnet'), $(Opens '.torrent'
 Run 'unticked' $Setup '/TASKS=""' | Out-Null
 Check 'and still does after an update' ((Opens 'magnet') -like '*phantom-gui*' -and (Opens '.torrent') -like '*phantom-gui*')
 Check 'unticked, it is taken out' ($null -eq (PathNow))
+# A REG_SZ that ends in a ;, and the person's own ways of writing the folder.
+SetPath 'C:\First;' 'String'
+Run 'string' $Setup | Out-Null
+Check 'a REG_SZ stays one, and keeps its closing ;' ((PathNow) -ceq "C:\First;$app;|String")
+foreach ($own in "`"$app`"", "$app\", "`"$app\`"") {
+    SetPath "C:\First;$own" 'String'
+    Run 'own' $Setup | Out-Null
+    Check "$own is not added again" ((PathNow) -ceq "C:\First;$own|String")
+}
 SetPath "C:\First;$app;C:\Last;" 'String'
 Run 'remove-2' "$app\unins000.exe" | Out-Null
-Check 'taken out from between two others' ((PathNow) -ceq 'C:\First;C:\Last;|ExpandString')
+Check 'taken out from between two others' ((PathNow) -ceq 'C:\First;C:\Last;|String')
 Check 'no key for either is left behind' (-not (Test-Path "$classes\.torrent") -and -not (Test-Path "$classes\magnet"))
 
 "`nAnother client that Windows' Settings list, as most do"
@@ -171,6 +213,8 @@ Set-ItemProperty 'HKCU:\Software\RegisteredApplications' 'Other' 'Software\Other
 Check 'the other client opens magnet links' ((Opens 'magnet') -like '*notepad*')
 Run 'install-3' $Setup | Out-Null
 Check "Windows asks the person which ($(Opens 'magnet'))" ((Opens 'magnet') -like '*OpenWith*')
-Run 'remove-3' "$app\unins000.exe" | Out-Null
+# Damaged, with nothing running: it's removed all the same.
+[IO.File]::WriteAllText("$app\phantom.exe", 'not a program')
+Check 'exit code 0' ((Run 'remove-3' "$app\unins000.exe") -eq 0)
 Check 'the other client opens them again' ((Opens 'magnet') -like '*notepad*')
 "`nAll as it should be"
