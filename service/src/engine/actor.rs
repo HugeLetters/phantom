@@ -1432,8 +1432,9 @@ impl Actor {
                 && !noting_held
                 && !ending
             {
-                if full && self.factory.storage().marks(&torrent.record.info_hash).went {
+                if full && self.went_as_read(id) {
                     // No check was made (rule 3): none of it is kept, and it's checked once its files can be read.
+                    let torrent = self.torrents.get_mut(&id).expect("just decided");
                     torrent.polled.file_progress = torrent.record.had.clone();
                     self.take_out(id).await?;
                 }
@@ -1908,7 +1909,7 @@ impl Actor {
             // Gone as they were read: what librqbit made of that isn't kept.
             let torrent = &self.torrents[&id];
             if torrent.unnoted.is_some()
-                && self.factory.storage().marks(&torrent.record.info_hash).went
+                && !self.factory.storage().marks(&torrent.record.info_hash).went.is_empty()
                 && let Some(stash) = stash.take()
             {
                 let _ = std::fs::remove_dir_all(&stash.dir);
@@ -2294,6 +2295,19 @@ impl Actor {
             warn!(id, error = %e, "couldn't put back the pieces it has of its own files: checked in full once it's added back");
         }
         self.polled_as_saved(id);
+    }
+
+    /// Whether torrent `id`'s drive went as librqbit read its files: one that couldn't be opened then is back, or its
+    /// destination is away still. One the person took away is neither: nothing is there, as read.
+    fn went_as_read(&self, id: TorrentId) -> bool {
+        let record = &self.torrents[&id].record;
+        let went = self.factory.storage().marks(&record.info_hash).went;
+        if went.is_empty() {
+            return false;
+        }
+        let (at, paths) = (record.destination.clone(), record.paths());
+        let back = move |i: usize| paths.get(i).is_some_and(|path| files::stamp(path).is_some());
+        drives::ask(&record.destination, move || files::reachable(&at).is_some() || went.into_iter().any(back)).unwrap_or(true)
     }
 
     /// A check nobody asked for found torrent `id`'s files `cut` shorter than what was had of them: that stays what was had,
