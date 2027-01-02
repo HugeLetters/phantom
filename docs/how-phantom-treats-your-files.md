@@ -131,16 +131,12 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
    - **a file that's gone:** Phantom stops offering its pieces. One it can't look at isn't gone: it stays as
      it was, and the torrent runs on (#1656).
    - **a part-downloaded file that's still the torrent's** gets no stub: its part of a shared piece,
-     and what still arrives of it just after it's set Off (#1604), is kept in Phantom's own data until the
-     file is set Normal again, or comes back from the Trash. Then Phantom writes those bytes into the
-     file at once, even if the torrent is stopped, and downloads
-     nothing again (#1640). Till they're in, a stopped torrent shows Paused, not Done, and a Remove
-     waits for them: Done means every file it gets is whole on disk. If Phantom quits before they're in
-     the file, the Remove isn't done: the torrent is still in the list at the next start (#1918).
-     It writes only its own missing bytes, and only into the very file it noted, unchanged since. It doesn't write into one you
-     edited, or that has another name too (a hard link), nor while the destination is away or the files
-     are being checked or moved: the torrent stays Paused, or says what's wrong. If the write fails (a
-     full disk, a file it may not write), the torrent shows the Error.
+     and what still arrives of it just after it's set Off (#1604), is kept in Phantom's own data. Once the
+     file is Normal again, or back from the Trash, those bytes go into it as the torrent next runs, and nothing is
+     downloaded again (#1640). A stopped torrent writes nothing: till then it shows Paused, not Done, as Done means
+     every file it gets is whole on disk. A Remove doesn't wait for them: the file stays unfinished, as with any
+     torrent removed before it's Done. They're never written into a file you edited, or that has another name too (a
+     hard link).
 
    Phantom stops offering pieces by taking the torrent out of librqbit and adding it back without
    them. Other commands on that torrent wait meanwhile. One that reads or moves its files (Delete,

@@ -642,10 +642,7 @@ impl Actor {
                 if *held == Held::Done {
                     return !self.unanswered(*id);
                 }
-                !self.holds(*id)
-                    && !self.removes_too_soon(*seq, *id)
-                    && !(*held == Held::Looking && looking(id))
-                    && !(self.reading_off(*id) && self.reads_off(*seq, *id))
+                !self.holds(*id) && !(*held == Held::Looking && looking(id)) && !(self.reading_off(*id) && self.reads_off(*seq, *id))
             })
             .collect();
         let mut any = !over.is_empty();
@@ -667,10 +664,6 @@ impl Actor {
                     self.abort_renames(seq).await;
                 }
             }
-        }
-        let waits: Vec<TorrentId> = self.work.held().filter(|(seq, id, _)| self.removes_too_soon(*seq, *id)).map(|(_, id, _)| id).collect();
-        for id in waits {
-            self.look_to_write_in(id).await;
         }
         any
     }
@@ -764,7 +757,7 @@ impl Actor {
         if !self.holds(id) && reads && !self.reading_off(id) {
             self.let_go_of(id, Some(seq)).await;
         }
-        if self.holds(id) || self.removes_too_soon(seq, id) || (reads && self.reading_off(id)) {
+        if self.holds(id) || (reads && self.reading_off(id)) {
             self.work.hold(seq, id, held);
             return;
         }
@@ -818,11 +811,6 @@ impl Actor {
         })
     }
 
-    /// Whether step `seq` is a Remove of torrent `id` while bytes kept aside go into its files ([`Actor::writes_in`]).
-    fn removes_too_soon(&self, seq: u64, id: TorrentId) -> bool {
-        self.action_part(seq, id).is_some_and(|running| matches!(running.doing, Doing::Remove)) && self.writes_in(id)
-    }
-
     /// Whether a command that's done on torrent `id` isn't answered yet ([`Held::Done`]).
     fn unanswered(&self, id: TorrentId) -> bool {
         self.torrents.get(&id).is_some_and(|t| t.noting.is_some()) || self.opens_first(id)
@@ -874,15 +862,6 @@ impl Actor {
                 && self.refused(seq, id, Unavailable::WaitingForDrive)
             {
                 continue;
-            }
-            if self.removes_too_soon(seq, id) {
-                self.write_in_as_it_stops(id).await;
-                // Too slow for them: its torrent stays in the list, and the next start writes them in (#1918).
-                if self.removes_too_soon(seq, id) {
-                    let why = Refusal::DestinationUnavailable { action: proto::Action::Remove, reason: Unavailable::WaitingForDrive };
-                    self.step_ended(seq, id, Over::Action(None), Err(Failure::torrent(id, why)));
-                    continue;
-                }
             }
             self.start_now(seq, id).await;
         }

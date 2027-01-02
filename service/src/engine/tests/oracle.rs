@@ -2585,7 +2585,13 @@ fn stopped_with_bytes_aside() -> Vec<Step> {
     running.into_iter().chain([Step::Do(Do::Pause), Step::Settle]).collect()
 }
 
-/// A stopped torrent with bytes of an Off file kept aside; then that file is its own again (#1640), and whatever comes.
+/// What a stopped torrent does to write in what's kept aside of a file set Normal: it runs, and is stopped again.
+fn run_and_stop() -> [Step; 4] {
+    [Step::Do(Do::Resume), Step::Settle, Step::Do(Do::Pause), Step::Settle]
+}
+
+/// A stopped torrent with bytes of an Off file kept aside; then that file is its own again (#1640), it runs, and whatever
+/// comes.
 fn aside() -> impl Strategy<Value = Case> {
     let again = prop_oneof![3 => Just(Do::Normal { file: 0 }), 1 => Just(Do::Undo)].boxed();
     // Boxed: a tree of them by value takes more stack than a test's thread has.
@@ -2594,7 +2600,7 @@ fn aside() -> impl Strategy<Value = Case> {
     let steps = (any::<bool>(), between(), again, between(), prop::collection::vec(step(), 0..2));
     steps.prop_map(|(paused, first, again, second, then)| {
         let own_again = first.into_iter().chain([Step::Do(again)]).chain(second).chain([Step::Settle]);
-        let steps = stopped_with_bytes_aside().into_iter().chain(own_again).chain(then).collect();
+        let steps = stopped_with_bytes_aside().into_iter().chain(own_again).chain(run_and_stop()).chain(then).collect();
         Case { alone: false, start: Start::Nothing, peer: false, paused, before: Some((0, Kind::Cut)), steps }
     })
 }
@@ -2649,7 +2655,7 @@ async fn a_grant_given_up_on_harms_no_file_put_after_its_remove() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_file_with_bytes_kept_aside_is_whole_once_its_stopped_torrent_says_done() {
     let cases = [Do::Normal { file: 0 }, Do::Undo].map(|again| {
-        let steps = [stopped_with_bytes_aside(), vec![Step::Do(again), Step::Settle]].concat();
+        let steps = [stopped_with_bytes_aside(), vec![Step::Do(again), Step::Settle], run_and_stop().to_vec()].concat();
         let case = Case { alone: false, start: Start::Nothing, peer: false, paused: false, before: Some((0, Kind::Cut)), steps };
         (case, vec!["Done, whole", "Done, bytes of an Off file kept aside"])
     });

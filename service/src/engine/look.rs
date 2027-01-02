@@ -11,7 +11,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use lifecycle::disk::{Disk, Expected, Found, Noted, Stamp, changed_since_noted};
+use lifecycle::disk::{Disk, Expected, Found, Noted, Stamp};
 use proto::{AbsolutePath, Unavailable};
 
 use super::files;
@@ -177,14 +177,6 @@ impl Look {
     pub fn replaced(&self, file: usize, record: &Record) -> bool {
         let at = self.at.get(&file).and_then(At::identity);
         at.is_some() && notes::noted(record.notes.get(&file), at.as_ref()) == Noted::Differs
-    }
-
-    /// Whether the file at the path of `file` was the very one its note in `record` names, as the note keeps it, and has no
-    /// other name (a hard link).
-    pub fn as_noted(&self, file: usize, record: &Record) -> bool {
-        let (Some(at), note) = (self.at.get(&file), record.notes.get(&file)) else { return false };
-        let noted = notes::noted(note, at.identity().as_ref());
-        at.links == 1 && noted == Noted::Same && !changed_since_noted(noted, note.and_then(|n| n.kept), at.stamp().as_ref())
     }
 
     /// The files Off in `record`, not stubbed, that were so as it began too, each with what was at its path and what
