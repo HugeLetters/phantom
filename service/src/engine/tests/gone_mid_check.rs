@@ -113,7 +113,7 @@ fn edit(dir: &Path, edit: Edit) {
 
 /// The drive goes before read `nth` of `reads`, and comes back: at once, or once Phantom shows it's away (`seen`).
 async fn a_drive_goes(reads: Reads, nth: usize, edited: Edit, seen: bool) {
-    let dir = temp();
+    let dir = temp_taken_out();
     let dir = dir.path();
     let downloads = dir.join("downloads");
     let pack = Pack::new(dir).await;
@@ -161,7 +161,7 @@ goes! {
 
 /// The drive is out for one read of the Check, and back before the next: a share that drops for a moment.
 async fn a_drive_flickers_in_a_check(edited: Edit) {
-    let dir = temp();
+    let dir = temp_taken_out();
     let dir = dir.path();
     let pack = Pack::new(dir).await;
     let engine = pack.engine(dir).await;
