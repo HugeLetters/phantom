@@ -444,7 +444,7 @@ pub(super) struct Torrent {
     /// Each file (by index) as it was before the last read of it that was noted, a check's or a re-check's
     /// ([`notes::Before`]); `None`: nothing was there. What a size check tells a change by (rule 2,
     /// [`Found::changed`](files::Found::changed)). Memory only: none since a start has nothing to compare.
-    last_read: BTreeMap<usize, Option<lifecycle::disk::Stamp>>,
+    pub(super) last_read: BTreeMap<usize, Option<lifecycle::disk::Stamp>>,
     /// The check due or under way is one the person asked for, by Check or by Resume: each add for
     /// it is too ([`Unnoted::asked`]). Not kept across a restart.
     pub(super) asked: bool,
@@ -554,6 +554,11 @@ impl Actor {
                 },
                 RecordPhase::Whole { .. } | RecordPhase::Deleting { .. } | RecordPhase::DeleteFailed { .. } => phase,
             };
+            // None had: the person's Check was under way (`Torrent::keep_had`). Over but not noted, as Phantom went just
+            // then, what it saved isn't trusted: other bytes it found would be downloaded over (rule 2, #1934).
+            if record.had.is_empty() {
+                bitv::forget(&bitv::path(&super::session_folder(&data_dir), &record.info_hash));
+            }
             // librqbit's saved pieces outlast a crash, and say more than the record of one downloading
             // since; they go as it's taken out, the record's doesn't (#370).
             // Not till its files are compared with their notes ([`Actor::first_seen`]): a check that wasn't noted yet may have
@@ -3162,8 +3167,10 @@ impl Torrent {
         let had = match &self.lifecycle.phase {
             // Nothing while the person's Check is to say (rule 5). Any other lowers nothing of a file cut short till its end
             // is noted: a crash or a quit in it leaves the next start what was had (rule 2, #1649). But a stub's, which
-            // went with it (rule 6).
-            Phase::CheckDue { .. } | Phase::Checking { .. } if self.asked || self.unnoted.as_ref().is_some_and(|added| added.asked) => {
+            // went with it (rule 6). Ready, that Check is over but not noted, as Phantom quits (#1934).
+            Phase::CheckDue { .. } | Phase::Checking { .. } | Phase::Ready
+                if self.asked || self.unnoted.as_ref().is_some_and(|added| added.asked) =>
+            {
                 Vec::new()
             }
             Phase::CheckDue { .. } | Phase::Checking { .. } => {

@@ -728,7 +728,7 @@ impl Actor {
         had_back(&self.session_folder(), &mut record, &stash);
         // Shown with what librqbit had of each file as it left, until librqbit has it again; partly
         // in the Trash, nothing is known of it.
-        let had = std::mem::take(&mut record.had);
+        let had = record.had.clone();
         let polled = if matches!(phase, Phase::DeleteFailed { .. }) { Polled::default() } else { Polled::kept(&record, had) };
         let mut torrent = Torrent::new(record, phase);
         torrent.polled = polled;
