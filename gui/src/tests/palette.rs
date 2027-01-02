@@ -1230,8 +1230,9 @@ fn where_the_bar_appears_at_once_so_do_the_inks_on_it() {
             let soon = rt.capture_subtree_pixels(key).expect("drawn on the CPU").rgba().to_vec();
             wait(rt, 1.0);
             let rest = rt.capture_subtree_pixels(key).expect("drawn on the CPU");
-            // The last step of the light's spring is a level or two.
-            soon.iter().zip(rest.rgba()).filter(|(a, b)| a.abs_diff(*b) > 2).count()
+            // The last step of the light's spring is a level or two, and on Windows some pixels at the letters' edges are
+            // up to 9 levels off in the frame after a scroll. An ink that comes late is over 64 off.
+            soon.iter().zip(rest.rgba()).filter(|(a, b)| a.abs_diff(*b) > 16).count()
         };
         let torrents = (0..8).map(|i| torrent(i, &format!("Torrent {i}"))).collect();
         let mut rt = app(MemoryService::new().with_torrents(torrents).paused());
