@@ -189,3 +189,37 @@ async fn a_torrent_started_by_setting_its_bad_file_off_reads_nothing_nobody_edit
     })
     .await;
 }
+
+/// Rules 1, 2 and 10: b.bin is edited and a.bin set Off while their drive doesn't answer, so the Off can't wait for a
+/// look. Once the drive is back, slow at first as one that wakes, the start goes by the look from before the edit, and
+/// b.bin is downloaded over.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_edited_as_its_drive_was_silent_is_never_downloaded_over_once_its_back() {
+    use super::super::drives::{Patience, silence};
+    side_by_side(2, [By::Off, By::UndoneNormal], |by| async move {
+        let dir = temp();
+        let mut torrent = started(dir.path()).await;
+        torrent.stops(dir.path(), by).await;
+        settled(&torrent.engine).await;
+        let unavailable_after = Duration::from_secs(60);
+        let drive = silence(&dir.path().join("downloads"), Patience { wait: Duration::from_millis(200), unavailable_after });
+        use crate::platform::fs::FileExt;
+        let b = file(dir.path(), "b.bin");
+        std::fs::OpenOptions::new().write(true).open(&b).unwrap().write_all_at(&[0xee; PIECE], 2 * PIECE as u64).unwrap();
+        let edited = std::fs::read(&b).unwrap();
+        torrent.seeder.ratelimits.set_upload_bps(None);
+        torrent.starts(dir.path(), by).await;
+        drive.slow(Duration::from_millis(150));
+        drive.waited_for(Patience { wait: Duration::from_secs(20), unavailable_after });
+        drive.answers(true);
+        let (engine, id) = (&torrent.engine, torrent.id);
+        // A look made since has landed.
+        size_checks(engine, 2).await;
+        until(engine, id, |s| matches!(s, Status::FilesDontMatch | Status::Seeding)).await;
+        settled(engine).await;
+        assert!(std::fs::read(&b).unwrap() == edited, "{by:?}: the person's edit was downloaded over");
+        assert_eq!(find(engine, id).await.status, Status::FilesDontMatch, "{by:?}");
+        engine.stop().await;
+    })
+    .await;
+}

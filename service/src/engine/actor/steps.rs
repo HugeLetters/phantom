@@ -726,7 +726,7 @@ impl Actor {
     ///
     /// But for a Pause, a Remove and files set Off of a torrent its files didn't stop, each waits first for a look at its
     /// torrent's files begun now (`looking.rs`), so it's decided on them as they are. One that can't be looked at now is
-    /// decided on what's known.
+    /// decided with no look at them.
     ///
     /// `held` says how far it is with that. In a stop nothing waits: its files are looked at as it starts, for as long as
     /// anything is asked of a drive ([`Actor::look_as_it_stops`]).
@@ -745,17 +745,24 @@ impl Actor {
             if !self.look_as_it_stops(id).await && self.refused(seq, id, Unavailable::WaitingForDrive) {
                 return;
             }
-        } else if looks && held != Held::Looked && !self.holds(id) && self.silent(id).is_none() {
-            self.poll_torrent(id).await;
-            // Held first: its look goes before those no command waits for.
-            self.work.hold(seq, id, Held::Looking);
-            let asked = self.begin_anew(id);
-            if matches!(asked, Asking::Looks) {
-                return;
+        } else if looks && held != Held::Looked && !self.holds(id) {
+            if self.silent(id).is_none() {
+                self.poll_torrent(id).await;
+                // Held first: its look goes before those no command waits for.
+                self.work.hold(seq, id, Held::Looking);
+                let asked = self.begin_anew(id);
+                if matches!(asked, Asking::Looks) {
+                    return;
+                }
+                self.work.release(seq, id);
+                if let Asking::Away(reason) = asked {
+                    self.out_of_reach(id, reason).await;
+                }
             }
-            self.work.release(seq, id);
-            if let Asking::Away(reason) = asked {
-                self.out_of_reach(id, reason).await;
+            // Not to be looked at now, as on a drive that doesn't answer: what was last seen may be the person's file
+            // since. So a torrent its files stopped stays so till a later look.
+            if let Some(torrent) = self.torrents.get_mut(&id) {
+                torrent.look_over();
             }
         }
         let reads = self.reads_off(seq, id);
