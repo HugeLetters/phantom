@@ -991,7 +991,7 @@ fn the_toggle_is_muted_until_its_row_is_hovered_or_selected() {
 }
 
 /// In Phantom's look the pointer going from row to row, in the list and in Files, builds no view: Rune paints the row's
-/// light, and only the toggles of the two rows are drawn again (#1433).
+/// light, and their toggles' by it (#1433).
 #[test]
 fn in_phantom_the_pointer_over_the_rows_builds_no_view() {
     let album = super::files::album([false; 3], [false; 3], None);
@@ -1015,7 +1015,6 @@ fn in_phantom_the_pointer_over_the_rows_builds_no_view() {
         super::wait(&mut rt, 0.4);
     }
     assert_eq!(rt.state.screen.locals.views(), views, "views built");
-    assert_eq!(rt.retained_stats().last_fallback, None, "the toggles are drawn alone");
 }
 
 /// The toggle looks like a button: a small rounded fill at rest (in the light look as in the dark),

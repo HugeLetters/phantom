@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use rune::{Color, El, Env, Key, KeyEvent, Mods, PhysicalInput, PhysicalKeyCode, Runtime, Tx, el};
 
-use super::{Desk, FRAME, app, settle, torrent};
+use super::{Desk, FRAME, app, pointed, settle, torrent};
 use crate::model::settings::{Switch, Tab};
 use crate::service::MemoryService;
 use crate::style::setting::{Setting, Values};
@@ -1274,7 +1274,7 @@ fn in_every_style_every_row_takes_a_click_a_shift_click_and_a_right_click_where_
                 settle(&mut rt);
                 let key = id.to_string();
                 assert!(rt.state.table.is_selected(&key) && rt.state.table.selected_len() == 1, "{at}: a click at {fx} selects it alone");
-                assert_eq!(rt.state.screen.hot, Some(id), "{at}: hovered at {fx}");
+                assert!(pointed(&rt, id, (px, py)), "{at}: under the pointer at {fx}");
             }
             // ⇧-click another: the rows between too.
             let [ox, oy, ow, oh] = row_rect(&rt, other);
@@ -1328,7 +1328,7 @@ fn in_every_style_a_pointer_at_a_rows_edge_stays_on_it_hovered_and_selected() {
                 rt.frame(FRAME);
                 let (during, last) = row_builds(&mut rt, 1, (px, py), 40);
                 assert!(during.iter().all(|f| f.hovered == told) && last.hovered == told, "{at}: hovered, steadily: {during:?}");
-                assert_eq!(rt.state.screen.hot, Some(1), "{at}: the list hears it");
+                assert!(pointed(&rt, 1, (px, py)), "{at}: it takes the pointer");
                 rt.pointer_down(px, py);
                 rt.frame(FRAME);
                 rt.pointer_up(px, py);
@@ -1468,11 +1468,6 @@ fn a_rows_wiring_without_the_menu_or_the_hover_leaves_them_to_the_style() {
     rt.pointer_move(x + w / 2.0, y + h / 2.0);
     super::wait(&mut rt, 0.2);
     assert!(!last_row(0).hovered, "the hover flag stays off");
-    assert_eq!(
-        rt.state.screen.hot.map(|id| id.to_string()).as_deref(),
-        Some("0"),
-        "Phantom still hears the pointer: the toggle's strength"
-    );
     rt.secondary_down(x + 20.0, y + h / 2.0);
     rt.secondary_up(x + 20.0, y + h / 2.0);
     settle(&mut rt);

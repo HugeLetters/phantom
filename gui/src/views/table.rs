@@ -12,7 +12,7 @@ use std::rc::Rc;
 use super::ListFocus;
 use client::display;
 use proto::{Status, TorrentInfo};
-use rune::{Align, BoolHandler, Cursor, Drag, El, Live, Phase, PointerHandler, RetainedRegion, Tx, el, row};
+use rune::{Align, Cursor, Drag, El, Live, Phase, PointerHandler, Tx, el};
 
 use super::row_motion::{self, Left};
 use super::{columns_menu, row_menu, saying_finer, sentences, space, speed, speed_finer, status_reason};
@@ -130,13 +130,7 @@ fn leaving(s: &Phantom, ui: &Ui, fitted: &Fitted, left: Vec<(Rc<Left>, Live<[f32
 fn cell(s: &Phantom, cui: &Ui, t: &TorrentInfo, column: &str) -> El {
     let id = t.id;
     let content = match (column, t.content) {
-        (TOGGLE_ID, _) => {
-            // Drawn alone as the pointer comes to its row or leaves it ([`hover`]).
-            let (ui, t, alone) = (cui.clone(), t.clone(), cui.local::<RetainedRegion>(&toggle_key(id)));
-            let toggle = row().w_full().h_full().center();
-            let toggle = toggle.retained(&alone.borrow(), move |s, _| layout_toggle(s, &ui, &t));
-            return cui.cell(toggle, Align::Center);
-        }
+        (TOGGLE_ID, _) => return cui.cell(layout_toggle(s, cui, t), Align::Center),
         ("name", _) => {
             let room = s.table.laid_out_width("name").map(|column| cui.cell_room(column));
             cui.text(Role::Name, t.display_name()).cut(Cut::End).room(room).whole_on_hover().build()
@@ -199,7 +193,6 @@ pub fn torrent_table(
         |s: &Phantom, i| Cow::Owned(s.torrents[i].id.to_string()),
     )
     .name("Torrents");
-    let hui = Rc::new(ui.clone());
     let columns = columns(s, ui, fitted);
     let table = ui
         .rows(
@@ -207,21 +200,18 @@ pub fn torrent_table(
             &columns,
             // The row as the look's style draws a Highlight round its cells (ADR 0016). Its wiring puts on the
             // whole row, its padding and the gaps between cells too: a right-click opens its menu
-            // (VoiceOver's Show Context Menu as well), and the pointer on it strengthens its toggle.
+            // (VoiceOver's Show Context Menu as well).
             move |ui, s: &Phantom, i| {
                 let id = s.torrents[i].id;
                 let key = id.to_string();
                 let menu = PointerHandler::new(move |s: &mut Phantom, press: rune::PointerEvent, tx: &mut Tx| {
                     row_menu::open(s, id, press.window(), tx)
                 });
-                let hui = hui.clone();
-                let hovered = BoolHandler::new(move |s: &mut Phantom, inside, tx: &mut Tx| hover(s, &hui, id, inside, tx));
                 lit(s, ui, id, i)
                     .nth("torrents", i)
                     .out_of(s.torrents.len())
                     .cursor(s.screen.list_focus.marks(s.table.cursor(), &key, i, s.torrents.iter().map(|t| t.id.to_string())))
                     .on_menu(menu)
-                    .on_hover(hovered)
             },
             |ui, s, i, column| cell(s, ui, &s.torrents[i], column),
             move |_, i, row| match (&way, &pushed) {
@@ -258,19 +248,6 @@ pub(crate) const PAUSE_UNAVAILABLE_TIP: &str = "Pause: it won't start by itself 
 /// The toggle's column id.
 const TOGGLE_ID: &str = "toggle";
 
-/// Tells the model which row the pointer is on, for its toggle's strength: only that toggle is drawn again, and the one
-/// it was on.
-fn hover(s: &mut Phantom, ui: &Ui, id: proto::TorrentId, inside: bool, tx: &mut Tx) {
-    let was = s.screen.hot;
-    s.screen.hot = if inside { Some(id) } else { was.filter(|hot| *hot != id) };
-    if s.screen.hot == was {
-        return tx.live_only();
-    }
-    for id in [was, s.screen.hot].into_iter().flatten() {
-        tx.retained_only(ui.local::<RetainedRegion>(&toggle_key(id)).borrow().token());
-    }
-}
-
 /// What torrent `id`'s toggle is found by.
 fn toggle_key(id: proto::TorrentId) -> String {
     format!("toggle-button-{id}")
@@ -282,7 +259,7 @@ fn toggle_key(id: proto::TorrentId) -> String {
 /// icon of what it would do, its tip why ([`toggle_off_tip`]).
 fn layout_toggle(s: &Phantom, ui: &Ui, t: &TorrentInfo) -> El {
     let id = t.id;
-    let strong = s.screen.hot == Some(id) || s.table.is_selected(&id.to_string());
+    let strong = s.table.is_selected(&id.to_string());
     let (command, offer) = crate::commands::row_toggle(s, t);
     let pausing = command == crate::commands::OnTorrents::Pause;
     let key = toggle_key(id);

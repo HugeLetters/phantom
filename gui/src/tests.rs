@@ -577,6 +577,12 @@ fn on_screen<S: 'static>(rt: &Runtime<S>, key: &str) -> bool {
     picked.find(|picked| !inert(picked.path())).is_some_and(|picked| picked.path().contains(key))
 }
 
+/// Whether the pointer at `(x, y)` is on torrent `id`'s row.
+fn pointed(rt: &Runtime<Phantom>, id: TorrentId, (x, y): (f32, f32)) -> bool {
+    let row = format!("/table/viewport/rows/{id}");
+    rt.elements_at(x, y).iter().any(|over| over.path().split_once(&row).is_some_and(|(_, rest)| rest.is_empty() || rest.starts_with('/')))
+}
+
 /// What the status bar's error notices say, one at a time, oldest first: the short line, then what
 /// its view adds.
 fn listed(rt: &mut Runtime<Phantom>) -> Vec<Vec<String>> {

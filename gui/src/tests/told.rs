@@ -420,7 +420,8 @@ fn what_a_style_draws_is_never_heard() {
         b.blocks.button = Rc::new(move |ui, d, wiring| {
             let drawn = (own.button)(ui, d, wiring);
             // Phantom leaves most to be attached.
-            noisy(if d.opens.is_some() || d.picture.is_some() { drawn } else { wiring.attach(with_noise(drawn)) })
+            let attached = d.opens.is_some() || d.picture.is_some() || matches!(d.size, kit::Size::InRow(_));
+            noisy(if attached { drawn } else { wiring.attach(with_noise(drawn)) })
         });
         b.blocks.toggle = Rc::new(move |ui, d, wiring| {
             let drawn = (own.toggle)(ui, d, wiring);

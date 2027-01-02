@@ -5,7 +5,7 @@ use rune::{Key, KeyEvent, Mods, Runtime};
 
 use super::progress::in_style;
 use super::wired::every_style;
-use super::{app, settle, torrent};
+use super::{app, pointed, settle, torrent};
 use crate::model::Phantom;
 use crate::service::MemoryService;
 use crate::style::phantom::PHANTOM;
@@ -218,6 +218,7 @@ fn pushed_up(count: u64, scroll: f32) {
         };
         let last = rt.elements().iter().filter_map(whole).max().expect("a whole row");
         let row = format!("table/viewport/rows/{last}");
+        let on = rt.find(&row).expect("the row");
         press(&mut rt, &row);
         let seen = way(&mut rt, &row);
         let cut: Vec<_> = seen.iter().enumerate().filter(|(_, s)| s.row.is_none_or(|r| r > s.foot + 0.5)).collect();
@@ -229,7 +230,7 @@ fn pushed_up(count: u64, scroll: f32) {
         if !at_once(style) {
             built_at_the_ends(&at, &seen);
         }
-        assert_ne!(rt.state.screen.hot, Some(last as _), "{at}: the pointer isn't on it any more");
+        assert!(!pointed(&rt, last, on), "{at}: the pointer isn't on it any more");
         escape(&mut rt);
         let seen = way(&mut rt, &row);
         no_jump(&format!("{at}, out"), &seen, leaves_at_once(style));
@@ -336,7 +337,7 @@ fn in_every_style_a_row_the_pane_covers_takes_no_press() {
         rt.pointer_up(x, y);
         rt.frame(TICK);
         assert!(rt.state.table.is_selected("1") && !rt.state.table.is_selected("13"), "{}", style.id());
-        assert_ne!(rt.state.screen.hot, Some(13), "{}: nor the pointer", style.id());
+        assert!(!pointed(&rt, 13, (x, y)), "{}: nor the pointer", style.id());
     }
 }
 

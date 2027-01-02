@@ -35,6 +35,30 @@ fn a_build_does_no_more_for_more_torrents() {
     }
 }
 
+/// The rule: nothing in a resting row keeps Rune from dropping it, so the list scrolls with no view built, in every style.
+/// With the pointer on it a style whose rows are told of the pointer builds for the row it left; Phantom's aren't.
+#[test]
+fn the_list_scrolls_with_no_view_built_in_every_style() {
+    for (style, on_it) in every_style().flat_map(|style| [(style, false), (style, true)]) {
+        let torrents = (0..200).map(|id| torrent(id, &format!("Torrent {id}"))).collect();
+        let mut rt = in_style_with(style, MemoryService::new().with_torrents(torrents).paused());
+        rt.check_live_only(false);
+        if on_it {
+            rt.pointer_move(400.0, 300.0);
+        }
+        settle(&mut rt);
+        let (built, first) = (rt.state.screen.locals.views(), rt.find("toggle-button-0").is_some());
+        for _ in 0..40 {
+            rt.wheel(400.0, 300.0, -48.0);
+            rt.frame(FRAME);
+        }
+        assert!(first && rt.find("toggle-button-0").is_none() && rt.find("toggle-button-60").is_some(), "{}: it scrolled far", style.id());
+        let most = u64::from(on_it && style.id() != "phantom");
+        let views = rt.state.screen.locals.views() - built;
+        assert!(views <= most, "{}, the pointer on it: {on_it}: {views} views built", style.id());
+    }
+}
+
 /// The rule: what the pointer or a file opened shows no focus, so the focus its first button takes, or gives up as it
 /// closes, builds no second view.
 #[test]
