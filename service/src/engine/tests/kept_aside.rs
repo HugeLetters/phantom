@@ -202,7 +202,7 @@ async fn a_stopped_torrent_is_done_only_once_its_files_are_whole() {
 }
 
 /// The drive of the files in `dir`, held by a test for as long as it takes.
-fn patient(dir: &Path) -> drives::Silence {
+pub(super) fn patient(dir: &Path) -> drives::Silence {
     let patience = drives::Patience { wait: Duration::from_millis(500), unavailable_after: Duration::from_secs(60) };
     let silence = drives::silence(&dir.join("downloads"), patience);
     silence.answers(true);

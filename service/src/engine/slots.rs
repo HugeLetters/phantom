@@ -343,11 +343,12 @@ impl Slots {
             self.granted_made(&opening, index, &file, want).map_err(fail)?;
         }
         // Whether Phantom changes it here: then its note is to keep it as it is after, however this ends.
-        let changes = !edited && (meta.len() < want.size || self.parts.has(index));
+        let short = meta.len() < want.size;
+        let changes = !edited && (short || self.parts.has(index));
         #[cfg(test)]
         self.at(super::storage::At::Growing);
         let written = loop {
-            let step = want.asked.keep(|| ()).and_then(|()| self.step(index, &file, path, want));
+            let step = want.asked.keep(|| ()).and_then(|()| self.step(index, &file, path, want, short));
             left.begun = true;
             if !matches!(step, Ok(false)) || left.over() {
                 break step;
@@ -381,11 +382,13 @@ impl Slots {
         }
     }
 
-    /// One step of lengthening a granted file `index`, open as `file` at `path`, to its size, then of writing what was
-    /// kept of it into it: whether nothing is left. Given up meanwhile, bytes written into it still are kept no
-    /// more, if it's the one at its path: a drive too slow for its grant would be given them again at each.
-    fn step(&self, index: usize, file: &std::fs::File, path: &Path, want: &Want) -> std::io::Result<bool> {
-        if !super::storage::grow_some(file, path, want.size)? {
+    /// One step of lengthening a granted file `index`, open as `file` at `path`, to its size, if it was found `short` of
+    /// it, then of writing what was kept of it into it: whether nothing is left. One found as long as it gets, and
+    /// shorter by now, was cut by a person since: it's left so (rule 2, #1958), for the look at the grant's end to find.
+    /// Given up meanwhile, bytes written into it still are kept no more, if it's the one at its path: a drive too slow for
+    /// its grant would be given them again at each.
+    fn step(&self, index: usize, file: &std::fs::File, path: &Path, want: &Want, short: bool) -> std::io::Result<bool> {
+        if short && !super::storage::grow_some(file, path, want.size)? {
             // The sync after the kept bytes would wait for all of the zeros.
             if self.parts.has(index) {
                 crate::platform::sync(file)?;

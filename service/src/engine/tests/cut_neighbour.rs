@@ -143,3 +143,40 @@ async fn a_file_cut_as_a_check_ends_is_still_known_as_cut_after_a_start() {
     let cases = [false, true].into_iter().flat_map(|matches| [Then::Settles, Then::Restart].map(|then| (matches, then)));
     side_by_side(4, cases, |(matches, then)| cut_beside_a_replaced_one(matches, true, then)).await;
 }
+
+/// #1958: a.mkv, found whole as its torrent is let run, b.mkv still to come, is cut before Phantom is done opening it: its
+/// length was asked once more then, and it was filled.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_cut_as_its_torrent_is_let_run_isnt_lengthened() {
+    let dir = temp();
+    let dir = dir.path();
+    let (peer, torrent) = peer(dir, PIECE, &bytes(LEN, 3), &bytes(LEN, 5)).await;
+    // Nothing is downloaded into it: what makes it longer is Phantom alone.
+    peer.stop().await;
+    let downloads = dir.join("downloads");
+    let a = downloads.join("pack/a.mkv");
+    whole(&downloads.join("pack"), &bytes(LEN, 3), &[]);
+    std::fs::remove_file(downloads.join("pack/b.mkv")).unwrap();
+    let gate = Arc::new(super::super::files::Gate::default());
+    let engine = engine_gated_at(dir, super::super::files::At::Growing, &gate).await;
+    let _opens = Opens(gate.clone());
+    let _patience = super::kept_aside::patient(dir);
+    gate.hold(true);
+    let id = add(&engine, &downloads, torrent, false).await.unwrap().id;
+    let held = gate.clone();
+    assert!(eventually(20, move || held.waiting()).await, "a.mkv is never let be written");
+
+    let file = std::fs::File::options().write(true).open(&a).unwrap();
+    file.write_all_at(&[MINE; 10_000], LEN as u64 - 22_000).unwrap();
+    file.set_len(LEN as u64 - 12_000).unwrap();
+    let theirs = std::fs::read(&a).unwrap();
+    gate.hold(false);
+    // The drive's thread is at a.mkv till then.
+    assert!(eventually(20, || super::super::drives::ask(&downloads, || ()).is_ok()).await, "a.mkv is opened");
+    assert_eq!(std::fs::metadata(&a).unwrap().len(), theirs.len() as u64, "made longer");
+    wait_for(&engine, id, Status::FilesDontMatch).await;
+    settled(&engine).await;
+    assert_eq!(named(&engine, id).await, ["a.mkv"]);
+    assert!(std::fs::read(&a).unwrap() == theirs, "changed");
+    engine.stop().await;
+}
