@@ -45,12 +45,14 @@ These are from before #1653, which took about a third off 100 seeding torrents (
 | 9 | Release builds weren't optimized as a whole | Fixed (#936) |
 | 10 | A runtime thread per core | Fixed (#937): 2 |
 | 11 | On Linux, two idle threads that never ended | Fixed (#938) by holding `blocking` at 1.6, until a release has smol-rs/blocking#84 |
-| 12 | The app redraws 10 times a second while downloading | **Stays** (#939): the user wants progress, speeds and ETA at that rate |
+| 12 | The app redraws 10 times a second while downloading | **Stays** (#939): the user wants progress, speeds and ETA at that rate. Sending nothing while no window can be seen was also proposed, and never tried |
 | 13 | Parked drawing threads | Nothing to fix (#940): they're the software renderer's |
 
-**7, one write for each piece.** A prototype saved 2–3% of a core at 43 MiB/s on the Mac, and was slower with 16 MiB
-pieces. A piece being downloaded would be held in memory (100 peers on 16 MiB pieces: 1.6 GB), so it needs a budget and
-both ways of writing. Worth another look if a file system turns out to pay much more for small writes: on the laptop's
+**7, one write for each piece** (the user skipped it, 11 December 2026). A prototype saved 2–3% of a core at
+43 MiB/s on the Mac, and was slower with 16 MiB pieces. A piece being downloaded would be held in memory (100 peers on 16 MiB pieces: 1.6 GB), so it needs a budget and
+both ways of writing. A big piece can also take a slow drive longer than the 2 s a pause waits, so the drive would count as
+not answering. Hashing chunks as they arrive, still written one by one, saved nothing: what's read back is in memory
+already. Worth another look if a file system turns out to pay much more for small writes: on the laptop's
 btrfs they were 36% of the processor time at 2 MiB/s.
 
 ## Open
@@ -68,7 +70,8 @@ pixels, the Dock icon at 512 points), together about 100 MB. What's left, by siz
 A few tens of MB in all can't be reached with a window this size: two pictures of it and the kept frame are 47 MB at 4 bytes a pixel.
 
 **The service with many torrents:** one answer for each destination in a round of looks at the files would save at most 13%
-with 1,000 seeding, and about 1 million instructions a second with 15. It changes how a drive that goes away in the
-middle of a round is noticed.
+with 1,000 seeding, 21% with 1,000 paused, and about 1 million instructions a second with 15. It
+changes how a drive that goes away in the middle of a round is noticed. Building only the list's rows that changed would save while something transfers too, but a row
+missed is a wrong list, so it needs the engine's model behind it.
 
 **Not measured:** the app with its window closed, growth over a long session, what made its 538 MB peak, and other clients.

@@ -121,6 +121,7 @@ then rerun it and `picks_sheet.ts`.
 - **Designs are original.** Take only general style cues from the games: Persona 5's red (`#e60012`), black and white, high
   contrast, jagged cut-out shapes, halftone dots, slanted angles, thief motifs. Don't reproduce its emblem, calling card,
   characters, masks or title lettering. The references in `refs/` are for looking at only ([what each is](refs/README.md)).
+- Phantom's own ghost is deliberately not Pac-Man's: one color, no zigzag hem, no white eyes with pupils.
 - Follow the macOS icon grid: an 824 px rounded square with corners of about 185 px, centred on a 1024 px canvas and
   transparent outside it, with one simple symbol that still reads at 32 px.
 
@@ -139,11 +140,14 @@ the numbers start again at 01: `roundN/`). `overview*.png` shows each round. Wha
 | A ghost that ends in a download arrow (round 1 to 4's 04, then 11–13, 31, 32) | the arrowhead looks empty, and whatever fills it looks like a knight's visor |
 | A ghost as a keyhole (round 1 to 4's 08, then 14–16, 33–35, 52–54, 61–64) | liked, but its eyes stay too small. 63 and 64 came closest |
 | Gold, "royal" (41–45) | didn't land |
-| Eyes that burn (round 5's 07 and 08, then 28, 29, 35, 48, 49, 59 and round 9) | flames drawn by code read as a hand, a glove or a fin. **Worth another look** with a hand sketch to trace |
+| Eyes that burn (round 5's 07 and 08, then 28, 29, 35, 48, 49, 59 and round 9) | flames drawn by code read as a hand, a glove or a fin, and outside image generators did no better. **Worth another look** with a hand sketch to trace |
 | A rounded mask; one with many cuts; a blindfold band | the mask is angular but simple; the band reads as a censor bar |
 | Bigger halftone dots, rings, ink splats as the ground | the star pattern was the best of them |
 | The Persona 5 ghost in Persona 3's colors (round 2's 07d to round 3's 07h, then 17–19, 24) | it still looks like Persona 5: the draped Shadow is Persona 3's |
 | Flames under water (19, 20, 22); glowing veins (39); a moon behind window bars (07g) | makes no sense; no; looks like an old web game |
+| A ghost falling head first; one with a black fringe over an eye (round 2) | reads as a comet; as a penguin's cap, and too close to Persona 3's hero |
+| The Shadow in white (38, 56, 58) | the dark one was preferred each time (37, 40, 55) |
+| A black wedge on the Dark Hour's sky (78); a mid-red burst on black-red stars (88) | the wedge vanishes; too close to 82 |
 | A bright red burst on near-black stars (81, 83); a deep red one (86) | too loud; gone at 32 px. 87's is between the two |
 | Phantom's ghost in outline (67), softly lit (66), or with a hem rounded evenly (75–77) | the user preferred 74's hem |
 | Phantom Thief with Calling Card as a pair (46, 51) | each has a dark partner of its own |

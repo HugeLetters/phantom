@@ -22,6 +22,10 @@ file's history: `git log -p -- docs/research/build-and-test-speed.md`.
 - **A third laptop slot for `check` and `clippy` only.** Three full slots don't fit in 14 GB: one GUI test compile takes 4.3 GB.
 - **GUI tests at `opt-level = 0`:** a quarter of the processor time to compile, but property tests run about 5 times
   slower (#194). Only as a second profile for the style and view tests.
+- **The test without default features as a CI job of its own:** 44–50 s off the Linux job.
+- **A trial of `macos-15-intel`:** more cores than GitHub's Apple-chip runners, which often get no machine; its queue may be shorter.
+- **The laptop's `performance` power setting:** not measured, needs root, makes more heat.
+- **Several deliberate breaks in one run,** behind a switch only tests have: as a branch each, every one costs a slot a rebuild.
 
 ## Turned down
 
@@ -36,5 +40,6 @@ file's history: `git log -p -- docs/research/build-and-test-speed.md`.
 | cargo-hakari | `--workspace` already gives one set of features | |
 | Splitting `gui` or `service` | no gain for an edit, 30–50 s on a clean build | |
 | Fewer dependencies, or tests split over machines | they're compiled once for each slot; moving the programs costs about what it saves | |
+| A slot for small runs only, or one big run at a time | in the same replay small runs still waited 21 and 17 minutes, against 9 | |
 | Merging equal runs in the queue | 15 in a week, half an hour | |
 | Another host for macOS | Cirrus closed; CircleCI's free credits are 10 to 15 jobs a month; the user's Mac can't serve a public repository | a host offers more |

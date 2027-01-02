@@ -148,7 +148,7 @@
    **Every cargo build and test goes through `scripts/heavy.sh <seconds> cargo …`** (`build`,
    `test`, `nextest`, `clippy`, `run`, `check`): `with-timeout.sh` refuses them otherwise. It sends the run to the
    Linux laptop or the Mac, where it waits its turn for a slot; which, in what order, and what comes back is in the
-   script's header. `cargo fmt` needs neither. What you have to know:
+   script's header. `cargo fmt` runs without it. What you have to know:
    - **Write `--workspace`, not `-p X`:** each package alone has its dependencies built again with other features.
    - **Give it the `cargo` command itself.** Inside a script or `bash -c`, as with `cargo run` and `--no-run`, it builds in
      your worktree's own `target/`, from nothing. To see the app, `cargo build` first and run
@@ -237,7 +237,7 @@
 
    Publish them with `scripts/pr-artifacts.sh <branch> <files>…`, which prints the Markdown.
 6. **Pull request:** the same PR deletes or corrects every text it makes out of date, and adds as little as it can:
-   - **An ADR changes only when its decision does** ([what goes in one](adr/README.md)).
+   - **An ADR** is for a choice a later change might undo, and changes only when that choice does ([what goes in one](adr/README.md)).
    - **How code works** belongs in that code's comment, and only what the code doesn't say itself.
    - **Each fact has one home;** other places link to it. A new document is for what no existing one has a place for.
    - **A plan that's built, or research that's used up, is deleted.** First its decisions, and what was turned down with
