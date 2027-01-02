@@ -344,7 +344,7 @@ pub fn carry_out_holding(
 /// ([`Folders::tidy`]). Never goes through a symbolic link.
 pub fn tidy(dir: &Path) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
-    for e in entries.flatten() {
+    for e in entries.flatten().collect::<Vec<_>>() {
         if e.file_type().is_ok_and(|t| t.is_dir()) {
             tidy(&e.path());
         }
