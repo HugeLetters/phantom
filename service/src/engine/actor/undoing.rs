@@ -505,8 +505,8 @@ impl Actor {
                 self.torrents.get(&id).and_then(|t| t.record.phase.stash().cloned()).context("a failed Delete kept its torrent aside")?;
             self.wait_for_stash(&stash, pieces).await;
             let session = self.session_folder();
-            let torrent = self.torrents.get_mut(&id).context("taken out, it's still in the list")?;
-            had_back(&session, &mut torrent.record, &stash);
+            let torrent = self.torrents.get(&id).context("taken out, it's still in the list")?;
+            had_back(&session, &torrent.record, &stash);
         } else if self.torrents.get_mut(&id).is_some_and(|t| t.record.phase.put_back(saved.phase.trashed().to_vec())) {
             self.save();
         }
@@ -706,7 +706,7 @@ impl Actor {
     }
 
     /// Adds torrent `id` again under its id, with its record, from `source`: from a stash, with the
-    /// pieces it had (librqbit only samples them) while its files are as they were kept, then run as
+    /// pieces it had ([`had_back`]), its files compared with their notes as it's added ([`Actor::compare`]), then run as
     /// it's wanted. Failing to add it, it's not back: the list is as it was.
     async fn add_back(&mut self, id: TorrentId, hash: &str, saved: Saved, source: Source) -> Result<(), Failure> {
         self.store.ids_above(id);
@@ -725,7 +725,7 @@ impl Actor {
         let phase = phase_back(&saved);
         // Its .torrent is kept with its record, at the save once it's back.
         let mut record = Record::parse(hash, saved, Some(info));
-        had_back(&self.session_folder(), &mut record, &stash);
+        had_back(&self.session_folder(), &record, &stash);
         // Shown with what librqbit had of each file as it left, until librqbit has it again; partly
         // in the Trash, nothing is known of it.
         let had = std::mem::take(&mut record.had);
@@ -854,33 +854,21 @@ pub(super) fn phase_back(saved: &Saved) -> Phase {
 }
 
 /// What the torrent of `record`, kept aside as `stash`, has as it's added to librqbit again, its files back.
-fn had_back(session: &std::path::Path, record: &mut Record, stash: &Stash) {
-    // A note holds only of the file it names: one whose path holds something else now (an item
-    // that stayed in the Trash) goes; one whose file is gone (emptied from the Trash) stays, so
-    // the check finds it Missing files (ADR 0015).
-    let (paths, noted) = (record.paths(), record.notes.len());
-    record.notes.retain(|i, n| paths.get(*i).and_then(|p| Identity::at(p)).is_none_or(|at| n.file.is(&at)));
-    // The pieces it had hold while none is another file than the one noted, and each it has pieces of is there; else
-    // librqbit checks them all. One it gets with no note is compared as it's added back (`notes::differs`). One edited in place since has only its pieces checked again as it's
-    // added back (rule 10, `notes::edited`). One it has pieces of that's gone, librqbit's sampling finds and
-    // then checks it all: so does this, at once, and a stop before librqbit gets there leaves
-    // nothing saved that says it has that file (#542).
+fn had_back(session: &std::path::Path, record: &Record, stash: &Stash) {
+    // The pieces it had hold while each file it has pieces of is there; one gone, librqbit's sampling finds and then checks
+    // it all: so does this, at once, and a stop before librqbit gets there leaves nothing saved that says it has that file
+    // (#542). What changed is the compare's to find as it's added back ([`Actor::compare`], rule 10), by its notes: each
+    // stays, of another file than the one there too, as it says which file a shared piece is charged to (rule 2, #912).
     // Rule 10's row (`gate::resumes`), on what was kept aside: what it had is put back, if anything.
     let pieces = bitv::path(session, &record.info_hash);
-    let (changed, gone) = (record.notes.len() < noted, has_one_gone(record, &stash.bitv()));
-    if lifecycle::gate::resumes(!changed && !gone, true) {
+    if lifecycle::gate::resumes(!has_one_gone(record, &stash.bitv()), true) {
         // Checked in full if they can't be put back.
         if let Err(e) = stash.restore_pieces(&pieces) {
             warn!(id = record.id, error = %e, "couldn't put back the pieces it had: checked in full");
             bitv::forget(&pieces);
         }
     } else {
-        tracing::info!(
-            id = record.id,
-            changed,
-            gone,
-            "another file is where one of its own was, or a file it has pieces of is gone: checked in full"
-        );
+        tracing::info!(id = record.id, "a file it has pieces of is gone: checked in full");
         bitv::forget(&pieces);
     }
 }
@@ -889,7 +877,8 @@ pub(super) fn name_of(torrent: &Torrent) -> String {
     torrent.name().unwrap_or_else(|| torrent.record.info_hash.clone())
 }
 
-/// Whether `saved`, the pieces `record`'s torrent had, holds a piece of a file that isn't at its path: nothing is, or what's no file.
+/// Whether `saved`, the pieces `record`'s torrent had, holds a piece of a file that isn't at its path: nothing is there, or
+/// a folder or a link.
 fn has_one_gone(record: &Record, saved: &std::path::Path) -> bool {
     let (Some(info), Ok(bits)) = (&record.info, std::fs::read(saved)) else { return false };
     let lens: Vec<u64> = info.files.iter().map(|f| f.len).collect();

@@ -36,9 +36,9 @@
 //! stack the model keeps too. An undo puts back what Delete moved, the same bytes at the same paths,
 //! and adds the torrent again under its id, with what librqbit had of it: as at a restart, librqbit
 //! trusts what it saved while it can read each file it says it has, and checks them all when one
-//! had to be made again, and only while no file is another than the one noted:
-//! one put there by hand since makes it check them all, and one edited in place has only its
-//! pieces checked again (#910). It's refused, and dropped, when something is
+//! had to be made again, and only while no file it gets is another than the one noted:
+//! one put there by hand since makes it check them all, and one edited in place, or set Off and not as
+//! noted, has only its pieces checked again (#910, #942). It's refused, and dropped, when something is
 //! at a path it would put back, the trash was emptied, its destination is unavailable, or its
 //! torrent is in the list again. What's on top of the stack is compared too. One removed or
 //! deleted while checked is checked again in full; one Unchecked comes back so. No undo is asked while checks
@@ -2523,16 +2523,6 @@ impl Model {
                 // files: an undo isn't the person's check, and a file that went is a surprise (#757,
                 // #688's decision). It was made again as it started (#374).
                 p.granted = [false; FILES];
-                // A note holds only of the file it names: one whose path holds another file now (an item
-                // that stayed in the Trash) goes; one whose file is gone stays (ADR 0015).
-                let mut another = false;
-                #[allow(clippy::needless_range_loop, reason = "f indexes four arrays")]
-                for f in 0..FILES {
-                    if disk[f] != OnDisk::Absent && matches!(p.noted[f], Note::Of(i, _) if i != self.inodes[p.pack][f]) {
-                        p.noted[f] = Note::None;
-                        another = true;
-                    }
-                }
                 // The destination is available now (else the Undo was refused above): one removed
                 // while it was gone is added again with it back, and runs if it was running (#202).
                 let was_unavailable = std::mem::take(&mut p.unavailable);
@@ -2540,8 +2530,7 @@ impl Model {
                     // Its storage touches nothing: librqbit has nothing of it, as after a restart.
                     p.have = [Held::No; FILES];
                 } else {
-                    // As at a restart: what librqbit saved holds unless a file it had is made again,
-                    // and only while no file is another than the one noted.
+                    // As at a restart: what librqbit saved holds unless a file it had is made again.
                     // Its folder and priorities known, as an add again's, it makes only the files
                     // it gets that aren't there (#67, #158).
                     let made_again = (0..FILES).any(|f| p.have[f].any() && disk[f] == OnDisk::Absent);
@@ -2552,7 +2541,7 @@ impl Model {
                     p.missing.clear();
                     // A file it gets that isn't the one noted is checked in full, as at a restart (#393, #374).
                     let differs = p.replaced(disk, &self.inodes[p.pack]);
-                    if checking || was_unavailable || ((checked || made_again || another || differs) && !p.unchecked) {
+                    if checking || was_unavailable || ((checked || made_again || differs) && !p.unchecked) {
                         p.check(disk, &mut self.folder[p.pack], &self.inodes[p.pack], held);
                     } else if !p.unchecked {
                         // Added back with them, a file edited in place has its pieces checked again (#910).

@@ -581,34 +581,3 @@ async fn an_undone_remove_checks_again_a_file_edited_in_place() {
     undoing.await.unwrap().unwrap();
     still_stopped(engine, id, &path).await;
 }
-
-/// ⌘Z of a Remove, a file set Off replaced by the person's meanwhile: another than the one noted, so the torrent is checked
-/// in full (rule 10). None of it is had, it stays as it is, and the torrent seeds.
-#[tokio::test(flavor = "multi_thread")]
-async fn an_undone_remove_checks_in_full_beside_an_off_file_replaced() {
-    let dir = temp();
-    let gate = Arc::new(super::super::files::Gate::default());
-    let _opens = Opens(gate.clone());
-    let (engine, id) = seeding(dir.path(), &gate).await;
-    let a = index_of(&engine, id, "a.bin").await;
-    engine.command(id, TorrentCommand::SetPriority { files: vec![a], priority: Priority::Off }).await.unwrap();
-    settled(&engine).await;
-    engine.command(id, TorrentCommand::Remove).await.unwrap();
-    let path = file(dir.path(), "a.bin");
-    let (theirs, new) = ([0xee; 2 * PIECE], path.with_extension("new"));
-    std::fs::write(&new, theirs).unwrap();
-    std::fs::rename(new, &path).unwrap();
-    gate.hold(true);
-    let undoing = tokio::spawn(engine.undo_later());
-    until_actor(&engine, "back in librqbit", move |a| a.torrents.get(&id).is_some_and(|t| t.lib.torrent().is_some())).await;
-    wait_for(&engine, id, Status::Checking).await;
-    assert_eq!(rechecked(&engine, id).await, 0);
-    assert!(eventually(20, || gate.waiting()).await, "librqbit reads nothing");
-    gate.hold(false);
-    undoing.await.unwrap().unwrap();
-    wait_for(&engine, id, Status::Seeding).await;
-    settled(&engine).await;
-    assert_ne!(engine.details(id).await.unwrap().files[a].progress_bytes, Some(2 * PIECE as u64), "the person's bytes are had");
-    assert_eq!(std::fs::read(&path).unwrap(), theirs, "the person's file");
-    engine.stop().await;
-}
