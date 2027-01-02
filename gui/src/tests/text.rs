@@ -357,7 +357,7 @@ fn a_style_is_told_a_messages_size() {
 #[test]
 fn in_every_style_the_longest_title_of_an_empty_area_fits_the_smallest_window() {
     let titles = [("stuck", "An old app version is still running"), ("silent", "The Phantom service isn't answering")];
-    for (style, (scene, title)) in super::wired::every_style().into_iter().flat_map(|style| titles.map(|title| (style, title))) {
+    for (style, (scene, title)) in super::wired::every_style().flat_map(|style| titles.map(|title| (style, title))) {
         let id = style.id();
         let scene = MAIN.iter().find(|(name, _)| *name == scene).expect("the scene").1;
         let mut rt = main_window(scene, style);
