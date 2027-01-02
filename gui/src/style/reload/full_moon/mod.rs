@@ -147,6 +147,20 @@ mod tests {
         }
     }
 
+    /// Windows' compiler goes through a function again for every place that calls it, at every start: called from two places
+    /// each, these made Full Moon's shaders take half as long again.
+    #[test]
+    fn what_costs_the_most_to_compile_is_called_from_one_place() {
+        for last in [include_str!("scene.wgsl"), include_str!("helper.wgsl")] {
+            let shader = source(last);
+            let code: String = shader.lines().filter_map(|l| l.split("//").next()).collect();
+            for name in ["waves", "patches", "train_at"] {
+                let named = code.matches(&format!(" {name}(")).count();
+                assert_eq!(named, 2, "{name}, where it's given and where it's called");
+            }
+        }
+    }
+
     #[test]
     fn the_helper_is_laid_out_as_its_shaders_read_it() {
         let shader = source("");
