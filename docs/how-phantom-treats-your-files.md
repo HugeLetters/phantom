@@ -310,8 +310,8 @@ written over or erased. Known cases:
   original last changed, unless a crash or a restart came in between
 - a file with a second name on an SMB drive, where a Mac, or Windows with a Samba drive, doesn't say that it
   has one
-- a new file on a Samba drive that was given the number of one just deleted there, where Windows says the
-  drive's numbers are never given twice
+- a new file on a Samba drive that was given the number of one just deleted there: on Windows such a drive
+  says it's NTFS, which doesn't give a number twice
 
 Phantom still does its own part: it asks before it writes, moves or deletes, and it acts on what it's told.
 
