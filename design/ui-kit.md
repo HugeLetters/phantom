@@ -485,8 +485,8 @@ far past its edges, and Phantom's lists are laid out and clipped as before:
   `Ui::list_reach`): 12 points in Phantom Thieves, which keeps at least that much grey round its body.
 
 Phantom Thieves' keyboard mark is a cyan shard pointing at the row or the item (the user,
-`61155e8c`); on a tab or a segment, a thin cyan sliver along its foot (the user, `4db16bef` for tabs,
-`2f6e5a27` for both).
+`61155e8c`); on a segment, a thin cyan sliver along its foot (the user, `2f6e5a27`); on a tab, a cyan copy
+of its card, behind it.
 
 ### Segments, mapped (#1320, #1552)
 
@@ -502,9 +502,8 @@ look's `segments` slot draws the whole row, so a style can slide one slab betwee
 | Settings' choices | `views/settings.rs` | the kit's `segments::choice`: each a Highlight's segment, the pick an indicator |
 | The color popup's sRGB and P3 | `kit/src/color_picker.rs` | the same, small: as tall as the field |
 
-Phantom Thieves draws each tab as a Highlight's tab: the tab picked wipes its red slab in from the
-left as the one left wipes its own out, its label in paper (the user chose the wipe over one sliding
-slab, `fc196a2b`). A choice of exactly two is its switch, one control (`SegmentsWiring::one`); of
+Phantom Thieves draws the whole row of tabs itself: the tab picked is a red card slapped on askew (the user,
+2027-01-02; [SPEC](persona5/SPEC.md#tabs)), and its Highlight draws nothing. A choice of exactly two is its switch, one control (`SegmentsWiring::one`); of
 three or more, the kit's drawing, lit by its Highlight.
 
 ### Where the designs disagree on one part
@@ -512,7 +511,7 @@ three or more, the kit's drawing, lit by its Highlight.
 **Highlight, Phantom Thieves:**
 - list row hover: red shard, zigzag, 8 pt step-in (`774a1711`);
 - menu hover: the red band with its wedge (`abdb5816` option 1), which is the list's *selected* look, and is drawn by it (#1012);
-- tab hover: a zigzag; tab selected: the red slab (`b77e16b5`).
+- tab hover: a zigzag; tab selected: the red card, slapped on askew ([SPEC](persona5/SPEC.md#tabs)).
 
 **Highlight, Jose's shop:**
 - list row hover: the flag at 25% (SPEC);
@@ -521,7 +520,7 @@ three or more, the kit's drawing, lit by its Highlight.
 - tab selected: the swaying flag (`b77e16b5`).
 
 **Focus mark, Phantom Thieves:** four looks for one thing. A cyan shard on the list's cursor
-(`774a1711`), a cyan rectangle on tabs (`b77e16b5`), a cyan copy under a field, toggle or button
+(`774a1711`), a cyan sliver on segments (`2f6e5a27`), a cyan copy under a tab's card, a field, toggle or button
 (`e02e41f2`, `d24f21ad`, `762e3d0a` 1a), and a cyan cut outline on the dialog's default button
 (`7608d4f8`, which is `762e3d0a` 1d). Jose's shop has a lemon glow (proposed) and a lemon
 rectangle (tabs).

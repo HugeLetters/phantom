@@ -511,14 +511,14 @@ figures, one small wedge for › and ▸, and the chips' ☀ ☾ ◐. Punctuatio
   - **Band:** a red band with a wedge inside the row's left edge and its right end 3 points past the row's, on the
     panel's black, so the last column's text lies whole on it. It's cut fresh for each selection: its sides lean
     3.2 to 8 points, it turns 0.2 to 0.55 degrees (less in a row wider than 960 points, so its ends rise no further), and the wedge's point sits up to 2 points in and
-    up to 2.5 above or below the middle. A tab's or a segment's slab leans 2.4 to 5.6 points.
+    up to 2.5 above or below the middle. A segment's slab leans 2.4 to 5.6 points.
     It slams in from the left with an overshoot and, deselected, draws back to the left. Over the
-    last third of its width it fades out, its sliver with it, so no thin strip is left to see. A tab's or a
-    segment's slab does too.
+    last third of its width it fades out, its sliver with it, so no thin strip is left to see. A segment's
+    slab does too.
   - **Sliver:** a cyan sliver under its right part stretches with the band, so it comes and goes
     with it.
   - **Name:** one letter of the selected name is inverted.
-- **Reduce Motion:** every highlight, on a tab or a segment too, is there and gone at once, with no spring, and
+- **Reduce Motion:** every highlight, on a segment too, is there and gone at once, with no spring, and
   the sliver stands still.
 - **Pills:** percentages in slanted paper pills; on the selection, deep red with a cyan sliver and
   off-white text. The text colours are in [Progress](#progress).
@@ -564,14 +564,21 @@ figures, one small wedge for › and ▸, and the chips' ☀ ☾ ◐. Punctuatio
     service, a sort, a scroll or another theme.
   - **Reduce Motion:** neither slam nor slide.
 
-### Tabs and segments
+### Tabs
 
-The list's highlight in another shape (`thieves/src/highlight.rs`). How tabs lie on their ground is in
-[Ground and window](#ground-and-window).
+- **Picked:** the tab is slapped on as a slanted red card of its own, a little larger than the row and askew, at rest too,
+  while the one left lies down (the user, 2027-01-02, "the slap" of three; it replaces the wipe). It covers no word
+  beside it, and a wide tab's card is no further askew than a narrow one's. How tabs lie on their ground is in
+  [Ground and window](#ground-and-window).
+- **Hover:** a short red zigzag under a word that isn't picked. Held down, the zigzag is thicker and the word draws back.
+- **Keyboard:** a cyan copy of the card behind it.
+- **Reduce Motion:** the card is there, askew, and gone at once.
 
-- **Picked:** a red slanted slab wipes in from the tab's left end with an overshoot, and the one left wipes out to
-  its own (the user, 2026-12-20: a wipe, not a slide). The label is paper. In a segmented choice of three or more,
-  the slab slides from segment to segment instead.
+### Segments
+
+The list's highlight in another shape (`thieves/src/highlight.rs`).
+
+- **Picked:** a red slanted slab. In a choice of three or more it slides from segment to segment.
 - **Hover:** a short red zigzag under a label that isn't picked.
 - **Press:** no look of its own: it stays hovered.
 - **Keyboard:** a thin cyan sliver along the foot, slanting up a little to the right (the user, 2026-12-22).
