@@ -1,6 +1,6 @@
 //! Windows. What the engine does with files: which file one is, opening, reading and writing it (`fs`), renames and flushed
-//! folders (`moves`), drives and what they hold (`volume`), the Recycle Bin (`bin`). What the service asks beside them: the
-//! log's cap (`log`), being asked to quit and word of drives (`window`), keeping awake (`power`), the clients' connections
+//! folders (`moves`), drives and what they hold (`volume`), the Recycle Bin (`bin`), the mark of a file from the
+//! internet (`mark`). What the service asks beside them: the log's cap (`log`), being asked to quit and word of drives (`window`), keeping awake (`power`), the clients' connections
 //! (`socket`), the network's addresses (`network`), the private data folder and the rest, below.
 
 use std::io;
@@ -16,6 +16,7 @@ mod bin;
 mod bin_tests;
 pub mod fs;
 mod log;
+mod mark;
 mod moves;
 mod network;
 mod power;
@@ -32,6 +33,7 @@ mod window;
 pub use bin::{trash, untrashed};
 pub use fs::refused_drive;
 pub use log::rotate_stderr;
+pub use mark::{copy_mark, mark_downloaded};
 pub use moves::*;
 pub use network::interfaces;
 pub use power::*;

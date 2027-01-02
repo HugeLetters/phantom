@@ -811,6 +811,13 @@ pub(super) fn lasting(file: &std::fs::File, len: u64) -> std::io::Result<()> {
     grow(file, len.min(1))
 }
 
+/// [`lasting`] of a file Phantom just made to download into: it's marked as one from the internet, where the system has such a
+/// mark (#1927).
+pub(super) fn made_to_download(file: &std::fs::File, len: u64) -> std::io::Result<()> {
+    crate::platform::mark_downloaded(file);
+    lasting(file, len)
+}
+
 fn write_at(file: &std::fs::File, mut offset: u64, bufs: &[&[u8]]) -> std::io::Result<()> {
     for buf in bufs {
         file.write_all_at(buf, offset)?;

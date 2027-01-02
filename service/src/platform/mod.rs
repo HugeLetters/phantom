@@ -48,6 +48,7 @@
 //! | [`rename_at_once`]: [`rename_excl`] where a copy follows if it fails (`engine/moving.rs`) | not tried again; on Unix nothing is |
 //! | [`trash`], [`untrashed`] | a rename into the drive's `$Recycle.Bin`, with the entry Explorer lists it by; never the shell's own way, which may erase |
 //! | [`sync_dir`], [`sync_name`] | `FlushFileBuffers` on the folder; on the file renamed, which Unix has no need of |
+//! | [`mark_downloaded`], [`copy_mark`]: a downloaded file's mark of the internet, and a copy's (`engine/slots.rs`, `engine/moving.rs`) | its `Zone.Identifier` stream, written through its own handle and leaving its time; nothing on Unix |
 //! | [`disk`], [`drive_at`], [`drive`] | the volume the folder's files are on; the drive's letter or share in the path |
 //! | [`fs_kind`], [`tick`], `largest_file` | `GetVolumeInformationW`; none for NTFS, else 2 s; FAT's |
 //! | `cases` | the folder's own flag (`FileCaseSensitiveInfo`) |

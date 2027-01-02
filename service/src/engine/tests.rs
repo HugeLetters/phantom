@@ -6681,6 +6681,8 @@ mod kept_aside;
 mod late_save;
 mod letgo;
 mod links;
+#[cfg(windows)]
+mod marked;
 mod moving;
 mod names;
 mod never_cut;

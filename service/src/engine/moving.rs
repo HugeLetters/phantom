@@ -685,6 +685,7 @@ fn copy_noting(
         }
     }
     super::storage::grow(&dst, at).map_err(Copy::Write)?;
+    crate::platform::copy_mark(&src, &dst);
     // The copy keeps the original's modified time: its note, which follows it, still tells an edit
     // (rule 10's compare, as the torrent is added back), and so does [`as_copied`]. One written as it
     // was copied may be a mix of its bytes before and after: the copy gets a time the original never had.
