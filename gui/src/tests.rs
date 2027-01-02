@@ -3,6 +3,7 @@
 mod asleep;
 mod backdrop;
 mod band;
+mod building;
 mod chips;
 mod choice;
 mod closing_fields;
