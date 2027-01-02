@@ -239,8 +239,8 @@ const KNOWN_OPEN: &[Open] = &[
     ),
     known(
         &[CutEdit],
-        &[Route::Check, Route::NormalAgain, Route::Add],
-        "rule 2: the person's Check, a file set Normal again and an add read a piece past the file's end as not downloaded yet",
+        &[Route::NormalAgain, Route::Add],
+        "rule 2: a file set Normal again and an add read a piece past the file's end as not downloaded yet",
     ),
 ];
 
@@ -1279,7 +1279,11 @@ impl World {
             Some((
                 known(&t.lifecycle.phase),
                 super::super::actor::progress(t).iter().map(|b| *b as usize).eq(SIZES.into_iter().take(count)),
-                t.had().into_iter().enumerate().map(|(f, had)| (t.record.notes.get(&f).map(|n| n.file.ino), had)).collect::<Vec<_>>(),
+                super::super::actor::progress(t)
+                    .into_iter()
+                    .enumerate()
+                    .map(|(f, had)| (t.record.notes.get(&f).map(|n| n.file.ino), had))
+                    .collect::<Vec<_>>(),
             ))
         });
         let had;
@@ -2927,6 +2931,8 @@ closed! {
         [put(CutEdit), Step::Settle, Step::Do(Do::Rename), Step::Settle, Step::Do(Do::Rename), Step::Settle, Step::PeerOpens, Step::Settle];
     a_cut_then_an_undone_remove_leaves_the_file: "#1599", Whole, true,
         [put(CutEdit), Step::Settle, Step::Do(Do::Remove), Step::Do(Do::Undo), Step::Settle, Step::PeerOpens, Step::Settle];
+    a_cut_then_a_check_and_a_resume_leaves_the_file: "#1992", Whole, true,
+        [put(CutEdit), Step::Settle, Step::Do(Do::Check), Step::Settle, Step::Do(Do::Resume), Step::Settle, Step::PeerOpens, Step::Settle];
     a_cut_then_a_move_a_crash_and_a_move_leaves_the_file: "#1599", Whole, true,
         [put(CutEdit), Step::Do(Do::Move(USE)), Step::Crash, Step::Settle, Step::Do(Do::Move(USE)), Step::Settle, Step::PeerOpens, Step::Settle];
     an_edit_while_a_move_copies_it_is_kept: "rule 8: the Move erased the original", Whole, true,
@@ -3567,9 +3573,9 @@ async fn a_persons_one_piece_file_put_where_one_was_missing_isnt_written_after_a
     strictly(std::iter::repeat_n(Case { alone: false, start: Start::Whole, peer: false, paused: false, before: None, steps }, WIDTH)).await;
 }
 
-/// #1867, found by this test: what rule 2 says of a cut file set Normal again after Off, by hand or with ⌘Z, a Move to
-/// Trash's too, which set it Off. It's written over, now or once its paused torrent runs, as after a Check, and that's
-/// excused. A cut file beside one set Normal again isn't.
+/// #1867, found by this test: what rule 2 says of a cut file set Normal again after Off, by hand or with ⌘Z. It's
+/// written over, now or once its paused torrent runs, and that's excused. One checked, or back from the Trash with ⌘Z, isn't,
+/// nor is a cut file beside one set Normal again.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_cut_file_is_written_over_only_as_its_set_normal_again() {
     let (cut, settle, undo) = (Step::By(By::Put { file: 0, kind: CutEdit }), Step::Settle, Step::Do(Do::Undo));
@@ -3580,16 +3586,18 @@ async fn a_cut_file_is_written_over_only_as_its_set_normal_again() {
         // As it was found.
         (false, vec![cut, settle, off(0), resume, Step::PeerOpens, settle, undo, Step::AddOdd { which: 27, moved: Some(true) }]),
         (false, vec![off(0), settle, cut, settle, normal(0), settle]),
-        (false, vec![cut, settle, trash, settle, undo, settle]),
         (true, vec![cut, settle, off(0), settle, undo, settle, resume, settle]),
     ];
     let beside = [vec![off(B), settle, cut, settle, normal(B), settle], vec![off(B), settle, cut, settle, undo, settle]];
     let case = |alone, paused, steps| Case { alone, start: Start::Whole, peer: true, paused, before: None, steps };
-    let checked = (case(true, true, vec![cut, settle, Step::Do(Do::Check), settle, resume, settle]), true);
+    let left = [
+        (case(true, true, vec![cut, settle, Step::Do(Do::Check), settle, resume, settle]), false),
+        (case(true, false, vec![cut, settle, trash, settle, undo, settle]), false),
+    ];
     let set_again = set_again.map(|(paused, steps)| (case(true, paused, steps), true));
     let beside = beside.map(|steps| (case(false, false, steps), false));
     let peers = Arc::new(Peers::start().await);
-    super::side_by_side(WIDTH, set_again.into_iter().chain([checked]).chain(beside), move |(case, written)| {
+    super::side_by_side(WIDTH, set_again.into_iter().chain(left).chain(beside), move |(case, written)| {
         let peers = peers.clone();
         async move {
             let power = fails(&peers, &case, false).await.unwrap_or_else(|why| panic!("{why}\ncase: {case:?}"));

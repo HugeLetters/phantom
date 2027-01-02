@@ -167,6 +167,7 @@ impl Parts {
     }
 
     /// How many bytes of file `index` are kept.
+    #[cfg(test)]
     pub fn bytes(&self, index: usize) -> u64 {
         self.lock().by_file.get(&index).map_or(0, |log| log.index.iter().map(|(from, (to, _))| to - from).sum())
     }

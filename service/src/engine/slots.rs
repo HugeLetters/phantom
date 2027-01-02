@@ -259,7 +259,7 @@ impl Slots {
         // it can be.
         if let Opened::Open(file) = &*waiting(|| slot.try_read())? {
             let Some(meta) = file.at_its_path() else { return Err(there(path)) };
-            let facts = self.facts(index, &meta, want, Noted::Same);
+            let facts = Self::facts(&meta, want, Noted::Same);
             return if gate::grant(&gate::Opened { gone: false, ..facts }) == Grant::Theirs { Err(Refused::Theirs) } else { Ok(true) };
         }
         let mut slot = waiting(|| slot.try_write())?;
@@ -308,7 +308,7 @@ impl Slots {
         };
         let meta = fs::opened(&file).map_err(fail)?;
         let noted = notes::noted(want.noted.as_ref(), Some(&Identity::of(&meta)));
-        let facts = self.facts(index, &meta, want, noted);
+        let facts = Self::facts(&meta, want, noted);
         let facts = gate::Opened { made_now, cut: facts.cut && !made_now, ..facts };
         // Whether it was edited in place since it was noted: its note as it was is what the next start finds the edit by
         // (rule 10).
@@ -363,9 +363,9 @@ impl Slots {
         written.map_err(fail)
     }
 
-    /// What the gate reads of file `index`, there before, as it's found (`meta`), its note saying `noted` of it.
-    fn facts(&self, index: usize, meta: &fs::Metadata, want: &Want, noted: Noted) -> gate::Opened {
-        let must = notes::must_hold(want.noted.as_ref(), noted, &stamp(meta), want.had, want.shared, || self.parts.bytes(index));
+    /// What the gate reads of a file there before, as it's found (`meta`), its note saying `noted` of it.
+    fn facts(meta: &fs::Metadata, want: &Want, noted: Noted) -> gate::Opened {
+        let must = notes::must_hold(want.noted.as_ref(), noted, &stamp(meta), want.had);
         gate::Opened {
             len: meta.len(),
             size: want.size,
@@ -535,8 +535,6 @@ pub(super) struct Want {
     pub gone: bool,
     /// How much Phantom had of it (`disk::Expected`): one shorter was cut.
     pub had: u64,
-    /// Its bytes in pieces it shares with other files.
-    pub shared: u64,
     /// How coarse its file system's times are, if that's known.
     pub tick: Option<Duration>,
     /// Whether its grant is still wanted.
@@ -637,7 +635,6 @@ impl Granting {
             noted: self.noted.get(&index).copied(),
             gone,
             had: self.had.get(&index).copied().filter(|_| !stub).unwrap_or(0),
-            shared: if stub { 0 } else { self.shared[index] },
             tick: self.tick,
             asked: self.asked.clone(),
         })
@@ -1434,7 +1431,6 @@ mod tests {
             noted: Identity::at(&dir.path("a")).map(note),
             gone: false,
             had: 0,
-            shared: 0,
             tick: None,
             asked: Arc::default(),
         }

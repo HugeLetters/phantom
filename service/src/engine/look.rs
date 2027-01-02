@@ -75,8 +75,6 @@ pub struct Look {
     asked: Asked,
     /// Without the files set Off that couldn't be looked at: nothing is said of those.
     at: BTreeMap<usize, At>,
-    /// How many bytes were kept aside of each file short of what was had of it.
-    aside: BTreeMap<usize, u64>,
     /// How its drive takes names, and how coarse its times are.
     pub names: Names,
     pub tick: Duration,
@@ -90,16 +88,15 @@ pub enum Looked {
     Away(Unavailable),
 }
 
-/// Looks at every file `asked` names, however long that takes, while `go_on`; `aside`: how many bytes of one are kept
-/// aside. The files set Off first: one gone from beside others that were seen before it went would be let go of, though
+/// Looks at every file `asked` names, however long that takes, while `go_on`. The files set Off first: one gone from beside others that were seen before it went would be let go of, though
 /// the whole folder went (#773 `3734cab8`). None once nobody waits for it.
-pub fn look(destination: &AbsolutePath, asked: Asked, aside: impl Fn(usize) -> u64, go_on: impl Fn() -> bool) -> Option<Looked> {
+pub fn look(destination: &AbsolutePath, asked: Asked, go_on: impl Fn() -> bool) -> Option<Looked> {
     loop {
         if let Some(reason) = files::reachable(destination) {
             return Some(Looked::Away(reason));
         }
         let (folder, began) = (files::folder(destination), SystemTime::now());
-        let (mut at, mut kept_aside) = (BTreeMap::new(), BTreeMap::new());
+        let mut at = BTreeMap::new();
         let (off, rest): (Vec<_>, Vec<_>) = asked.files.iter().partition(|f| asked.off.contains(&f.index));
         for file in off.into_iter().chain(rest) {
             if !go_on() {
@@ -111,9 +108,6 @@ pub fn look(destination: &AbsolutePath, asked: Asked, aside: impl Fn(usize) -> u
                 Err(_) if asked.off.contains(&file.index) => continue,
                 Err(e) => return Some(Looked::Away(files::reachable(destination).unwrap_or_else(|| files::cant_open(&e, &file.path)))),
             };
-            if found.stamp().is_some_and(|now| now.len < file.progress_bytes) {
-                kept_aside.insert(file.index, aside(file.index));
-            }
             at.insert(file.index, found);
         }
         // Gone meanwhile, every file seemed missing: it's the destination that is (#366).
@@ -122,7 +116,7 @@ pub fn look(destination: &AbsolutePath, asked: Asked, aside: impl Fn(usize) -> u
         }
         if files::folder(destination) == folder {
             let (names, tick) = (Names::of(destination), crate::platform::tick(destination));
-            return Some(Looked::Files(Look { asked, at, aside: kept_aside, names, tick, began }));
+            return Some(Looked::Files(Look { asked, at, names, tick, began }));
         }
     }
 }
@@ -164,8 +158,7 @@ impl Look {
             let mut file = file.clone();
             let shared = self.asked.shared.get(file.index).copied().unwrap_or(0);
             if let Some(now) = at.stamp() {
-                let aside = || self.aside.get(&file.index).copied().unwrap_or(0);
-                file.progress_bytes = notes::must_hold(note, noted, &now, file.progress_bytes, shared, aside);
+                file.progress_bytes = notes::must_hold(note, noted, &now, file.progress_bytes);
             }
             Some((file.index, Found { file, at: at.stamp(), links: at.links, taken: at.taken, noted, shared, changed: false }))
         };
@@ -211,10 +204,10 @@ pub mod tests {
         Asked { files: files.to_vec(), shared: Vec::new(), notes, off: BTreeSet::new() }
     }
 
-    /// What a look finds of `files`, each got and noted as `notes` say, `aside` bytes of each kept aside.
-    pub fn disk_of(files: &[Expected], notes: BTreeMap<usize, Note>, aside: u64) -> Disk {
+    /// What a look finds of `files`, each got and noted as `notes` say.
+    pub fn disk_of(files: &[Expected], notes: BTreeMap<usize, Note>) -> Disk {
         let destination = AbsolutePath::new(files[0].path.parent().unwrap()).unwrap();
-        match look(&destination, asked(files, notes), |_| aside, || true) {
+        match look(&destination, asked(files, notes), || true) {
             Some(Looked::Files(look)) => look.disk(&files.iter().map(|f| f.index).collect()),
             Some(Looked::Away(reason)) => panic!("{reason:?}"),
             None => unreachable!("it goes on"),
@@ -241,7 +234,7 @@ pub mod tests {
                 }
                 true
             };
-            let found = look(&folder, asked(&files, BTreeMap::new()), |_| 0, go_on);
+            let found = look(&folder, asked(&files, BTreeMap::new()), go_on);
             let missing = Unavailable::FolderMissing { path: folder.clone() };
             assert!(matches!(found, Some(Looked::Away(reason)) if reason == missing), "gone at file {goes_at}");
             std::fs::rename(&gone, &there).unwrap();
@@ -267,53 +260,37 @@ pub mod tests {
             }
             true
         };
-        let away = match look(&AbsolutePath::new(share.path()).unwrap(), asked(&files, BTreeMap::new()), |_| 0, go_on).unwrap() {
+        let away = match look(&AbsolutePath::new(share.path()).unwrap(), asked(&files, BTreeMap::new()), go_on).unwrap() {
             Looked::Away(reason) => reason,
             Looked::Files(look) => panic!("told missing: {:?}", (0..3).filter(|i| look.gone(*i)).collect::<Vec<_>>()),
         };
         assert!(matches!(away, Unavailable::DriveNotConnected { .. }), "{away:?}");
     }
 
-    /// A grant that stopped midway leaves its file short, and what's downloaded of it since is kept aside: only the
-    /// bytes that aren't must be in it. Only of the file as Phantom left it, though: one of the person's, one cut
-    /// since, or one a check read is to be as long as what was had of it (#903).
+    /// A grant that stopped midway leaves its file short, and what's downloaded of it since is kept aside: of the length
+    /// Phantom left it, it matches. One cut since doesn't, and its note says so till it's read (#1888).
     #[test]
-    fn only_a_file_as_phantom_left_it_may_be_short_by_what_is_kept_aside_of_it() {
+    fn a_file_matches_at_the_length_phantom_left_it_and_not_shorter() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("a");
         std::fs::write(&path, [0; 40]).unwrap();
-        let of = |path: &Path| Identity::at(path).unwrap();
-        let time = |path: &Path| std::fs::metadata(path).unwrap().modified().unwrap();
-        let note = |why, len, modified| Note { file: of(&path), why, kept: Some(lifecycle::disk::Kept { len, modified }) };
-        let refused = |note: Option<Note>, aside: u64| {
+        let note =
+            |len| Note { file: Identity::at(&path).unwrap(), why: Why::Made, kept: Some(lifecycle::disk::Kept { len, modified: None }) };
+        let refused = |note: Option<Note>| {
             let notes: BTreeMap<_, _> = note.into_iter().map(|n| (0, n)).collect();
-            disk_of(&[expected(path.clone(), 100, 90)], notes, aside).any_doesnt_match()
+            disk_of(&[expected(path.clone(), 100, 90)], notes).any_doesnt_match()
         };
-        let as_left = note(Why::Made, 40, Some(time(&path)));
-        assert!(!refused(Some(as_left), 90) && !refused(Some(as_left), 50), "all that isn't in it is kept aside");
-        assert!(!refused(Some(note(Why::Chosen, 40, None)), 90), "made by a Replace, its time not settled");
-        assert!(refused(Some(as_left), 49), "a byte had is neither in it nor kept");
-        assert!(refused(Some(note(Why::Matched, 40, Some(time(&path)))), 90), "a check read it");
-        assert!(refused(None, 90), "no note");
-        assert!(refused(Some(note(Why::Made, 100, None)), 90), "cut since");
-        assert!(refused(Some(note(Why::Made, 40, Some(std::time::UNIX_EPOCH))), 90), "written since");
-        assert!(refused(Some(Note { kept: None, ..as_left }), 90), "of no known length");
-        // Its note kept anew after it was cut, as wherever librqbit may have written into it.
-        let mut notes = BTreeMap::from([(0, note(Why::Made, 100, None))]);
+        assert!(!refused(Some(note(40))), "as left");
+        assert!(refused(Some(note(41))), "cut since");
+        assert!(refused(None), "no note");
+        let mut notes = BTreeMap::from([(0, note(100))]);
         let now = SystemTime::now() + Duration::from_secs(1);
         let mut refresh = |before| {
             notes::refresh(&mut notes, |_| true, |_| At::of(&path).unwrap().file, now, Duration::ZERO, &before);
-            (notes[&0].why, notes[&0].kept.unwrap().len)
+            notes[&0].kept.unwrap().len
         };
-        assert_eq!(refresh(notes::Before::new()), (Why::Made, 100), "nothing read it: its note still tells it was cut (#1888)");
-        assert_eq!(refresh(BTreeMap::from([(0, At::of(&path).unwrap().stamp().unwrap())])), (Why::Matched, 40));
-        assert!(refused(Some(notes[&0]), 90), "cut, then noted again");
-        // Another put over it, of its length and time.
-        let other = dir.path().join("b");
-        std::fs::write(&other, [9; 40]).unwrap();
-        std::fs::File::options().write(true).open(&other).unwrap().set_modified(time(&path)).unwrap();
-        std::fs::rename(&other, &path).unwrap();
-        assert!(refused(Some(as_left), 90), "replaced");
+        assert_eq!(refresh(notes::Before::new()), 100, "nothing read it: its note still tells it was cut");
+        assert_eq!(refresh(BTreeMap::from([(0, At::of(&path).unwrap().stamp().unwrap())])), 40);
     }
 
     #[test]
@@ -321,7 +298,7 @@ pub mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("a.bin");
         std::fs::write(&path, [0; 100]).unwrap();
-        let found = |path: PathBuf, size, had| disk_of(&[expected(path, size, had)], BTreeMap::new(), 0).files.remove(&0).unwrap();
+        let found = |path: PathBuf, size, had| disk_of(&[expected(path, size, had)], BTreeMap::new()).files.remove(&0).unwrap();
         let there = |found: Found| (found.is_missing(), found.doesnt_match());
         assert_eq!(there(found(path.clone(), 100, 100)), (false, false), "complete");
         assert_eq!(there(found(path.clone(), 200, 50)), (false, false), "partly downloaded, written up to 100");
@@ -350,7 +327,7 @@ pub mod tests {
             }
             true
         };
-        let looked = look(&at, asked(&files, BTreeMap::new()), |_| 0, goes);
+        let looked = look(&at, asked(&files, BTreeMap::new()), goes);
         assert!(matches!(looked, Some(Looked::Away(Unavailable::FolderMissing { path })) if path == at));
     }
 
@@ -360,7 +337,7 @@ pub mod tests {
         let files: Vec<Expected> = (0..3).map(|index| Expected { index, ..expected(dir.path().join(index.to_string()), 1, 0) }).collect();
         let asked_on = Cell::new(0);
         let go_on = || asked_on.replace(asked_on.get() + 1) < 1;
-        assert!(look(&AbsolutePath::new(dir.path()).unwrap(), asked(&files, BTreeMap::new()), |_| 0, go_on).is_none());
+        assert!(look(&AbsolutePath::new(dir.path()).unwrap(), asked(&files, BTreeMap::new()), go_on).is_none());
         assert_eq!(asked_on.get(), 2);
     }
 }

@@ -348,10 +348,9 @@ impl Actor {
         let (job, ticket) = Job::new();
         torrent.looking = Some(Looking { job, turn: None, shown, again: false, wrote: torrent.written() });
         let (asked, destination) = (torrent.asked(), torrent.record.destination.clone());
-        let slots = self.factory.storage().torrent(&torrent.record.info_hash).slots.clone();
         #[cfg(test)]
         self.looked.fetch_add(1, Ordering::SeqCst);
-        let look = move |go_on: &dyn Fn() -> bool| look::look(&destination, asked, |i| slots.parts().bytes(i), go_on);
+        let look = move |go_on: &dyn Fn() -> bool| look::look(&destination, asked, go_on);
         let landed = self.lands.clone();
         #[cfg(test)]
         if self.hooks.landing.is_some() {
@@ -551,12 +550,12 @@ impl Actor {
         self.looked.fetch_add(1, Ordering::SeqCst);
         let torrent = self.torrents.get(&id).filter(|t| t.record.info.is_some())?;
         let destination = torrent.record.destination.clone();
-        let (asked, slots) = (torrent.asked(), self.factory.storage().torrent(&torrent.record.info_hash).slots.clone());
+        let asked = torrent.asked();
         let at = destination.clone();
         let busy = self.busy(id).is_some();
         let found = drives::ask(&destination, move || match busy {
             true => files::reachable(&at).map(Looked::Away),
-            false => look::look(&at, asked, |i| slots.parts().bytes(i), || true),
+            false => look::look(&at, asked, || true),
         });
         match found {
             Ok(looked) => looked,
