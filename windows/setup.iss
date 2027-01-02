@@ -87,9 +87,8 @@ Root: HKCU; Subkey: "Software\Classes\.torrent"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\.torrent\OpenWithProgids"; ValueType: string; ValueName: "Phantom.Torrent"; Flags: uninsdeletevalue uninsdeletekeyifempty
 
 [Run]
-; Settings goes first: see OpenPhantomBehind.
-Filename: "ms-settings:defaultapps?registeredAppUser=Phantom"; Description: "Choose the app for magnet links and .torrent files in Windows' Settings"; BeforeInstall: OpenPhantomBehind; Flags: postinstall shellexec nowait skipifsilent unchecked
 Filename: "{app}\phantom-gui.exe"; Description: "Open Phantom"; Flags: postinstall nowait skipifsilent
+Filename: "ms-settings:defaultapps?registeredAppUser=Phantom"; Description: "Choose the app for magnet links and .torrent files in Windows' Settings"; Flags: postinstall shellexec nowait skipifsilent unchecked
 
 [Code]
 function RegGetValue(Key: Cardinal; Sub, Name: String; Flags, Kind, Data, Size: Cardinal): Integer;
@@ -109,29 +108,6 @@ begin
   // ASSOCSTR_PROGID, the key of what opens them now.
   Result := not RegKeyExists(HKCR, 'magnet\shell\open\command') or
     ((AssocQueryString(0, 20, 'magnet', 'open', Id, Size) = 0) and (CompareText(Copy(Id, 1, Size - 1), 'magnet') <> 0));
-end;
-
-function IsWindowVisible(Window: HWND): Boolean;
-  external 'IsWindowVisible@user32.dll stdcall';
-
-// With both ticked, Settings has to end in front. Phantom takes the front as it opens, unless whoever starts it asks for no such
-// thing, which its own entry, the next, can't. So it's started here, and that entry unticked; Settings opens once its window is up.
-procedure OpenPhantomBehind;
-var
-  I, Code: Integer;
-begin
-  if not WizardForm.RunList.Checked[1] then // "Open Phantom"
-    exit;
-  WizardForm.RunList.Checked[1] := False;
-  // 4: SW_SHOWNOACTIVATE.
-  if not Exec(ExpandConstant('{app}\phantom-gui.exe'), '', '', 4, ewNoWait, Code) then
-    exit;
-  for I := 1 to 100 do begin
-    if IsWindowVisible(FindWindowByClassName('RuneWindow')) then
-      break;
-    Sleep(100);
-  end;
-  Sleep(500); // It's visible a moment before it's drawn.
 end;
 
 // Adds `Name` of the installed Phantom to `List` if it's in use: Windows lets nobody write into a running program's file.
