@@ -244,6 +244,7 @@ fn a_styles_own_lettering_fits_the_main_window() {
         ("Detail", "Secondary"),
         ("Heading", "Raised"),
         ("Key", "Chosen"),
+        ("Key", "Panel"),
         ("Key", "Raised"),
         ("Message", "Panel"),
         ("Name", "Chosen"),

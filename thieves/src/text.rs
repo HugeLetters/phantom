@@ -97,7 +97,7 @@ const CLEAR: f32 = 56.0;
 /// What it keeps free under it: its boxed letter reaches to its line's foot, and the small line under it is close.
 const UNDER: f32 = 8.0;
 
-/// The room under a text's line.
+/// The room under a text's line, where it has no plate.
 fn under(d: &TextData) -> f32 {
     if d.role == Role::Message && d.size == TextSize::Large { UNDER } else { 0.0 }
 }
@@ -181,9 +181,9 @@ fn measure(names: Names, ui: &Ui, d: &TextData, shown: &str, wrap: Option<f32>) 
     if plated(ui, d).is_some() {
         return speed::size(shown);
     }
-    let pad = plate(ui, d).map_or([0.0; 2], |(pad, _)| pad);
+    let (pad, under) = plate(ui, d).map_or(([0.0; 2], under(d)), |(pad, _)| (pad, 0.0));
     let (w, h) = measure_words(names, ui, d, shown, wrap.map(|w| w - 2.0 * pad[0]));
-    (w + 2.0 * pad[0], h + 2.0 * pad[1] + under(d))
+    (w + 2.0 * pad[0], h + 2.0 * pad[1] + under)
 }
 
 fn measure_words(names: Names, ui: &Ui, d: &TextData, shown: &str, wrap: Option<f32>) -> (f32, f32) {
