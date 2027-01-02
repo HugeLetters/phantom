@@ -529,12 +529,16 @@ impl Actor {
                 (RecordPhase::DeleteFailed { kept, unchecked, .. }, away) => {
                     Phase::DeleteFailed { kept: kept.clone(), away, unchecked: *unchecked }
                 }
-                (RecordPhase::Whole { .. } | RecordPhase::Deleting { .. }, Some(reason)) => {
+                // A drive only slow to answer hasn't gone: an Unchecked torrent stays so, shown as Waiting for drive till
+                // its files are looked at (#1922).
+                (phase @ (RecordPhase::Whole { .. } | RecordPhase::Deleting { .. }), Some(reason))
+                    if reason != Unavailable::WaitingForDrive || !phase.unchecked() =>
+                {
                     Phase::DestinationUnavailable { reason, files: BTreeSet::new(), gone: BTreeMap::new() }
                 }
                 // Whatever files went meanwhile: only a check says.
-                (phase @ (RecordPhase::Whole { .. } | RecordPhase::Deleting { .. }), None) if phase.unchecked() => Phase::Unchecked,
-                (RecordPhase::Whole { .. } | RecordPhase::Deleting { .. }, None) => Phase::Ready,
+                (phase @ (RecordPhase::Whole { .. } | RecordPhase::Deleting { .. }), _) if phase.unchecked() => Phase::Unchecked,
+                (RecordPhase::Whole { .. } | RecordPhase::Deleting { .. }, _) => Phase::Ready,
             };
             // Its .torrent can't be used (it can't be read, or gives the torrent no place in its destination): an
             // error, for Check (or Resume) to read it again, or Remove. Without info, no path is its.
@@ -1016,7 +1020,7 @@ impl Actor {
     /// else are looked at: the look asks the drive for itself, and decides.
     async fn drive_news(&mut self, News { folder, unavailable }: News) {
         let says = |t: &Torrent| {
-            if let Phase::DestinationUnavailable { reason, .. } = &t.lifecycle.phase { Some(reason.clone()) } else { None }
+            if let Phase::DestinationUnavailable { reason, .. } = t.shown().phase { Some(reason) } else { None }
         };
         let there = self.torrents.iter().filter(|(_, t)| t.record.destination == folder);
         let ids: Vec<TorrentId> = there.filter(|(_, t)| says(t) != unavailable).map(|(id, _)| *id).collect();

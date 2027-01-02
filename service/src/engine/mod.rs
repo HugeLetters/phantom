@@ -653,7 +653,7 @@ fn limits_config(limits: proto::SpeedLimits) -> librqbit::limits::LimitsConfig {
 
 /// Why the destination of each torrent (by info hash) can't be reached now, for those whose can't. The start
 /// doesn't wait for a drive that hasn't answered (#1267): its torrents are [`Unavailable::WaitingForDrive`],
-/// kept away from their files as any unavailable one, until a size check finds it answers, or silent for
+/// kept away from their files as any unavailable one (an Unchecked one stays so, #1922), until a size check finds it answers, or silent for
 /// [`drives::Patience::unavailable_after`] (rule 3), out of reach.
 fn unavailable_at_start(records: &[store::Record]) -> BTreeMap<String, Unavailable> {
     let looked = |r: &store::Record| match files::glance(&r.destination) {

@@ -149,6 +149,21 @@ async fn stopped_seeding(dir: &Path, downloads: &Path) -> u64 {
     id
 }
 
+/// An Unchecked torrent, the service stopped: its first check is Phantom's own, and cancelled, it's Unchecked (rule 5).
+async fn stopped_unchecked(dir: &Path, downloads: &Path) -> u64 {
+    let gate = Arc::new(super::super::files::Gate::default());
+    let _opens = super::Opens(gate.clone());
+    let engine = super::engine_gated(dir, &gate).await;
+    gate.hold(true);
+    let id = add(&engine, downloads, complete_torrent(dir).await, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Checking).await;
+    engine.command(id, TorrentCommand::CancelCheck).await.unwrap();
+    gate.hold(false);
+    wait_for(&engine, id, Status::Unchecked).await;
+    engine.stop().await;
+    id
+}
+
 /// A drive that hasn't answered as the service starts (#1267, the first read of ~/Downloads after a new build can
 /// take seconds) doesn't hold the start up: it's up while the drive is silent, and the torrent shows Waiting for
 /// drive, never Destination unavailable, kept away from its files, until the drive answers: then it goes on as it
@@ -181,6 +196,61 @@ async fn a_drive_slow_to_answer_at_start_is_waited_for_not_waited_on() {
         *s == Status::Seeding
     })
     .await;
+    engine.stop().await;
+}
+
+/// #1922: an Unchecked torrent whose drive is slow to answer at a start is Unchecked once it answers, not checked
+/// unasked, and still so at the next start.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unchecked_torrent_stays_so_past_a_drive_slow_to_answer_at_start() {
+    let dir = temp();
+    let downloads = dir.path().join("downloads");
+    let id = stopped_unchecked(dir.path(), &downloads).await;
+
+    let patience = drives::Patience { wait: Duration::from_millis(200), unavailable_after: Duration::from_secs(60) };
+    let silence = drives::silence(&downloads, patience);
+    let engine = super::engine(dir.path()).await;
+    wait_for(&engine, id, Status::WaitingForDrive).await;
+    assert_eq!(
+        refusal(engine.command(id, TorrentCommand::Resume).await),
+        (id, TorrentRefusal::DestinationUnavailable { action: Action::Resume, reason: Unavailable::WaitingForDrive })
+    );
+    silence.answers(true);
+    until(&engine, id, |s| {
+        assert!(*s != Status::Checking, "checked unasked");
+        *s == Status::Unchecked
+    })
+    .await;
+    settled(&engine).await;
+    assert_eq!(find(&engine, id).await.status, Status::Unchecked);
+    engine.stop().await;
+
+    let engine = super::engine(dir.path()).await;
+    wait_for(&engine, id, Status::Unchecked).await;
+    engine.stop().await;
+}
+
+/// #1922: an Unchecked torrent shown as Waiting for drive leaves it as soon. Its phase stays Unchecked meanwhile.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unchecked_torrent_leaves_waiting_for_drive_as_its_drive_answers() {
+    let dir = temp();
+    let downloads = dir.path().join("downloads");
+    let id = stopped_unchecked(dir.path(), &downloads).await;
+    let patience = drives::Patience { wait: Duration::from_millis(200), unavailable_after: Duration::from_secs(60) };
+    let silence = drives::silence(&downloads, patience);
+    let engine =
+        engine_polling(dir.path(), HOUR, HOUR, super::super::trash::into(dir.path().join("trash"), Default::default(), Default::default()))
+            .await;
+    wait_for(&engine, id, Status::WaitingForDrive).await;
+    // The start's own size checks are over: one still waiting on the drive would end as it answers.
+    until_actor(&engine, "the first size check", |a| a.size_checks >= 1).await;
+    // The watcher sees the drive's own read as a change on some platforms, and would size-check it: not here.
+    engine.inspect(|a| a.stop_watching()).await;
+    let answered = std::time::Instant::now();
+    silence.answers(true);
+    wait_for(&engine, id, Status::Unchecked).await;
+    let took = answered.elapsed();
+    assert!(took < Duration::from_secs(3), "it left Waiting for drive {took:?} after the drive answered");
     engine.stop().await;
 }
 

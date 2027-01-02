@@ -170,7 +170,9 @@ impl Actor {
 
     /// Has torrent `id` looked at for the first time since the start: librqbit isn't given it before.
     pub(super) async fn first_look(&mut self, id: TorrentId) {
-        if let Some(torrent) = self.torrents.get_mut(&id).filter(|t| t.record.info.is_some() && t.lifecycle.phase == Phase::Ready) {
+        if let Some(torrent) =
+            self.torrents.get_mut(&id).filter(|t| t.record.info.is_some() && matches!(t.lifecycle.phase, Phase::Ready | Phase::Unchecked))
+        {
             torrent.seen = Seen::NotSinceStart;
         }
         self.look_again(id, false).await;
