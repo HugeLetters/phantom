@@ -429,9 +429,7 @@ impl Actor {
         };
         let record = &torrent.record;
         let pieces = bitv::path(&session, &record.info_hash);
-        // None had: the person's Check was under way (`Torrent::keep_had`). Over but not noted, as Phantom went just then, what
-        // it saved isn't trusted: other bytes it found would be downloaded over (rule 2, #1934).
-        if record.had.is_empty() || !gate::resumes(!notes::start_checks(&record.notes, &record.normal(), |i| look.at(i)), pieces.exists()) {
+        if !gate::resumes(!notes::start_checks(&record.notes, &record.normal(), |i| look.at(i)), pieces.exists()) {
             bitv::forget(&pieces);
         }
         let had = super::saved_progress(&session, record).unwrap_or_else(|| record.had.clone());

@@ -6,7 +6,12 @@ use super::*;
 /// The files `edited` in place, their old times put back, and a Check whose end isn't noted, as Phantom quits or crashes
 /// just then.
 async fn a_check_ends_as_phantom_goes(edited: &[&str], crash: bool) {
-    let dir = temp();
+    a_check_ends(edited, crash, false).await;
+}
+
+/// The drive `away` as Phantom starts again, and back after.
+async fn a_check_ends(edited: &[&str], crash: bool, away: bool) {
+    let dir = temp_taken_out();
     let dir = dir.path();
     let started = engine(dir).await;
     let id = add(&started, &dir.join("downloads"), complete_torrent(dir).await, false).await.unwrap().id;
@@ -26,7 +31,14 @@ async fn a_check_ends_as_phantom_goes(edited: &[&str], crash: bool) {
     } else {
         started.stop().await;
     }
+    if away {
+        take_away(&dir.join("downloads"));
+    }
     let engine = engine(dir).await;
+    if away {
+        until(&engine, id, |s| matches!(s, Status::DestinationUnavailable { .. })).await;
+        bring_back(&dir.join("downloads"));
+    }
     wait_for(&engine, id, Status::FilesDontMatch).await;
     engine.stop().await;
 }
@@ -45,4 +57,28 @@ async fn a_check_over_as_phantom_crashes_isnt_trusted() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_check_that_found_nothing_isnt_trusted_either() {
     a_check_ends_as_phantom_goes(&["a.bin", "b.bin", "c.bin"], false).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_check_over_as_phantom_quits_isnt_trusted_once_an_away_drive_is_back() {
+    a_check_ends(&["b.bin"], false, true).await;
+}
+
+/// No check was under way, so none is made: a Remove undone, then a crash before the next regular size check.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_remove_undone_then_a_crash_checks_nothing() {
+    let dir = temp();
+    let dir = dir.path();
+    let first = engine_size_checking_every(dir, Duration::from_secs(600)).await;
+    let id = add(&first, &dir.join("downloads"), complete_torrent(dir).await, false).await.unwrap().id;
+    wait_for(&first, id, Status::Seeding).await;
+    first.command(id, TorrentCommand::Remove).await.unwrap();
+    first.undo().await.unwrap();
+    wait_for(&first, id, Status::Seeding).await;
+    first.kill().await;
+    let second = engine(dir).await;
+    wait_for(&second, id, Status::Seeding).await;
+    settled(&second).await;
+    assert!(second.inspect(move |a| a.torrents[&id].last_read.is_empty()).await, "checked in full");
+    second.stop().await;
 }
