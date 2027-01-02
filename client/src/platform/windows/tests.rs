@@ -117,11 +117,15 @@ fn nobody_there_is_told_at_once() {
     assert!(started.elapsed() < Duration::from_secs(1));
 }
 
-/// This test isn't `phantom-service.exe`, so it isn't told to quit.
+/// This test isn't `phantom-service.exe`, so it isn't told to quit, nor ended.
 #[test]
-fn only_a_phantom_service_is_told_to_quit() {
-    let (ours, _theirs) = pair("target");
-    let target = Target::of(&ours).unwrap();
-    assert_eq!(target.pid, std::process::id());
-    assert!(matches!(target.terminate(), Err(Error::Refused(TellRefusal::NotPhantomService { .. }))));
+fn only_a_phantom_service_is_told_to_quit_or_ended() {
+    let (ours, theirs) = pair("target");
+    let target = || Target::of(&ours);
+    assert_eq!(target().unwrap().pid, std::process::id());
+    assert!(matches!(target().unwrap().terminate(), Err(Error::Refused(TellRefusal::NotPhantomService { .. }))));
+    assert!(matches!(target().unwrap().end(), Err(Error::Refused(TellRefusal::NotPhantomService { .. }))));
+    // Its end closed: whoever has that pid now isn't known to be it.
+    drop(theirs);
+    assert!(matches!(target(), Err(Error::Gone)));
 }

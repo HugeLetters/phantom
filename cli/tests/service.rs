@@ -152,3 +152,31 @@ fn a_person_on_windows_is_told_it_isnt_finished() {
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0, "it made files");
     }
 }
+
+/// A service that says nothing (#1915): `phantom stop` and `status` say so, where they waited for ever, and end nothing.
+#[cfg(unix)]
+#[test]
+fn a_silent_service_is_said_so() {
+    let place = Place::new();
+    place.phantom(&["list"]);
+    let pid = server_pid(&place.socket()).unwrap().to_string();
+    let signal = |signal: &str| assert!(Command::new("kill").args([signal, &pid]).status().unwrap().success());
+    signal("-STOP");
+    while !Command::new("ps").args(["-o", "state=", "-p", &pid]).output().unwrap().stdout.trim_ascii().starts_with(b"T") {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    for args in [&["stop"][..], &["service", "status"]] {
+        let out = Command::new(env!("CARGO_BIN_EXE_phantom"))
+            .args(args)
+            .env("PHANTOM_DATA_DIR", place.path("data"))
+            .env("PHANTOM_DOWNLOAD_DIR", place.path("downloads"))
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "{args:?}");
+        let said = String::from_utf8(out.stderr).unwrap();
+        assert_eq!(said, "Error: the Phantom service isn't answering. End phantom-service, then try again\n", "{args:?}");
+    }
+    signal("-CONT");
+    place.phantom(&["stop"]);
+    place.exited();
+}

@@ -255,6 +255,7 @@ fn main() -> Result<()> {
     if let Command::Stop = cli.command {
         match Client::connect() {
             Ok(mut client) => client.shutdown()?,
+            Err(e) if silent(&e) => return Err(way_out(e)),
             Err(_) => println!("service is not running"),
         }
         return Ok(());
@@ -271,7 +272,7 @@ fn main() -> Result<()> {
             println!("service is not running");
             return Ok(());
         }
-        let mut client = Client::connect()?;
+        let mut client = Client::connect().map_err(way_out)?;
         let (reach, settings, torrents) = (client.reach()?, client.settings()?, client.list()?.len());
         for line in status_lines(&client.service_version, &reach, &settings, torrents) {
             println!("{line}");
@@ -279,7 +280,7 @@ fn main() -> Result<()> {
         return Ok(());
     }
 
-    let mut client = Client::connect_or_spawn(&client::sibling_service_exe()?)?;
+    let mut client = Client::connect_or_spawn(&client::sibling_service_exe()?).map_err(|e| way_out(e.into()))?;
     match cli.command {
         // The first snapshot, then the connection closes.
         Command::List => {
@@ -579,6 +580,16 @@ fn moves(client: &mut Client, ids: &[TorrentId], to: proto::AbsolutePath, choice
             anyhow::bail!("{}", display::commands_failed(proto::Action::Move, n, ids.len()))
         }
     }
+}
+
+/// Whether `error` is that the service runs but doesn't answer.
+fn silent(error: &anyhow::Error) -> bool {
+    matches!(error.downcast_ref(), Some(Failure::Lost(client::connection::Lost::NotAnswering)))
+}
+
+/// What to do about a service that doesn't answer, after the shared words: the app has a button for it, here the person ends it.
+fn way_out(error: anyhow::Error) -> anyhow::Error {
+    if silent(&error) { anyhow::anyhow!("{error}. End phantom-service, then try again") } else { error }
 }
 
 /// Resume, or Replace where `replace` answers its question (rule 4) yes.

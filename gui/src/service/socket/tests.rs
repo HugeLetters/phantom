@@ -79,7 +79,7 @@ fn the_link_asks_a_service_of_another_build_to_stop() {
 fn try_again_takes_the_link_out_of_stuck() {
     let dir = tempfile::tempdir().unwrap();
     let ours = isolate(dir.path());
-    let stuck = State::Stuck { refused: None };
+    let stuck = State::Stuck { refused: None, cant_end: true };
     let mut service = SocketService::spawn(|| {}, |_| ConnectionThread::new(stuck.clone(), Socket::new(&ours)));
     let states = |service: &mut SocketService| -> Vec<State> {
         service
@@ -106,6 +106,29 @@ fn try_again_takes_the_link_out_of_stuck() {
     }
 }
 
+/// A service that says nothing (#1915): the app is told so, and a command meanwhile fails at once, so it never happens once the
+/// service wakes. Restart service reaches the connection thread, which here finds that this test isn't a phantom-service.
+#[test]
+fn a_silent_service_is_told_of_and_a_command_to_it_fails() {
+    let dir = tempfile::tempdir().unwrap();
+    let ours = isolate(dir.path());
+    let _never_accepts = UnixListener::bind(socket_path()).unwrap();
+    let mut service = SocketService::spawn(|| {}, |_| ConnectionThread::new(State::Connecting, Socket::new(&ours)));
+    let until = Instant::now() + Duration::from_secs(20);
+    let wait = |service: &mut SocketService, done: &dyn Fn(&Incoming) -> bool| {
+        while !service.poll(0.0).iter().any(done) {
+            assert!(Instant::now() < until);
+            thread::sleep(Duration::from_millis(10));
+        }
+    };
+    let silent = |tried: bool| move |incoming: &Incoming| matches!(incoming, Incoming::Live(Live::Connection(State::Silent { cant_end, .. })) if *cant_end == tried);
+    wait(&mut service, &silent(false));
+    service.command(&[1], TorrentCommand::Pause, Box::new(|_, _, _| ()));
+    wait(&mut service, &|incoming| matches!(incoming, Incoming::Answer(_)));
+    service.restart();
+    wait(&mut service, &silent(true));
+}
+
 /// A request refused while the connection is lost says why, as the app's notices show it
 /// (pinned: #780).
 #[test]
@@ -114,6 +137,7 @@ fn a_request_refused_while_lost_says_why() {
         (Lost::DidNotStart, "the service didn't start; see service.log in the data dir"),
         (Lost::StoppedEarly, "the service stopped right after it started; see service.log in the data dir"),
         (Lost::Outdated, "Phantom was updated: restart the app"),
+        (Lost::NotAnswering, "the Phantom service isn't answering"),
         (
             Lost::StillRunning,
             "a Phantom service of another build is still running: it didn't stop when asked, nor when told to quit. End phantom-service, then try again",

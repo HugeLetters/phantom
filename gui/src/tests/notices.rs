@@ -997,8 +997,9 @@ fn a_move_whose_new_folder_changed_while_it_waited_is_listed_with_why() {
 }
 
 /// The connection's state, while it's wrong, has a button in the list's area (#87): Show log, which
-/// reveals the service's log in Finder, while the service is unavailable; Try again, which asks the
-/// link to connect anew, while another build's service won't go; Restart while a newer build
+/// reveals the service's log in Finder, while the service is unavailable; Restart service, which has the
+/// link end it, while it doesn't answer or another build's won't go; Try again, which asks the link to connect anew, once it
+/// couldn't be ended; Restart while a newer build
 /// replaced it; none while it's fine. The bar keeps its words, short and fixed, and no button.
 #[test]
 fn a_wrong_connection_offers_its_button_in_the_list() {
@@ -1021,24 +1022,35 @@ fn a_wrong_connection_offers_its_button_in_the_list() {
     tap(&mut rt, "show-log");
     assert_eq!(shown.all(), vec![(proto::files::data_dir().join("service.log"), Show::Reveal)], "Show log reveals the service's log");
 
-    rt.update(|s, _| s.connection = Connection::Stuck { refused: None });
-    settle(&mut rt);
-    assert_eq!(drawn_text(&rt, "connection").as_deref(), Some("An older Phantom service won't stop"));
-    assert_eq!(
-        super::generated::texts_under(&rt, "unavailable"),
-        [
-            "An older Phantom service won't stop",
-            match cfg!(windows) {
-                true => "End phantom-service in Task Manager or restart your computer, then press Try again",
-                false => "Quit phantom-service in Activity Monitor or restart your Mac, then press Try again",
-            },
-            "Try again"
-        ],
-        "what to do, in words a person can act on"
-    );
-    assert!(rt.find("try-again").is_some() && rt.find("show-log").is_none(), "Try again, in the list");
-    tap(&mut rt, "try-again");
-    assert_eq!(probe.retries(), 1, "Try again asks the link to connect anew");
+    let cant_end = match cfg!(target_os = "macos") {
+        true => "Couldn't stop it. Restart your Mac, then press Try again",
+        false => "Couldn't stop it. Restart your computer, then press Try again",
+    };
+    let silent = |cant_end| Connection::Silent { look_at: std::time::Instant::now(), cant_end };
+    let stuck = |cant_end| Connection::Stuck { refused: None, cant_end };
+    for (n, (said, before, after)) in [
+        ("The Phantom service isn't answering", silent(false), silent(true)),
+        ("An older Phantom service won't stop", stuck(false), stuck(true)),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        rt.update(|s, _| s.connection = before);
+        settle(&mut rt);
+        assert_eq!(drawn_text(&rt, "connection").as_deref(), Some(said));
+        let waiting = "Your torrents show here once the service answers";
+        assert_eq!(super::generated::texts_under(&rt, "unavailable"), [said, waiting, "Restart service"]);
+        assert!(rt.find("try-again").is_none() && rt.find("show-log").is_none(), "Restart service alone");
+        tap(&mut rt, "restart-service");
+        assert_eq!((probe.restarts(), probe.retries()), (n + 1, n), "{said}");
+
+        rt.update(|s, _| s.connection = after);
+        settle(&mut rt);
+        assert_eq!(super::generated::texts_under(&rt, "unavailable"), [said, cant_end, "Try again"], "what to do is the person's");
+        assert!(rt.find("restart-service").is_none(), "it was tried");
+        tap(&mut rt, "try-again");
+        assert_eq!((probe.restarts(), probe.retries()), (n + 1, n + 1), "{said}");
+    }
 
     rt.update(|s, _| s.connection = Connection::Outdated);
     settle(&mut rt);
@@ -1441,7 +1453,8 @@ fn the_connections_words_are_red_when_its_dot_is() {
     };
     for (state, said) in [
         (Connection::Lost { why: Lost::DidNotStart, retry_at: std::time::Instant::now() }, "Disconnected"),
-        (Connection::Stuck { refused: None }, "An older Phantom service won't stop"),
+        (Connection::Stuck { refused: None, cant_end: false }, "An older Phantom service won't stop"),
+        (Connection::Silent { look_at: std::time::Instant::now(), cant_end: false }, "The Phantom service isn't answering"),
     ] {
         rt.update(|s, _| s.connection = state);
         settle(&mut rt);

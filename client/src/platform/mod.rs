@@ -6,6 +6,8 @@
 //! | [`Stream`]: the connection to the service | a Unix socket | a Unix socket | a named pipe, only if it's this user's |
 //! | [`Target::of`]: who's at the other end | `LOCAL_PEERPID`, `getpeereid` | `SO_PEERCRED` | `GetNamedPipeServerProcessId` |
 //! | [`Target::terminate`]: ending it, once its executable is `phantom-service` | `kill(pid)` | a pidfd, `kill(pid)` without | `WM_CLOSE` to its hidden window |
+//! | [`Target::end`]: ending it by force, as sure of it | `SIGKILL` | the same, `SIGKILL` | `TerminateProcess` |
+//! | what keeps the process told from another that got its pid since | its start time, looked at again | its pidfd | its handle |
 //! | [`service`]: starting the service | own process group; an installed app's service is its own responsible process (Local Network, #818) | own process group | no console, and none of the client's handles |
 
 #[cfg(target_os = "linux")]
@@ -26,13 +28,13 @@ use macos as system;
 #[cfg(unix)]
 pub use system::service;
 #[cfg(unix)]
-pub use unix::{Stream, Target};
+pub use unix::{Stream, Target, busy};
 #[cfg(windows)]
-pub use windows::{Stream, Target, service};
+pub use windows::{Stream, Target, busy, service};
 
 use crate::connection::TellRefusal;
 
-/// Why a process can't be told to quit.
+/// Why a process can't be told to quit, or ended.
 #[derive(Debug)]
 pub enum Error {
     /// It's gone: there's nothing to tell.

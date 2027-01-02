@@ -14,11 +14,11 @@ use super::*;
 use crate::connection::{Event, Lost, Step, decide};
 use crate::display::connection_why;
 
-/// The hover over an older service that won't stop.
-const STUCK: &str = if cfg!(windows) {
-    "End phantom-service in Task Manager or restart your computer, then press Try again"
+/// The hover once the system couldn't end the service.
+const CANT_END: &str = if cfg!(target_os = "macos") {
+    "Couldn't stop it. Restart your Mac, then press Try again"
 } else {
-    "Quit phantom-service in Activity Monitor or restart your Mac, then press Try again"
+    "Couldn't stop it. Restart your computer, then press Try again"
 };
 
 /// The system's words for a file that isn't there.
@@ -62,6 +62,7 @@ fn set_data_dir(dir: &Path) {
 fn each_way_a_connection_fails_says_why() {
     for (state, said) in [
         (Lost::OldDidNotStop, "The old service didn't stop"),
+        (Lost::NotAnswering, "The Phantom service isn't answering"),
         (Lost::DidNotStart, "The service didn't start; see service.log in the data dir"),
         (Lost::StoppedEarly, "The service stopped right after it started; see service.log in the data dir"),
         (Lost::Taken, "A service of another build started instead"),
@@ -72,10 +73,14 @@ fn each_way_a_connection_fails_says_why() {
     .into_iter()
     .chain([
         (State::Outdated, "Phantom was updated: restart the app"),
-        (State::Stuck { refused: None }, STUCK),
+        (State::Stuck { refused: None, cant_end: true }, CANT_END),
+        (State::Silent { look_at: Instant::now(), cant_end: true }, CANT_END),
     ]) {
         assert_eq!(connection_why(&state).as_ref().map(crate::display::Sentence::as_str), Some(said), "{state:?}");
     }
+    // Their own words and the button beside them say it all.
+    assert_eq!(connection_why(&State::Stuck { refused: None, cant_end: false }), None);
+    assert_eq!(connection_why(&State::Silent { look_at: Instant::now(), cant_end: false }), None);
 }
 
 /// One test: the environment and our build's id are the process's, so the causes come in turn, the
@@ -136,9 +141,9 @@ fn each_cause_on_the_socket_says_why() {
     let what = socket.run(&Do::Terminate);
     let stuck = decide(&telling, &Event::Observed { what, at }).unwrap();
     assert!(matches!(stuck, State::Stuck { .. }), "{stuck:?}");
-    // The window says what to do; the technical reason is the CLI's and the log's.
-    assert_eq!(connection_why(&stuck).as_ref().map(crate::display::Sentence::as_str), Some(STUCK));
-    let State::Stuck { refused } = stuck else { unreachable!() };
+    // The window has a button for it; the technical reason is the CLI's.
+    assert_eq!(connection_why(&stuck), None);
+    let State::Stuck { refused, .. } = stuck else { unreachable!() };
     let said = Failure::Stuck { refused }.to_string();
     let (start, end) = (
         format!(

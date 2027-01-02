@@ -211,6 +211,38 @@ fn tab_reaches_every_control_of_the_main_window_and_its_dialogs() {
     whole_round(&mut folders, "/buttons/");
 }
 
+/// A service that doesn't answer, in every style: Tab reaches Restart service and Space presses it, and VoiceOver reads both
+/// what's wrong and the button's name.
+#[test]
+fn restart_service_is_pressed_by_the_keyboard_in_every_style() {
+    for style in styles().iter().chain(begun()).copied() {
+        for size in [(960.0, 600.0), (640.0, 320.0)] {
+            let service = MemoryService::new();
+            let probe = service.probe();
+            let mut rt = keyboard(service);
+            super::window::resize(&mut rt, size.0, size.1);
+            rt.update(move |s, _| {
+                for half in [Appearance::Light, Appearance::Dark] {
+                    s.looks.borrow_mut().set(half, ThemeHalf::defaults(style));
+                }
+                s.connection = crate::service::Connection::Silent { look_at: std::time::Instant::now(), cant_end: false };
+            });
+            settle(&mut rt);
+            let read = |said: &str| {
+                rt.elements().iter().any(|e| !e.exiting && (e.label.as_deref() == Some(said) || e.text.as_deref() == Some(said)))
+            };
+            for said in ["The Phantom service isn't answering", "Restart service"] {
+                assert!(read(said), "{}: {said}", style.id());
+            }
+            let reached = (0..6).any(|_| presses(&mut rt, false).contains("restart-service"));
+            assert!(reached, "{}: Tab never reaches it", style.id());
+            rt.key(KeyEvent { key: Key::Text(" ".into()), mods: Mods::default() });
+            settle(&mut rt);
+            assert_eq!(probe.restarts(), 1, "{}", style.id());
+        }
+    }
+}
+
 /// The window's pixels inside `rect` (points) and a margin for a ring round it.
 fn crop((width, height): (u32, u32), bytes: &[u8], [x, y, w, h]: [f32; 4]) -> Vec<u8> {
     let (width, height) = (width as usize, height as usize);

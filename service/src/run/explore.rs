@@ -295,6 +295,7 @@ impl Times {
         let deadline = |s: &link::State| match s {
             link::State::Replacing { deadline, .. }
             | link::State::Terminating { deadline, .. }
+            | link::State::Ending { deadline, .. }
             | link::State::Spawning { deadline, .. } => *deadline,
             other => unreachable!("no deadline in {other:?}"),
         };
@@ -328,12 +329,15 @@ fn looking(state: &link::State) -> Option<Instant> {
     match state {
         link::State::Replacing { step: Step::LookAt(_), .. }
         | link::State::Terminating { step: Step::LookAt(_), .. }
+        | link::State::Ending { step: Step::LookAt(_), .. }
         | link::State::Spawning { step: Step::LookAt(_), .. } => deadline(state),
         link::State::Replacing { step: Step::Act, .. }
         | link::State::Terminating { step: Step::Act, .. }
+        | link::State::Ending { step: Step::Act, .. }
         | link::State::Spawning { step: Step::Act, .. }
         | link::State::Connecting
         | link::State::Stuck { .. }
+        | link::State::Silent { .. }
         | link::State::Connected { .. }
         | link::State::Lost { .. }
         | link::State::Outdated => None,
@@ -342,11 +346,13 @@ fn looking(state: &link::State) -> Option<Instant> {
 
 fn deadline(state: &link::State) -> Option<Instant> {
     match state {
-        link::State::Replacing { deadline, .. } | link::State::Terminating { deadline, .. } | link::State::Spawning { deadline, .. } => {
-            Some(*deadline)
-        }
+        link::State::Replacing { deadline, .. }
+        | link::State::Terminating { deadline, .. }
+        | link::State::Ending { deadline, .. }
+        | link::State::Spawning { deadline, .. } => Some(*deadline),
         link::State::Connecting
         | link::State::Stuck { .. }
+        | link::State::Silent { .. }
         | link::State::Connected { .. }
         | link::State::Lost { .. }
         | link::State::Outdated => None,
@@ -448,9 +454,11 @@ impl Lifecycle {
                 link::State::Replacing { deadline, step: step(s), asked, progress }
             }
             link::State::Terminating { deadline, step: s } => link::State::Terminating { deadline, step: step(s) },
+            link::State::Ending { deadline, step: s, asked } => link::State::Ending { deadline, step: step(s), asked },
             link::State::Spawning { deadline, step: s } => link::State::Spawning { deadline, step: step(s) },
             link::State::Connecting
             | link::State::Stuck { .. }
+            | link::State::Silent { .. }
             | link::State::Connected { .. }
             | link::State::Lost { .. }
             | link::State::Outdated => state,
@@ -474,7 +482,7 @@ impl Lifecycle {
                 let (seen, _) = self.hello(w, c);
                 self.norm(hear(&client.link, seen, self.now)) != client.link
             }
-            Some(Act::Hello | Act::Shutdown | Act::Terminate | Act::Spawn) => true,
+            Some(Act::Hello | Act::Shutdown | Act::Terminate | Act::End | Act::Spawn) => true,
         }
     }
 
@@ -714,6 +722,7 @@ impl Lifecycle {
                 w.spawns += 1;
                 self.client_hears(w, c, Seen::Spawned, None);
             }
+            Some(Act::End) => unreachable!("nobody presses Restart service here"),
             Some(Act::Wait(_)) | None => unreachable!("not due"),
         }
     }
@@ -794,10 +803,11 @@ impl Lifecycle {
                 link::State::Replacing { deadline: back(deadline, now), step: step(s), asked, progress }
             }
             link::State::Terminating { deadline, step: s } => link::State::Terminating { deadline: back(deadline, now), step: step(s) },
+            link::State::Ending { deadline, step: s, asked } => link::State::Ending { deadline: back(deadline, now), step: step(s), asked },
             link::State::Spawning { deadline, step: s } => link::State::Spawning { deadline: back(deadline, now), step: step(s) },
             link::State::Connected { since } => link::State::Connected { since: back(since, now - t.stable) },
             link::State::Lost { why, retry_at } => link::State::Lost { why, retry_at: back(retry_at, now) },
-            link::State::Connecting | link::State::Stuck { .. } | link::State::Outdated => state,
+            link::State::Connecting | link::State::Stuck { .. } | link::State::Silent { .. } | link::State::Outdated => state,
         }
     }
 

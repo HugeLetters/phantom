@@ -9,7 +9,9 @@
 //! it (answers hello as before: the bug of #598). Told to quit, it goes or doesn't, or can't be told.
 //! A start fails, exits before it holds the data dir, or starts a service of any build. While
 //! connected, the service crashes, goes, or starts stopping on its own (ours finishing a Delete),
-//! at once or after [`STABLE_AFTER`]. The person may press Try again at any time.
+//! at once or after [`STABLE_AFTER`]. One may be silent at first, or fall silent as it starts (#1915): it stays so, answers, or
+//! goes. Ended by force, a service goes or doesn't, or can't be ended, or wakes just before. The person may press Try again
+//! or Restart service at any time.
 //!
 //! **Time.** The connection's own constants, unchanged: a look every [`TICK`], deadlines of
 //! [`REPLACE_WITHIN`], [`TERMINATE_WITHIN`] and [`START_WITHIN`]. Only differences of time matter to
@@ -20,7 +22,7 @@
 //! which would multiply the states by the hundreds of looks in a wait and find nothing more.
 //!
 //! **What's checked**, by name below: the properties of #113 and #598 as invariants of every
-//! state and step, and that a connection that isn't settled (connected, lost, stuck or outdated)
+//! state and step, and that a connection that isn't settled (connected, lost, stuck, silent or outdated)
 //! settles within a bound of time (liveness, as a bounded wait: the clock moves on every look).
 //! The `sometimes` properties say each outcome is reached at all, so none passes for want of a case.
 
@@ -59,6 +61,8 @@ enum OnShutdown {
 enum Phase {
     /// Doesn't answer yet (not holding the data dir, or not answering hello).
     Starting,
+    /// Takes the connection and says nothing.
+    Silent,
     /// Answers hello as its build.
     Up,
     /// Stopping: refuses hellos, saying how far its stop has got (`None`: a build before #625).
@@ -113,8 +117,10 @@ enum Action {
     Wait(Instant),
     /// Something happened to the service while connected, at once or after `STABLE_AFTER`.
     Trouble { what: Observed, service: Option<Service>, late: bool },
-    /// The person pressed Try again (offered only when stuck: elsewhere it changes nothing, a property).
+    /// The person pressed Try again (offered only when stuck or silent: elsewhere it changes nothing, a property).
     Retry,
+    /// The person pressed Restart service (as above).
+    Restart,
 }
 
 const ASKED_ONCE: &str = "a service is asked to make way once at most";
@@ -123,7 +129,8 @@ const SHUTDOWN_AFTER_HELLO: &str = "Shutdown goes only to a service that said he
 const ONE_SERVICE: &str = "a service is started only when none holds the data dir";
 const SPAWNS_APART: &str = "services are started RETRY_AFTER apart";
 const ONE_SPAWN_PER_WAY: &str = "one service started at most on each way to settled";
-const STUCK_ONLY_BY_RETRY: &str = "Stuck is left only by Try again";
+const STUCK_ONLY_BY_THE_PERSON: &str = "Stuck is left only by Try again or Restart service";
+const ENDED_ONLY_BY_THE_PERSON: &str = "a service is ended by force only as the person restarts it, and once for each time";
 const OUTDATED_FOR_GOOD: &str = "Outdated only after a hello of the build installed since, and for good";
 
 /// The connection and its world, explored from every world at Connecting.
@@ -145,6 +152,7 @@ impl Link {
             Some(Service::new(Build::Updated, Phase::Up)),
             Some(Service::new(Build::Ours, Phase::Starting)),
         ];
+        worlds.extend([Build::Ours, Build::Updated, Build::Other].map(|build| Some(Service::new(build, Phase::Silent))));
         for progress in [None, Some(0)] {
             for goes in [true, false] {
                 let rises = if progress.is_some() { RISES } else { 0 };
@@ -171,6 +179,12 @@ impl Link {
                 Some(s) => match s.phase {
                     Phase::Starting => vec![
                         (Observed::Going { progress: None }, service, true),
+                        (Observed::Hello { build: s.build }, Some(Service { phase: Phase::Up, ..s }), false),
+                        (Observed::Silent, Some(Service { phase: Phase::Silent, ..s }), false),
+                        gone,
+                    ],
+                    Phase::Silent => vec![
+                        (Observed::Silent, service, true),
                         (Observed::Hello { build: s.build }, Some(Service { phase: Phase::Up, ..s }), false),
                         gone,
                     ],
@@ -217,6 +231,25 @@ impl Link {
                 Some(s) => {
                     let phase = if s.on_term { Phase::Stopping { progress: None, rises: 0, goes: true } } else { s.phase };
                     vec![(Observed::Signalled, Some(Service { phase, told: true, ..s }), false)]
+                }
+            },
+            // Said hello to first, as for Terminate.
+            Do::End => match service {
+                None => vec![gone],
+                Some(s @ Service { phase: Phase::Up, build: Build::Ours | Build::Updated, .. }) => {
+                    vec![(Observed::Hello { build: s.build }, service, false)]
+                }
+                Some(s) => {
+                    let mut answers = vec![
+                        (Observed::Signalled, None, false),
+                        (Observed::Signalled, service, false),
+                        (Observed::Failed(Cant::Tell(TellRefusal::UnsupportedHere)), service, false),
+                        (Observed::Going { progress: None }, service, false),
+                    ];
+                    if s.phase == Phase::Silent {
+                        answers.push((Observed::Hello { build: s.build }, Some(Service { phase: Phase::Up, ..s }), false));
+                    }
+                    answers
                 }
             },
             Do::Spawn => {
@@ -287,6 +320,8 @@ impl Link {
                 State::Replacing { deadline: back(deadline, now), step: step(s), asked, progress }
             }
             State::Terminating { deadline, step: s } => State::Terminating { deadline: back(deadline, now), step: step(s) },
+            State::Silent { look_at, cant_end } => State::Silent { look_at: back(look_at, now), cant_end },
+            State::Ending { deadline, step: s, asked } => State::Ending { deadline: back(deadline, now), step: step(s), asked },
             State::Spawning { deadline, step: s } => State::Spawning { deadline: back(deadline, now), step: step(s) },
             State::Connected { since } => State::Connected { since: back(since, now - STABLE_AFTER) },
             State::Lost { why, retry_at } => State::Lost { why, retry_at: back(retry_at, now) },
@@ -298,14 +333,19 @@ impl Link {
 /// The deadline of a wait.
 fn deadline(state: &State) -> Option<Instant> {
     match state {
-        State::Replacing { deadline, .. } | State::Terminating { deadline, .. } | State::Spawning { deadline, .. } => Some(*deadline),
-        State::Connecting | State::Stuck { .. } | State::Connected { .. } | State::Lost { .. } | State::Outdated => None,
+        State::Replacing { deadline, .. }
+        | State::Terminating { deadline, .. }
+        | State::Ending { deadline, .. }
+        | State::Spawning { deadline, .. } => Some(*deadline),
+        State::Connecting | State::Stuck { .. } | State::Silent { .. } | State::Connected { .. } | State::Lost { .. } | State::Outdated => {
+            None
+        }
     }
 }
 
-/// Connected, lost, stuck or outdated: where the connection stops on its way.
+/// Connected, lost, stuck, silent or outdated: where the connection stops on its way.
 fn settled(state: &State) -> bool {
-    matches!(state, State::Connected { .. } | State::Lost { .. } | State::Stuck { .. } | State::Outdated)
+    matches!(state, State::Connected { .. } | State::Lost { .. } | State::Stuck { .. } | State::Silent { .. } | State::Outdated)
 }
 
 fn asking(state: &State) -> bool {
@@ -335,8 +375,8 @@ impl Model for Link {
         if run.broke.is_some() || run.unsettled > SETTLES_WITHIN || run.at_once > STEPS_AT_ONCE {
             return;
         }
-        if matches!(run.link, State::Stuck { .. }) {
-            actions.push(Action::Retry);
+        if matches!(run.link, State::Stuck { .. } | State::Silent { .. }) {
+            actions.extend([Action::Retry, Action::Restart]);
         }
         match next(&run.link, self.now) {
             Some(Do::Wait(at)) => actions.push(Action::Wait(at)),
@@ -370,6 +410,10 @@ impl Model for Link {
                 // The person tries again: the service may be asked anew.
                 service = service.map(|s| Service { asked: 0, told: false, ..s });
                 (decide(&run.link, &Event::Command(Command::Retry)).expect("a retry is never refused"), now)
+            }
+            Action::Restart => {
+                heard = None;
+                (decide(&run.link, &Event::Command(Command::Restart { at: now })).expect("a restart is never refused"), now)
             }
             Action::Wait(at) => {
                 heard = Some(Observed::Tick);
@@ -421,7 +465,15 @@ impl Model for Link {
             }
         }
         if matches!(run.link, State::Stuck { .. }) && !matches!(link, State::Stuck { .. }) && heard.is_some() {
-            broke = broke.or(Some(STUCK_ONLY_BY_RETRY));
+            broke = broke.or(Some(STUCK_ONLY_BY_THE_PERSON));
+        }
+        let acts = |state: &State| matches!(state, State::Ending { step: Step::Act, .. });
+        if acts(&link) && heard.is_some() {
+            broke = broke.or(Some(ENDED_ONLY_BY_THE_PERSON));
+        }
+        // Going as it's to be ended, it's looked at anew: the person's press lets it be asked again.
+        if acts(&run.link) && link == State::Connecting {
+            service = service.map(|s| Service { asked: 0, told: false, ..s });
         }
         let entered = link == State::Outdated && run.link != State::Outdated;
         let left = run.link == State::Outdated && link != State::Outdated;
@@ -435,7 +487,8 @@ impl Model for Link {
         if settled(&link) {
             spawns = 0;
         }
-        let at_once = if by.is_zero() { run.at_once.saturating_add(1) } else { 0 };
+        // What the person presses is no step of the connection's own.
+        let at_once = if by.is_zero() && heard.is_some() { run.at_once.saturating_add(1) } else { 0 };
         let spawned = spawned.and_then(|t| t.checked_sub(by)).filter(|t| *t + RETRY_AFTER > now);
         Some(Run { link: self.shift(link, by), service, unsettled, at_once, spawns, spawned, broke: broke.or(run.broke) })
     }
@@ -448,7 +501,8 @@ impl Model for Link {
             Property::always(ONE_SERVICE, |_, r: &Run| r.broke != Some(ONE_SERVICE)),
             Property::always(SPAWNS_APART, |_, r: &Run| r.broke != Some(SPAWNS_APART)),
             Property::always(ONE_SPAWN_PER_WAY, |_, r: &Run| r.broke != Some(ONE_SPAWN_PER_WAY)),
-            Property::always(STUCK_ONLY_BY_RETRY, |_, r: &Run| r.broke != Some(STUCK_ONLY_BY_RETRY)),
+            Property::always(STUCK_ONLY_BY_THE_PERSON, |_, r: &Run| r.broke != Some(STUCK_ONLY_BY_THE_PERSON)),
+            Property::always(ENDED_ONLY_BY_THE_PERSON, |_, r: &Run| r.broke != Some(ENDED_ONLY_BY_THE_PERSON)),
             Property::always(OUTDATED_FOR_GOOD, |_, r: &Run| r.broke != Some(OUTDATED_FOR_GOOD)),
             Property::always("on its way, it settles within SETTLES_WITHIN", |_, r: &Run| r.unsettled <= SETTLES_WITHIN),
             Property::always("the clock moves within STEPS_AT_ONCE steps", |_, r: &Run| r.at_once <= STEPS_AT_ONCE),
@@ -456,9 +510,13 @@ impl Model for Link {
                 !matches!(r.link, State::Connected { .. })
                     || matches!(r.service, Some(Service { build: Build::Ours, phase: Phase::Up, .. }))
             }),
-            Property::always("stuck only once a service was asked, then told or found it can't be", |_, r: &Run| match &r.link {
-                State::Stuck { refused } => r.service.is_some_and(|s| s.asked > 0 && (s.told || refused.is_some())),
-                _ => true,
+            Property::always("stuck only once a service was asked, then told or found it can't be told or ended", |_, r: &Run| {
+                match &r.link {
+                    State::Stuck { refused, cant_end } => {
+                        r.service.is_some_and(|s| s.asked > 0 && (s.told || refused.is_some() || *cant_end))
+                    }
+                    _ => true,
+                }
             }),
             Property::always("a service asked to stop that won't go is never left to Lost (#598)", |_, r: &Run| {
                 !matches!(r.link, State::Lost { why: Lost::OldDidNotStop, .. }) || r.service.is_none_or(|s| s.asked == 0)
@@ -467,24 +525,38 @@ impl Model for Link {
                 State::Lost { retry_at, .. } => next(&r.link, m.now) == Some(Do::Wait(*retry_at)) && *retry_at <= m.now + RETRY_AFTER,
                 _ => true,
             }),
+            Property::always("silent, it looks again by itself within SILENT_LOOK", |m: &Link, r: &Run| match &r.link {
+                State::Silent { look_at, .. } => *look_at <= m.now + SILENT_LOOK && next(&r.link, m.now).is_some(),
+                _ => true,
+            }),
             Property::always("a request is held on the way, run connected, refused otherwise, and changes nothing", |_, r: &Run| {
                 let decided = decide(&r.link, &Event::Command(Command::Request));
                 match &r.link {
-                    State::Connecting | State::Replacing { .. } | State::Terminating { .. } | State::Spawning { .. } => {
-                        route(&r.link) == Route::Hold && decided == Ok(r.link.clone())
-                    }
+                    State::Connecting
+                    | State::Replacing { .. }
+                    | State::Terminating { .. }
+                    | State::Ending { .. }
+                    | State::Spawning { .. } => route(&r.link) == Route::Hold && decided == Ok(r.link.clone()),
                     State::Connected { .. } => route(&r.link) == Route::Run && decided == Ok(r.link.clone()),
                     State::Lost { why, .. } => decided == Err(why.clone()),
                     State::Stuck { .. } => decided == Err(Lost::StillRunning),
+                    State::Silent { .. } => decided == Err(Lost::NotAnswering),
                     State::Outdated => decided == Err(Lost::Outdated),
                 }
             }),
-            Property::always("Try again changes nothing but Stuck", |_, r: &Run| {
-                matches!(r.link, State::Stuck { .. }) || decide(&r.link, &Event::Command(Command::Retry)) == Ok(r.link.clone())
+            Property::always("Try again and Restart service change nothing but Stuck and Silent", |m: &Link, r: &Run| {
+                matches!(r.link, State::Stuck { .. } | State::Silent { .. })
+                    || [Command::Retry, Command::Restart { at: m.now }]
+                        .into_iter()
+                        .all(|command| decide(&r.link, &Event::Command(command)) == Ok(r.link.clone()))
             }),
             Property::sometimes("connected", |_, r: &Run| matches!(r.link, State::Connected { .. })),
-            Property::sometimes("stuck, told", |_, r: &Run| matches!(r.link, State::Stuck { refused: None })),
-            Property::sometimes("stuck, can't be told", |_, r: &Run| matches!(r.link, State::Stuck { refused: Some(_) })),
+            Property::sometimes("stuck, told", |_, r: &Run| matches!(r.link, State::Stuck { refused: None, cant_end: false })),
+            Property::sometimes("stuck, can't be told", |_, r: &Run| matches!(r.link, State::Stuck { refused: Some(_), cant_end: false })),
+            Property::sometimes("stuck, can't be ended", |_, r: &Run| matches!(r.link, State::Stuck { cant_end: true, .. })),
+            Property::sometimes("silent", |_, r: &Run| matches!(r.link, State::Silent { cant_end: false, .. })),
+            Property::sometimes("silent, can't be ended", |_, r: &Run| matches!(r.link, State::Silent { cant_end: true, .. })),
+            Property::sometimes("ended, looked at", |_, r: &Run| matches!(r.link, State::Ending { step: Step::LookAt(_), .. })),
             Property::sometimes("outdated", |_, r: &Run| r.link == State::Outdated),
             Property::sometimes("terminating", |_, r: &Run| matches!(r.link, State::Terminating { .. })),
             Property::sometimes(

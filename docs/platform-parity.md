@@ -135,6 +135,7 @@ makes too (`scripts/windows-test-drives.ps1`). One that Windows can't pass is ig
 | A program holds the folder it was started in, and is given what its starter lets any program have | The service moves to the top of its data folder's drive, and gets its log and nothing else | `a_command_starts_the_service_and_leaves_it_running_on_its_own` |
 | Windows says so when a letter is given to a drive or a share, or taken from it. Not of a share used by its own name (`\\nas\films`), a drive mounted in a folder, nor a server that goes | The poll finds those, within 2 s. Nor is a service told that wasn't started on the desktop (over ssh, say) | `a_drives_eject_and_return_are_told_of_by_the_systems_events`, `a_letter_given_and_taken_is_told_of` |
 | A VPN is told by its adapter's type: Windows' own, WireGuard's and what's built on it, OpenVPN's newer driver | OpenVPN's older one (TAP) says it's Ethernet: with it on, Phantom may name the router as why peers can't connect, as with a tap on Linux | `the_interfaces_list_loopback_and_this_machines_address`; no VPN was tried |
+| A pipe has one free place, and a service that's silent fills it no more | The first client to meet a silent service keeps its place, and can end it. To one that comes after, the service is silent too, but which process it is can't be asked: Restart service says it couldn't | not tested |
 | A window is reached only from its own session | A service of another build started over ssh can't be told to quit by the app, nor the other way round, if it doesn't stop when asked: the connection is Stuck, saying so. Nor does a normal client's message reach an elevated service | not tested |
 
 ### What Windows does otherwise with the app
@@ -154,7 +155,7 @@ makes too (`scripts/windows-test-drives.ps1`). One that Windows can't pass is ig
 | A running program's file can't be replaced | `phantom quit`, for an installer: the app quits, then the service, and it returns once nobody has the three programs' files, or names who does after 60 s (`--within`). Not in `phantom help`, and only here: `scripts/install-*.sh` do their own elsewhere. `phantom stop` is as on the others: it asks the service and doesn't wait | `cli/src/platform.rs`; `gui/tests/windows_quit.rs` |
 | The Visual C++ runtime is a download of its own | It's linked into each program (`.cargo/config.toml`) | `no_program_needs_the_c_runtime_installed` |
 | A program's icon, name and version are in its file | Each of the three has them (`windows/program.rs`) | `each_program_has_its_icon_name_and_version` |
-| The Trash is the Recycle Bin, Finder is Explorer, Activity Monitor is Task Manager | Said so, from one place | `client/src/platform/words.rs` |
+| The Trash is the Recycle Bin, Finder is Explorer, a Mac is a computer | Said so, from one place | `client/src/platform/words.rs` |
 
 ### Fails to compile (found by the check)
 

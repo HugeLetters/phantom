@@ -1,9 +1,10 @@
 //! What macOS and Linux share: the connection is a Unix socket, the service starts in its own
-//! process group, and a process is told to quit once it's certain that's a `phantom-service` of
+//! process group, and a process is told to quit, or ended, once it's certain that's a `phantom-service` of
 //! this user. What differs (naming the peer, its executable, what holds it) is the system's own.
 //! A process that has gone by then is no failure: [`Error::Gone`].
 
 use std::fs::File;
+use std::os::fd::AsRawFd;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
@@ -29,7 +30,20 @@ pub fn gone(e: &std::io::Error) -> bool {
     e.kind() == std::io::ErrorKind::NotFound || e.raw_os_error() == Some(libc::ESRCH)
 }
 
-/// Whom a Terminate tells: the process on a connection, fixed when the connection is made, before
+/// Whether `e` says somebody listens, but has nobody free to take a connection: only Windows says so.
+pub fn busy(_: &std::io::Error) -> bool {
+    false
+}
+
+/// Whether the other end of `stream` is still open, so some process still has it. What was sent isn't taken.
+fn open(stream: &Stream) -> bool {
+    let mut byte = 0u8;
+    // SAFETY: `byte` is valid for writing its one byte.
+    let got = unsafe { libc::recv(stream.as_raw_fd(), (&raw mut byte).cast(), 1, libc::MSG_PEEK | libc::MSG_DONTWAIT) };
+    got > 0 || got < 0 && std::io::Error::last_os_error().kind() == std::io::ErrorKind::WouldBlock
+}
+
+/// Whom a Terminate tells, or an End ends: the process on a connection, fixed when the connection is made, before
 /// anything is said on it.
 pub struct Target {
     pid: libc::pid_t,
@@ -39,7 +53,11 @@ pub struct Target {
 impl Target {
     /// The process at the other end of `stream`, if it's this user's.
     pub fn of(stream: &Stream) -> Result<Self> {
-        let (pid, uid) = of(stream)?;
+        let (pid, uid) = match of(stream) {
+            // macOS names nobody once it's closed.
+            Err(_) if !open(stream) => return Err(Error::Gone),
+            told => told?,
+        };
         if pid <= 0 {
             return Err(TellRefusal::NoPid { pid }.into());
         }
@@ -47,11 +65,25 @@ impl Target {
         if uid != unsafe { libc::getuid() } {
             return Err(TellRefusal::AnotherUser { pid }.into());
         }
-        Ok(Self { pid, held: Held::open(pid)? })
+        let held = Held::open(pid)?;
+        // Its end still open now that it's held: what's held is that process, not one that got its pid in between.
+        if !open(stream) {
+            return Err(Error::Gone);
+        }
+        Ok(Self { pid, held })
     }
 
     /// Tells it to quit, once its executable is `phantom-service`.
     pub fn terminate(self) -> Result<()> {
+        self.signal(libc::SIGTERM)
+    }
+
+    /// Ends it by force, once its executable is `phantom-service`: one that's suspended too.
+    pub fn end(self) -> Result<()> {
+        self.signal(libc::SIGKILL)
+    }
+
+    fn signal(self, signal: libc::c_int) -> Result<()> {
         let pid = self.pid;
         let exe = match exe(pid) {
             Ok(exe) => exe,
@@ -61,7 +93,7 @@ impl Target {
         if exe.file_name() != Some("phantom-service".as_ref()) {
             return Err(TellRefusal::NotPhantomService { pid, exe }.into());
         }
-        match self.held.signal(pid) {
+        match self.held.signal(pid, signal) {
             Ok(()) => Ok(()),
             Err(e) if gone(&e) => Err(Error::Gone),
             Err(e) => Err(TellRefusal::CantSignal { pid, error: e.into() }.into()),
@@ -69,10 +101,10 @@ impl Target {
     }
 }
 
-/// SIGTERM to `pid`, which is positive (checked in [`Target::of`]).
-pub fn kill(pid: libc::pid_t) -> std::io::Result<()> {
+/// `signal` to `pid`, which is positive (checked in [`Target::of`]).
+pub fn kill(pid: libc::pid_t, signal: libc::c_int) -> std::io::Result<()> {
     // SAFETY: kill has no memory preconditions.
-    if unsafe { libc::kill(pid, libc::SIGTERM) } != 0 {
+    if unsafe { libc::kill(pid, signal) } != 0 {
         return Err(std::io::Error::last_os_error());
     }
     Ok(())

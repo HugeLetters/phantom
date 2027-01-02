@@ -19,7 +19,7 @@ pub fn service(exe: &Path, log: File) -> std::io::Result<()> {
     super::unix::spawn(exe, log)
 }
 
-/// What holds the process to tell, apart from its pid: its pidfd.
+/// What holds the process to signal, apart from its pid: its pidfd.
 pub struct Held(
     /// `None` where the kernel has no pidfds.
     Option<OwnedFd>,
@@ -30,14 +30,14 @@ impl Held {
         pidfd_open(pid).map(Self)
     }
 
-    /// SIGTERM to the process held, or to `pid` where nothing holds it.
-    pub fn signal(&self, pid: libc::pid_t) -> std::io::Result<()> {
+    /// `signal` to the process held, or to `pid` where nothing holds it.
+    pub fn signal(&self, pid: libc::pid_t, signal: libc::c_int) -> std::io::Result<()> {
         match &self.0 {
-            Some(pidfd) => match pidfd_send_signal(pidfd, libc::SIGTERM) {
-                Err(e) if e.raw_os_error() == Some(libc::ENOSYS) => kill(pid),
+            Some(pidfd) => match pidfd_send_signal(pidfd, signal) {
+                Err(e) if e.raw_os_error() == Some(libc::ENOSYS) => kill(pid, signal),
                 sent => sent,
             },
-            None => kill(pid),
+            None => kill(pid, signal),
         }
     }
 

@@ -1,38 +1,49 @@
 //! The connection to the service: the status bar's words for it, why it was lost or is stuck, and what it couldn't do.
 
 use super::*;
+use crate::platform::words::COMPUTER;
 
 /// The connection to the service, as a status bar shows it: short fixed words (#87). Why it was
 /// lost is [`connection_why`]'s.
 pub fn connection(state: &State) -> &'static str {
     match state {
         State::Connecting => "Connecting…",
-        State::Replacing { .. } | State::Terminating { .. } => "Restarting the service…",
+        State::Replacing { .. } | State::Terminating { .. } | State::Ending { .. } => "Restarting the service…",
         State::Spawning { .. } => "Starting the service…",
         State::Connected { .. } => "Connected",
         State::Lost { .. } => "Disconnected",
         State::Stuck { .. } => "An older Phantom service won't stop",
+        State::Silent { .. } => "The Phantom service isn't answering",
         State::Outdated => "Phantom was updated",
     }
 }
 
-/// Why the connection is wrong, for the hover over the status bar's words; `None` while it's fine.
+/// Why the connection is wrong, or what a person can do about it, for the hover over the status bar's words and the list;
+/// `None` where those words say it all.
 pub fn connection_why(state: &State) -> Option<Sentence> {
     match state {
         State::Lost { why, .. } => Some(lost(why).capital()),
-        State::Stuck { .. } => Some(stuck_hint().into()),
+        State::Stuck { cant_end: true, .. } | State::Silent { cant_end: true, .. } => Some(cant_end().into()),
         State::Outdated => Some(lost(&Lost::Outdated).capital()),
-        State::Connecting | State::Replacing { .. } | State::Terminating { .. } | State::Spawning { .. } | State::Connected { .. } => None,
+        State::Stuck { cant_end: false, .. }
+        | State::Silent { cant_end: false, .. }
+        | State::Connecting
+        | State::Replacing { .. }
+        | State::Terminating { .. }
+        | State::Ending { .. }
+        | State::Spawning { .. }
+        | State::Connected { .. } => None,
     }
 }
 
-/// What to do about an older service that won't stop, for the list and the hover: the app can't end
-/// it (it never forces one), so the person does. Why it can't ([`stuck`]) is for the CLI and the log.
-pub fn stuck_hint() -> &'static str {
-    match System::HERE {
-        System::Mac | System::Linux => "Quit phantom-service in Activity Monitor or restart your Mac, then press Try again",
-        System::Windows => "End phantom-service in Task Manager or restart your computer, then press Try again",
-    }
+/// Restart service was pressed, and the service didn't end, or couldn't be ended.
+pub fn cant_end() -> String {
+    format!("Couldn't stop it. Restart your {COMPUTER}, then press Try again")
+}
+
+/// The button that ends a service that doesn't answer or won't stop by force, and starts a new one.
+pub fn restart_service() -> &'static str {
+    "Restart service"
 }
 
 /// Why a connection is stuck, as one sentence: the service didn't stop when asked, nor when told to quit,
@@ -80,6 +91,7 @@ pub(crate) fn lost(why: &Lost) -> Sentence {
         Lost::StillRunning => {
             "a Phantom service of another build is still running: it didn't stop when asked, nor when told to quit. End phantom-service, then try again".into()
         }
+        Lost::NotAnswering => "the Phantom service isn't answering".into(),
         Lost::DidNotStart => "the service didn't start; see service.log in the data dir".into(),
         Lost::StoppedEarly => "the service stopped right after it started; see service.log in the data dir".into(),
         Lost::Taken => "a service of another build started instead".into(),

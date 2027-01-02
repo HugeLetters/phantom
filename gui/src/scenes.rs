@@ -1601,7 +1601,10 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
     ("replacing", |s| connection(s, Connection::Replacing { deadline: Instant::now(), step: Step::Act, asked: true, progress: None })),
     ("spawning", |s| connection(s, Connection::Spawning { deadline: Instant::now(), step: Step::Act })),
     ("lost", |s| connection(s, Connection::Lost { why: Lost::DidNotStart, retry_at: Instant::now() })),
-    ("stuck", |s| connection(s, Connection::Stuck { refused: None })),
+    ("stuck", |s| connection(s, Connection::Stuck { refused: None, cant_end: false })),
+    ("stuck-cant-end", |s| connection(s, Connection::Stuck { refused: None, cant_end: true })),
+    ("silent", |s| connection(s, Connection::Silent { look_at: Instant::now(), cant_end: false })),
+    ("silent-cant-end", |s| connection(s, Connection::Silent { look_at: Instant::now(), cant_end: true })),
     ("outdated", |s| connection(s, Connection::Outdated)),
     // The list, ready for files to be dropped (scripts); `bad…` ones fail.
     ("outside-adds", |s| s.service = Box::new(failing_adds())),
