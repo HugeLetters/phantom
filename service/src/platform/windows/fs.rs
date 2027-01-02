@@ -13,9 +13,8 @@
 
 use std::fs::{File, OpenOptions};
 use std::io;
-use std::os::windows::ffi::OsStrExt as _;
 use std::os::windows::fs::{FileExt as _, MetadataExt as _, OpenOptionsExt as _};
-use std::os::windows::io::{AsRawHandle, FromRawHandle as _, OwnedHandle};
+use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
 
 use proto::{AbsolutePath, Unavailable};
@@ -92,16 +91,14 @@ pub fn symlink_metadata(path: impl AsRef<Path>) -> io::Result<Metadata> {
     look(path.as_ref(), FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
 }
 
-/// Opened for nothing but its attributes, which another program's exclusive hold of the file doesn't refuse.
-fn look(path: &Path, flags: u32) -> io::Result<Metadata> {
-    opened(&OpenOptions::new().access_mode(0).custom_flags(flags).open(path).map_err(|e| told(unless_being_deleted(e, path), path))?)
-}
-
 /// `e`, from opening `path`, as "not found" if `path` is a file being deleted. Windows keeps its name until the last
 /// program that has it open closes it, and refuses it meanwhile with the code of a file there's no right to. Only the
 /// system's own status tells the two apart, so the file is asked for again, by that call, from its folder. In a folder
 /// that's being deleted itself, it stays refused.
 fn unless_being_deleted(e: io::Error, path: &Path) -> io::Error {
+    use std::os::windows::ffi::OsStrExt as _;
+    use std::os::windows::io::{FromRawHandle as _, OwnedHandle};
+
     use windows_sys::Wdk::Foundation::OBJECT_ATTRIBUTES;
     use windows_sys::Wdk::Storage::FileSystem::{FILE_OPEN, FILE_OPEN_REPARSE_POINT, NtCreateFile};
     use windows_sys::Win32::Foundation::{OBJ_CASE_INSENSITIVE, STATUS_DELETE_PENDING, UNICODE_STRING};
@@ -146,6 +143,11 @@ fn unless_being_deleted(e: io::Error, path: &Path) -> io::Error {
         drop(unsafe { OwnedHandle::from_raw_handle(file) });
     }
     if status == STATUS_DELETE_PENDING { io::ErrorKind::NotFound.into() } else { e }
+}
+
+/// Opened for nothing but its attributes, which another program's exclusive hold of the file doesn't refuse.
+fn look(path: &Path, flags: u32) -> io::Result<Metadata> {
+    opened(&OpenOptions::new().access_mode(0).custom_flags(flags).open(path).map_err(|e| told(unless_being_deleted(e, path), path))?)
 }
 
 /// What's known of the file open as `file`.
