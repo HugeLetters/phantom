@@ -91,9 +91,9 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
      a write under way; one that still doesn't end keeps its drive unavailable until it does, and whatever
      moves, deletes or trashes the torrent's files waits for it first (#1116). A file Phantom can't look at
      (no permission to open its folder, a read error) isn't gone: the torrent shows this too, naming that
-     folder, and goes on by itself once it can be opened (#1656). If that happens while its files are read (a Check, or a
-     start's look at the saved pieces), what was read counts for nothing, and the torrent is checked from the beginning
-     once the files can be opened (#1966). A file that opens but can't be read, a damaged sector say, doesn't match.
+     folder, and goes on by itself once it can be opened (#1656). If a drive goes while
+     Phantom reads a torrent's files, what it read doesn't count: it checks them from the beginning once the drive
+     is back (#1966).
 
    When one file is gone and another doesn't match, *Files don't match* wins: the pane shows both, and Replace handles both.
    A file of yours Phantom found in the torrent's place isn't one it had: if it goes, the torrent simply downloads its own.

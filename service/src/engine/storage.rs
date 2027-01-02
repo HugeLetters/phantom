@@ -994,7 +994,7 @@ impl TorrentStorage for Files {
         };
         let lent = self.read_into(file, handle.as_deref(), kept, offset, buf).inspect_err(|_| {
             // A bad sector, or its drive went under the read: whether it still opens says which.
-            if let Some(open) = &open {
+            if let (Some(open), Some(_)) = (&open, &handle) {
                 let _ = self.open_to_read(file, open);
             }
         })?;

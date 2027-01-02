@@ -4,7 +4,7 @@
 use std::sync::atomic::Ordering::SeqCst;
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 
-use super::super::files::{At, Factory};
+use super::super::files::{At, Factory, Gate};
 use super::checks::bytes;
 use super::*;
 
@@ -38,6 +38,9 @@ struct Pack {
     goes_in: Arc<AtomicUsize>,
     /// And is back before the next read.
     flickers: Arc<AtomicBool>,
+    /// Held as this many more reads begin; 0: not.
+    holds_in: Arc<AtomicUsize>,
+    gate: Arc<Gate>,
     /// How often librqbit wrote into a file.
     writes: Arc<AtomicUsize>,
 }
@@ -49,11 +52,20 @@ impl Pack {
         std::fs::write(seeded.join("a.bin"), bytes(3 * PIECE, 3)).unwrap();
         std::fs::write(seeded.join("b.bin"), bytes(3 * PIECE, 5)).unwrap();
         let (seeder, torrent, _, _) = seed(dir, &seeded, PIECE as u32).await;
-        Self { _seeder: seeder, torrent, goes_in: Arc::default(), flickers: Arc::default(), writes: Arc::default() }
+        Self {
+            _seeder: seeder,
+            torrent,
+            goes_in: Arc::default(),
+            flickers: Arc::default(),
+            holds_in: Arc::default(),
+            gate: Arc::default(),
+            writes: Arc::default(),
+        }
     }
 
     async fn engine(&self, dir: &Path) -> Engine {
         let (goes_in, flickers, writes) = (self.goes_in.clone(), self.flickers.clone(), self.writes.clone());
+        let (holds_in, gate) = (self.holds_in.clone(), self.gate.clone());
         let downloads = dir.join("downloads");
         let factory = Factory::default()
             .with_hook(Arc::new(move |at| {
@@ -61,13 +73,17 @@ impl Pack {
                     writes.fetch_add(1, SeqCst);
                 }
             }))
-            .holding_reads_of(Arc::new(move |_, _| {
+            .holding_reads_of(Arc::new(move |_, over| {
                 if flickers.load(SeqCst) && downloads.with_extension("away").exists() {
                     bring_back(&downloads);
                 }
                 if goes_in.load(SeqCst) > 0 && goes_in.fetch_sub(1, SeqCst) == 1 {
                     take_away(&downloads);
                 }
+                if holds_in.load(SeqCst) > 0 && holds_in.fetch_sub(1, SeqCst) == 1 {
+                    gate.hold(true);
+                }
+                gate.wait_unless(over);
             }));
         engine_factory(dir, factory).await
     }
@@ -182,4 +198,30 @@ async fn flickers_in_a_check() {
 #[tokio::test(flavor = "multi_thread")]
 async fn flickers_in_a_check_usual_edit() {
     a_drive_flickers_in_a_check(Edit::Usual).await;
+}
+
+/// The check made again is the person's still: Cancel puts the torrent back as it was before it (rule 5).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cancel_after_a_flicker_puts_it_back_as_it_was() {
+    let dir = temp_taken_out();
+    let dir = dir.path();
+    let pack = Pack::new(dir).await;
+    let engine = pack.engine(dir).await;
+    let id = pack.seeding(&engine, dir).await;
+    let added = || engine.inspect(move |a| a.torrents[&id].added);
+    let was = added().await;
+    pack.flickers.store(true, SeqCst);
+    pack.goes_in.store(3, SeqCst);
+    // The first check reads each of the 6 pieces.
+    pack.holds_in.store(8, SeqCst);
+    engine.command(id, TorrentCommand::Check).await.unwrap();
+    assert!(eventually(10, || pack.gate.waiting()).await);
+    wait_for(&engine, id, Status::Checking).await;
+    assert_eq!(added().await, was + 2, "held in the second check");
+    assert!(engine.inspect(move |a| a.torrents[&id].asked).await, "theirs, so it gets a missing file from nothing (#757)");
+    engine.command(id, TorrentCommand::CancelCheck).await.unwrap();
+    pack.gate.hold(false);
+    settled(&engine).await;
+    assert_eq!(find(&engine, id).await.status, Status::Seeding);
+    engine.stop().await;
 }
