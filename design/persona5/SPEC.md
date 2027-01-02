@@ -552,7 +552,7 @@ figures, one small wedge for › and ▸, and the chips' ☀ ☾ ◐. Punctuatio
 - **Every warning is that yellow** (the user, 2026-12-28): a setting's note, a notice's mark, the plate of the notices' count.
   Only where it can't be read is it another: white on the red band, black on an off-white slip. Errors stay red.
 - **Rows added and removed** ([clip](reference/phantom-thieves-row-added.mp4), [clip](reference/phantom-thieves-row-removed.mp4)):
-  - **Added:** slams in from the right with an overshoot (0.38 s), from 900 points away, or the list's width in a wider window.
+  - **Added:** slams in from the right with an overshoot of 24 points (0.38 s), from 900 points away, or the list's width in a wider window.
     The rows below make room as in [The list](#the-list), and the row shows no more of itself than that room.
   - **Removed:** slides out to the right, slowly at first (0.3 s), then its gap closes. It takes no press and no key: the
     list, its selection and its keys are the new ones at once.
