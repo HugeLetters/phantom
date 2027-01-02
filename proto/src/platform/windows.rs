@@ -5,6 +5,9 @@ use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 use directories::{BaseDirs, UserDirs};
+use windows_sys::Win32::Foundation::{HWND, LPARAM};
+use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetClassNameW, GetWindowThreadProcessId};
+use windows_sys::core::BOOL;
 
 pub mod own;
 
@@ -19,6 +22,29 @@ pub fn wide(text: &str) -> Vec<u16> {
 /// A call's yes or no as a result, with Windows' own word on a no.
 pub fn succeeded(done: windows_sys::core::BOOL) -> std::io::Result<()> {
     if done == 0 { Err(std::io::Error::last_os_error()) } else { Ok(()) }
+}
+
+/// The window of class `class` that process `pid` has. All windows are listed first: `FindWindowExW`, going from one to the
+/// next, ends early if the one it found last, another program's, has closed since.
+pub fn window_of(pid: u32, class: &str) -> Option<HWND> {
+    unsafe extern "system" fn list(window: HWND, into: LPARAM) -> BOOL {
+        // SAFETY: the list below, for as long as `EnumWindows` runs.
+        unsafe { &mut *(into as *mut Vec<HWND>) }.push(window);
+        1
+    }
+    let mut windows: Vec<HWND> = Vec::new();
+    // SAFETY: a function of the kind asked for, and the list it writes in. If it fails, less is found.
+    unsafe { EnumWindows(Some(list), &raw mut windows as LPARAM) };
+    let class = wide(class);
+    windows.into_iter().find(|&window| {
+        let (mut of, mut name) = (0, [0u16; 256]);
+        // SAFETY: a window, or one gone since, and places for its process and its class, of the length told.
+        let len = unsafe {
+            GetWindowThreadProcessId(window, &mut of);
+            GetClassNameW(window, name.as_mut_ptr(), name.len() as i32)
+        };
+        of == pid && name[..len as usize] == class[..class.len() - 1]
+    })
 }
 
 /// The profile folder, `C:\Users\<name>`.

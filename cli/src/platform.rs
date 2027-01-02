@@ -16,18 +16,15 @@ use std::ptr::null;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
-use proto::platform::{QUIT_WINDOW, SERVICE_EXE, succeeded, wide};
-use windows_sys::Win32::Foundation::{ERROR_INVALID_WINDOW_HANDLE, ERROR_MORE_DATA, HWND, LPARAM};
+use proto::platform::{QUIT_WINDOW, SERVICE_EXE, succeeded, window_of};
+use windows_sys::Win32::Foundation::{ERROR_INVALID_WINDOW_HANDLE, ERROR_MORE_DATA, HWND};
 use windows_sys::Win32::System::RestartManager::{
     CCH_RM_SESSION_KEY, RM_PROCESS_INFO, RmEndSession, RmGetList, RmRegisterResources, RmStartSession,
 };
 use windows_sys::Win32::System::Threading::{
     OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, QueryFullProcessImageNameW, WaitForSingleObject,
 };
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-    ENDSESSION_CLOSEAPP, EnumWindows, GetClassNameW, GetWindowThreadProcessId, PostMessageW, SendNotifyMessageW, WM_CLOSE, WM_ENDSESSION,
-};
-use windows_sys::core::BOOL;
+use windows_sys::Win32::UI::WindowsAndMessaging::{ENDSESSION_CLOSEAPP, PostMessageW, SendNotifyMessageW, WM_CLOSE, WM_ENDSESSION};
 
 const APP_EXE: &str = "phantom-gui.exe";
 const CLI_EXE: &str = "phantom.exe";
@@ -129,29 +126,6 @@ impl User {
             None => std::thread::sleep(within.min(LOOK_AGAIN)),
         }
     }
-}
-
-/// The window of class `class` that process `pid` has. All windows are listed first: `FindWindowExW`, going from one to the
-/// next, ends early if the one it found last, another program's, has closed since.
-fn window_of(pid: u32, class: &str) -> Option<HWND> {
-    unsafe extern "system" fn list(window: HWND, into: LPARAM) -> BOOL {
-        // SAFETY: the list below, for as long as `EnumWindows` runs.
-        unsafe { &mut *(into as *mut Vec<HWND>) }.push(window);
-        1
-    }
-    let mut windows: Vec<HWND> = Vec::new();
-    // SAFETY: a function of the kind asked for, and the list it writes in. If it fails, less is found.
-    unsafe { EnumWindows(Some(list), &raw mut windows as LPARAM) };
-    let class = wide(class);
-    windows.into_iter().find(|&window| {
-        let (mut of, mut name) = (0, [0u16; 256]);
-        // SAFETY: a window, or one gone since, and places for its process and its class, of the length told.
-        let len = unsafe {
-            GetWindowThreadProcessId(window, &mut of);
-            GetClassNameW(window, name.as_mut_ptr(), name.len() as i32)
-        };
-        of == pid && name[..len as usize] == class[..class.len() - 1]
-    })
 }
 
 /// The name of the file `process` runs.
