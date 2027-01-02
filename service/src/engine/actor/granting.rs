@@ -416,15 +416,29 @@ impl Actor {
     }
 
     /// Whether bytes kept aside of torrent `id` are on their way into a file it gets: a Remove waits for them, as nothing
-    /// puts them there once it's off the list. Not on a drive that doesn't answer.
+    /// puts them there once it's off the list. Not on a drive that doesn't answer, but as the service stops: the next start
+    /// does then.
     pub(super) fn writes_in(&self, id: TorrentId) -> bool {
         let Some(torrent) = self.torrents.get(&id) else { return false };
-        if torrent.lifecycle.phase != Phase::Ready || self.away(id) || self.kept_aside(torrent).is_empty() {
+        if torrent.lifecycle.phase != Phase::Ready || self.kept_aside(torrent).is_empty() {
             return false;
+        }
+        if self.away(id) {
+            return self.ending();
         }
         match &torrent.granting {
             Some(grant) => !matches!(grant.stage, Stage::Held),
-            None => (torrent.looking.is_some() && torrent.looked().is_none()) || !self.to_write_in(id).is_empty(),
+            // Whether they are is told by a look once librqbit has it: [`Actor::look_to_write_in`] has one come.
+            None => torrent.looked().is_none() || self.holds(id) || !self.to_write_in(id).is_empty(),
+        }
+    }
+
+    /// Has torrent `id` looked at, for a Remove that waits for the bytes kept aside of it, if none tells yet whether they
+    /// can be written in. The one a start makes doesn't, if it came while librqbit took the torrent back.
+    pub(super) async fn look_to_write_in(&mut self, id: TorrentId) {
+        let untold = self.torrents.get(&id).is_some_and(|t| t.looked().is_none() && t.granting.is_none());
+        if untold && !self.holds(id) {
+            self.look_again(id, false).await;
         }
     }
 

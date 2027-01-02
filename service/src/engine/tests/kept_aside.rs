@@ -245,6 +245,170 @@ async fn a_remove_waits_for_the_bytes_kept_aside_and_so_does_a_quit_after_it() {
     .await;
 }
 
+/// How a service ends while a Remove waits for the bytes kept aside, its drive too slow to take them in time.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Ends {
+    Quits,
+    /// The drive is known not to answer by then, as another torrent's step found.
+    QuitsSilent,
+    /// For new settings.
+    Restarts,
+    Dies,
+}
+
+/// #1918: the Remove isn't done. Its torrent is in the list at the next start, which writes the bytes in.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_remove_the_bytes_kept_aside_are_too_slow_for_isnt_done_as_the_service_ends() {
+    side_by_side(4, [Ends::Quits, Ends::QuitsSilent, Ends::Restarts, Ends::Dies], |ends| async move {
+        let dir = temp();
+        let mut t = stopped(dir.path()).await;
+        let patience = patient(dir.path());
+        patience.waited_for(drives::Patience { wait: Duration::from_secs(20), unavailable_after: Duration::from_secs(60) });
+        t.writes.0.hold(true);
+        t.normal().await;
+        let gate = t.writes.0.clone();
+        assert!(eventually(20, move || gate.waiting()).await, "{ends:?}: nothing is written in");
+        let removed = t.engine.sent(t.id, TorrentCommand::Remove).await;
+        t.engine.inspect(|_| ()).await;
+        // It's too slow only from the stop on, however slow the machine: till then it's waited for.
+        let begins = Opens(t.engine.stop_gate());
+        begins.0.hold(true);
+        let too_slow = async {
+            stop_begun(&t.engine).await;
+            patience.waited_for(drives::Patience { wait: Duration::from_millis(100), unavailable_after: Duration::from_secs(60) });
+            if ends == Ends::QuitsSilent {
+                let downloads = dir.path().join("downloads");
+                let asked = tokio::task::spawn_blocking(move || drives::ask(&downloads, || ())).await.unwrap();
+                assert!(asked.is_err(), "the write holds it up");
+            }
+            begins.0.hold(false);
+        };
+        let stops = async {
+            match ends {
+                Ends::Quits | Ends::QuitsSilent => t.engine.stop().await,
+                Ends::Restarts => drop(t.engine.stop_to_restart().await),
+                Ends::Dies => t.engine.kill().await,
+            }
+        };
+        tokio::join!(stops, too_slow);
+        if ends != Ends::Dies {
+            let why = proto::TorrentRefusal::DestinationUnavailable {
+                action: proto::Action::Remove,
+                reason: proto::Unavailable::WaitingForDrive,
+            };
+            let removed = removed.await;
+            assert_eq!(format!("{removed:?}"), format!("{:?}", Err::<(), _>(Failure::torrent(t.id, why))), "{ends:?}");
+        }
+        assert!(t.on_disk() != t.whole, "{ends:?}: the write is held still");
+        t.writes.0.hold(false);
+        drop(patience);
+        t.engine = engine_gated_at(dir.path(), At::Growing, &t.writes.0).await;
+        // Once it has started, and so ended what was cut short.
+        t.engine.inspect(|_| ()).await;
+        assert_eq!(t.engine.listing().await.len(), 1, "{ends:?}: a Remove leaves a hole");
+        t.done_once_whole(&format!("{ends:?}")).await;
+        // ⌘Z is of what came before it: the file set Normal. A crash leaves none.
+        match ends {
+            Ends::Dies => {}
+            Ends::Quits | Ends::QuitsSilent | Ends::Restarts => {
+                let undone = t.engine.undo().await.unwrap().undo.action;
+                assert_eq!(undone, proto::UndoAction::SetPriority { count: 1 }, "{ends:?}");
+                assert!(t.on_disk() == t.whole, "{ends:?}: set Off again, it's left as it is");
+            }
+        }
+        t.engine.stop().await;
+    })
+    .await;
+}
+/// What's of a stopped torrent with bytes kept aside of a.bin, set Normal, as the service starts with them still to be
+/// written in, and a Remove comes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Finds {
+    /// Sent with the start, librqbit still taking the torrent back.
+    AtOnce,
+    /// Sent once librqbit has it, stopped.
+    Taken,
+    /// Resumed right before.
+    Runs,
+    /// Nothing can be written into a.bin: it may not be, the person changed it, it has another name, it's gone, its
+    /// destination is, or its drive stops answering.
+    ReadOnly,
+    Edited,
+    Linked,
+    Gone,
+    Away,
+    Silent,
+}
+
+/// A start's first look at a torrent's files says nothing of them if librqbit was taking it back meanwhile: a Remove has
+/// another come, and waits for it, but not for the next size check, which is a minute away here. Whatever that finds, or
+/// with none to come, the Remove is over.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_remove_after_a_start_has_the_bytes_kept_aside_written_in_and_never_waits_for_good() {
+    use Finds::*;
+    let cases = [AtOnce, Taken, Runs, ReadOnly, Edited, Linked, Gone, Away, Silent];
+    let each = cases.into_iter().flat_map(|finds| [(finds, false), (finds, true)]);
+    side_by_side(4, each, |(finds, quits)| async move {
+        let says = format!("{finds:?}, quits {quits}");
+        let dir = temp();
+        let mut t = stopped(dir.path()).await;
+        // Another name keeps them out of it till the start.
+        let another = dir.path().join("another");
+        std::fs::hard_link(&t.path, &another).unwrap();
+        t.normal().await;
+        t.engine.stop().await;
+        if finds != Linked {
+            std::fs::remove_file(&another).unwrap();
+        }
+        let hole = t.on_disk();
+        assert!(hole != t.whole, "{says}: nothing is left to write in");
+        match finds {
+            AtOnce | Taken | Runs | Linked | Silent => {}
+            ReadOnly => crate::platform::set_mode(&t.path, 0o444).unwrap(),
+            Edited => edit_in_place(&t.path, &vec![7; hole.len()]),
+            Gone => std::fs::remove_file(&t.path).unwrap(),
+            Away => std::fs::rename(dir.path().join("downloads"), dir.path().join("elsewhere")).unwrap(),
+        }
+        let start = || {
+            let factory = super::super::files::Factory::default();
+            let trash = super::super::trash::into(dir.path().join("trash"), Default::default(), Default::default());
+            engine_checking_sizes(dir.path(), factory, trash, Duration::from_secs(60))
+        };
+        t.engine = start().await;
+        let id = t.id;
+        if finds == Taken {
+            until_actor(&t.engine, "librqbit has it", move |x| x.torrents[&id].stopped() && !x.torrents[&id].looks()).await;
+        }
+        let silence = (finds == Silent).then(|| {
+            let patience = drives::Patience { wait: Duration::from_millis(100), unavailable_after: Duration::from_secs(60) };
+            drives::silence(&dir.path().join("downloads"), patience)
+        });
+        if finds == Runs {
+            drop(t.engine.sent(id, TorrentCommand::Resume).await);
+        }
+        let removed = t.engine.sent(id, TorrentCommand::Remove).await;
+        if quits {
+            t.engine.stop().await;
+        }
+        let removed = tokio::time::timeout(Duration::from_secs(20), removed).await;
+        let removed = removed.unwrap_or_else(|_| panic!("{says}: the Remove waits for good"));
+        if matches!(finds, AtOnce | Taken | Runs) && removed.is_ok() {
+            assert!(t.on_disk() == t.whole, "{says}: a Remove leaves a hole");
+        }
+        if !quits {
+            assert!(removed.is_ok(), "{says}: {removed:?}");
+            t.engine.stop().await;
+            return;
+        }
+        drop(silence);
+        t.engine = start().await;
+        let listed = t.engine.listing().await.len();
+        assert_eq!(listed, usize::from(removed.is_err()), "{says}: {removed:?}");
+        t.engine.stop().await;
+    })
+    .await;
+}
+
 /// What keeps the bytes out of a stopped torrent's file: it never says Done, and the file stays as it is.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Keeps {
