@@ -17,13 +17,14 @@ use std::fs::{File, OpenOptions};
 use std::io;
 use std::os::windows::fs::{FileExt as _, MetadataExt as _, OpenOptionsExt as _};
 use std::os::windows::io::AsRawHandle;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use proto::{AbsolutePath, Unavailable};
 use windows_sys::Win32::Foundation::{
-    ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, ERROR_CALL_NOT_IMPLEMENTED, ERROR_CANT_RESOLVE_FILENAME, ERROR_DIRECTORY, ERROR_DISK_FULL,
-    ERROR_DISK_QUOTA_EXCEEDED, ERROR_FILE_EXISTS, ERROR_HANDLE_DISK_FULL, ERROR_INVALID_FUNCTION, ERROR_NETWORK_ACCESS_DENIED,
-    ERROR_NOT_SAME_DEVICE, ERROR_NOT_SUPPORTED, ERROR_PATH_NOT_FOUND, ERROR_REPARSE_POINT_ENCOUNTERED, ERROR_WRITE_PROTECT,
+    ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, ERROR_BAD_NET_NAME, ERROR_BAD_NETPATH, ERROR_CALL_NOT_IMPLEMENTED,
+    ERROR_CANT_RESOLVE_FILENAME, ERROR_DIRECTORY, ERROR_DISK_FULL, ERROR_DISK_QUOTA_EXCEEDED, ERROR_FILE_EXISTS, ERROR_HANDLE_DISK_FULL,
+    ERROR_INVALID_FUNCTION, ERROR_NETWORK_ACCESS_DENIED, ERROR_NOT_SAME_DEVICE, ERROR_NOT_SUPPORTED, ERROR_PATH_NOT_FOUND,
+    ERROR_REPARSE_POINT_ENCOUNTERED, ERROR_WRITE_PROTECT,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_COMPRESSED, FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_SPARSE_FILE,
@@ -92,7 +93,7 @@ pub fn symlink_metadata(path: impl AsRef<Path>) -> io::Result<Metadata> {
 
 /// Opened for nothing but its attributes, which another program's exclusive hold of the file doesn't refuse.
 fn look(path: &Path, flags: u32) -> io::Result<Metadata> {
-    opened(&OpenOptions::new().access_mode(0).custom_flags(flags).open(path).map_err(|e| told(e, path))?)
+    OpenOptions::new().access_mode(0).custom_flags(flags).open(path).and_then(|file| opened(&file)).map_err(|e| told(e, path))
 }
 
 /// What's known of the file open as `file`.
@@ -127,18 +128,19 @@ pub fn opened(file: &File) -> io::Result<Metadata> {
 pub fn refused_drive(folder: &AbsolutePath) -> Option<Unavailable> {
     let there = volume::open(folder).ok()?;
     let file_system = volume::fs_name(&there).filter(|name| name != "NTFS")?;
-    let really = volume::real(&there).map_or_else(|| folder.to_path_buf(), PathBuf::from);
-    let path = AbsolutePath::new(volume::plain(volume::root(&really)?)).ok()?;
+    let path = AbsolutePath::new(volume::plain(volume::real_root(&there, folder)?.into())).ok()?;
     Some(Unavailable::UnsupportedDrive { path, file_system })
 }
 
-/// `e`, from opening `path`, as Unix would say it: Windows doesn't tell a file on the way to `path` from nothing there.
+/// `e`, from opening `path`, as Unix would say it. Windows doesn't tell a file on the way to `path` from nothing there, and std
+/// takes a share that's away for one without the file.
 fn told(e: io::Error, path: &Path) -> io::Error {
-    if e.raw_os_error() != Some(ERROR_PATH_NOT_FOUND as i32) {
-        return e;
-    }
-    match path.ancestors().skip(1).find_map(|at| std::fs::metadata(at).ok()) {
-        Some(at) if !at.is_dir() => io::Error::from_raw_os_error(ERROR_DIRECTORY as i32),
+    match e.raw_os_error().map(|code| code as u32) {
+        Some(ERROR_BAD_NETPATH | ERROR_BAD_NET_NAME) => io::Error::new(io::ErrorKind::NetworkUnreachable, e),
+        Some(ERROR_PATH_NOT_FOUND) => match path.ancestors().skip(1).find_map(|at| std::fs::metadata(at).ok()) {
+            Some(at) if !at.is_dir() => io::Error::from_raw_os_error(ERROR_DIRECTORY as i32),
+            _ => e,
+        },
         _ => e,
     }
 }

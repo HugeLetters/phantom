@@ -7073,7 +7073,9 @@ async fn a_torrent_lives_on_a_network_drive() {
     assert!(matches!(&why, TorrentRefusal::NotTrashed { kept, .. } if no_trash(kept)), "{why:?}");
     engine.command(id, to(AbsolutePath::new(&downloads).unwrap())).await.unwrap();
     wait_for(&engine, id, Status::Seeding).await;
-    assert!(downloads.join("renamed/a.bin").exists() && !on.join("renamed").exists());
+    assert!(downloads.join("renamed/a.bin").exists());
+    // Windows may list a folder removed from a share a moment longer.
+    assert!(eventually(5, || !on.join("renamed").exists()).await);
     engine.stop().await;
 }
 

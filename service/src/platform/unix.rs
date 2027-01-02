@@ -142,6 +142,11 @@ pub fn refused_drive(_folder: &AbsolutePath) -> Option<Unavailable> {
     None
 }
 
+/// A rename goes from any folder of a volume to any other there, as far as is told before it's tried.
+pub fn rename_reaches(_a: &Path, _b: &Path) -> bool {
+    true
+}
+
 /// Nothing more to do for a file's new name once its folder is flushed (`sync_dir`).
 pub fn sync_name(_path: &Path) -> io::Result<()> {
     Ok(())

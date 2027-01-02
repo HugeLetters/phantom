@@ -49,6 +49,7 @@
 //! | [`trash`], [`untrashed`] | a rename into the drive's `$Recycle.Bin`, with the entry Explorer lists it by; never the shell's own way, which may erase |
 //! | [`sync_dir`], [`sync_name`] | `FlushFileBuffers` on the folder, which no share takes; on the file renamed, which Unix has no need of |
 //! | [`disk`], [`drive_at`], [`drive`] | the volume the folder's files are on; the drive's letter or share in the path |
+//! | [`rename_reaches`]: whether a rename goes from one folder of a volume to another (`engine/moving.rs`) | not between two shares of one drive, nor a share and the drive itself; on Unix always |
 //! | [`fs_kind`], [`tick`], `largest_file` | `GetVolumeInformationW`; none for NTFS, else 2 s; FAT's |
 //! | `cases` | the folder's own flag (`FileCaseSensitiveInfo`) |
 //! | `windows_names`, `composed` | every drive; as it is |
