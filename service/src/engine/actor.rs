@@ -3162,8 +3162,10 @@ impl Torrent {
         let had = match &self.lifecycle.phase {
             // Nothing while the person's Check is to say (rule 5). Any other lowers nothing of a file cut short till its end
             // is noted: a crash or a quit in it leaves the next start what was had (rule 2, #1649). But a stub's, which
-            // went with it (rule 6).
-            Phase::CheckDue { .. } | Phase::Checking { .. } if self.asked || self.unnoted.as_ref().is_some_and(|added| added.asked) => {
+            // went with it (rule 6). Ready, that Check is over but not noted, as Phantom quits (#1934).
+            Phase::CheckDue { .. } | Phase::Checking { .. } | Phase::Ready
+                if self.asked || self.unnoted.as_ref().is_some_and(|added| added.asked) =>
+            {
                 Vec::new()
             }
             Phase::CheckDue { .. } | Phase::Checking { .. } => {

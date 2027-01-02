@@ -6680,6 +6680,7 @@ mod absent_file;
 mod back;
 mod changed_neighbour;
 mod changed_while_out;
+mod check_unnoted;
 mod checks;
 mod clash_per_file;
 mod compared;

@@ -267,7 +267,8 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
     differing file gets a Check; the others resume at once.
 
     A check that ends while Phantom quits notes nothing, so a file it hadn't noted as the torrent's (one
-    of yours beside the files an undone Delete puts back, say) stays yours until the next Check.
+    of yours beside the files an undone Delete puts back, say) stays yours until the next Check. If it was the Check
+    you asked for, the next start checks the torrent again: what this one found isn't lost (#1934).
 
     Whenever Phantom adds a torrent back with its saved pieces, other than at a start (a cancelled
     Check, a Move, a Move to Trash, letting go of an Off file, a drive back, ⌘Z), the same compare
