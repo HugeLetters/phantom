@@ -1395,6 +1395,13 @@ impl Pack {
         matches!(self.status(), Status::Seeding | Status::Downloading) && !self.deleting() && !self.delete_failed()
     }
 
+    /// Whether it's let run with a file it gets edited in place while it was stopped: it's taken out and added back as any
+    /// is (`reopen`) before anything is written, so that file's pieces are checked again, or all of it beside a file
+    /// replaced by hand (rule 10, #1501, #1929).
+    fn reads_first(&self, disk: &[OnDisk; FILES], inodes: &[u32; FILES], stamps: &BTreeMap<u32, u32>) -> bool {
+        self.runs() && !self.out && self.edited(disk, inodes, stamps).iter().any(|&f| !self.off[f])
+    }
+
     /// Whether a Move of it is refused: while it's Unchecked (rule 5). A file missing, or the
     /// person's, never refuses it (rule 7). Nothing moves.
     fn refuses_a_move(&self, _disk: &[OnDisk; FILES]) -> bool {
@@ -1434,6 +1441,10 @@ impl Pack {
         // and its grant finds a file replaced by hand isn't the one its check read (#374, #438), making those
         // that aren't there first (#720, #1064).
         let freed = stopped && self.dont_match.is_empty() && self.runs() && !self.out;
+        if freed && !self.off_gone(disk) && !(0..FILES).any(|f| self.gone(disk, f)) && self.reads_first(disk, inodes, stamps) {
+            self.out = true;
+            return;
+        }
         if freed && (0..FILES).any(|f| !self.off[f] && disk[f] != OnDisk::Absent && self.open[f] != Some(inodes[f])) {
             match self.off_gone(disk) {
                 // Let go of first, which adds it back with a check: nothing is granted.
@@ -1619,10 +1630,7 @@ impl Model {
                     let was = p.asked_from();
                     p.check(&mut disk[pack], &mut folder[pack], &inodes[pack], held);
                     p.was = was;
-                } else if started && p.edited(&disk[pack], &inodes[pack], stamps).iter().any(|&f| !p.off[f]) {
-                    // One edited in place while it was stopped is taken out and added back as any is (`reopen`), before
-                    // anything is written: its pieces are checked again, or all of it beside a file replaced by hand
-                    // (rule 10, #1501).
+                } else if started && p.reads_first(&disk[pack], &inodes[pack], stamps) {
                     p.out = true;
                 } else if started && (0..FILES).any(|f| !p.off[f] && replaced[f]) {
                     p.regrant(&mut disk[pack], &mut folder[pack], &mut inodes[pack], stamps, made, held);
@@ -1694,7 +1702,9 @@ impl Model {
                         && matches!(off_file(p.noted[g], disk[pack][g], inodes[pack][g], stamps), OffFile::Read { .. })
                 });
                 let freed = stopped && p.runs() && !p.out && !p.off_gone(&disk[pack]) && !waits;
-                if (live || freed) && changed && (0..FILES).any(|f| !p.off[f] && replaced[f]) {
+                if freed && p.reads_first(&disk[pack], &inodes[pack], stamps) {
+                    p.out = true;
+                } else if (live || freed) && changed && (0..FILES).any(|f| !p.off[f] && replaced[f]) {
                     p.regrant(&mut disk[pack], &mut folder[pack], &mut inodes[pack], stamps, made, held);
                 }
             }
@@ -2292,7 +2302,9 @@ impl Model {
         // Paused, nothing is granted (`1c96e1a9`).
         let freed = stopped && p.dont_match.is_empty() && p.runs() && !p.out && !files.iter().any(|&f| p.have[f].any());
         let regrants = (live || freed) && changed && (0..FILES).any(|f| !p.off[f] && replaced[f]);
-        if regrants {
+        if freed && read.is_empty() && p.reads_first(&self.disk[pack], &self.inodes[pack], &self.stamps) {
+            p.out = true;
+        } else if regrants {
             p.regrant(&mut self.disk[pack], &mut self.folder[pack], &mut self.inodes[pack], &self.stamps, &mut self.made, self.checks_held);
         }
         let mut run =
@@ -3526,6 +3538,22 @@ impl ReferenceStateMachine for EngineModel {
                 3,
                 (proptest::sample::select(stopped), 0..FILES)
                     .prop_map(|((id, pack), file)| Step::Burst(vec![Step::Edit { pack, file }, Step::Resume(id)]))
+                    .boxed(),
+            ));
+        }
+        // Or the file that stopped it set Off after it (#1929): it starts, its edited file checked again first.
+        let stopping: Vec<(TorrentId, usize, usize)> = packs
+            .iter()
+            .filter(|(_, p)| !p.deleting() && !p.delete_failed() && !p.unavailable && !p.checking)
+            .flat_map(|(id, p)| p.dont_match.iter().chain(&p.missing).map(|&f| (*id, p.pack, f)))
+            .collect();
+        if !stopping.is_empty() {
+            steps.push((
+                3,
+                (proptest::sample::select(stopping), 0..FILES)
+                    .prop_map(|((id, pack, stops), file)| {
+                        Step::Burst(vec![Step::Edit { pack, file }, Step::SetPriority { id, file: stops, priority: Priority::Off }])
+                    })
                     .boxed(),
             ));
         }
@@ -11234,6 +11262,19 @@ fn a_resume_after_an_edit_beside_a_replaced_file_makes_no_file_before_its_check(
     let (replaced, edited) = (Overwrite { pack: 0, file: 0 }, Edit { pack: 0, file: 2 });
     for [first, then] in [[replaced.clone(), edited.clone()], [edited, replaced]] {
         replay(&[DeleteFile { pack: 0, file: 1 }, Add { pack: Some(0), paused: true }, first, then, Resume(0)]);
+    }
+}
+
+/// #1929: a torrent missing a file, or with one that doesn't match, another edited in place meanwhile, then the file that
+/// stopped it set Off, or moved to the Trash: the edited one is the person's, and stops it.
+#[test]
+fn the_file_that_stopped_a_torrent_set_off_starts_it_once_its_edited_file_is_read() {
+    use Step::*;
+    let off = || SetPriority { id: 0, file: 0, priority: Priority::Off };
+    let gone = || DeleteFile { pack: 0, file: 0 };
+    let changed = || Burst(vec![Edit { pack: 0, file: 0 }, Check(0)]);
+    for [stops, starts] in [[gone(), off()], [changed(), off()], [changed(), TrashFiles { id: 0, files: vec![0] }]] {
+        replay(&[Add { pack: Some(0), paused: false }, stops, Burst(vec![Edit { pack: 0, file: 2 }, starts])]);
     }
 }
 

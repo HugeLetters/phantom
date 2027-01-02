@@ -3,7 +3,8 @@
 //! ([`Actor::not_stopped_yet`]), a command that asked for it is answered, and what else is asked of the torrent goes on
 //! ([`Actor::holds`]), once the job is over. So what the person changes of a torrent that shows as stopped is never taken
 //! for the torrent's. A file its drive didn't answer for in time, or whose time a later write could share, keeps the
-//! note it had, and no look vouches for it later: the next start checks it, or a Resume ([`Actor::out_if_edited`]).
+//! note it had, and no look vouches for it later: Phantom's next start checks it, or whatever starts the torrent before that
+//! ([`Actor::out_if_edited`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};

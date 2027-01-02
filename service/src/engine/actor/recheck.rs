@@ -173,16 +173,17 @@ impl Actor {
         Ok(())
     }
 
-    /// Rule 10, as a Resume comes: torrent `id`, which librqbit holds stopped, has a file it gets edited in place since it
-    /// was noted, or one the stop couldn't note ([`Held::unnoted`](super::super::held::Held::unnoted)) that isn't as its
-    /// note keeps it. It's taken out of librqbit, what it has kept, so the Resume adds it back as any torrent is, those
-    /// files' pieces checked again first ([`Actor::compare`]): run as it is, its next look would note them as librqbit's.
-    /// Told from the look the Resume waited for. Another file at a path is the grant's to find.
-    pub(in super::super) async fn out_if_edited(&mut self, id: TorrentId) -> Result<()> {
-        let Some(torrent) = self.torrents.get(&id) else { return Ok(()) };
-        let lib::Lib::In(handle) = &torrent.lib else { return Ok(()) };
+    /// Rule 10, as torrent `id`, which librqbit holds stopped, is to start, whatever has it start: whether it has a file it
+    /// gets edited in place since it was noted, or one the stop couldn't note
+    /// ([`Held::unnoted`](super::super::held::Held::unnoted)) that isn't as its note keeps it. It's taken out of librqbit
+    /// then, what it has kept, so it's added back as any torrent is, those files' pieces checked again first
+    /// ([`Actor::compare`]): run as it is, its next look would note them as librqbit's. Told from the last look: the one
+    /// that has it start, or that the step which does waited for (`steps.rs`). Another file at a path is the grant's to find.
+    pub(super) async fn out_if_edited(&mut self, id: TorrentId) -> Result<bool> {
+        let Some(torrent) = self.torrents.get(&id) else { return Ok(false) };
+        let lib::Lib::In(handle) = &torrent.lib else { return Ok(false) };
         let stopped = torrent.lifecycle.phase == Phase::Ready && handle.is_paused() && torrent.granting.is_none();
-        let Some(look) = torrent.looked().filter(|_| stopped) else { return Ok(()) };
+        let Some(look) = torrent.looked().filter(|_| stopped) else { return Ok(false) };
         let unnoted = handle.unnoted();
         let edited = torrent.record.notes.iter().any(|(&i, note)| {
             let Some((now, at)) = look.at(i) else { return false };
@@ -193,7 +194,7 @@ impl Actor {
                     || unnoted.contains(&i) && !gate::as_kept(noted, note.kept, Some(&now), gets))
         });
         if !edited {
-            return Ok(());
+            return Ok(false);
         }
         let (saved, had) = (bitv::path(&self.session_folder(), &torrent.record.info_hash), handle.pieces());
         self.take_out(id).await?;
@@ -205,7 +206,7 @@ impl Actor {
             bitv::forget(&saved);
         }
         self.polled_as_saved(id);
-        Ok(())
+        Ok(true)
     }
 
     /// A re-check of torrent `id`'s files is over ([`Actor::read_edited`]): its files are opened to be added, and what was

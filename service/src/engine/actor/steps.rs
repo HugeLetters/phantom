@@ -724,8 +724,9 @@ impl Actor {
     /// found is let go of before it starts, as if they had ended before it came (#773 `6923947b`). Not on a drive that
     /// doesn't answer: [`Actor::start_now`] refuses it at once (#835), and a file is set Normal unread.
     ///
-    /// But for a Pause, a Remove and files set Off, each waits first for a look at its torrent's files begun now
-    /// (`looking.rs`), so it's decided on them as they are. One that can't be looked at now is decided on what's known.
+    /// But for a Pause, a Remove and files set Off of a torrent its files didn't stop, each waits first for a look at its
+    /// torrent's files begun now (`looking.rs`), so it's decided on them as they are. One that can't be looked at now is
+    /// decided with no look at them.
     ///
     /// `held` says how far it is with that. In a stop nothing waits: its files are looked at as it starts, for as long as
     /// anything is asked of a drive ([`Actor::look_as_it_stops`]).
@@ -739,22 +740,29 @@ impl Actor {
         }
         // A Delete a crash cut short goes on as it was decided.
         let deleting = self.torrents.get(&id).is_some_and(|t| matches!(t.lifecycle.phase, lifecycle::Phase::Deleting { .. }));
-        let looks = !deleting && self.steps.machine().step(seq).is_some_and(|step| needs_look(&step.what, id));
+        let looks = !deleting && self.needs_look(seq, id);
         if looks && held != Held::Looked && self.ending() {
             if !self.look_as_it_stops(id).await && self.refused(seq, id, Unavailable::WaitingForDrive) {
                 return;
             }
-        } else if looks && held != Held::Looked && !self.holds(id) && self.silent(id).is_none() {
-            self.poll_torrent(id).await;
-            // Held first: its look goes before those no command waits for.
-            self.work.hold(seq, id, Held::Looking);
-            let asked = self.begin_anew(id);
-            if matches!(asked, Asking::Looks) {
-                return;
+        } else if looks && held != Held::Looked && !self.holds(id) {
+            if self.silent(id).is_none() {
+                self.poll_torrent(id).await;
+                // Held first: its look goes before those no command waits for.
+                self.work.hold(seq, id, Held::Looking);
+                let asked = self.begin_anew(id);
+                if matches!(asked, Asking::Looks) {
+                    return;
+                }
+                self.work.release(seq, id);
+                if let Asking::Away(reason) = asked {
+                    self.out_of_reach(id, reason).await;
+                }
             }
-            self.work.release(seq, id);
-            if let Asking::Away(reason) = asked {
-                self.out_of_reach(id, reason).await;
+            // Not to be looked at now, as on a drive that doesn't answer: what was last seen may be the person's file
+            // since. So a torrent its files stopped stays so till a later look.
+            if let Some(torrent) = self.torrents.get_mut(&id) {
+                torrent.look_over();
             }
         }
         let reads = self.reads_off(seq, id);
@@ -775,6 +783,12 @@ impl Actor {
         if looking {
             self.look_again(id, true).await;
         }
+    }
+
+    /// Whether step `seq`'s part on torrent `id` is decided on its files as they are ([`needs_look`]).
+    fn needs_look(&self, seq: u64, id: TorrentId) -> bool {
+        let stopped = self.torrents.get(&id).is_some_and(|t| matches!(t.lifecycle.phase, lifecycle::Phase::FilesDontMatch { .. }));
+        self.steps.machine().step(seq).is_some_and(|step| needs_look(&step.what, id, stopped))
     }
 
     /// Whether step `seq`'s part on torrent `id` waits for the reads of its files set Off ([`Actor::start`]).
@@ -869,7 +883,7 @@ impl Actor {
                 continue;
             }
             if held != Held::Looked
-                && self.steps.machine().step(seq).is_some_and(|step| needs_look(&step.what, id))
+                && self.needs_look(seq, id)
                 && !self.look_as_it_stops(id).await
                 && self.refused(seq, id, Unavailable::WaitingForDrive)
             {
@@ -1224,13 +1238,13 @@ fn doing_of(command: &TorrentCommand) -> Option<Doing> {
 }
 
 /// Whether `what`'s part on torrent `id` is decided on its files as they are: all but a Pause, a Cancel check (they're
-/// being read), a Remove and files set Off.
-fn needs_look<E>(what: &What<Running, E>, id: TorrentId) -> bool {
+/// being read), a Remove and files set Off. Those too of one `stopped` by its files: without them it may start.
+fn needs_look<E>(what: &What<Running, E>, id: TorrentId, stopped: bool) -> bool {
     match what {
         What::Action(parts) => match parts.get(&id) {
             Some(Part::Doing(running)) => match running.doing {
                 Doing::Remove => false,
-                Doing::SetPriority { priority, .. } => priority.gets(),
+                Doing::SetPriority { priority, .. } => priority.gets() || stopped,
                 Doing::Delete | Doing::TrashFiles { .. } | Doing::Rename(_) | Doing::PlaceFiles(_) => true,
             },
             Some(Part::Over(_)) | None => false,
