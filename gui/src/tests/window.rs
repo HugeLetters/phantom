@@ -1996,27 +1996,3 @@ fn in_every_style_the_empty_list_s_shortcuts_are_keys_in_one_sentence() {
         assert!(h > wide.rect[3] * 1.5 && x >= 0.0 && x + w <= 360.0, "{id}: wraps: {:?} then {:?}", wide.rect, [x, w, h]);
     }
 }
-
-/// The longest title of an area that fills the list is whole, on one line and inside the smallest window in every style:
-/// a style that sets it large sets it smaller there.
-#[test]
-fn in_every_style_the_longest_title_of_an_empty_area_fits_the_smallest_window() {
-    let stuck = Connection::Stuck { refused: None };
-    let title = client::display::connection::connection(&stuck);
-    for style in super::wired::every_style() {
-        let id = style.id();
-        let mut rt = super::wired::in_style_with(style, MemoryService::new());
-        rt.update(|s, _| s.connection = Connection::Stuck { refused: None });
-        // Its place and height; the status bar says it too, under it.
-        let shown = |rt: &mut Runtime<Phantom>, size: (f32, f32)| {
-            rt.set_viewport(size, 2.0);
-            settle(rt);
-            let elements = rt.elements();
-            let titles = elements.iter().filter(|e| e.label.as_deref() == Some(title)).map(|e| e.rect);
-            titles.min_by(|a, b| a[1].total_cmp(&b[1])).unwrap_or_else(|| panic!("{id}: no title"))
-        };
-        let [_, _, _, whole] = shown(&mut rt, (1600.0, 1000.0));
-        let [x, _, w, h] = shown(&mut rt, (640.0, 320.0));
-        assert!(x >= 16.0 && x + w <= 624.0 && h <= whole, "{id}: {:?}, {whole} tall in a large window", [x, w, h]);
-    }
-}

@@ -352,6 +352,29 @@ fn a_style_is_told_a_messages_size() {
     assert_eq!(messages, [("No files yet", TextSize::Regular), ("No torrents", TextSize::Large), (outdated, TextSize::Large)]);
 }
 
+/// The longest title of an area that fills the list is whole, on one line and inside the smallest window in every style:
+/// a style that sets it large sets it smaller there.
+#[test]
+fn in_every_style_the_longest_title_of_an_empty_area_fits_the_smallest_window() {
+    let title = "An older Phantom service won't stop";
+    let stuck = MAIN.iter().find(|(name, _)| *name == "stuck").expect("the scene").1;
+    for style in super::wired::every_style() {
+        let id = style.id();
+        let mut rt = main_window(stuck, style);
+        // The status bar says it too, under it.
+        let mut shown = |size: (f32, f32)| {
+            rt.set_viewport(size, 2.0);
+            settle(&mut rt);
+            let elements = rt.elements();
+            let titles = elements.iter().filter(|e| e.label.as_deref() == Some(title)).map(|e| e.rect);
+            titles.min_by(|a, b| a[1].total_cmp(&b[1])).unwrap_or_else(|| panic!("{id}: no title"))
+        };
+        let [_, _, _, whole] = shown((1600.0, 1000.0));
+        let [x, _, w, h] = shown((640.0, 320.0));
+        assert!(x >= 16.0 && x + w <= 624.0 && h <= whole, "{id}: {:?}, {whole} tall in a large window", [x, w, h]);
+    }
+}
+
 struct Sample {
     ui: Ui,
     show: fn(&Ui) -> Vec<Text<'_>>,
