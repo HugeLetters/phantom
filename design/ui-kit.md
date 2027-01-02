@@ -52,7 +52,7 @@ Phantom's drawing is the file of the part's name in `style/phantom/` (a text fie
 | Files · Info tabs | slot `Blocks::segments`, tabs (`kit/src/segments.rs`) | underline in the accent |
 | Files list | `kit/src/table.rs` `table` | as the torrent list |
 | Info lines, paths | `kit/src/text.rs` (Detail, Value); `views/paths.rs` `path` | |
-| Empty list, unavailable | `kit/src/empty.rs` `empty_state`, `unavailable_state` | |
+| Empty list, unavailable | `kit/src/empty.rs` `empty_state`, `unavailable_state` | the empty list's shortcuts: Keys among the sentence's words |
 | Status bar | `views/status_bar.rs`: `mark` slot, Text (Name, Value) | |
 | Newest notice | `views/status_bar.rs` `notices`: `notice_mark`, a sentence and a button, the words its label (`Button::build_in_label`) | the button: `.tiny().warning()`/`.error()`, `.icon_after(Icon::Into)`, the count its label. Phantom: the count in a pill, › beside it, under the pointer or a press the pill's tint stronger and › brighter, with no fill. Phantom Thieves: a plate |
 | Notices popover | `kit/src/notice.rs` `notice_panel`: raised, tail, scrolls | |
@@ -139,7 +139,7 @@ reads the variant.
 | 14 | **Icons** | the `Icon` list · size · tone | — | every glyph; rune-kit's glyphs move here | `icons` |
 | 15 | **Speed** | tint: in, out, none while nothing goes that way · key: whose it is | — | the torrent list's Down and Up columns | `text` (`Role::Value`, tinted) |
 | 16 | **Picture** | shows: one icon (and the Appearance it's of, where of one alone), a pair as one picture, none yet (the place for one more), a flat color · side: the list's place for it, or none (small, beside a value) | active (its row is hovered, has the keyboard or is chosen; one pressed itself: hovered) · one pressed itself: pressed, focused, what it opens showing · a color: by hand, Dark's | the App icon list, the App icon's row in Settings, Edit App icon, color swatches | `picture` ([ADR 0016](../docs/adr/0016-styles-build-input-blocks.md#the-picture)) |
-| 17 | **Keys** | a shortcut · on: the ground, off | — | menus, the command palette's rows; tooltips that list keys (the palette's magnifier, Add file…), in a look that draws its own tooltips; in Phantom's, Rune draws them | `text` (`Role::Key`, the shortcut whole) |
+| 17 | **Keys** | a shortcut · on: the ground, off | — | menus, the command palette's rows; the empty list's hint; tooltips that list keys (the palette's magnifier, Add file…), in a look that draws its own tooltips; in Phantom's, Rune draws them | `text` (`Role::Key`, the shortcut whole) |
 | 18 | **Scroll bar** | — | shown while there's more than fits | menus taller than their window, submenus and dropdown lists too (`Ui::scroll_bar`, `kit/src/scroll_bar.rs`); a look's thumb is painted under what scrolls, a lit row too | the thumb: `backdrop` (`Backing::ScrollThumb`), its width `Backdrop::scroll_thumb`; a look with none has rune-kit's bar. Where it lies, its length, the drag and the paging are the kit's and Rune's |
 | — | **Motion primitives** | appear and leave (per Surface level), highlight move, press, value change, status change, list add and remove, reveal on hover | — | every part reads them; see [§5](#motion-primitives) | — (`k.motion`) |
 

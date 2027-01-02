@@ -244,6 +244,7 @@ fn a_styles_own_lettering_fits_the_main_window() {
         ("Detail", "Secondary"),
         ("Heading", "Raised"),
         ("Key", "Chosen"),
+        ("Key", "Panel"),
         ("Key", "Raised"),
         ("Message", "Panel"),
         ("Name", "Chosen"),
@@ -304,9 +305,9 @@ fn a_styles_own_lettering_fits_settings() {
     assert!(asked.said.contains(&("100%".into(), "quiet")) && asked.said.iter().all(|(_, said)| *said != "off"), "{:?}", asked.said);
 }
 
-/// Both looks draw a message, whatever its size, as they drew the large heading it was: Phantom in its body's
+/// Both looks draw a message as they drew the large heading it was: Phantom, of either size, in its body's
 /// medium, Phantom Thieves 17 on 22 in a heading's letters, each in a heading's ink. On a float Phantom set
-/// that as any heading there.
+/// that as any heading there. Phantom Thieves' large one, an area's that fills the list, is much larger.
 #[test]
 fn a_message_looks_as_a_large_heading_did() {
     for style in [&PHANTOM as &'static dyn AppStyle, &crate::style::thieves::THIEVES] {
@@ -320,10 +321,14 @@ fn a_message_looks_as_a_large_heading_did() {
                 (false, _) => TextStyle { size: 17.0, ..heading.font() }.lh(22.0),
             };
             let [large, regular] = [TextSize::Large, TextSize::Regular].map(|size| ui.text(Role::Message, "No torrents").size(size));
-            for message in [&large, &regular] {
-                assert_eq!((message.font(), message.ink()), (font, heading.ink()), "{} on {ground:?}", style.id());
+            assert_eq!((regular.font(), regular.ink()), (font, heading.ink()), "{} on {ground:?}", style.id());
+            if style.id() == PHANTOM.id() {
+                assert_eq!((large.font(), large.ink()), (font, heading.ink()), "{} on {ground:?}", style.id());
+                assert_eq!((large.width(), large.height()), (regular.width(), regular.height()), "{} on {ground:?}", style.id());
+            } else {
+                // The one thing a list with nothing in it says, as large as there's room for.
+                assert!(large.font().size > 2.0 * regular.font().size && large.ink() == heading.ink(), "{} on {ground:?}", style.id());
             }
-            assert_eq!((large.width(), large.height()), (regular.width(), regular.height()), "{} on {ground:?}", style.id());
         }
     }
 }
@@ -345,6 +350,29 @@ fn a_style_is_told_a_messages_size() {
     let asked = ASKED.lock().unwrap();
     let messages: Vec<(&str, TextSize)> = asked.messages.iter().map(|(text, size)| (text.as_str(), *size)).collect();
     assert_eq!(messages, [("No files yet", TextSize::Regular), ("No torrents", TextSize::Large), (outdated, TextSize::Large)]);
+}
+
+/// The longest title of an area that fills the list is whole, on one line and inside the smallest window in every style:
+/// a style that sets it large sets it smaller there.
+#[test]
+fn in_every_style_the_longest_title_of_an_empty_area_fits_the_smallest_window() {
+    let title = "An older Phantom service won't stop";
+    let stuck = MAIN.iter().find(|(name, _)| *name == "stuck").expect("the scene").1;
+    for style in super::wired::every_style() {
+        let id = style.id();
+        let mut rt = main_window(stuck, style);
+        // The status bar says it too, under it.
+        let mut shown = |size: (f32, f32)| {
+            rt.set_viewport(size, 2.0);
+            settle(&mut rt);
+            let elements = rt.elements();
+            let titles = elements.iter().filter(|e| e.label.as_deref() == Some(title)).map(|e| e.rect);
+            titles.min_by(|a, b| a[1].total_cmp(&b[1])).unwrap_or_else(|| panic!("{id}: no title"))
+        };
+        let [_, _, _, whole] = shown((1600.0, 1000.0));
+        let [x, _, w, h] = shown((640.0, 320.0));
+        assert!(x >= 16.0 && x + w <= 624.0 && h <= whole, "{id}: {:?}, {whole} tall in a large window", [x, w, h]);
+    }
 }
 
 struct Sample {
@@ -400,8 +428,10 @@ fn a_text_measures_as_its_drawn() {
         let ui = crate::style::Look::build(&crate::style::ThemeHalf::defaults(style)).ui;
         for (i, ([_, _, w, h], text)) in rects(style, samples).into_iter().zip(samples(&ui)).enumerate() {
             assert!((h - text.height()).abs() < 0.6, "{} {i}: {h} tall, measured {}", style.id(), text.height());
-            // The first wraps, in its place's width.
-            if i > 0 {
+            // The first wraps, in its place's width. A large message fills the window's list: no place holds it, and in
+            // this one's narrow row Rune shrinks it.
+            let large = style.id() == crate::style::thieves::THIEVES.id() && i == 2;
+            if i > 0 && !large {
                 assert!(text.width() <= ROOM, "{} {i}: {} in {ROOM}", style.id(), text.width());
                 // Phantom's end cut is Rune's, which fills the place, as Phantom Thieves' is in its plain letters.
                 let slack = if text.is_cut() && style.id() != CUT_OUT.id() { 12.0 } else { 1.0 };

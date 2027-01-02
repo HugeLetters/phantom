@@ -1969,3 +1969,29 @@ fn a_check_changes_no_columns_width() {
         assert_ne!(widths(Status::Downloading, 10), done, "{}: a longer one still shows whole", style.id());
     }
 }
+
+/// The empty list's hint is one sentence that names two shortcuts. Each is drawn as a key in the sentence, with no
+/// brackets, and a screen reader hears it once, brackets and all. In a narrow window it wraps, and stays inside.
+#[test]
+fn in_every_style_the_empty_list_s_shortcuts_are_keys_in_one_sentence() {
+    use crate::shortcuts::shown;
+    let sentence = format!("Paste a magnet link ({}), drop a .torrent file here, or click Add file… ({})", shown("⌘V"), shown("⇧⌘A"));
+    for style in super::wired::every_style() {
+        let id = style.id();
+        let mut rt = super::wired::in_style_with(style, MemoryService::new());
+        let hint = |rt: &Runtime<Phantom>| {
+            let elements = rt.elements();
+            let mut found = elements.into_iter().filter(|e| e.role == "label" && e.label.as_deref() == Some(&sentence));
+            let hint = found.next().unwrap_or_else(|| panic!("{id}: the sentence is heard"));
+            assert!(found.next().is_none(), "{id}: once");
+            hint
+        };
+        let wide = hint(&rt);
+        let drawn = wide.text.clone().unwrap_or_default();
+        assert!(!drawn.is_empty() && !drawn.contains('('), "{id}: {drawn:?}");
+        rt.set_viewport((360.0, 400.0), 2.0);
+        settle(&mut rt);
+        let [x, _, w, h] = hint(&rt).rect;
+        assert!(h > wide.rect[3] * 1.5 && x >= 0.0 && x + w <= 360.0, "{id}: wraps: {:?} then {:?}", wide.rect, [x, w, h]);
+    }
+}

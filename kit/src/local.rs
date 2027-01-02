@@ -633,6 +633,11 @@ impl Ui {
         Some(self.locals.0.room.get()).filter(|(w, h)| *w > 0.0 && *h > 0.0)
     }
 
+    /// How much smaller a line `wide` across is set for the window to have room for it and `clear` at each side: 1 where it has.
+    pub fn fits_window(&self, wide: f32, clear: f32) -> f32 {
+        self.window_size().map_or(1.0, |(w, _)| ((w - 2.0 * clear) / wide.max(1.0)).min(1.0))
+    }
+
     /// The local state of type `T` of the element keyed `key`, made with `T::default()` on first
     /// use, kept while the window's view builds the element, and dropped once it doesn't.
     pub fn local<T: Default + 'static>(&self, key: &str) -> Rc<RefCell<T>> {

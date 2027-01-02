@@ -1,14 +1,16 @@
-//! The details pane's title ([SPEC: Details title](../../../../design/persona5/SPEC.md#details-title-1)): the name in black on
-//! cut paper over a second sheet, the two a little askew. A name typed over (Rename) lies on the field's tape instead.
+//! The titles on cut paper ([SPEC: Details title](../../../../design/persona5/SPEC.md#details-title-1)): the words in black on a
+//! lemon sheet over a second one, the two a little askew. The details pane's, whose name typed over (Rename) lies on the field's
+//! tape instead; and, larger, the title of an area that fills the list.
 
 use rune::{Color, El, Shape, canvas_with, el};
 
 use kit::style::Sides;
-use kit::{Ground, Role, TextData, Ui};
+use kit::{Ground, Role, TextData, TextSize, Ui};
 
 use super::backdrop::behind;
+use super::fonts::face;
 use super::palette::{INK, LEMON};
-use super::shapes::moved;
+use super::shapes::{Outline, moved};
 
 /// The sheet under the lemon paper: it sets the title off from the column strip, which is lemon too.
 const TITLE_UNDER: u32 = 0xfffbe0;
@@ -30,24 +32,47 @@ pub fn titles_a_panel(ui: &Ui, d: &TextData) -> bool {
     d.role == Role::Title && ui.ground() == Ground::Panel && !d.plain
 }
 
-/// The paper behind a name `w` wide on a line `h` high.
-fn sheets(w: f32, h: f32) -> Shape {
+/// How large the title of an area that fills the list is at most, a dialog's question's size, and the room left at each side
+/// of its words: the list's frame and the paper are in it.
+const AREA: f32 = 29.0;
+const CLEAR: f32 = 80.0;
+/// The pane's title, whose paper the numbers here are for.
+pub const PANE: f32 = 17.5;
+
+/// Whether `d` is the title of an area that fills the list: no torrents, no service.
+pub fn heads_area(d: &TextData) -> bool {
+    d.role == Role::Message && d.size == TextSize::Large
+}
+
+/// How large that title is: smaller where its one line has no room.
+pub fn area_size(ui: &Ui, d: &TextData) -> f32 {
+    AREA * ui.fits_window(rune::text::advance(d.text, face(AREA)), CLEAR)
+}
+
+/// How far the paper reaches past words `size` large: left, right, over and under them.
+pub fn reach(size: f32) -> [f32; 4] {
+    [LEFT, RIGHT, OVER, UNDER].map(|reach| reach * size / PANE)
+}
+
+/// The paper behind a name `w` wide on a line `h` high, `k` times as large as the pane's.
+fn sheets(w: f32, h: f32, k: f32) -> Shape {
     // The sketch's numbers, about the middle of a line 31 high, with 17 of paper before the name and after it.
-    let (x, y, tw) = (LEFT - 17.0, OVER + h / 2.0 - 15.5, w + 34.0);
+    let (x, y, tw) = (LEFT - 17.0, OVER + h / k / 2.0 - 15.5, w / k + 34.0);
     let paper = [[2.0, 3.0], [tw + 4.0, 0.0], [tw - 1.0, 29.0], [5.0, 31.0]];
     let under = [[-1.0, 8.0], [tw + 10.0, 5.0], [tw + 5.0, 33.0], [9.0, 34.5]];
-    let [paper, under] = [paper, under].map(|sheet| moved(&sheet, x, y));
+    let [paper, under] = [paper, under].map(|sheet| moved(&sheet, x, y).into_iter().map(|[x, y]| [x * k, y * k]).collect::<Outline>());
     Shape::new()
-        .fill(moved(&paper, 3.0, 5.0), Color::BLACK.alpha(0.35))
+        .fill(moved(&paper, 3.0 * k, 5.0 * k), Color::BLACK.alpha(0.35))
         .fill(under, Color::srgb(TITLE_UNDER))
         .fill(paper, Color::srgb(LEMON))
 }
 
-/// The title's `words`, already in their face and black, on the paper. It takes the words' room and no more.
-pub fn title(words: El) -> El {
-    let drawn = behind(canvas_with(|[w, h], _| sheets(w - LEFT - RIGHT, h - OVER - UNDER)));
+/// The title's `words`, `size` large, already in their face and black, on the paper. It takes the words' room and no more.
+pub fn title(words: El, size: f32) -> El {
+    let [left, right, over, under] = reach(size);
+    let drawn = behind(canvas_with(move |[w, h], _| sheets(w - left - right, h - over - under, size / PANE)));
     // The paper alone is askew: the words stay level, so opening Rename over them moves nothing.
-    let drawn = drawn.pin(Some(-LEFT), Some(-OVER), Some(-RIGHT), Some(-UNDER)).rotate(ASKEW);
+    let drawn = drawn.pin(Some(-left), Some(-over), Some(-right), Some(-under)).rotate(ASKEW);
     el().min_w(0.0).shrink().child(drawn).child(words.min_w(0.0)).instant_changes()
 }
 
