@@ -46,6 +46,7 @@ mod slide;
 pub mod status;
 pub mod style;
 pub mod surface;
+mod tab_page;
 mod table;
 mod text;
 mod text_field;
@@ -100,6 +101,7 @@ pub use signs::signed_size;
 pub use slide::Passing;
 pub use status::Tone;
 pub use surface::{Level, ModalKind, Room, ScrimData, Surface, SurfaceData, SurfaceParts, SurfaceWiring};
+pub use tab_page::form as tab_form;
 pub use table::{Cell, ColumnMove, ColumnTitle, TABLE_ROOM, Table, TableColumn, TitleData, Titles};
 pub use text::{Cut, Role, Text, TextSlot, shorten_middle, shorten_path, tip};
 pub use text::{Figures, Plain, TextData, TextSize, Tint};
@@ -120,6 +122,8 @@ pub struct Ui {
     ground: Ground,
     /// What it draws in is off ([`Ui::off`]).
     off: bool,
+    /// What it draws is on a tab's page ([`Ui::tab_page`]).
+    on_tab: bool,
     /// What the Highlight it draws in is doing ([`Ui::within`]).
     within: HighlightFlags,
     /// The look's tokens on the window, and on the other grounds.
@@ -174,6 +178,7 @@ impl Ui {
             colors,
             ground: Ground::Main,
             off: false,
+            on_tab: false,
             within: HighlightFlags::default(),
             grounds: Rc::new((main, grounds)),
             spacing,

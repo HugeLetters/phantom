@@ -33,6 +33,7 @@ mod jose_sky;
 mod kept;
 mod layers;
 mod lights;
+mod tab_page;
 // The menu bar is macOS's alone, its keys and names too.
 mod in_front;
 mod lengths;

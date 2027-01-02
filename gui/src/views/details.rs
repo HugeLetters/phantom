@@ -248,7 +248,10 @@ fn pane(s: &Phantom, ui: &Ui, t: &TorrentInfo, shape: Shape) -> El {
         PaneTab::Files => el().grow(1.0),
         PaneTab::Info => info(ui, t),
     };
-    col().w_full().h_full().child(header).children(tabs).child(body.grow(1.0).min_h(0.0))
+    let body = body.grow(1.0).min_h(0.0);
+    let body =
+        if kit::tab_form() == 1 { body } else { ui.tab_page(tab.id(), |ui| ui.whole_page(body).grow(1.0).min_h(0.0)).grow(1.0).min_h(0.0) };
+    col().w_full().h_full().child(header).children(tabs).child(body)
 }
 
 /// How large the torrent is, and how much of it is off where some is, that half as what's off ([`Ui::off`]);

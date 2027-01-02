@@ -180,7 +180,7 @@ fn floor_width(rect: [f32; 4]) -> i32 {
 }
 
 fn settings(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, appearance: Appearance, folder_room: Option<f32>) -> El {
-    let page = match (sheet.tab, &sheet.service) {
+    let page = |ui: &Ui| match (sheet.tab, &sheet.service) {
         (Tab::Appearance, _) => col()
             .w_full()
             .gap(ui.spacing().s6)
@@ -212,8 +212,7 @@ fn settings(s: &SettingsWindow, sheet: &SettingsSheet, ui: &Ui, appearance: Appe
     // A tab lands at once: its rows and their dividers don't spring from where the last tab's
     // were, and, keyed by its tab, nothing of the last tab's is reused, so no color eases from
     // what it was there either (#342).
-    let page = col().key(format!("tab-page-{}", sheet.tab.label())).w_full().instant_changes().child(page);
-    page.transition(rune::Transition::none())
+    ui.tab_page(sheet.tab.label(), page).instant_changes()
 }
 
 /// Why peers on the internet likely can't connect, and what to do (#9): the status bar's word says
@@ -378,7 +377,8 @@ fn switch(setting: &ServiceSetting, which: Switch, sheet: &SettingsSheet, ui: &U
 
 /// A section of a tab: `title` over `content`.
 fn section(ui: &Ui, title: &str, content: El) -> El {
-    col().w_full().gap(ui.spacing().s4).child(ui.text(Role::Heading, title).cut(Cut::End).build()).child(content)
+    let heading = ui.text(Role::Heading, title).cut(Cut::End).build();
+    col().w_full().gap(ui.spacing().s4).child(ui.beside_cards(heading)).child(content)
 }
 
 /// The editor of a theme's style settings, in two columns, ☀ Light and ☾ Dark

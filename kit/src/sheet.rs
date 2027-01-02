@@ -463,7 +463,7 @@ impl Ui {
                 }
                 let backing = if joined { Backing::Joined { first: i == 0, last: i + 1 == count } } else { Backing::Row };
                 let row = col().w_full().px(self.spacing.s2).child(line);
-                card = card.child(self.backdrop(&format!("{key}-{i}"), backing, false, row));
+                card = card.child(self.backdrop(&format!("{key}-{i}"), backing, false, self.on_page(row)));
             }
             header_before = header;
         }
