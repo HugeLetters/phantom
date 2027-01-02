@@ -548,6 +548,39 @@ async fn an_edit_while_a_hung_drive_is_unavailable_is_told_once_it_answers() {
     engine.stop().await;
 }
 
+/// #1956: a torrent taken out of librqbit as its drive goes silent, or removed then, has the drive asked nothing on the
+/// engine's own thread, which answers everybody: no Pause elsewhere, nor the list, waits for it. Its pieces are kept aside
+/// all the same.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_torrent_taken_out_or_removed_on_a_silent_drive_holds_up_nobody() {
+    side_by_side(2, [true, false], |removed| async move {
+        let dir = temp();
+        let half = half(dir.path()).await;
+        let (engine, id) = (&half.engine, half.id);
+        let had = files_on(engine, id).await;
+        let unavailable_after = if removed { LONG.unavailable_after } else { Duration::from_secs(1) };
+        let drive = half.hangs(Patience { wait: Duration::from_millis(200), unavailable_after }, false);
+        assert!(eventually(20, || drives::silent(&half.folder).is_some()).await, "the drive answers");
+        if removed {
+            engine.command(id, TorrentCommand::Remove).await.unwrap();
+            assert!(engine.listing().await.is_empty());
+        } else {
+            until_actor(engine, "it's taken out", move |a| a.torrents[&id].aside.is_some()).await;
+            assert!(matches!(find(engine, id).await.status, Status::DestinationUnavailable { .. }));
+        }
+        assert_eq!(drive.outside(), 0, "removed {removed}: the engine asked the drive itself");
+        drop(drive);
+        assert!(eventually(20, || drives::silent(&half.folder).is_none()).await, "the drive stays silent");
+        if removed {
+            engine.undo().await.unwrap();
+        }
+        until_status(engine, id, |status| *status == Status::Downloading).await;
+        assert_eq!(files_on(engine, id).await, had, "removed {removed}: what it had stays");
+        engine.stop().await;
+    })
+    .await;
+}
+
 /// librqbit writes into a file as a look is under way, so the look can't settle its time: its older note stays. Set Off
 /// while the drive doesn't answer, it can't be noted anew, and the person edits it: read, it's found theirs (rule 6).
 #[tokio::test(flavor = "multi_thread")]

@@ -66,6 +66,7 @@ pub struct Stamp {
 /// What's at `path`, not following a symbolic link there.
 pub fn identity(path: &Path) -> Option<Seen> {
     use crate::platform::fs::{self, MetadataExt};
+    super::drives::wait_if_silenced(path);
     let m = fs::symlink_metadata(path).ok()?;
     let file = m.file_type().is_file().then(|| Stamp { len: m.len(), secs: m.mtime(), nanos: m.mtime_nsec() });
     Some(Seen { is: Identity::of(&m), file })

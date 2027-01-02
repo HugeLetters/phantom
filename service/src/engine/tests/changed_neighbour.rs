@@ -141,3 +141,51 @@ async fn a_right_file_put_back_beside_a_changed_one_is_listed_until_that_one_is_
     assert!(trashed(dir.path()).is_empty());
     engine.stop().await;
 }
+
+/// ⌘Z of a Remove or a Delete, the person's a.mkv saved over the torrent's: the piece it shares with b.mkv fails for a.mkv
+/// alone, whenever it was saved and whether or not Phantom saw it (rule 2, #912), so Replace leaves b.mkv, which nobody
+/// touched, where it is. a.mkv set Off stops nothing (rule 6).
+#[tokio::test(flavor = "multi_thread")]
+async fn an_undo_charges_a_shared_piece_to_the_file_saved_anew_not_to_its_neighbour() {
+    let went = [TorrentCommand::Remove, TorrentCommand::Delete];
+    let cases =
+        went.into_iter().flat_map(|went| [(true, true), (true, false), (false, false)].map(|(off, before)| (went.clone(), off, before)));
+    side_by_side(6, cases, |(went, off, before)| async move {
+        let says = format!("{went:?}, a.mkv set Off: {off}, saved before it: {before}");
+        let dir = temp();
+        let Pair { _seeder: _kept, engine, id, a, bytes, .. } = pair(dir.path()).await;
+        let (path_a, path_b) = (file(dir.path(), "a.mkv"), file(dir.path(), "b.mkv"));
+        if off {
+            engine.command(id, TorrentCommand::SetPriority { files: vec![a], priority: Priority::Off }).await.unwrap();
+            settled(&engine).await;
+        }
+        let theirs = changed_a(&bytes.0);
+        let reads = engine.inspect(|a| a.hooks.off_reads.clone()).await;
+        if before {
+            reads.hold(true);
+            save_anew(&path_a, &theirs);
+        }
+        let gone = engine.sent(id, went).await;
+        reads.hold(false);
+        gone.await.unwrap();
+        if !before {
+            std::fs::create_dir_all(path_a.parent().unwrap()).unwrap();
+            save_anew(&path_a, &theirs);
+        }
+        engine.undo().await.unwrap();
+        let stops = if off { Status::Seeding } else { Status::FilesDontMatch };
+        wait_for(&engine, id, stops).await;
+        settled(&engine).await;
+        let changed = if off { BTreeSet::new() } else { BTreeSet::from([a]) };
+        assert_eq!(listed(&engine, id).await, changed, "{says}");
+        assert!(std::fs::read(&path_a).unwrap() == theirs, "{says}: the person's a.mkv");
+        if !off {
+            engine.command(id, TorrentCommand::Replace { keep: Default::default(), asked: None }).await.unwrap();
+            wait_for(&engine, id, Status::Seeding).await;
+            assert!(!trashed(dir.path()).contains(&bytes.1), "{says}: b.mkv, which nobody touched, is in the Trash");
+        }
+        assert!(std::fs::read(path_b).unwrap() == bytes.1, "{says}: b.mkv");
+        engine.stop().await;
+    })
+    .await;
+}

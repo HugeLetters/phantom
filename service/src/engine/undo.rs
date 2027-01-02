@@ -31,7 +31,7 @@ use tracing::warn;
 
 use super::notes::Note;
 use super::store::{Record, Saved};
-use super::trash::{self, Trashed, identity};
+use super::trash::Trashed;
 
 const FILE: &str = "undo.json";
 const STASHES: &str = "undo";
@@ -218,10 +218,6 @@ pub enum Source {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Stash {
     pub dir: PathBuf,
-    /// Each of its files as it was when kept ([`super::trash::identity`]; `None`: not there). The
-    /// pieces it had hold only while every one is still so.
-    #[serde(default)]
-    pub files: Vec<(PathBuf, Option<trash::Seen>)>,
 }
 
 impl Entry {
@@ -252,16 +248,6 @@ impl Stash {
         std::fs::read(self.dir.join("torrent")).with_context(|| format!("the stash in {} has no .torrent", self.dir.display()))
     }
 
-    /// Whether every file is the one it kept, or none is at its path as none was: a rename, as to the
-    /// Trash and back, keeps a file so, and so does an edit in place (only its pieces are checked again,
-    /// `notes::edited`); another put there instead doesn't.
-    pub fn same_files(&self) -> bool {
-        self.files.iter().all(|(path, seen)| match (identity(path), seen) {
-            (Some(now), Some(seen)) => now.is.is(&seen.is) && now.file.is_some() == seen.file.is_some(),
-            (now, seen) => now.is_none() && seen.is_none(),
-        })
-    }
-
     /// Whether its .torrent can be read and parsed: whether it can be added again.
     pub fn readable(&self) -> bool {
         self.torrent().is_ok_and(|bytes| librqbit::torrent_from_bytes(&bytes).is_ok())
@@ -288,8 +274,8 @@ impl Stash {
 }
 
 /// Keeps the torrent with `info_hash` aside: its .torrent, `torrent`'s bytes, and its `.bitv`,
-/// hard-linked from librqbit's `session` folder; with each of its `files` as it is now.
-pub fn stash(data_dir: &Path, info_hash: &str, torrent: &[u8], files: &[PathBuf]) -> Result<Stash> {
+/// hard-linked from librqbit's `session` folder. It asks its drive nothing: the engine's own task makes it (#1956).
+pub fn stash(data_dir: &Path, info_hash: &str, torrent: &[u8]) -> Result<Stash> {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
     let dir = data_dir.join(STASHES).join(format!("{info_hash}-{nanos}"));
     std::fs::create_dir_all(&dir).with_context(|| format!("failed to make {}", dir.display()))?;
@@ -297,8 +283,7 @@ pub fn stash(data_dir: &Path, info_hash: &str, torrent: &[u8], files: &[PathBuf]
     std::fs::write(dir.join("torrent"), torrent).context("failed to keep the .torrent")?;
     // No pieces saved yet: it comes back checked.
     let _ = std::fs::hard_link(super::bitv::path(&session, info_hash), dir.join("bitv"));
-    let files = files.iter().map(|f| (f.clone(), identity(f))).collect();
-    Ok(Stash { dir, files })
+    Ok(Stash { dir })
 }
 
 /// The stash `stash` made for the torrent with `info_hash` while its destination was away, found again
@@ -312,7 +297,7 @@ pub fn found(data_dir: &Path, info_hash: &str) -> Option<Stash> {
         .flatten()
         .filter(|e| e.file_name().to_str().is_some_and(|n| n.starts_with(&prefix)))
         .max_by_key(|e| e.file_name())?;
-    let stash = Stash { dir: newest.path(), files: Vec::new() };
+    let stash = Stash { dir: newest.path() };
     (stash.readable() && std::fs::read(stash.bitv()).is_ok()).then_some(stash)
 }
 
@@ -420,6 +405,7 @@ mod tests {
     use proptest::sample::select;
     use proto::TorrentCommand;
 
+    use super::super::trash;
     use super::*;
 
     #[test]
@@ -480,7 +466,7 @@ mod tests {
     }
 
     fn a_stash() -> impl Strategy<Value = Stash> {
-        (path(), vec((path(), of(seen_on_disk())), 0..3)).prop_map(|(dir, files)| Stash { dir, files })
+        path().prop_map(|dir| Stash { dir })
     }
 
     fn a_note() -> impl Strategy<Value = Note> {
@@ -833,9 +819,9 @@ mod tests {
     #[test]
     fn a_stash_goes_once_nothing_names_it() {
         let dir = tempfile::tempdir().unwrap();
-        let kept = stash(dir.path(), "aa", b"t", &[]).unwrap();
-        let named_by_a_record = stash(dir.path(), "bb", b"t", &[]).unwrap();
-        let unnamed = stash(dir.path(), "cc", b"t", &[]).unwrap();
+        let kept = stash(dir.path(), "aa", b"t").unwrap();
+        let named_by_a_record = stash(dir.path(), "bb", b"t").unwrap();
+        let unnamed = stash(dir.path(), "cc", b"t").unwrap();
         let mut entry = machine::samples(1).pop().unwrap();
         entry.back = Back::Gone { saved: Saved::sample(), source: Source::Stash(kept.clone()) };
         let done = Some(BTreeMap::from([(entry.id, entry)]));
