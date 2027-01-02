@@ -444,6 +444,25 @@ fn a_shares_files_are_told_apart_by_letter_and_by_name() {
     assert_eq!(why(&rename_excl(&share.join("b"), &share.join("c")).unwrap_err()), Some(Why::Taken));
 }
 
+/// A share that's away isn't a file that's gone, which std takes it for: by a letter, by name, and where no server answers.
+#[test]
+fn a_share_thats_away_isnt_a_missing_file() {
+    let dir = folder();
+    let share = Share::new(dir.path(), "away");
+    std::fs::write(share.path().join("a"), b"a").unwrap();
+    let net = |args: &[&str]| {
+        let out = Command::new("net").arg("use").args(args).output().unwrap();
+        assert!(out.status.success(), "{args:?}: {out:?}");
+    };
+    net(&["J:", share.path().to_str().unwrap()]);
+    let paths = [PathBuf::from(r"J:\a"), share.path().join("a"), PathBuf::from(r"\\phantom-none-such\films\a")];
+    fs::open_again(&paths[0], false).unwrap();
+    share.goes();
+    let told = paths.each_ref().map(|path| [fs::symlink_metadata(path).unwrap_err(), fs::open_again(path, false).unwrap_err()]);
+    net(&["J:", "/delete", "/y"]);
+    assert!(told.iter().flatten().all(|e| e.kind() != ErrorKind::NotFound), "{told:#?}");
+}
+
 /// A new name that can't be flushed is told, once it's been waited for: here a program lets no other write.
 #[test]
 fn a_name_that_cant_be_flushed_is_told() {

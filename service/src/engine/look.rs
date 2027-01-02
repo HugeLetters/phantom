@@ -256,6 +256,32 @@ pub mod tests {
         }
     }
 
+    /// Windows: a share that's out while one of three files is looked at, and back before the look ends, leaves none missing.
+    #[cfg(windows)]
+    #[test]
+    fn a_share_out_for_a_moment_leaves_no_file_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let share = crate::platform::Share::new(dir.path(), "look");
+        let files = [0, 1, 2].map(|index| Expected { index, ..expected(share.path().join(index.to_string()), 1, 1) });
+        for file in &files {
+            std::fs::write(&file.path, [0]).unwrap();
+        }
+        let looked_at = Cell::new(0);
+        let go_on = || {
+            match looked_at.replace(looked_at.get() + 1) {
+                1 => share.goes(),
+                2 => share.comes(),
+                _ => {}
+            }
+            true
+        };
+        let away = match look(&AbsolutePath::new(share.path()).unwrap(), asked(&files, BTreeMap::new()), |_| 0, go_on).unwrap() {
+            Looked::Away(reason) => reason,
+            Looked::Files(look) => panic!("told missing: {:?}", (0..3).filter(|i| look.gone(*i)).collect::<Vec<_>>()),
+        };
+        assert!(matches!(away, Unavailable::DriveNotConnected { .. }), "{away:?}");
+    }
+
     /// A grant that stopped midway leaves its file short, and what's downloaded of it since is kept aside: only the
     /// bytes that aren't must be in it. Only of the file as Phantom left it, though: one of the person's, one cut
     /// since, or one a check read is to be as long as what was had of it (#903).
