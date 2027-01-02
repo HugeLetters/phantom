@@ -76,6 +76,7 @@ async fn interrupted(at: At, gone: &[&str], put: Put, when: When, off: bool, cra
     let engine = engine_gated(dir, &gate).await;
     let id = add(&engine, &here, complete_torrent(dir).await, false).await.unwrap().id;
     wait_for(&engine, id, Status::Seeding).await;
+    let hash = find(&engine, id).await.info_hash;
     if off {
         let c = index_of(&engine, id, "c.bin").await;
         engine.command(id, TorrentCommand::SetPriority { files: vec![c], priority: Priority::Off }).await.unwrap();
@@ -123,7 +124,6 @@ async fn interrupted(at: At, gone: &[&str], put: Put, when: When, off: bool, cra
             }
         }
         At::Error => {
-            let hash = find(&engine, id).await.info_hash;
             // A folder where librqbit saves the pieces: the add fails.
             let pieces = super::super::bitv::path(&dir.join("data/session"), &hash);
             let _ = std::fs::remove_file(&pieces);
@@ -158,11 +158,8 @@ async fn interrupted(at: At, gone: &[&str], put: Put, when: When, off: bool, cra
         At::Ready | At::Downloaded => remove(&here),
         At::PiecesLost => {
             remove(&here);
-            for saved in std::fs::read_dir(dir.join("data/session")).unwrap().flatten() {
-                if saved.path().extension().is_some_and(|e| e == "bitv") {
-                    std::fs::remove_file(saved.path()).unwrap();
-                }
-            }
+            // By its name: Windows now and then never answered a listing of the folder as the file was deleted from it.
+            std::fs::remove_file(super::super::bitv::path(&dir.join("data/session"), &hash)).unwrap();
         }
         At::AwayWhole => remove(&away),
         _ => {}
@@ -186,14 +183,13 @@ async fn interrupted(at: At, gone: &[&str], put: Put, when: When, off: bool, cra
     }
     match put {
         Put::Own => {
-            let deadline = std::time::Instant::now() + Duration::from_secs(10);
-            while find(&engine, id).await.status != Status::Seeding {
-                assert!(std::time::Instant::now() < deadline, "{case}: own files refused, {:?}", find(&engine, id).await.status);
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
+            eprintln!("{case}: own files are taken");
+            wait_for(&engine, id, Status::Seeding).await;
         }
         Put::Other | Put::Part => {
-            // A size check sees the files, and a check ends: what it read of them is the gate's to judge.
+            // A size check sees the files, and a check ends: what it read of them is the gate's to judge. Waited for first:
+            // on a slow machine the check may begin only after the looks `judged` waits for.
+            wait_for(&engine, id, Status::FilesDontMatch).await;
             judged(&engine, id).await;
             assert_eq!(find(&engine, id).await.status, Status::FilesDontMatch, "{case}");
             for (name, own) in gone.iter().zip(&own) {
@@ -292,6 +288,7 @@ async fn a_file_holding_part_of_the_missing_one_isnt_taken_for_it_while_it_runs(
         std::fs::remove_file(&path).unwrap();
         wait_for(&engine, id, Status::MissingFiles).await;
         std::fs::write(&path, put_bytes(put, &own)).unwrap();
+        wait_for(&engine, id, Status::FilesDontMatch).await;
         judged(&engine, id).await;
         assert_eq!(find(&engine, id).await.status, Status::FilesDontMatch, "{put:?}");
         assert_eq!(std::fs::read(&path).unwrap(), put_bytes(put, &own), "{put:?}: as it was put there");

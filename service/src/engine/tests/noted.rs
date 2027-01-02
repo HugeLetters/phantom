@@ -857,7 +857,8 @@ async fn an_edit_of_a_file_never_settled_set_off_while_its_drive_is_silent_is_to
         let short = Patience { wait: Duration::from_millis(200), ..LONG };
         let mut drive = half.hangs(short, false);
         engine.command(id, TorrentCommand::SetPriority { files: vec![file], priority: Priority::Off }).await.unwrap();
-        assert!(drive.waited_out() > 0, "the drive answered");
+        // Waited out by it, or found silent at once: by something asked of it before.
+        assert!(drives::silent(&half.folder).is_some(), "the drive answered");
         write_into(&half.folder, name, &[0xee; PIECE], 0);
         let edited = std::fs::read(half.folder.join("pack").join(name)).unwrap();
         let coarse = (then == Coarse).then_some(Duration::from_secs(2));

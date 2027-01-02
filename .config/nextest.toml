@@ -67,15 +67,6 @@ test(=engine::moving::tests::a_copy_a_crash_cut_short_on_exfat_or_fat_doesnt_blo
 '''
 test-group = 'disk-image'
 
-[[profile.default.overrides]]
-# Alone on Windows: a drive has 200 or 300 ms to answer in these, too little beside others on GitHub's runner.
-platform = { host = 'cfg(windows)' }
-filter = '''
-test(/^engine::tests::held_grant::a_file_.*_is_downloaded_once_normal_again$/)
-| test(=engine::tests::noted::an_edit_of_a_file_never_settled_set_off_while_its_drive_is_silent_is_told)
-'''
-threads-required = 'num-test-threads'
-
 # CI's runs of the whole suite. GitHub's Mac sometimes stalls for half a minute: a retry at once
 # fails in the same stall (#1515).
 [profile.ci]

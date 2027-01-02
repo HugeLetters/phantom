@@ -278,6 +278,9 @@ fn put<T: Send + 'static>(destination: &Path, f: impl FnOnce() -> T + Send + 'st
         }
     }
     let waits = if glance { patience.glance() } else { patience.wait };
+    // A test's drive that isn't silenced does answer, however long a loaded machine takes: its start goes by what it says.
+    #[cfg(test)]
+    let waits = if glance && silenced(&drive).is_none() { Duration::from_secs(60) } else { waits };
     let wait = || answer.recv_timeout(waits);
     // On a worker of tokio's, the worker's other tasks go on elsewhere meanwhile.
     let got = match tokio::runtime::Handle::try_current().map(|h| h.runtime_flavor()) {
@@ -525,7 +528,7 @@ static SILENCED: Mutex<Vec<(PathBuf, Arc<Silenced>)>> = Mutex::new(Vec::new());
 #[cfg(test)]
 struct Silenced {
     gate: super::files::Gate,
-    patience: Patience,
+    patience: Mutex<Patience>,
     /// Stats and reads made off a drive's thread while it was silenced.
     outside: std::sync::atomic::AtomicUsize,
     /// Questions to it whose caller waited out its [`Patience::wait`].
@@ -556,6 +559,12 @@ impl Silence {
     /// Lets it answer, or wait_if_silenced it again.
     pub fn answers(&self, answers: bool) {
         self.silenced.gate.hold(!answers);
+    }
+
+    /// Its questions are waited for, and its destination unavailable, as `patience` says from now: a short one only while the
+    /// test holds the drive, as a loaded machine is slower than that to answer one that isn't.
+    pub fn waited_for(&self, patience: Patience) {
+        *self.silenced.patience.lock().unwrap() = patience;
     }
 
     /// Has the folder itself answer, as a server's remembered one does: only what's in it waits.
@@ -614,7 +623,7 @@ impl Drop for Silence {
 pub fn silence(folder: &Path, patience: Patience) -> Silence {
     let silenced = Arc::new(Silenced {
         gate: Default::default(),
-        patience,
+        patience: Mutex::new(patience),
         outside: Default::default(),
         waited_out: Default::default(),
         looks: Default::default(),
@@ -635,7 +644,7 @@ fn silenced(path: &Path) -> Option<Arc<Silenced>> {
 
 #[cfg(test)]
 pub fn patience(drive: &Path) -> Patience {
-    silenced(drive).map_or(PATIENCE, |s| s.patience)
+    silenced(drive).map_or(PATIENCE, |s| *s.patience.lock().unwrap())
 }
 
 /// Waits while the drive under `path` is [`silence`]ed: where a stat or read of it is made. One made
