@@ -433,11 +433,10 @@ answers nobody and tells of no torrent, is drawn by `ui.turning`: a few pictures
 that's in front, and none while the style saves power (Phantom Thieves' stars). It hands out how far round the loop is as an
 `Amount` (`kit/src/amount.rs`), which a drawing either binds to or reads:
 
-- **Bound** (`at.live(…)`), an element's place or a shader's number follows it, and a picture builds nothing. But Rune keeps no
-  picture of a shader with a bound number: it shades it again on every frame that anything moves.
-- **Read** (`at.get()`), what's drawn is built again for each picture, alone, with no view built. All are read today: Phantom
-  Thieves' stars and both Persona 3 sceneries so that Rune keeps them, and Jose's sky, the flag at its foot and
-  Phantom Thieves' warning star because their shapes or elements are others in each.
+- **Bound** (`at.live(…)`), a shader's number follows it, and a picture builds nothing. The stars and both Persona 3
+  sceneries are bound.
+- **Read** (`at.get()`), what's drawn is built again for each picture, alone, with no view built. That's for a drawing whose
+  shapes or elements are others in each: Jose's sky and the flag at its foot, and Phantom Thieves' warning star.
 
 Each picture is kept until the next, so a frame drawn for something else only copies it.
 
