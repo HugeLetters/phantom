@@ -17,13 +17,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/rust-toolchain
       - name: Shaders
+        id: shaders
         run: |
           time cargo test -p gui --bin phantom-gui --no-run
           time PHANTOM_WRITE_SHADERS="$(cygpath -m "$PWD")/target/shaders" cargo test -p gui --bin phantom-gui -- --exact tests::shipped::compiled::rune_finds_the_compiled_shaders_and_compiles_none --nocapture
           ls -l target/shaders; cat target/shaders/shaders.txt
       - name: Pictures
         continue-on-error: true
-        run: time cargo test -p gui --bin phantom-gui -- tests::shipped --nocapture
+        run: time cargo test -p gui --bin phantom-gui -- tests::shipped::compiled::a_window --nocapture
       - name: Builds
         run: |
           mkdir -p out/before out/after
@@ -32,6 +33,7 @@ jobs:
           time PHANTOM_SHADERS="$(cygpath -m "$PWD")/target/shaders" cargo build --release --no-default-features --bin phantom-gui --bin phantom-service --bin phantom
           cp target/release/{phantom-gui,phantom-service,phantom}.exe out/after
           ls -l out/*
+          xz -k9 target/shaders/shaders.dxbc; ls -l target/shaders
       - uses: actions/upload-artifact@v4
         with: { name: builds, path: out }
       - name: Measure

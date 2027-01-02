@@ -420,6 +420,8 @@ fn main() {
     }
     // Before anything reads `gui.json`; the notice shows once the window does.
     let reset = if !headless { settings::repair(&proto::files::data_dir().join("gui.json")) } else { Ok(vec![]) };
+    #[cfg(windows)]
+    timed::install();
     style::shipped::hand_over();
     // The toolbar is in the band (#33), framed as the OS frames it (`platform::band`).
     let main_app = platform::band::os().install(every_window(App::new(spec())), style::phantom::spacing().toolbar);
@@ -534,4 +536,61 @@ fn main() {
         app
     })
     .run();
+}
+
+#[cfg(windows)]
+mod timed {
+    use std::ffi::{CString, c_char, c_void};
+
+    use rune::gpu::dx12::{Dx12WgslCompilerHooks, RootSignatureBindings, ShaderStageKind, register_wgsl_compiler};
+    use rune::gpu::wgsl_hooks::{self, HlslEmitRequest};
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn LoadLibraryA(name: *const c_char) -> *mut c_void;
+        fn GetProcAddress(module: *mut c_void, name: *const c_char) -> *mut c_void;
+    }
+    type Compile = unsafe extern "system" fn(*const c_void, usize, *const c_char, *const c_void, *const c_void, *const c_char, *const c_char, u32, u32, *mut *mut c_void, *mut *mut c_void) -> i32;
+    #[repr(C)]
+    struct Blob {
+        _unknown: [usize; 3],
+        data: unsafe extern "system" fn(*mut c_void) -> *const u8,
+        size: unsafe extern "system" fn(*mut c_void) -> usize,
+    }
+
+    /// As Rune does, but ours as for a graphics card.
+    fn compile(source: &str, entry: &str, stage: ShaderStageKind, b: &RootSignatureBindings, constants: &[(&str, f64)], paired_vertex: Option<(&str, &str)>) -> Result<Vec<u8>, String> {
+        let t = std::time::Instant::now();
+        let hlsl = (wgsl_hooks::get().ok_or("none")?.emit_hlsl)(&HlslEmitRequest {
+            source,
+            entry_point: Some(entry),
+            resource_map: &b.resource_map,
+            sampler_index_buffers: &b.sampler_index_buffers,
+            immediates_register: b.immediates.map(|(s, r, _)| (s, r)),
+            special_constants_register: b.special_constants,
+            constants,
+            paired_vertex,
+        })?
+        .source;
+        let ours = source.contains("fn rune_vs_main");
+        let (e, p) = (CString::new(entry).unwrap(), if stage == ShaderStageKind::Vertex { c"vs_5_1" } else { c"ps_5_1" });
+        let (mut code, mut errors) = (std::ptr::null_mut(), std::ptr::null_mut());
+        // SAFETY: throwaway; D3DCompile's own signature, and the blob it returns.
+        let out = unsafe {
+            let f: Compile = std::mem::transmute(GetProcAddress(LoadLibraryA(c"d3dcompiler_47.dll".as_ptr()), c"D3DCompile".as_ptr()));
+            let null = std::ptr::null();
+            let flags = if ours { 1 << 15 } else { 1 << 2 };
+            if f(hlsl.as_ptr().cast(), hlsl.len(), null.cast(), null, null, e.as_ptr(), p.as_ptr(), flags, 0, &mut code, &mut errors) < 0 {
+                return Err("failed".into());
+            }
+            let blob = &**code.cast::<*const Blob>();
+            std::slice::from_raw_parts((blob.data)(code), (blob.size)(code)).to_vec()
+        };
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis();
+        eprintln!("{} {now} {} {entry} {}", if ours { "OURS" } else { "RUNES" }, t.elapsed().as_millis(), source.len());
+        Ok(out)
+    }
+    pub fn install() {
+        assert!(register_wgsl_compiler(Dx12WgslCompilerHooks { compile }));
+    }
 }

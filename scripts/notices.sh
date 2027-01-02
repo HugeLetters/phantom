@@ -22,9 +22,12 @@ fi
 # The workspace members whose binaries the package holds.
 case $triple in
   *-apple-darwin) roots=(gui service docktile) ;;
-  *-linux-*) roots=(gui service cli) ;;
+  *-linux-* | *-windows-*) roots=(gui service cli) ;;
   *) echo "$0: which binaries does a $triple package hold?" >&2; exit 2 ;;
 esac
+
+# Windows' jq ends its lines as Windows does, unless told.
+if [[ ${OSTYPE:-} == msys ]]; then jq() { command jq -b "$@"; }; fi
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -53,7 +56,7 @@ section() {
 }
 # The folder of a crate in the package.
 crate_dir() {
-  jq -rs --arg name "$1" 'first(.[].crates[].package | select(.name == $name)) | .manifest_path | rtrimstr("/Cargo.toml")' "$work"/*.json
+  jq -rs --arg name "$1" 'first(.[].crates[].package | select(.name == $name)) | .manifest_path | gsub("\\\\"; "/") | rtrimstr("/Cargo.toml")' "$work"/*.json
 }
 
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
@@ -143,7 +146,7 @@ EOF
   ' "$work"/*.json
   # Apache-2.0 asks for a crate's NOTICE file; a COPYRIGHT file says whose the crate is.
   jq -rs '[.[].crates[].package] | unique_by(.id) | sort_by(.name, .version)[]
-    | "\(.name) \(.version) \(.manifest_path | rtrimstr("/Cargo.toml"))"' "$work"/*.json |
+    | "\(.name) \(.version) \(.manifest_path | gsub("\\\\"; "/") | rtrimstr("/Cargo.toml"))"' "$work"/*.json |
     while read -r name crate_version dir; do
       for file in "$dir"/NOTICE* "$dir"/COPYRIGHT*; do
         [ ! -f "$file" ] || part "$name $crate_version: $(basename "$file")" "$file"

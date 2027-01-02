@@ -2,7 +2,7 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 (New-Object -ComObject Shell.Application).MinimizeAll()
 New-Item -ItemType Directory -Force shots | Out-Null
 $rows = @()
-foreach ($round in 0..4) {
+foreach ($round in 0..2) {
   foreach ($style in 'dark-hour', 'full-moon', 'phantom-thieves', 'joses-shop') {
     foreach ($which in 'before', 'after') {
       $dir = "$env:RUNNER_TEMP\m-$round-$style-$which"
@@ -25,6 +25,7 @@ foreach ($round in 0..4) {
       $app.Refresh()
       $cpu = [int]$app.TotalProcessorTime.TotalMilliseconds
       $times = [regex]::Matches((Get-Content -Raw "$dir\err.log"), '(VIEW|READY) (\d+)') | ForEach-Object { "$($_.Groups[1].Value.ToLower()) $([long]$_.Groups[2].Value - $start)" }
+      [regex]::Matches((Get-Content -Raw "$dir\err.log"), '(OURS|RUNES) (\d+) (\d+) (\w+) (\d+)') | Where-Object { [int]$_.Groups[3].Value -gt 5 -or $_.Groups[1].Value -eq 'OURS' } | ForEach-Object { "   $($_.Groups[1].Value) $($_.Groups[4].Value) $($_.Groups[5].Value): $($_.Groups[3].Value) ms, done at $([long]$_.Groups[2].Value - $start)" }
       "$round $style $which`: $($times -join ', '); cpu $cpu"
       if ($round -eq 1) {
         $all = [System.Windows.Forms.SystemInformation]::VirtualScreen

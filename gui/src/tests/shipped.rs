@@ -64,7 +64,7 @@ mod compiled {
     use rune::render::element_shader::{abi::build_base, compile_pipeline_checked};
     use rune::render::{Gpu, OFFSCREEN_FORMAT, Offscreen, Renderer};
 
-    use super::{FRAME, ShaderSpec, shaders};
+    use super::{ShaderSpec, shaders};
     use crate::style::shipped::register;
 
     /// What was compiled: a shader with Rune's part, which of its two functions, and the outcome.
@@ -146,14 +146,14 @@ mod compiled {
             .env("PHANTOM_WRITE_SHADERS", dir.path())
             .status();
         assert!(made.unwrap().success());
-        let mut windows: Vec<_> = super::windows().collect();
-        // Until some letters are in the middle of their shutter.
-        windows.iter_mut().for_each(|rt| (0..330).for_each(|_| _ = rt.frame(FRAME)));
-        let mut draw = || {
+        // New windows each time: the first drawing of one takes its pictures along.
+        let draw = || {
             let gpu = chip();
-            let pictures = windows.iter_mut().map(|rt| {
+            let pictures = super::windows().map(|mut rt| {
+                // Until some letters are in the middle of their shutter.
+                (0..55).for_each(|_| _ = rt.frame(0.1));
                 let target = Offscreen::new(&gpu.device, 960, 600);
-                Renderer::new(&gpu.device, OFFSCREEN_FORMAT).render_runtime_to_offscreen(&gpu.device, &gpu.queue, &target, rt);
+                Renderer::new(&gpu.device, OFFSCREEN_FORMAT).render_runtime_to_offscreen(&gpu.device, &gpu.queue, &target, &mut rt);
                 target.read(&gpu.device)
             });
             pictures.collect::<Vec<_>>()
@@ -161,11 +161,14 @@ mod compiled {
         let without = draw();
         let [shipped, table] = ["shaders.dxbc", "shaders.txt"].map(|file| std::fs::read(dir.path().join(file)).unwrap());
         register(shipped.leak(), String::from_utf8(table).unwrap().leak());
+        let mut apart = Vec::new();
         for (style, (a, b)) in crate::style::begun().iter().zip(without.iter().zip(draw())) {
             let most = a.iter().zip(&b).map(|(a, b)| a.abs_diff(*b)).max();
-            let apart = a.chunks(4).zip(b.chunks(4)).filter(|(a, b)| a != b).count();
-            println!("{}: {apart} pixels apart, by {most:?}", style.id());
-            assert!(most <= Some(2), "{}: {apart} pixels, by {most:?}", style.id());
+            println!("{}: by {most:?} at most", style.id());
+            if most > Some(2) {
+                apart.push((style.id(), most));
+            }
         }
+        assert!(apart.is_empty(), "{apart:?}");
     }
 }
