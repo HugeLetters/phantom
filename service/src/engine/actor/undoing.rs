@@ -21,7 +21,7 @@ use ::undo::{StepPhase, What};
 use super::super::notes::{Identity, Note};
 use super::super::store::{Info, Record, RecordPhase, Saved};
 use super::super::undo::{self, Back, Doing, Entry, Source, Stash};
-use super::super::{Failure, Fetched, bitv, files, prepare};
+use super::super::{Failure, Fetched, bitv, files, notes, prepare};
 use super::steps::{Ended, Over};
 use super::work::TaskEnd;
 use super::{Actor, Event, Observation, Phase, Polled, PutBack, Torrent, Trashed, lib, trash};
@@ -857,18 +857,27 @@ pub(super) fn phase_back(saved: &Saved) -> Phase {
 fn had_back(session: &std::path::Path, record: &Record, stash: &Stash) {
     // The pieces it had hold while each file it has pieces of is there; one gone, librqbit's sampling finds and then checks
     // it all: so does this, at once, and a stop before librqbit gets there leaves nothing saved that says it has that file
-    // (#542). What changed is the compare's to find as it's added back ([`Actor::compare`], rule 10), by its notes: each
-    // stays, of another file than the one there too, as it says which file a shared piece is charged to (rule 2, #912).
+    // (#542). Another file than the one noted, of those it gets, has it all checked too, as the compare as it's added back
+    // would ([`Actor::compare`], rule 10): told before its files are opened, so it's Checking meanwhile. Any other change is
+    // the compare's to find. Every note stays, of another file than the one there too: it says which file a shared piece is
+    // charged to (rule 2, #912).
     // Rule 10's row (`gate::resumes`), on what was kept aside: what it had is put back, if anything.
     let pieces = bitv::path(session, &record.info_hash);
-    if lifecycle::gate::resumes(!has_one_gone(record, &stash.bitv()), true) {
+    let another = notes::differs(&record.notes, &record.normal(), notes::at_paths(&record.paths()));
+    let gone = has_one_gone(record, &stash.bitv());
+    if lifecycle::gate::resumes(!another && !gone, true) {
         // Checked in full if they can't be put back.
         if let Err(e) = stash.restore_pieces(&pieces) {
             warn!(id = record.id, error = %e, "couldn't put back the pieces it had: checked in full");
             bitv::forget(&pieces);
         }
     } else {
-        tracing::info!(id = record.id, "a file it has pieces of is gone: checked in full");
+        tracing::info!(
+            id = record.id,
+            another,
+            gone,
+            "another file is where one it gets was, or a file it has pieces of is gone: checked in full"
+        );
         bitv::forget(&pieces);
     }
 }
