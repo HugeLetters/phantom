@@ -4538,6 +4538,8 @@ async fn an_undo_that_cant_add_its_torrent_again_says_what_went_wrong() {
     engine.command(id, TorrentCommand::Remove).await.unwrap();
     // The file's own, not its folder's: that one is Destination unavailable (#1656).
     crate::platform::set_mode(file(dir.path(), "a.bin"), 0o000).unwrap();
+    // An undo waits for what's opened in one go: on a slow machine, half a second can end before `a.bin`'s turn.
+    engine.inspect(|a| a.hooks.slice = Some(Duration::from_secs(60))).await;
     let (_, why) = cant_undo(engine.undo().await);
     let proto::CantUndo::AddFailed { detail } = why else { panic!("{why:?}") };
     assert!(!detail.contains('{') && detail.contains(DENIED), "{detail}");
