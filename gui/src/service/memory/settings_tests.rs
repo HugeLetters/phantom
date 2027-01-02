@@ -29,6 +29,7 @@ fn setting() -> impl Strategy<Value = Setting> {
         proptest::option::of(folder).prop_map(Setting::DefaultDestination),
         proptest::option::of(port).prop_map(Setting::ListenPort),
         proptest::option::of(any::<bool>()).prop_map(Setting::Upnp),
+        proptest::option::of(any::<bool>()).prop_map(Setting::StartNewTorrents),
         proptest::option::of(any::<bool>()).prop_map(Setting::KeepAwake),
         (direction, proptest::option::of(speed())).prop_map(|(direction, limit)| Setting::SpeedLimit { direction, limit }),
         proptest::option::of(prop_oneof![Just(1), Just(Ratio::MAX_HUNDREDTHS), 1..1000u64])
@@ -82,6 +83,10 @@ proptest! {
                     prop_assert_eq!(
                         (&settings.default_destination, settings.upnp, settings.keep_awake, settings.speed_limits, settings.seeding),
                         (&stored.default_destination, stored.upnp, stored.keep_awake, stored.speed_limits, stored.seeding),
+                        "answered as kept"
+                    );
+                    prop_assert_eq!(
+                        settings.start_new_torrents, stored.start_new_torrents,
                         "answered as kept"
                     );
                     prop_assert_eq!(Some(settings.listen_port), stored.listen_port, "listening as started");

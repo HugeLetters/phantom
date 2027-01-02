@@ -17,6 +17,7 @@ use super::*;
 /// A service setting that's on or off, shown as a switch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Switch {
+    StartNewTorrents,
     KeepAwake,
     Upnp,
 }
@@ -25,12 +26,15 @@ impl Switch {
     /// What `setting`, sent, asks of this switch: on or off, if it's this switch's.
     pub(super) fn asked(self, setting: &Setting) -> Option<bool> {
         match (self, setting) {
-            (Switch::KeepAwake, Setting::KeepAwake(on)) | (Switch::Upnp, Setting::Upnp(on)) => *on,
+            (Switch::StartNewTorrents, Setting::StartNewTorrents(on))
+            | (Switch::KeepAwake, Setting::KeepAwake(on))
+            | (Switch::Upnp, Setting::Upnp(on)) => *on,
             (
                 _,
                 Setting::DefaultDestination(_)
                 | Setting::ListenPort(_)
                 | Setting::Upnp(_)
+                | Setting::StartNewTorrents(_)
                 | Setting::KeepAwake(_)
                 | Setting::SpeedLimit { .. }
                 | Setting::SeedRatio(_)
@@ -42,6 +46,7 @@ impl Switch {
     /// The switch's key.
     pub fn key(self) -> &'static str {
         match self {
+            Switch::StartNewTorrents => "start-new-torrents-switch",
             Switch::KeepAwake => "keep-awake-switch",
             Switch::Upnp => "upnp-switch",
         }
@@ -49,6 +54,7 @@ impl Switch {
 
     pub fn stored(self, settings: &Settings) -> bool {
         match self {
+            Switch::StartNewTorrents => settings.start_new_torrents,
             Switch::KeepAwake => settings.keep_awake,
             Switch::Upnp => settings.upnp,
         }
@@ -56,6 +62,7 @@ impl Switch {
 
     pub fn set(self, on: bool) -> Setting {
         match self {
+            Switch::StartNewTorrents => Setting::StartNewTorrents(Some(on)),
             Switch::KeepAwake => Setting::KeepAwake(Some(on)),
             Switch::Upnp => Setting::Upnp(Some(on)),
         }
@@ -143,12 +150,18 @@ impl ServiceSetting {
 }
 
 /// Every service setting, in the order the tabs show their rows.
-pub const SERVICE: [ServiceSetting; 8] = [
+pub const SERVICE: [ServiceSetting; 9] = [
     ServiceSetting::new(
         SettingName::DefaultDestination,
         Tab::General,
         Control::Folder,
         &["downloads", "destination", "save", "location", "directory", "path"],
+    ),
+    ServiceSetting::new(
+        SettingName::StartNewTorrents,
+        Tab::General,
+        Control::Switch(Switch::StartNewTorrents),
+        &["autostart", "automatically", "add", "download"],
     ),
     ServiceSetting::new(
         SettingName::KeepAwake,
@@ -318,7 +331,11 @@ pub(crate) fn holds(settings: &Settings, setting: &Setting) -> bool {
         Setting::SpeedLimit { direction, limit } => settings.speed_limits.get(*direction) == *limit,
         Setting::SeedRatio(ratio) => settings.seeding.ratio == *ratio,
         Setting::SeedTime(time) => settings.seeding.time == *time,
-        Setting::ListenPort(None) | Setting::DefaultDestination(_) | Setting::Upnp(_) | Setting::KeepAwake(_) => false,
+        Setting::ListenPort(None)
+        | Setting::DefaultDestination(_)
+        | Setting::Upnp(_)
+        | Setting::StartNewTorrents(_)
+        | Setting::KeepAwake(_) => false,
     }
 }
 

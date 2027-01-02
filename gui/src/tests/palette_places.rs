@@ -125,7 +125,7 @@ const APP: [&str; 8] =
 /// What would replace a sheet, so listed only with none open.
 const APP_NO_SHEET: [&str; 3] = ["Themes", "Edit…", "App icon…"];
 /// The pages and switches, and each saved theme's editor.
-const PAGES: [&str; 6] = ["General", "Network", "Appearance", "Keep awake", "UPnP", "Edit Night…"];
+const PAGES: [&str; 7] = ["General", "Network", "Appearance", "Start new torrents", "Keep awake", "UPnP", "Edit Night…"];
 /// The selected album's.
 const TORRENT: [&str; 12] = [
     "Pause",
@@ -151,7 +151,7 @@ fn join(groups: &[&[&'static str]]) -> Vec<&'static str> {
 /// | Main window, the selected torrent | its commands | the details' tabs not in sight |
 /// | Main window, the selected file | its commands | its priorities |
 /// | Main window, the app | Add file…, Undo, Dismiss all, Sort by…, Torrent list columns…, the zoom, Themes, the current theme's editor, App icon…, Settings… | |
-/// | Main window and Settings | | the pages, Keep awake, UPnP, each saved theme's editor |
+/// | Main window and Settings | | the pages, Start new torrents, Keep awake, UPnP, each saved theme's editor |
 #[test]
 fn the_main_window_lists() {
     let mut d = everything();
@@ -176,7 +176,7 @@ fn the_main_window_lists() {
 /// | Where | At once | Only after typing |
 /// |---|---|---|
 /// | Settings, the app | the app's commands | |
-/// | Main window and Settings | | the pages, Keep awake, UPnP, each saved theme's editor |
+/// | Main window and Settings | | the pages, Start new torrents, Keep awake, UPnP, each saved theme's editor |
 /// | Settings | | the page's own buttons |
 #[test]
 fn settings_lists() {

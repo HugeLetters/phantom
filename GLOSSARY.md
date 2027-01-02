@@ -231,7 +231,11 @@ _Avoid_: link (a link is what Add takes: a magnet link or a .torrent URL)
 
 **Add**:
 Put a torrent into Phantom's list, from a magnet link, a .torrent file or a .torrent URL. Adding
-is always "add", whatever the source: a link, a file or a drop.
+is always "add", whatever the source: a link, a file or a drop. It starts at once, or with the setting
+**Start new torrents** off (or `phantom add --paused`) waits as **Paused**, a magnet once its info is in:
+its files are listed, those already at its paths are checked, and nothing of it is made on disk until
+**Resume**. The service decides, so every client's adds do the same; a torrent already in the list, or
+one an Undo brings back, isn't a new one.
 
 **Add file…**:
 Pick a .torrent file and add it (⇧⌘A).

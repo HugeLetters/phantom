@@ -26,7 +26,8 @@ pub enum Request {
     /// fetched; a .torrent URL is downloaded first (failing to is a failed add). Its files go into
     /// `destination`, or without one the default destination: refused with
     /// [`Refusal::NoDestination`] without either, and with [`Refusal::Destination`] when it can't
-    /// be reached.
+    /// be reached. `paused`, or with [`Settings::start_new_torrents`] off, it waits for a Resume, nothing
+    /// of it on disk till then.
     Add {
         source: AddSource,
         paused: bool,

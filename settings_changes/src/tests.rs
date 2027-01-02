@@ -42,6 +42,7 @@ fn custom() -> Settings {
         listen_port: Some(ListenPort::Pinned(p(6881))),
         upnp: false,
         default_destination: Some(folder("/films")),
+        start_new_torrents: false,
         keep_awake: true,
         speed_limits: SpeedLimits { download: Some(limit(SpeedLimit::MIN)), upload: None },
         seeding: SeedingLimits { ratio: Some(Ratio::new(150).unwrap()), time: None },
@@ -63,6 +64,7 @@ every!(Settings {
         plain(),
         custom(),
         Settings { keep_awake: true, ..plain() },
+        Settings { start_new_torrents: false, ..plain() },
         Settings { upnp: false, ..plain() },
         Settings { listen_port: Some(ListenPort::Pinned(p(51413))), ..plain() },
         Settings { speed_limits: custom().speed_limits, ..plain() },
@@ -102,6 +104,8 @@ every!(Event {
         set(Setting::Upnp(Some(true))),
         set(Setting::Upnp(Some(false))),
         set(Setting::Upnp(None)),
+        set(Setting::StartNewTorrents(Some(false))),
+        set(Setting::StartNewTorrents(None)),
         set(Setting::KeepAwake(Some(true))),
         set(Setting::KeepAwake(None)),
         set(Setting::SpeedLimit { direction: Direction::Download, limit: Some(limit(SpeedLimit::MIN)) }),
@@ -128,6 +132,7 @@ fn holds(setting: &Setting, before: &Settings, now: &Settings) -> bool {
                 && !matches!(now.listen_port, Some(ListenPort::Pinned(_)))
         }
         Setting::Upnp(on) => now.upnp == on.unwrap_or(true),
+        Setting::StartNewTorrents(on) => now.start_new_torrents == on.unwrap_or(true),
         Setting::KeepAwake(on) => now.keep_awake == on.unwrap_or(false),
         Setting::SpeedLimit { direction, limit } => now.speed_limits.get(*direction) == *limit,
         Setting::SeedRatio(ratio) => now.seeding.ratio == *ratio,
@@ -252,8 +257,11 @@ fn next_follows_the_table() {
     type R = Row<State, Told, Option<Do>>;
     let rows: Vec<R> = vec![
         Row {
-            says: "the world runs with the settings, whether the port in use is picked or pinned: nothing to do",
-            when: |s, w| Settings { listen_port: s.settings.listen_port, ..w.settings.clone() } == s.settings && listens(s, w),
+            says: "the world runs with the settings, whether the port in use is picked or pinned, and new torrents start or not: nothing to do",
+            when: |s, w| {
+                let Settings { listen_port, start_new_torrents, .. } = s.settings;
+                Settings { listen_port, start_new_torrents, ..w.settings.clone() } == s.settings && listens(s, w)
+            },
             then: |_, _, d| d.is_none(),
         },
         Row {
@@ -332,6 +340,7 @@ fn clients_see_the_port_the_engine_runs_with() {
             listen_port: seen,
             listening_on: p(on),
             upnp: false,
+            start_new_torrents: false,
             keep_awake: true,
             speed_limits: custom().speed_limits,
             seeding: custom().seeding,
@@ -353,6 +362,14 @@ fn a_restart_is_only_to_listen_elsewhere() {
     assert_eq!(says(&pinned, &plain(), 51413), Some(Do::Restart), "another port");
 }
 
+/// An add starts its torrent only with the setting on and not asked for paused (#1962).
+#[test]
+fn an_add_starts_only_with_the_setting_on_and_not_asked_for_paused() {
+    for (start_new_torrents, paused, starts) in [(true, false, true), (true, true, false), (false, false, false), (false, true, false)] {
+        assert_eq!(Settings { start_new_torrents, ..plain() }.starts(paused), starts, "{start_new_torrents}, paused {paused}");
+    }
+}
+
 /// Carried out, one [`Do`] after another, the world runs with the settings, each Do once.
 #[test]
 fn carrying_out_what_next_says_makes_the_world_run_with_the_settings() {
@@ -366,6 +383,8 @@ fn carrying_out_what_next_says_makes_the_world_run_with_the_settings() {
                 done.push(todo);
             }
             world.listen_port = state.settings.listen_port;
+            // Nothing is told of it: each add reads it.
+            world.start_new_torrents = state.settings.start_new_torrents;
             assert_eq!(world, state.settings, "from {start:?}, after {done:?}");
         }
     }
@@ -381,7 +400,7 @@ proptest! {
         let mut last = None;
         for (i, push) in ops.into_iter().enumerate() {
             if push {
-                let change = changes.push(SettingName::ALL[i % 8], Some(i as u64), i as u64);
+                let change = changes.push(SettingName::ALL[i % SettingName::ALL.len()], Some(i as u64), i as u64);
                 prop_assert!(last.is_none_or(|l| change.seq > l), "seq grows");
                 last = Some(change.seq);
                 model.push(i as u64);

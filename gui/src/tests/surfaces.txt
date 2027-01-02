@@ -230,6 +230,7 @@
     Settings | App icon… | None | None | Some("Appearance") | None | choices: false | Place(AppIcon)
     Settings | Themes | None | None | Some("Appearance") | None | choices: true | Setting(Themes)
     Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
+    Settings | Start new torrents | None | None | Some("General") | Some("On") | choices: false | Setting(Service("start_new_torrents"))
     Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
  Settings isn't shown
@@ -493,6 +494,7 @@
     Settings | App icon… | None | None | Some("Appearance") | None | choices: false | Place(AppIcon)
     Settings | Themes | None | None | Some("Appearance") | None | choices: true | Setting(Themes)
     Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
+    Settings | Start new torrents | None | None | Some("General") | Some("On") | choices: false | Setting(Service("start_new_torrents"))
     Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
  Settings isn't shown
@@ -756,6 +758,7 @@
     Settings | App icon… | None | None | Some("Appearance") | None | choices: false | Place(AppIcon)
     Settings | Themes | None | None | Some("Appearance") | None | choices: true | Setting(Themes)
     Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
+    Settings | Start new torrents | None | None | Some("General") | Some("On") | choices: false | Setting(Service("start_new_torrents"))
     Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
  Settings isn't shown
@@ -1046,6 +1049,7 @@
     Settings | App icon… | None | None | Some("Appearance") | None | choices: false | Place(AppIcon)
     Settings | Themes | None | None | Some("Appearance") | None | choices: true | Setting(Themes)
     Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
+    Settings | Start new torrents | None | None | Some("General") | Some("On") | choices: false | Setting(Service("start_new_torrents"))
     Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
  Settings isn't shown
@@ -1311,6 +1315,7 @@
     Settings | App icon… | None | None | Some("Appearance") | None | choices: false | Place(AppIcon)
     Settings | Themes | None | None | Some("Appearance") | None | choices: true | Setting(Themes)
     Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
+    Settings | Start new torrents | None | None | Some("General") | Some("On") | choices: false | Setting(Service("start_new_torrents"))
     Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
  Settings isn't shown
@@ -1586,6 +1591,7 @@
     Settings | App icon… | None | None | Some("Appearance") | None | choices: false | Place(AppIcon)
     Settings | Themes | None | None | Some("Appearance") | None | choices: true | Setting(Themes)
     Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
+    Settings | Start new torrents | None | None | Some("General") | Some("On") | choices: false | Setting(Service("start_new_torrents"))
     Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
  Settings isn't shown
@@ -1850,6 +1856,7 @@
     Settings | App icon… | None | None | Some("Appearance") | None | choices: false | Place(AppIcon)
     Settings | Themes | None | None | Some("Appearance") | None | choices: true | Setting(Themes)
     Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
+    Settings | Start new torrents | None | None | Some("General") | Some("On") | choices: false | Setting(Service("start_new_torrents"))
     Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
  Settings isn't shown
@@ -2087,6 +2094,7 @@
     Settings | App icon… | None | None | Some("Appearance") | None | choices: false | Place(AppIcon)
     Settings | Themes | None | None | Some("Appearance") | None | choices: true | Setting(Themes)
     Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
+    Settings | Start new torrents | None | None | Some("General") | Some("On") | choices: false | Setting(Service("start_new_torrents"))
     Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
  Settings isn't shown
@@ -2356,6 +2364,7 @@
     Settings | App icon… | None | None | Some("Appearance") | None | choices: false | Place(AppIcon)
     Settings | Themes | None | None | Some("Appearance") | None | choices: true | Setting(Themes)
     Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
+    Settings | Start new torrents | None | None | Some("General") | Some("On") | choices: false | Setting(Service("start_new_torrents"))
     Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
  Settings isn't shown
@@ -2625,6 +2634,7 @@
     Settings | App icon… | None | None | Some("Appearance") | None | choices: false | Place(AppIcon)
     Settings | Themes | None | None | Some("Appearance") | None | choices: true | Setting(Themes)
     Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
+    Settings | Start new torrents | None | None | Some("General") | Some("On") | choices: false | Setting(Service("start_new_torrents"))
     Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
  Settings isn't shown
@@ -2894,6 +2904,7 @@
     Settings | App icon… | None | None | Some("Appearance") | None | choices: false | Place(AppIcon)
     Settings | Themes | None | None | Some("Appearance") | None | choices: true | Setting(Themes)
     Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
+    Settings | Start new torrents | None | None | Some("General") | Some("On") | choices: false | Setting(Service("start_new_torrents"))
     Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
  Settings isn't shown
@@ -3163,6 +3174,7 @@
     Settings | App icon… | None | None | Some("Appearance") | None | choices: false | Place(AppIcon)
     Settings | Themes | None | None | Some("Appearance") | None | choices: true | Setting(Themes)
     Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
+    Settings | Start new torrents | None | None | Some("General") | Some("On") | choices: false | Setting(Service("start_new_torrents"))
     Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
  Settings isn't shown
@@ -3498,6 +3510,7 @@
     Settings | App icon… | None | None | Some("Appearance") | None | choices: false | Place(AppIcon)
     Settings | Themes | None | None | Some("Appearance") | None | choices: true | Setting(Themes)
     Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
+    Settings | Start new torrents | None | None | Some("General") | Some("On") | choices: false | Setting(Service("start_new_torrents"))
     Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
  over Settings: icons false, customize false, edit false, save as false
@@ -3517,6 +3530,7 @@
     Settings | App icon… | None | None | Some("Appearance") | None | choices: false | Place(AppIcon)
     Settings | Themes | None | None | Some("Appearance") | None | choices: true | Setting(Themes)
     Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
+    Here | Start new torrents | None | None | None | Some("On") | choices: false | Setting(Service("start_new_torrents"))
     Here | Keep awake | None | None | None | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
 == Settings on Network
@@ -3851,6 +3865,7 @@
     Settings | App icon… | None | None | Some("Appearance") | None | choices: false | Place(AppIcon)
     Settings | Themes | None | None | Some("Appearance") | None | choices: true | Setting(Themes)
     Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
+    Settings | Start new torrents | None | None | Some("General") | Some("On") | choices: false | Setting(Service("start_new_torrents"))
     Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
  over Settings: icons false, customize false, edit false, save as false
@@ -3870,6 +3885,7 @@
     Settings | App icon… | None | None | Some("Appearance") | None | choices: false | Place(AppIcon)
     Settings | Themes | None | None | Some("Appearance") | None | choices: true | Setting(Themes)
     Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
+    Settings | Start new torrents | None | None | Some("General") | Some("On") | choices: false | Setting(Service("start_new_torrents"))
     Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Here | UPnP | None | None | None | Some("On") | choices: false | Setting(Service("upnp"))
 == Settings on Appearance
@@ -4204,6 +4220,7 @@
     Settings | App icon… | None | None | Some("Appearance") | None | choices: false | Place(AppIcon)
     Settings | Themes | None | None | Some("Appearance") | None | choices: true | Setting(Themes)
     Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
+    Settings | Start new torrents | None | None | Some("General") | Some("On") | choices: false | Setting(Service("start_new_torrents"))
     Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
  over Settings: icons false, customize false, edit false, save as false
@@ -4225,6 +4242,7 @@
     Here | App icon… | None | None | None | None | choices: false | Place(AppIcon)
     Here | Themes | None | None | None | None | choices: true | Setting(Themes)
     Here | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
+    Settings | Start new torrents | None | None | Some("General") | Some("On") | choices: false | Setting(Service("start_new_torrents"))
     Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
 == the App icon sheet
@@ -6251,6 +6269,7 @@
     Settings | App icon… | None | None | Some("Appearance") | None | choices: false | Place(AppIcon)
     Settings | Themes | None | None | Some("Appearance") | None | choices: true | Setting(Themes)
     Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
+    Settings | Start new torrents | None | None | Some("General") | Some("On") | choices: false | Setting(Service("start_new_torrents"))
     Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
  over Settings: icons false, customize false, edit false, save as true
@@ -6271,6 +6290,7 @@
     Here | App icon… | None | None | None | None | choices: false | Place(AppIcon)
     Here | Themes | None | None | None | None | choices: true | Setting(Themes)
     Here | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
+    Settings | Start new torrents | None | None | Some("General") | Some("On") | choices: false | Setting(Service("start_new_torrents"))
     Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
 == Settings with a saved theme
@@ -6605,6 +6625,7 @@
     Settings | App icon… | None | None | Some("Appearance") | None | choices: false | Place(AppIcon)
     Settings | Themes | None | None | Some("Appearance") | None | choices: true | Setting(Themes)
     Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
+    Settings | Start new torrents | None | None | Some("General") | Some("On") | choices: false | Setting(Service("start_new_torrents"))
     Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
  over Settings: icons false, customize false, edit false, save as false
@@ -6626,6 +6647,7 @@
     Here | App icon… | None | None | None | None | choices: false | Place(AppIcon)
     Here | Themes | None | None | None | None | choices: true | Setting(Themes)
     Here | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
+    Settings | Start new torrents | None | None | Some("General") | Some("On") | choices: false | Setting(Service("start_new_torrents"))
     Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
     Here | Edit Night… | None | None | None | None | choices: false | EditSaved(Name("Night"))
@@ -7300,6 +7322,7 @@
     Settings | App icon… | None | None | Some("Appearance") | None | choices: false | Place(AppIcon)
     Settings | Themes | None | None | Some("Appearance") | None | choices: true | Setting(Themes)
     Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
+    Settings | Start new torrents | None | None | Some("General") | Some("On") | choices: false | Setting(Service("start_new_torrents"))
     Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
  over Settings: icons false, customize false, edit false, save as false
@@ -7321,6 +7344,7 @@
     Here | App icon… | None | None | None | None | choices: false | Place(AppIcon)
     Here | Themes | None | None | None | None | choices: true | Setting(Themes)
     Here | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
+    Settings | Start new torrents | None | None | Some("General") | Some("On") | choices: false | Setting(Service("start_new_torrents"))
     Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
     Here | Edit Night… | None | None | None | None | choices: false | EditSaved(Name("Night"))
@@ -7590,6 +7614,7 @@
     Settings | App icon… | None | None | Some("Appearance") | None | choices: false | Place(AppIcon)
     Settings | Themes | None | None | Some("Appearance") | None | choices: true | Setting(Themes)
     Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
+    Settings | Start new torrents | None | None | Some("General") | Some("On") | choices: false | Setting(Service("start_new_torrents"))
     Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
  Settings isn't shown
@@ -7848,6 +7873,7 @@
     Settings | App icon… | None | None | Some("Appearance") | None | choices: false | Place(AppIcon)
     Settings | Themes | None | None | Some("Appearance") | None | choices: true | Setting(Themes)
     Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
+    Settings | Start new torrents | None | None | Some("General") | Some("On") | choices: false | Setting(Service("start_new_torrents"))
     Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
  Settings isn't shown
@@ -8108,6 +8134,7 @@
     Settings | App icon… | None | None | Some("Appearance") | None | choices: false | Place(AppIcon)
     Settings | Themes | None | None | Some("Appearance") | None | choices: true | Setting(Themes)
     Settings | Edit… | None | None | Some("Appearance ▸ Current theme") | None | choices: false | Place(EditTheme)
+    Settings | Start new torrents | None | None | Some("General") | Some("On") | choices: false | Setting(Service("start_new_torrents"))
     Settings | Keep awake | None | None | Some("General") | Some("Off") | choices: false | Setting(Service("keep_awake"))
     Settings | UPnP | None | None | Some("Network") | Some("On") | choices: false | Setting(Service("upnp"))
  Settings isn't shown

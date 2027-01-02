@@ -6677,6 +6677,7 @@ async fn send_end(engine: &Engine, id: u64, task: tokio::task::Id, added: anyhow
 }
 
 mod absent_file;
+mod added_paused;
 mod back;
 mod changed_neighbour;
 mod changed_while_out;

@@ -33,6 +33,7 @@ enum Command {
     /// Add a magnet link, .torrent URL, or local .torrent file
     Add {
         source: String,
+        /// Add it without starting it, whatever start-new-torrents says; `resume` starts it
         #[arg(long)]
         paused: bool,
         /// The folder its files go into (a torrent that is a folder gets its own there);
@@ -191,14 +192,16 @@ enum ServiceAsk {
 #[derive(Subcommand)]
 enum SettingsChange {
     /// default-destination FOLDER, listening-port PORT (1-65535, kept even when another app takes
-    /// it), upnp on|off, keep-awake on|off (the computer doesn't sleep while a torrent downloads, fetches info or checks), or
+    /// it), upnp on|off, start-new-torrents on|off (off: an added torrent is listed as Paused, its
+    /// files not on disk until `resume`), keep-awake on|off (the computer doesn't sleep while a torrent downloads, fetches info or checks), or
     /// download-limit and upload-limit SPEED (for all torrents together: 500K, 2MiB, 1.5 MB/s; a
     /// number alone is KiB/s; from 16 KiB/s), seed-ratio RATIO (2, 1.5) or seed-time TIME (hours,
     /// or 90min, 2d): a finished torrent stops seeding at whichever comes first. A new port or UPnP
     /// restarts the torrents, which come back as they were; a limit applies at once
     Set { name: SettingName, value: String },
     /// Back to the default: no default destination (every add needs --destination), a port the
-    /// service picks (keeping the current one until another app takes it), UPnP on, keep-awake off,
+    /// service picks (keeping the current one until another app takes it), UPnP on, start-new-torrents
+    /// on, keep-awake off,
     /// no speed limits, seeding never stops by itself
     Unset { name: SettingName },
     /// Undo the last change to a setting (up to 20, made by any client since the service started):
@@ -211,6 +214,7 @@ enum SettingName {
     DefaultDestination,
     ListeningPort,
     Upnp,
+    StartNewTorrents,
     KeepAwake,
     DownloadLimit,
     UploadLimit,
@@ -388,8 +392,12 @@ fn main() -> Result<()> {
                 SettingsChange::Set { name: SettingName::Upnp, value } => Setting::Upnp(Some(on_off(&value).map_err(problem)?)),
                 SettingsChange::Unset { name: SettingName::DefaultDestination } => Setting::DefaultDestination(None),
                 SettingsChange::Unset { name: SettingName::ListeningPort } => Setting::ListenPort(None),
+                SettingsChange::Set { name: SettingName::StartNewTorrents, value } => {
+                    Setting::StartNewTorrents(Some(on_off(&value).map_err(problem)?))
+                }
                 SettingsChange::Set { name: SettingName::KeepAwake, value } => Setting::KeepAwake(Some(on_off(&value).map_err(problem)?)),
                 SettingsChange::Unset { name: SettingName::Upnp } => Setting::Upnp(None),
+                SettingsChange::Unset { name: SettingName::StartNewTorrents } => Setting::StartNewTorrents(None),
                 SettingsChange::Unset { name: SettingName::KeepAwake } => Setting::KeepAwake(None),
                 SettingsChange::Set { name: SettingName::DownloadLimit, value } => limit(Direction::Download, Some(&value))?,
                 SettingsChange::Set { name: SettingName::UploadLimit, value } => limit(Direction::Upload, Some(&value))?,
@@ -637,6 +645,7 @@ fn print_settings(settings: &Settings) {
     let port = settings.listen_port.port();
     println!("listening-port       {port} ({})", display::listen_port(settings.listen_port, settings.listening_on));
     println!("upnp                 {}", if settings.upnp { "on" } else { "off" });
+    println!("start-new-torrents   {}", if settings.start_new_torrents { "on" } else { "off" });
     println!("keep-awake           {}", if settings.keep_awake { "on" } else { "off" });
     for (name, direction) in [("download-limit", Direction::Download), ("upload-limit", Direction::Upload)] {
         let limit = settings.speed_limits.get(direction).map_or("unlimited".into(), display::speed_limit);
@@ -748,6 +757,7 @@ mod settings_tests {
             listen_port: ListenPort::Picked(port),
             listening_on: port,
             upnp: true,
+            start_new_torrents: true,
             keep_awake: false,
             speed_limits: Default::default(),
             seeding: Default::default(),

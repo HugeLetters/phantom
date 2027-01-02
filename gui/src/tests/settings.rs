@@ -296,6 +296,7 @@ enum IconTile {
 enum Other {
     Port(u16),
     Upnp(bool),
+    StartNewTorrents(bool),
     KeepAwake(bool),
     DownloadLimit(Option<proto::SpeedLimit>),
     Folder(usize),
@@ -307,6 +308,7 @@ impl Other {
         match self {
             Other::Port(port) => Setting::ListenPort(NonZeroU16::new(port)),
             Other::Upnp(on) => Setting::Upnp(Some(on)),
+            Other::StartNewTorrents(on) => Setting::StartNewTorrents(Some(on)),
             Other::KeepAwake(on) => Setting::KeepAwake(Some(on)),
             Other::DownloadLimit(limit) => Setting::SpeedLimit { direction: Direction::Download, limit },
             Other::Folder(i) => Setting::DefaultDestination(Some(proto::platform::test_path(FOLDERS[i]))),
@@ -325,6 +327,7 @@ fn others() -> Vec<Other> {
         Other::Port(40_002),
         Other::Upnp(false),
         Other::Upnp(true),
+        Other::StartNewTorrents(false),
         Other::KeepAwake(true),
         Other::DownloadLimit(Some(proto::SpeedLimit::new(512 * 1024).unwrap())),
         Other::DownloadLimit(None),
@@ -379,6 +382,7 @@ struct Stored {
     folder: Option<PathBuf>,
     port: ListenPort,
     upnp: bool,
+    start_new_torrents: bool,
     keep_awake: bool,
     speed_limits: SpeedLimits,
     seeding: SeedingLimits,
@@ -484,6 +488,7 @@ impl Stored {
             SettingName::DefaultDestination => back.folder = was.folder.clone(),
             SettingName::ListenPort => back.port = was.port,
             SettingName::Upnp => back.upnp = was.upnp,
+            SettingName::StartNewTorrents => back.start_new_torrents = was.start_new_torrents,
             SettingName::KeepAwake => back.keep_awake = was.keep_awake,
             SettingName::DownloadLimit => back.speed_limits.download = was.speed_limits.download,
             SettingName::UploadLimit => back.speed_limits.upload = was.speed_limits.upload,
@@ -505,6 +510,7 @@ fn control_of(name: SettingName) -> &'static str {
         SettingName::DefaultDestination => "choose-folder",
         SettingName::ListenPort => "port-field",
         SettingName::Upnp => "upnp-switch",
+        SettingName::StartNewTorrents => "start-new-torrents-switch",
         SettingName::KeepAwake => "keep-awake-switch",
         SettingName::DownloadLimit => "download-limit-field",
         SettingName::UploadLimit => "upload-limit-field",
@@ -993,6 +999,7 @@ fn start_model(restarts_fail: bool, theme: Theme, mut saved: Vec<SavedTheme>, cu
             folder: Some(proto::platform::native(crate::service::DOWNLOADS)),
             port: ListenPort::Picked(NonZeroU16::new(51413).unwrap()),
             upnp: true,
+            start_new_torrents: true,
             keep_awake: false,
             speed_limits: SpeedLimits::default(),
             seeding: SeedingLimits::default(),
@@ -1235,7 +1242,7 @@ impl ReferenceStateMachine for Sheet {
             3 => (at(), proptest::sample::select(seeding_texts())).prop_map(|(at, text)| Step::TypeSeeding(at, text)),
             3 => at().prop_map(Step::SendSeeding),
             2 => Just(Step::PickPort),
-            3 => (prop_oneof![Just(Switch::Upnp), Just(Switch::KeepAwake)], any::<bool>()).prop_map(|(switch, twice)| Step::Toggle { switch, twice }),
+            3 => (prop_oneof![Just(Switch::Upnp), Just(Switch::StartNewTorrents), Just(Switch::KeepAwake)], any::<bool>()).prop_map(|(switch, twice)| Step::Toggle { switch, twice }),
             3 => proptest::option::of(0..FOLDERS.len()).prop_map(Step::ChooseFolder),
             1 => Just(Step::ClearFolder),
             2 => (0..3usize).prop_map(Step::FolderGone),
@@ -1276,7 +1283,7 @@ impl ReferenceStateMachine for Sheet {
             Step::TypePort(_) | Step::SendPort | Step::Toggle { switch: Switch::Upnp, .. } => on(Tab::Network),
             Step::TypeLimit(..) | Step::SendLimit(_) => on(Tab::Network),
             Step::TypeSeeding(..) | Step::SendSeeding(_) => on(Tab::General),
-            Step::Toggle { switch: Switch::KeepAwake, .. } => on(Tab::General),
+            Step::Toggle { switch: Switch::StartNewTorrents | Switch::KeepAwake, .. } => on(Tab::General),
             Step::PickPort => on(Tab::Network) && matches!(m.stored.port, ListenPort::Pinned(_)),
             Step::FolderGone(_) | Step::FolderBack => m.stored.folder.is_some(),
             Step::ChooseFolder(_) => on(Tab::General),
@@ -1368,6 +1375,10 @@ impl ReferenceStateMachine for Sheet {
             Step::Toggle { switch, twice: true } if !(*switch == Switch::Upnp && m.restarts_fail) => {
                 let (name, flipped) = match switch {
                     Switch::Upnp => (SettingName::Upnp, Stored { upnp: !stored.upnp, ..stored.clone() }),
+                    Switch::StartNewTorrents => {
+                        let flipped = Stored { start_new_torrents: !stored.start_new_torrents, ..stored.clone() };
+                        (SettingName::StartNewTorrents, flipped)
+                    }
                     Switch::KeepAwake => (SettingName::KeepAwake, Stored { keep_awake: !stored.keep_awake, ..stored.clone() }),
                 };
                 m.push(Change::Service(name, stored));
@@ -1492,7 +1503,7 @@ impl Model {
                 (self.seeding_fields[at as usize], self.seeding_refused[at as usize]) = (self.seeding_text(at), None);
             }
             SettingName::DefaultDestination => self.folder_refused = false,
-            SettingName::Upnp | SettingName::KeepAwake => {}
+            SettingName::Upnp | SettingName::StartNewTorrents | SettingName::KeepAwake => {}
         }
     }
 
@@ -1691,6 +1702,7 @@ impl Model {
                 }
             }
             Other::Upnp(on) => self.stored.upnp = on,
+            Other::StartNewTorrents(on) => self.stored.start_new_torrents = on,
             Other::KeepAwake(on) => self.stored.keep_awake = on,
             Other::DownloadLimit(limit) => self.stored.speed_limits.download = limit,
             Other::Folder(i) if self.gone.contains_key(&folder(i)) => {}
@@ -1782,6 +1794,7 @@ fn act(mut m: Model, step: &Step) -> Model {
                 "default_destination" => "choose-folder".into(),
                 "listen_port" => "port-field".into(),
                 "upnp" => "upnp-switch".into(),
+                "start_new_torrents" => "start-new-torrents-switch".into(),
                 "keep_awake" => "keep-awake-switch".into(),
                 "download_limit" => "download-limit-field".into(),
                 "upload_limit" => "upload-limit-field".into(),
@@ -1878,6 +1891,11 @@ fn act(mut m: Model, step: &Step) -> Model {
             }
         }
         // Nothing restarts for it.
+        Step::Toggle { switch: Switch::StartNewTorrents, twice } => {
+            if !*twice {
+                m.stored.start_new_torrents = !m.stored.start_new_torrents;
+            }
+        }
         Step::Toggle { switch: Switch::KeepAwake, twice } => {
             if !*twice {
                 m.stored.keep_awake = !m.stored.keep_awake;
@@ -2416,6 +2434,7 @@ impl StateMachineTest for Sheet {
             folder: settings.default_destination.clone().map(|f| f.into_path_buf()),
             port: settings.listen_port,
             upnp: settings.upnp,
+            start_new_torrents: settings.start_new_torrents,
             keep_awake: settings.keep_awake,
             speed_limits: settings.speed_limits,
             seeding: settings.seeding,

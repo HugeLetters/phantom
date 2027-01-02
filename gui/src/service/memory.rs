@@ -1033,24 +1033,38 @@ impl MemoryService {
     }
 
     /// Every file of torrent `id` that isn't on disk is made, as librqbit does when it adds one.
-    fn make_files(&mut self, id: TorrentId) -> bool {
+    fn make_files(&mut self, id: TorrentId) {
+        self.find_files(id);
+        self.make(id, |_, at| at.is_none_or(Option::is_none));
+    }
+
+    /// The files at torrent `id`'s paths already, the person's, which a Delete left there: theirs, not made.
+    /// Whether there are any.
+    fn find_files(&mut self, id: TorrentId) -> bool {
         let destination = self.destinations.get(&id).cloned().unwrap_or_else(downloads);
         let (Some(m), Some(files)) = (self.machines.get_mut(&id), self.files.get(&id)) else { return false };
         let mut found = false;
+        for f in files.iter() {
+            if m.on_disk.get(&f.index).is_none_or(Option::is_none)
+                && let Some(stamp) = self.left_behind.remove(&destination.join(&f.path))
+            {
+                m.on_disk.insert(f.index, Some(stamp));
+                m.theirs.insert(f.index);
+                found = true;
+            }
+        }
+        found
+    }
+
+    /// Makes those of torrent `id`'s files that `which` says, by what's known to be at each one's path.
+    fn make(&mut self, id: TorrentId, which: impl Fn(&File, Option<&Option<Stamp>>) -> bool) {
+        let (Some(m), Some(files)) = (self.machines.get_mut(&id), self.files.get(&id)) else { return };
         for f in files {
-            if m.on_disk.get(&f.index).is_none_or(Option::is_none) {
-                // The person's, which a Delete left there: theirs, not made.
-                if let Some(stamp) = self.left_behind.remove(&destination.join(&f.path)) {
-                    m.on_disk.insert(f.index, Some(stamp));
-                    m.theirs.insert(f.index);
-                    found = true;
-                    continue;
-                }
+            if which(f, m.on_disk.get(&f.index)) {
                 self.made += 1;
                 m.on_disk.insert(f.index, Some(file_stamp(self.made, f)));
             }
         }
-        found
     }
 
     /// Torrent `id` was added into `folder`.
@@ -1217,7 +1231,11 @@ impl MemoryService {
         }
         match todo {
             None => {}
-            Some(Do::Start) => m.librqbit = Pretend::Running,
+            Some(Do::Start) => {
+                m.librqbit = Pretend::Running;
+                // The files it gets are made as it starts, as the engine's: one added paused has none till then.
+                self.make(id, |f, at| f.priority.gets() && at.is_none());
+            }
             Some(Do::Stop) => m.librqbit = Pretend::Stopped,
             Some(Do::AddAgain) => {
                 // Added again it makes the files that aren't there, empty, and checks them.
@@ -1699,7 +1717,7 @@ impl MemoryService {
             m.librqbit = Pretend::Stopped;
         }
         // A file at one of its paths already, librqbit checks it as it adds it.
-        let checking = self.make_files(id);
+        let checking = self.find_files(id);
         if let (true, Some(m)) = (checking, self.machines.get_mut(&id)) {
             m.librqbit = Pretend::Checking { since: None };
         }
@@ -1765,8 +1783,10 @@ impl MemoryService {
                 if let (true, Some(m), Some(all)) = (priority.gets(), self.machines.get_mut(&id), self.files.get_mut(&id))
                     && m.unavailable.is_none()
                 {
+                    // One never made, of a torrent that isn't to run, is made as it starts.
+                    let runs = m.state.wants == Wants::Run;
                     for f in all.iter_mut().filter(|f| files.contains(&f.index) && !f.priority.gets() && !missing.contains(&f.index)) {
-                        if m.on_disk.get(&f.index).is_none_or(Option::is_none) {
+                        if m.on_disk.get(&f.index).map_or(runs, Option::is_none) {
                             self.made += 1;
                             m.on_disk.insert(f.index, Some(file_stamp(self.made, f)));
                             f.progress_bytes = Some(0);
@@ -1911,8 +1931,9 @@ impl MemoryService {
             self.destinations.insert(id, folder);
         }
         self.torrents.push(torrent);
+        let wants = if self.stored().starts(false) { Wants::Run } else { Wants::Stop };
         let fetching = Torrent {
-            state: State::new(Wants::Run, Phase::FetchingInfo),
+            state: State::new(wants, Phase::FetchingInfo),
             librqbit: Pretend::Stopped,
             on_disk: BTreeMap::new(),
             theirs: BTreeSet::new(),

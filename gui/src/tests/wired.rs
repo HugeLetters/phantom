@@ -981,7 +981,7 @@ fn stored(d: &Desk, which: Switch) -> bool {
 fn in_every_style_a_click_and_space_flip_each_switch_and_the_stored_setting_and_it_draws_both() {
     // The kit sample's buttons are written for the main window's state, not Settings'.
     for style in every_style().filter(|s| s.id() != KIT.id()) {
-        for (tab, which) in [(Tab::General, Switch::KeepAwake), (Tab::Network, Switch::Upnp)] {
+        for (tab, which) in [(Tab::General, Switch::StartNewTorrents), (Tab::General, Switch::KeepAwake), (Tab::Network, Switch::Upnp)] {
             let mut d = settings_in(style, tab);
             let at = format!("{}: {}", style.id(), which.key());
             flips(&mut d, |d| &mut d.settings, Desk::settle, which.key(), move |d| stored(d, which), &at);

@@ -608,6 +608,7 @@ fn service_value(setting: &st::ServiceSetting, settings: &proto::Settings) -> St
             .and_then(|f| f.file_name())
             .map_or("None".to_owned(), |n| n.to_string_lossy().into_owned()),
         proto::SettingName::Upnp => on_off(settings.upnp),
+        proto::SettingName::StartNewTorrents => on_off(settings.start_new_torrents),
         proto::SettingName::KeepAwake => on_off(settings.keep_awake),
         name => {
             let mut value = client::display::settings::setting_value(name, settings);

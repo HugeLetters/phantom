@@ -152,3 +152,49 @@ fn a_person_on_windows_is_told_it_isnt_finished() {
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0, "it made files");
     }
 }
+
+/// An add waits for `resume` with start-new-torrents off, or with --paused whatever it says (#1962).
+#[test]
+fn an_add_starts_as_the_setting_says_unless_asked_for_paused() {
+    let place = Place::new();
+    std::fs::create_dir(place.path("downloads")).unwrap();
+    let downloads = place.path("downloads");
+    place.phantom(&["settings", "set", "default-destination", downloads.to_str().unwrap()]);
+    let _held = connect(&place.socket()).unwrap();
+    let add = |name: &str, paused: &[&str]| {
+        let mut torrent = format!("d4:infod6:lengthi16384e4:name5:{name}12:piece lengthi16384e6:pieces20:").into_bytes();
+        torrent.extend([7; 20]);
+        torrent.extend(b"ee");
+        std::fs::write(place.path("run-in").join("new.torrent"), torrent).unwrap();
+        assert!(place.phantom(&[&["add", "new.torrent"], paused].concat()).starts_with(&format!("Added {name}")));
+    };
+    let status = |name: &str| {
+        let until = Instant::now() + Duration::from_secs(20);
+        loop {
+            let listed = place.phantom(&["list"]);
+            let row = listed.lines().find(|l| l.ends_with(name)).expect("listed").to_owned();
+            let status = row.split_whitespace().nth(1).unwrap().to_owned();
+            if !["fetching", "checking"].contains(&&*status) {
+                return status;
+            }
+            assert!(Instant::now() < until, "{listed}");
+        }
+    };
+    let on_disk = || std::fs::read_dir(&downloads).unwrap().count();
+
+    add("a.bin", &["--paused"]);
+    assert_eq!(status("a.bin"), "paused", "asked for, with the setting on");
+    place.phantom(&["settings", "set", "start-new-torrents", "off"]);
+    assert!(place.phantom(&["settings"]).contains("start-new-torrents   off"));
+    add("b.bin", &[]);
+    assert_eq!(status("b.bin"), "paused");
+    assert_eq!(on_disk(), 0, "nothing of either");
+    place.phantom(&["settings", "unset", "start-new-torrents"]);
+    assert_eq!(status("b.bin"), "paused", "the setting is for new ones");
+    add("c.bin", &[]);
+    assert_eq!(status("c.bin"), "downloading");
+    place.phantom(&["resume", "1"]);
+    assert_eq!(status("b.bin"), "downloading");
+    place.phantom(&["stop"]);
+    place.exited();
+}

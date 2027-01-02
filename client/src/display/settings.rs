@@ -6,6 +6,7 @@ use super::*;
 pub fn setting_note(key: &str) -> Option<&'static str> {
     match key {
         "upnp" => Some("Asks the router to forward the listening port to Phantom"),
+        "start_new_torrents" => Some("Added torrents will start downloading immediately"),
         "keep_awake" => Some("While downloading, fetching torrent info or checking torrents"),
         _ => None,
     }
@@ -18,6 +19,7 @@ pub fn setting_label(key: &str) -> &str {
         "listen_port" => "Listening port",
         "upnp" => "UPnP",
         "default_destination" => "Default download folder",
+        "start_new_torrents" => "Start new torrents",
         "keep_awake" => "Keep awake",
         "download_limit" => "Download limit",
         "upload_limit" => "Upload limit",
@@ -67,6 +69,7 @@ pub fn setting_value(name: proto::SettingName, settings: &proto::Settings) -> St
             proto::ListenPort::Picked(port) => format!("automatic (now {port})"),
         },
         SettingName::Upnp => on(settings.upnp),
+        SettingName::StartNewTorrents => on(settings.start_new_torrents),
         SettingName::KeepAwake => on(settings.keep_awake),
         SettingName::DownloadLimit => settings.speed_limits.download.map_or("unlimited".into(), speed_limit),
         SettingName::UploadLimit => settings.speed_limits.upload.map_or("unlimited".into(), speed_limit),

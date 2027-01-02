@@ -795,8 +795,9 @@ impl Service {
         Ok(match request {
             Request::Hello => Response::Hello { build_id: self.build_id.clone(), service_version: env!("CARGO_PKG_VERSION").into() },
             Request::Add { source, paused, destination } => {
-                let default = self.settings.now().settings.default_destination;
-                let path = destination.or(default).ok_or(Refusal::NoDestination)?;
+                let settings = self.settings.now().settings;
+                let paused = !settings.starts(paused);
+                let path = destination.or(settings.default_destination).ok_or(Refusal::NoDestination)?;
                 let destination = Destination::parse(path).map_err(|reason| Refusal::Destination { reason })?;
                 // Before taking the engine: a slow download holds nothing a restart waits for.
                 let source = engine::fetched(source).await?;

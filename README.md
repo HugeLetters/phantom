@@ -108,7 +108,8 @@ has no command line client. The CLI starts the service if needed:
 
 ```sh
 phantom settings set default-destination ~/Downloads   # once: or give each add --destination
-phantom add 'magnet:?xt=urn:btih:…'   # or a .torrent file or URL
+phantom add 'magnet:?xt=urn:btih:…'   # or a .torrent file or URL; --paused waits for `resume`
+phantom settings set start-new-torrents off   # every add waits for `resume`
 phantom watch                          # the list, refreshed every second
 phantom pause 0 / resume 0
 phantom remove 0                       # keeps its files; `delete 0` sends them to the Trash too
