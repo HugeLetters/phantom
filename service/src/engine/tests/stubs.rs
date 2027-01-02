@@ -801,3 +801,30 @@ async fn started_as(dir: &Path, id: u64) -> Status {
     engine.stop().await;
     status
 }
+
+/// #1944, rule 6: README.txt, set Off, is cut short, and its torrent is added back before rule 6's read of it is
+/// in. It's read as it's added, not judged cut: the torrent runs on, and the file is as it was left.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_off_file_cut_short_doesnt_stop_its_torrent_as_its_added_back() {
+    let dir = temp_taken_out();
+    let Pack { _seeder: _kept, engine, id, bytes: (torrents, _), .. } = pack(dir.path()).await;
+    let reads = Opens(engine.inspect(|a| a.hooks.off_reads.clone()).await);
+    reads.0.hold(true);
+    let path = file(dir.path(), "README.txt");
+    std::fs::OpenOptions::new().write(true).open(&path).unwrap().set_len(1).unwrap();
+    assert!(eventually(20, || reads.0.waiting()).await, "never read");
+    // Its destination goes and comes back: it's added back.
+    let downloads = dir.path().join("downloads");
+    take_away(&downloads);
+    until(&engine, id, |s| matches!(s, Status::DestinationUnavailable { .. })).await;
+    bring_back(&downloads);
+    until_actor(&engine, "it runs again", move |a| a.torrents[&id].lib.torrent().is_some_and(|handle| handle.live().is_some())).await;
+    wait_for(&engine, id, Status::Seeding).await;
+    assert_eq!(std::fs::read(&path).unwrap(), torrents[..1], "as it was left");
+    // The read comes in: what's left is still the torrent's, so it stays where it is.
+    reads.0.hold(false);
+    settled(&engine).await;
+    assert_eq!(find(&engine, id).await.status, Status::Seeding);
+    assert_eq!(std::fs::read(&path).unwrap(), torrents[..1]);
+    engine.stop().await;
+}
