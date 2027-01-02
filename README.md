@@ -75,13 +75,15 @@ rm -f ~/.local/share/icons/hicolor/*/apps/io.github.hugeletters.phantom*
 For 64-bit Windows 10 or 11 on Intel or AMD. On the releases page, under **Assets**, download
 `Phantom-<version>-windows-x86_64-setup.exe`; the "Source code" files aren't the app.
 
-Setup isn't signed, so Windows warns about it the first time:
+Phantom isn't signed. Windows 11's Smart App Control, where it's on, blocks unsigned apps and can't make an exception for one:
+Phantom doesn't run there. Otherwise Windows warns about setup the first time, and it can warn again at each update:
 
 1. Open the downloaded file. If the browser holds it back, choose to keep it.
 2. Windows says "Windows protected your PC". Click **More info**, then **Run anyway**.
 3. Go through setup. It installs Phantom for you alone, without an administrator's password. Its last page can open Windows'
    Settings, where you choose the app for magnet links and .torrent files. Another client you have keeps them, or Windows asks you
-   which to use the next time you open one.
+   which to use the next time you open one. Beside an older client that Settings doesn't list, Phantom isn't offered there for magnet
+   links.
 4. Phantom's first start brings a question from Windows' firewall. An administrator can click **Allow**, which lets more peers connect. Without
    it Phantom downloads all the same.
 
