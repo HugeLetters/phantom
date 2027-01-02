@@ -10,7 +10,8 @@
 //! The veil a list lies on is part of the picture: the shader dims the scene to one dark green ramp and holds it under a limit
 //! ([`Shares::limit`]); by day it fades it to a pale one and holds it over that.
 //!
-//! Where nothing can run a shader (a machine without a graphics chip), the window is plain dark green.
+//! Where nothing can run a shader (a machine without a graphics chip, and a window's first pictures on Windows and
+//! Linux), the window is plain dark green.
 //!
 //! [`Shares::limit`]: super::shades::Shares::limit
 
@@ -44,7 +45,7 @@ fn source(last: &str) -> String {
 /// The scenery of the window keyed `key`, with the veil if a list lies on it.
 pub fn dark_hour(ui: &Ui, key: &str, list: bool, pal: &Rc<Palette>) -> El {
     let (pal, size) = (pal.clone(), size(ui));
-    let kept = ui.shaders_ready();
+    let shaders = ui.shaders();
     behind(turning(ui, &format!("{key}\u{0}dark hour"), [LOOP, PICTURE], START, move |at| {
         let at = at.get();
         let yes = |is| f32::from(u8::from(is));
@@ -53,8 +54,8 @@ pub fn dark_hour(ui: &Ui, key: &str, list: bool, pal: &Rc<Palette>) -> El {
             debug_assert_eq!(all.len(), BEFORE);
             pal.given(all)
         };
-        drawn(size, kept, &SHADER, values, |top, strip| {
-            Some(helper(strip.map(squares), &HELPER, ShaderUniforms::new().f32(at).f32(top).vec2(size)))
+        drawn(size, shaders, &SHADER, values, |top, strip| {
+            Some(helper(shaders, strip.map(squares), &HELPER, ShaderUniforms::new().f32(at).f32(top).vec2(size)))
         })
     }))
 }

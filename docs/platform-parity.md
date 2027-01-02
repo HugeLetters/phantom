@@ -149,6 +149,7 @@ makes too (`scripts/windows-test-drives.ps1`). One that Windows can't pass is ig
 | A program holds the folder it was started in | The app moves to the top of its program's drive | `gui/tests/windows_start.rs` |
 | A path's case says nothing | `~` stands for the home folder in any case | `gui/src/views/paths.rs` |
 | A player says it takes a URL in `App Paths`, if at all | VLC, mpv and those that say so play a video still downloading; any other opens the file | `a_files_default_app_is_a_player_if_its_known_or_says_it_takes_a_url` |
+| A window's first pictures are drawn on the processor, as on Linux, and without a graphics card all of them | What a style draws with a shader (the Persona looks' scenery) is left out of them: with a shader in the first, Rune shows an empty window until the graphics chip is ready, and without a card that took 20 to 29 s (#1910). The scenery comes once the chip draws the window, so never without a card | `a_window_drawn_on_the_processor_has_no_shader`; `kit/src/shaders.rs` |
 | Phantom Thieves' field is set in Avenir Next, which only a Mac has | It's in Segoe UI, as it's in DejaVu Sans on Linux | `thieves/src/field.rs`; `no_text_is_in_phantoms_face_or_greys` |
 | The Trash is the Recycle Bin, Finder is Explorer, Activity Monitor is Task Manager | Said so, from one place | `client/src/platform/words.rs` |
 

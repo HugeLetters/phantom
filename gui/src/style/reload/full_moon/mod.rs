@@ -16,7 +16,8 @@
 //! Under a list the water has dark tones of its own, below a waterline just under the toolbar, and none is brighter than
 //! a limit ([`Shares::limit`]); by day they're pale, and none is darker.
 //!
-//! Where nothing can run a shader (a machine without a graphics chip), the window is plain dark blue.
+//! Where nothing can run a shader (a machine without a graphics chip, and a window's first pictures on Windows and
+//! Linux), the window is plain dark blue.
 //!
 //! [`Shares::limit`]: super::shades::Shares::limit
 
@@ -96,7 +97,7 @@ fn source(last: &str) -> String {
 /// The scenery of the window keyed `key`, with its dark tones if a list lies on it.
 pub fn full_moon(ui: &Ui, key: &str, list: bool, pal: &Rc<Palette>, water: Water) -> El {
     let (pal, size) = (pal.clone(), size(ui));
-    let kept = ui.shaders_ready();
+    let shaders = ui.shaders();
     // The still picture is the same whatever the water does when it moves.
     let quick = water == Water::Fast && !ui.reduced_motion();
     behind(turning(ui, &format!("{key}\u{0}full moon"), [LOOP, water.picture()], START, move |at| {
@@ -110,10 +111,13 @@ pub fn full_moon(ui: &Ui, key: &str, list: bool, pal: &Rc<Palette>, water: Water
         };
         drawn(
             size,
-            kept,
+            shaders,
             &SHADER,
             |part| pal.given(values(part)),
-            |top, strip| Some(helper([squares(strip[0]) + columns(size), strip[1]], &HELPER, values([top, size[1]]).vec2(size))),
+            |top, strip| {
+                let columns = [squares(strip[0]) + columns(size), strip[1]];
+                Some(helper(shaders, columns, &HELPER, values([top, size[1]]).vec2(size)))
+            },
         )
     }))
 }
