@@ -40,6 +40,7 @@ use proto::{AbsolutePath, Answered, Found, NotMoved, Unavailable};
 use serde::{Deserialize, Serialize};
 
 use super::Progress;
+use super::drives::{self, Silent};
 use super::notes::Identity;
 use super::trash::{self, Trash};
 use crate::platform::fs::{self, FileExt, MetadataExt, OpenOptionsExt, Why};
@@ -261,18 +262,60 @@ pub fn same_volume(a: &Path, b: &Path) -> bool {
 /// Whether the new destination has room for what `plan` copies (the blocks its files take: a
 /// file not downloaded in full has holes, which stay holes). One renamed needs none: on the same
 /// drive, but not one on another volume mounted inside the torrent's folder, which is copied.
-pub fn room(plan: &Plan) -> bool {
+/// A drive with no exclusive rename ([`renames_excl`]) takes every file twice, renamed nowhere: its
+/// staged copy stays until the one [`land_by_copy`] made of it is in place. The new drive is asked on
+/// its own thread ([`drives::ask`]), so one that stops answering holds up nobody.
+pub fn room(plan: &Plan) -> Result<bool, Silent> {
     if plan.within {
-        return true;
+        return Ok(true);
     }
-    let Ok(to_dev) = fs::metadata(&plan.to).map(|m| m.dev()) else { return true };
-    let copied = |m: &fs::Metadata| !plan.renames || m.dev() != to_dev;
     let sources = plan.items.iter().filter(|i| !i.kept && i.source.is_some()).filter_map(|i| meta(&plan.old(i)));
-    let needed: u64 = sources.filter(copied).map(|m| m.blocks() * 512).sum();
-    if needed == 0 {
+    let sources: Vec<fs::Metadata> = sources.collect();
+    let (to, staging, renames) = (plan.to.clone(), plan.staging.clone(), plan.renames);
+    drives::ask(&plan.to, move || {
+        drives::wait_if_silenced(&to);
+        fits(&to, &staging, renames, &sources)
+    })
+}
+
+/// [`room`]'s questions of the new destination `to`.
+fn fits(to: &Path, staging: &Path, renames: bool, sources: &[fs::Metadata]) -> bool {
+    let Ok(to_dev) = fs::metadata(to).map(|m| m.dev()) else { return true };
+    let (mut all, mut once) = (0, 0);
+    for m in sources {
+        let bytes = m.blocks() * 512;
+        all += bytes;
+        once += if !renames || m.dev() != to_dev { bytes } else { 0 };
+    }
+    if all == 0 {
         return true;
     }
-    crate::platform::disk(&plan.to, crate::platform::Fresh::Now).is_none_or(|disk| disk.free_bytes >= needed)
+    let disk = crate::platform::disk(to, crate::platform::Fresh::Now);
+    // The drive is tried only where its answer counts.
+    disk.is_none_or(|disk| disk.free_bytes >= 2 * all || disk.free_bytes >= once && renames_excl(staging))
+}
+
+/// Whether the drive of `staging`, the move's own folder, can rename without replacing, asked as
+/// [`place`] asks it: by one such rename, of an empty file of its own there. One that can't be tried
+/// counts as able: the move itself says what's wrong.
+fn renames_excl(staging: &Path) -> bool {
+    let made = std::fs::create_dir(staging).is_ok();
+    // [`stage`] refuses anything else there, and nothing is made through a link.
+    if !meta(staging).is_some_and(|m| m.file_type().is_dir()) {
+        return true;
+    }
+    let (from, to) = (staging.join(".phantom-try"), staging.join(".phantom-tried"));
+    let tried = std::fs::OpenOptions::new().write(true).create_new(true).open(&from).is_ok();
+    let renamed = rename_excl(&from, &to);
+    if renamed.is_ok() {
+        let _ = std::fs::remove_file(&to);
+    } else if tried {
+        let _ = std::fs::remove_file(&from);
+    }
+    if made {
+        remove_empty(staging);
+    }
+    !renamed.is_err_and(|e| excl_unsupported(&e))
 }
 
 /// The files at `files`' paths in `to` (each with its path inside the destination), as a clash

@@ -51,7 +51,7 @@ use lifecycle::gate;
 use lifecycle::moving::ladder::{AtName, Go};
 use lifecycle::moving::{self as stages, Stage, Task, ladder};
 use proto::layout::{Moves, Spelling};
-use proto::{AbsolutePath, Action, Answered, FileName, FilePath, NotMoved, NotPlaced, TorrentId, TorrentRefusal, UndoAction};
+use proto::{AbsolutePath, Action, Answered, FileName, FilePath, NotMoved, NotPlaced, TorrentId, TorrentRefusal, Unavailable, UndoAction};
 use tracing::warn;
 
 use super::super::files;
@@ -822,8 +822,13 @@ impl Actor {
         let indices: Vec<usize> = plan.items.iter().map(|i| i.index).collect();
         let not_done = not_done(record, kind, &indices);
         // A copy that won't fit is refused at once, rather than filling the disk first.
-        if !moving::room(&plan) {
-            return Err(refused(not_done(NotMoved::DiskFull)));
+        match moving::room(&plan) {
+            Ok(true) => {}
+            Ok(false) => return Err(refused(not_done(NotMoved::DiskFull))),
+            // As [`files::unavailable`] counts a drive that doesn't answer.
+            Err(_) => {
+                return Err(refused(not_done(NotMoved::Unavailable { reason: Unavailable::CantOpen { path: to.clone() } })));
+            }
         }
         let names = (after.on_disk != record.on_disk).then(|| Names { was: record.on_disk.clone(), now: after.on_disk });
         let layouts = (after.layout != record.layout).then(|| Layouts { was: record.layout.clone(), now: after.layout });

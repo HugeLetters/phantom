@@ -6,7 +6,11 @@ use std::collections::BTreeMap;
 use std::sync::atomic::Ordering;
 
 use super::super::actor::moving::Hold;
+#[cfg(target_os = "macos")]
+use super::disk_image::SmallDisk;
 use super::letgo::{engine_counting, saved_pieces};
+#[cfg(target_os = "macos")]
+use super::renaming::rename;
 use super::*;
 
 /// Holds the engine's moves: copies even on the same drive, and each copy waits at `gate` after
@@ -1914,4 +1918,60 @@ async fn what_a_move_copied_to_a_drive_that_went_goes_once_its_back() {
         assert!(bytes_in(&dir.path().join("trash")).is_empty(), "at once {at_once}");
         engine.stop().await;
     }
+}
+
+/// #1932: a drive with no exclusive rename (exFAT) takes every file twice, its staged copy and the one
+/// landed from it, even within the drive: a Move or a Rename that fits once and not twice is refused
+/// before anything is copied, and goes once twice fits.
+// macOS only: the disk is an image `hdiutil` makes.
+#[cfg(target_os = "macos")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_move_onto_exfat_needs_room_for_every_file_twice() {
+    let dir = temp();
+    let Some(disk) = SmallDisk::of(dir.path(), "16m", "ExFAT") else { return };
+    let engine = engine(dir.path()).await;
+    let id = add(&engine, &dir.path().join("downloads"), many_pieces(dir.path()).await, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    let size = (3 * PER_FILE * PIECE) as u64;
+    let elsewhere = disk.mount.join("elsewhere");
+    std::fs::create_dir(&elsewhere).unwrap();
+    let filler = disk.mount.join("filler");
+    // Leaves room for the torrent once and a half.
+    let fill = |disk: &SmallDisk| {
+        std::fs::write(&filler, vec![1; (disk.free() - size * 3 / 2) as usize]).unwrap();
+    };
+    let full = |refused: Result<_, _>| {
+        let (_, why) = refusal(refused);
+        let (TorrentRefusal::NotMoved { why, .. } | TorrentRefusal::NotRenamed { why, .. }) = why else { panic!("{why:?}") };
+        assert_eq!(why, proto::NotMoved::DiskFull);
+    };
+
+    // Whether it got past the room check, to copy.
+    let began = async |engine: &Engine| engine.inspect(move |a| a.hooks.planned_leaves.remove(&id).is_some()).await;
+    fill(&disk);
+    full(engine.command(id, move_to(&elsewhere)).await);
+    assert!(!began(&engine).await, "refused before anything is copied");
+    assert_eq!(std::fs::read_dir(&elsewhere).unwrap().count(), 0, "nothing copied, nothing left of the try");
+
+    std::fs::remove_file(&filler).unwrap();
+    engine.command(id, move_to(&elsewhere)).await.unwrap();
+    moved(&engine, id).await;
+    wait_for(&engine, id, Status::Seeding).await;
+
+    // Within the drive too: nothing there can be renamed into staging.
+    fill(&disk);
+    began(&engine).await;
+    full(engine.command(id, rename("other")).await);
+    assert!(!began(&engine).await, "refused before anything is copied");
+    // No staging folder left of the try: `._pack` is macOS's own, on exFAT.
+    let mut left: Vec<_> = std::fs::read_dir(&elsewhere).unwrap().map(|e| e.unwrap().file_name()).collect();
+    left.retain(|name| !name.to_string_lossy().starts_with("._"));
+    assert_eq!(left, ["pack"]);
+
+    std::fs::remove_file(&filler).unwrap();
+    engine.command(id, rename("other")).await.unwrap();
+    moved(&engine, id).await;
+    wait_for(&engine, id, Status::Seeding).await;
+    assert!(elsewhere.join("other/a.bin").is_file());
+    engine.stop().await;
 }

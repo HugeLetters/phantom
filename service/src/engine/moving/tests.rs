@@ -832,6 +832,45 @@ fn staged_on_exfat(dir: &Path, theirs: Option<&[u8]>) -> (Plan, Trash) {
     (plan, trash)
 }
 
+/// #1932: where the drive has no exclusive rename, a move takes every file twice, one it could have
+/// renamed within the drive too. The try that tells leaves nothing, and one a crash left changes nothing.
+#[test]
+fn a_drive_with_no_exclusive_rename_needs_room_twice() {
+    for renames in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let (plan, _, _) = set_up(dir.path(), None, None, renames);
+        let all: u64 = files().iter().map(|(_, path)| meta(&plan.from.join(path)).unwrap().blocks() * 512).sum();
+        let room_in = |free| {
+            crate::platform::fake_disk(&plan.to, free, None);
+            super::room(&plan).unwrap()
+        };
+        // Renamed within a drive that can, nothing is copied.
+        let once = if renames { 0 } else { all };
+        assert!(room_in(once), "renames {renames}: a drive that can rename takes it once");
+        NO_EXCLUSIVE_RENAME.store(true, Ordering::SeqCst);
+        assert!(!room_in(2 * all - 1), "renames {renames}");
+        assert!(room_in(2 * all), "renames {renames}");
+        assert!(!plan.staging.exists(), "renames {renames}: nothing left of the try");
+        std::fs::create_dir(&plan.staging).unwrap();
+        std::fs::write(plan.staging.join(".phantom-try"), b"").unwrap();
+        assert!(!room_in(2 * all - 1), "renames {renames}: a crash's leftover");
+        NO_EXCLUSIVE_RENAME.store(false, Ordering::SeqCst);
+    }
+}
+
+/// A new drive that stops answering as it's asked for room holds its caller, the actor, no longer than
+/// any question does: everything is asked of it on its own thread.
+#[test]
+fn a_silent_drive_isnt_waited_for_as_its_room_is_asked() {
+    let dir = tempfile::tempdir().unwrap();
+    let (plan, _, _) = set_up(dir.path(), None, None, false);
+    let patience = drives::Patience { wait: Duration::from_millis(100), unavailable_after: Duration::from_secs(60) };
+    let silence = drives::silence(&plan.to, patience);
+    assert!(super::room(&plan).is_err());
+    assert!(silence.waiting() && silence.outside() == 0);
+    assert!(!plan.staging.exists(), "nothing asked of it yet");
+}
+
 /// #904: a drive with no exclusive rename (exFAT) takes each file by a copy made with `O_EXCL`;
 /// the staged names stay until the landing is written ahead, then go with the notes.
 #[test]
@@ -1534,7 +1573,7 @@ fn a_copy_has_room_by_the_figure_the_system_shows() {
     crate::platform::fake_disk(&purgeable, 4096, Some(1 << 30));
     crate::platform::fake_disk(&full, 4096, None);
     let files = [(0, PathBuf::from("t/a.bin"))];
-    let room = |to: &Path| super::room(&plan(&from, to, None, "hash", &files, &BTreeSet::new(), None, false).unwrap());
+    let room = |to: &Path| super::room(&plan(&from, to, None, "hash", &files, &BTreeSet::new(), None, false).unwrap()).unwrap();
     assert!(room(&purgeable), "256 KiB fits the 1 GiB Finder shows, though statfs says 4 KiB");
     assert!(!room(&full), "256 KiB doesn't fit 4 KiB");
 }
@@ -1576,7 +1615,7 @@ fn what_a_rename_cant_reach_needs_room() {
     for from in [&a, &a_share.path()] {
         let to = b_share.path();
         let plan = plan(from, &to, None, "hash", &files, &BTreeSet::new(), None, same_volume(from, &to)).unwrap();
-        assert!(!room(&plan), "256 KiB doesn't fit 4 KiB, from {}", from.display());
+        assert!(matches!(room(&plan), Ok(false)), "256 KiB doesn't fit 4 KiB, from {}", from.display());
     }
 }
 
