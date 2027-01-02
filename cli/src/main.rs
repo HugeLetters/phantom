@@ -13,6 +13,9 @@ use proto::{
     TorrentId, TorrentInfo, TorrentRefusal,
 };
 
+#[cfg(windows)]
+mod platform;
+
 #[derive(Parser)]
 #[command(name = "phantom", about = "Command-line client for the Phantom service")]
 struct Cli {
@@ -167,6 +170,15 @@ enum Command {
     Keepalive,
     /// Stop the service, even if other clients are connected
     Stop,
+    /// For an installer: has the Phantom that runs from this folder quit, the app and then the service, and returns once
+    /// its files can be replaced. Otherwise it says what still runs, and ends nothing by force
+    #[cfg(windows)]
+    #[command(hide = true)]
+    Quit {
+        /// How long to wait. A service that's stuck ends by itself 22 s after it last got on with its stop
+        #[arg(long, value_name = "SECONDS", default_value_t = 60)]
+        within: u64,
+    },
 }
 
 #[derive(Subcommand)]
@@ -246,6 +258,11 @@ fn main() -> Result<()> {
             Err(_) => println!("service is not running"),
         }
         return Ok(());
+    }
+
+    #[cfg(windows)]
+    if let Command::Quit { within } = cli.command {
+        return platform::quit(std::time::Duration::from_secs(within));
     }
 
     // Only looks: it starts no service.
@@ -398,6 +415,8 @@ fn main() -> Result<()> {
             println!("service stopped");
         }
         Command::Stop | Command::Service { .. } => unreachable!("answered above"),
+        #[cfg(windows)]
+        Command::Quit { .. } => unreachable!("answered above"),
     }
     Ok(())
 }

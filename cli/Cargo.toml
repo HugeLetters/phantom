@@ -17,6 +17,12 @@ client.workspace = true
 anyhow.workspace = true
 clap = { version = "4", features = ["derive"] }
 
+# Who uses Phantom's files, and having it quit (`platform.rs`). The version tokio and the service build.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation", "Win32_System_RestartManager", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging",
+] }
+
 [dev-dependencies]
 proto = { workspace = true, features = ["harness"] }
 # A record put in the service's database by hand (`tests/start_report.rs`); as `service` builds it.

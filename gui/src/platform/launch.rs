@@ -44,7 +44,7 @@ pub fn at_launch(headless: bool) -> bool {
     if !super::instance::claim() {
         return false;
     }
-    // The program's own icon, `gui/windows/phantom.rc`'s number 1, on its windows and the taskbar.
+    // The program's own icon, `windows/phantom.rc`'s number 1, on its windows and the taskbar.
     #[cfg(windows)]
     {
         super::opened_args::leave_start_folder();

@@ -31,9 +31,16 @@ run-wrapper = 'own-folder'
 
 [test-groups]
 cpu = { max-threads = "num-cpus" }
+# Windows' tests that open the app's real window: each comes to the front, and one checks that its own has.
+desktop = { max-threads = 1 }
 # The tests that mount a disk image: `hdiutil` stops answering with several at once (#1181). CI's Mac runs
 # the group after the others, whose load does the same. `engine::tests::disk_image` fails a test left out.
 disk-image = { max-threads = 1 }
+
+[[profile.default.overrides]]
+platform = { host = 'cfg(windows)' }
+filter = 'binary(windows_start) or binary(windows_quit)'
+test-group = 'desktop'
 
 [[profile.default.overrides]]
 filter = 'package(gui) or package(kit) or package(thieves)'

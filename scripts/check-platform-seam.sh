@@ -18,7 +18,8 @@ import re, sys
 # when a system arrives (Windows, #1138), or to move into a platform module, not a licence.
 ALLOWED = {
     "gui/src/commands.rs": "REVEAL_KEYWORDS: the other word the palette finds Reveal by, wording",
-    "gui/build.rs": "the Windows program's icon and name, which no module of the app can give it",
+    "windows/program.rs": "the Windows programs' icon, name and version, part of their build scripts: no module of theirs can give it",
+    "cli/src/main.rs": "phantom quit, which only Windows' installer needs",
     "gui/src/main.rs": "the match arm for IconChange::Theme and ::Loaded, which exist on macOS and in the tests only; no console window on Windows",
     "gui/src/model/settings/app_icon.rs": "IconChange::Theme and ::Loaded, and AppIcon::shown, are the Dock's (macOS, Linux); the tests watch them",
     "gui/src/shortcuts.rs": "a dead_code allow: accelerator is the macOS menu bar's",
