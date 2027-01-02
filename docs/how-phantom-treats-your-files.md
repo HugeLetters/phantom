@@ -279,7 +279,8 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
 
     So does a Resume of a paused torrent, or of one a seeding limit stopped (#1501): a file edited since its note, or that
     couldn't be noted as the torrent stopped (its drive didn't answer), has its pieces checked again before anything is
-    written into it. Every other file stays as it is, unread.
+    written into it. Every other file stays as it is, unread. So does anything else that starts a torrent a missing file,
+    or one that doesn't match, had stopped: that file set Off, moved to the Trash, or ⌘Z (#1929).
 
     A note keeps a file as it was **before** the read it vouches for (a Check's, rule 6's, the re-check at
     an add-back), never as it was after. A file written while it was read differs from its note at the next

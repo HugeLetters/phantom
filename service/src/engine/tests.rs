@@ -6728,6 +6728,7 @@ mod reset_peers;
 mod resume_changed;
 mod slow_start;
 mod start;
+mod started_again;
 mod stop_adds;
 mod streaming;
 mod stubs;

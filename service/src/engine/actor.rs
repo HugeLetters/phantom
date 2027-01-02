@@ -1537,6 +1537,9 @@ impl Actor {
                 }
                 (lib::Do::Hold(_), _) => return Ok(()),
                 (lib::Do::Start, Some(handle)) => {
+                    if self.out_if_edited(id).await? {
+                        continue;
+                    }
                     let normal = self.torrents[&id].gets_here();
                     if !self.grant(id, &handle, &normal).await? {
                         return Ok(());
@@ -2187,9 +2190,6 @@ impl Actor {
         self.poll_torrent(id).await;
         if command == TorrentCommand::CancelCheck {
             self.cancel_check(id).await?;
-        }
-        if command == TorrentCommand::Resume {
-            self.out_if_edited(id).await?;
         }
         self.event(id, Event::Command(command.action())).await?;
         if matches!(command, TorrentCommand::Check) {
