@@ -853,6 +853,11 @@ impl Sut {
         for waiting in m.behind {
             let _ = self.rt.block_on(waiting);
         }
+        // An add that waited for it never began.
+        for (_, waiting) in std::mem::take(&mut self.waiting) {
+            let added = self.rt.block_on(waiting).unwrap();
+            assert!(matches!(added, Err(super::Failure::Refused(proto::Refusal::Stopping))), "an add cut short by a crash: {added:?}");
+        }
         // Its copy, past the gate, stops there: it moves nothing more.
         let deadline = Instant::now() + SETTLE;
         while super::trash::waiting(&self.move_gate) {
@@ -1127,7 +1132,8 @@ impl Sut {
                 let under_way = self.rt.block_on(
                     self.engine().inspect(|actor| under_way(actor).map(|e| (e.info_hash.clone(), e.put_back.clone(), stash_of(&e)))),
                 );
-                let held = self.undoing.is_some() && super::trash::waiting(&self.gate);
+                // Lost once: a second time there's nothing to take.
+                let held = self.undoing.is_some() && super::trash::waiting(&self.gate) && self.stash_lost.is_none();
                 if let (Some((hash, items, Some(stash))), true) = (under_way, held) {
                     std::fs::remove_file(stash.join("torrent")).unwrap();
                     let pack = self.hashes.iter().position(|h| *h == hash).expect("a pack's");

@@ -546,6 +546,9 @@ struct Model {
     aborts: Vec<TorrentId>,
     /// What the engine reads of files set Off it won't hear: it's killed next (`Step::AtOnce`).
     unheard: bool,
+    /// A Remove comes at once after this step ([`Step::reads_after`]): no look comes before it, so no note keeps what
+    /// was changed by hand.
+    removed_next: bool,
     /// A change by hand within [`Step::AtOnce`] with another next: the engine reacts to neither till the
     /// last has come, so nothing follows from it yet.
     deferred: bool,
@@ -740,9 +743,9 @@ struct TrashRun {
     items: Vec<usize>,
     moved_as: BTreeMap<usize, usize>,
     kept: usize,
-    /// The torrent's other files set Off, read before it started (it waits for those reads) and found to
-    /// take the torrent out: each with the file read (inode, writes). Such a read stands while the file
-    /// stays as read; none is made while it runs (rule 6).
+    /// The torrent's files set Off before it, those it takes too, read before it started (it waits for those
+    /// reads) and found to take the torrent out: each with the file read (inode, writes). Such a read stands
+    /// while the file stays at its path as read; none is made while it runs (rule 6).
     read: Vec<(usize, u32, u32)>,
 }
 
@@ -2291,7 +2294,7 @@ impl Model {
             std::array::from_fn(|f| self.disk[pack][f] != OnDisk::Absent && p.open[f] != Some(self.inodes[pack][f]));
         let (disk, inodes) = (&self.disk[pack], &self.inodes[pack]);
         let read: Vec<(usize, u32, u32)> = (0..FILES)
-            .filter(|&f| p.off[f] && !p.stubbed[f] && !files.contains(&f) && takes_out(p, f, disk, inodes, &self.stamps))
+            .filter(|&f| p.off[f] && !p.stubbed[f] && takes_out(p, f, disk, inodes, &self.stamps))
             .map(|f| (f, inodes[f], stamp(&self.stamps, inodes[f])))
             .collect();
         for &f in files {
@@ -2309,7 +2312,8 @@ impl Model {
         // grant refuses the file (#773 `05d99391`), making those that aren't there first (#720, `4cf70961`).
         // Paused, nothing is granted (`1c96e1a9`).
         let freed = stopped && p.dont_match.is_empty() && p.runs() && !p.out && !files.iter().any(|&f| p.have[f].any());
-        if (live || freed) && changed && (0..FILES).any(|f| !p.off[f] && replaced[f]) {
+        let regrants = (live || freed) && changed && (0..FILES).any(|f| !p.off[f] && replaced[f]);
+        if regrants {
             p.regrant(&mut self.disk[pack], &mut self.folder[pack], &mut self.inodes[pack], &self.stamps, &mut self.made, self.checks_held);
         }
         let mut run =
@@ -2351,6 +2355,13 @@ impl Model {
         let (answer, entry) = self.trashed_files(id, run);
         if let Some(entry) = entry {
             self.undo.push(entry);
+        }
+        // Its step lets go of them before that grant refuses the replaced file, which would put it off: stubs from now (rule 6).
+        if let (true, Some(Torrent::Pack(p))) = (regrants, self.torrents.get_mut(&id)) {
+            for &f in files.iter().filter(|&&f| self.disk[pack][f] == OnDisk::Absent) {
+                p.lets_go(f);
+                p.stubbed[f] = true;
+            }
         }
         answer
     }
@@ -3087,6 +3098,8 @@ impl Model {
                 if replaced && !checked && !p.unchecked {
                     p.unsaved = true;
                 }
+                // Checked in full, its pieces are saved again.
+                p.unsaved &= !checked;
                 // Its files that weren't its own are found again by the check, if there's one (#374).
                 p.dont_match.clear();
                 // Not of a file missing: it isn't added, and what it had of it keeps it Missing files (#767).
@@ -3950,7 +3963,8 @@ impl ReferenceStateMachine for EngineModel {
             let mut model = model.clone();
             model.checks_held |= model.holds_checks_for(step);
             return steps.iter().enumerate().all(|(n, next)| {
-                model.unheard = step.unheard(n) || step.reads_after(n);
+                model.removed_next = step.reads_after(n);
+                model.unheard = step.unheard(n) || model.removed_next;
                 model.deferred = step.defers(n);
                 let ok = <Self as ReferenceStateMachine>::preconditions(&model, next);
                 if ok {
@@ -4203,7 +4217,8 @@ impl ReferenceStateMachine for EngineModel {
             let holds_checks = model.holds_checks_for(step);
             model.checks_held |= holds_checks;
             for (n, next) in steps.iter().enumerate() {
-                model.unheard = step.unheard(n) || step.reads_after(n);
+                model.removed_next = step.reads_after(n);
+                model.unheard = step.unheard(n) || model.removed_next;
                 model.deferred = step.defers(n);
                 model = <Self as ReferenceStateMachine>::apply(model, next);
                 trail.push(model.clone());
@@ -4684,6 +4699,7 @@ impl Model {
             aborts: Vec::new(),
             trail: Vec::new(),
             unheard: false,
+            removed_next: false,
             deferred: false,
             moved: BTreeSet::new(),
             folder: [true; PACKS],
@@ -4824,8 +4840,12 @@ impl Model {
     /// The notes of each file librqbit may be writing (a torrent let run, a file it gets and hasn't
     /// whole) keep it as it is: the engine's regular tick, and its stop and take-out after it
     /// (`Torrent::written`, rule 10). Every other keeps it as it was, so a file edited since is checked
-    /// at a start. (Offline, librqbit never gets more of a file, so none grows.)
+    /// at a start. (Offline, librqbit never gets more of a file, so none grows.) A Remove keeps none: a file edited just
+    /// before it has its pieces checked again as ⌘Z adds the torrent back.
     fn keep_notes(&mut self) {
+        if self.removed_next {
+            return;
+        }
         let Model { torrents, inodes, stamps, .. } = self;
         for t in torrents.values_mut() {
             let Torrent::Pack(p) = t else { continue };
@@ -4948,9 +4968,9 @@ impl Model {
             let off_takes_out = !self.unheard
                 && match on_the_way.get(id) {
                     None => (0..FILES).any(|f| p.off[f] && !p.stubbed[f] && takes_out(p, f, disk, inodes, stamps)),
-                    Some(read) => read
-                        .iter()
-                        .any(|&(f, inode, writes)| p.off[f] && !p.stubbed[f] && inodes[f] == inode && stamp(stamps, inode) == writes),
+                    Some(read) => read.iter().any(|&(f, inode, writes)| {
+                        p.off[f] && !p.stubbed[f] && disk[f] != OnDisk::Absent && inodes[f] == inode && stamp(stamps, inode) == writes
+                    }),
                 };
             if off_gone || off_takes_out {
                 continue;
@@ -5001,7 +5021,7 @@ impl Model {
     /// gets isn't the one noted: checked in full instead (#393). Not while files don't match: it's
     /// out of librqbit until a check (#646).
     fn let_go_off_and_gone(&mut self, only: Option<TorrentId>) {
-        let unheard = self.unheard;
+        let (unheard, removed_next) = (self.unheard, self.removed_next);
         let busy: BTreeSet<TorrentId> = self.pending.iter().map(|w| w.id).collect();
         for (id, t) in &mut self.torrents {
             let Torrent::Pack(p) = t else { continue };
@@ -5063,6 +5083,8 @@ impl Model {
             if !out {
                 continue;
             }
+            // Killed next, its let-go is cut short: the start checks it in full (rule 6).
+            p.unsaved |= unheard && !removed_next;
             // Out of librqbit since a restart or a Move, `reopen` adds it, as it would have.
             match p.replaced(&self.disk[k], &self.inodes[k]) {
                 _ if p.out => {}
@@ -5434,7 +5456,12 @@ impl Sut {
             let _ = self.rt.block_on(waiting);
         }
         self.gate = Arc::default();
+        // A Delete ⌘Z was stopping runs again at the start, and is stopped again (rule 10). Whether it has tidied the
+        // torrent's empty folder by then is a race, and either is right (rule 8): held, the stop comes first.
+        super::trash::hold(&self.gate, true);
         self.start();
+        self.rt.block_on(self.engine().inspect(|_| ()));
+        super::trash::hold(&self.gate, false);
         self.start_deletes_ended();
     }
 
@@ -11558,4 +11585,57 @@ fn a_held_check_a_refused_delete_ended_keeps_no_torrent_from_its_check() {
     ended(&[Delete(0), CancelCheck(0), ReleaseChecks]);
     // Another torrent's, on the same drive.
     ended(&[Check(1), CancelCheck(1), ReleaseChecks]);
+}
+
+/// #773 (`cc d88bfab1…`): a Remove notes no file, so one edited just before it is read again as ⌘Z adds the
+/// torrent back (rules 2 and 10), and stays as it is.
+#[test]
+fn a_file_edited_just_before_a_remove_is_read_again_as_undo_brings_it_back() {
+    use Step::*;
+    replay(&[
+        Put { pack: 1, file: 0, what: OnDisk::Half },
+        Add { pack: Some(1), paused: false },
+        AtOnce(vec![Edit { pack: 1, file: 0 }, Remove(0)]),
+        Undo,
+    ]);
+}
+
+/// #773 (`cc 312278ed…`): a Move to Trash takes a file already Off, read and found not the torrent's: the
+/// torrent is taken out for it first (rule 6), so its missing file is made only once the move ends. Set Off by
+/// the move itself, it was never read: the missing file is made at once.
+#[test]
+fn a_torrent_starts_beside_a_held_move_to_trash_unless_a_file_read_before_takes_it_out() {
+    use Step::*;
+    let off = SetPriority { id: 0, file: 1, priority: Priority::Off };
+    for before in [vec![off], Vec::new()] {
+        let mut steps = vec![
+            DeleteFile { pack: 0, file: 2 },
+            Edit { pack: 0, file: 0 },
+            Add { pack: Some(0), paused: false },
+            HoldTrash,
+            Overwrite { pack: 0, file: 1 },
+        ];
+        steps.extend(before);
+        steps.extend([TrashFiles { id: 0, files: vec![0, 1] }, ReleaseTrash]);
+        replay(&steps);
+    }
+}
+
+/// #773 (`cc b522b591…`): a Move to Trash frees a torrent from Files don't match while another file of it was
+/// replaced: the file that went is a stub all the same (rule 6), so what's put back at its path is the person's.
+#[test]
+fn a_file_put_back_after_a_move_to_trash_that_freed_its_torrent_is_the_persons() {
+    use Step::*;
+    replay(&[
+        Add { pack: Some(0), paused: false },
+        Burst(vec![Edit { pack: 0, file: 1 }, Check(0)]),
+        Burst(vec![MoveAside { pack: 0, file: 1 }, Place { id: 0, files: vec![2], choice: None }]),
+        TrashFiles { id: 0, files: vec![0] },
+        EmptyTrash,
+        Remove(0),
+        Add { pack: Some(0), paused: false },
+        Put { pack: 0, file: 0, what: OnDisk::Junk },
+        TrashFiles { id: 1, files: vec![1] },
+        AtOnce(vec![PutBack { pack: 0, file: 1 }, Check(1)]),
+    ]);
 }
