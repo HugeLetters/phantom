@@ -7037,15 +7037,44 @@ async fn a_message_handed_over_as_the_engine_ends_is_answered() {
     assert!(answer.is_err(), "nobody took it");
 }
 
-/// Windows: a network drive is refused for now (docs/platform-parity.md), as it's chosen, with why.
+/// Windows: a torrent goes onto a network drive (this computer's own share) and off it, and is renamed and started again
+/// there, with nothing checked or downloaded again. Delete refuses, as a share has no Recycle Bin.
 #[cfg(windows)]
-#[test]
-fn a_network_drive_is_no_destination_and_says_why() {
+#[tokio::test(flavor = "multi_thread")]
+async fn a_torrent_lives_on_a_network_drive() {
     let dir = temp();
-    let share = format!(r"\\localhost\{}", dir.path().to_str().unwrap().replacen(':', "$", 1));
-    let refused = Destination::parse(AbsolutePath::new(share).unwrap()).map(drop);
-    assert!(matches!(refused, Err(proto::Unavailable::NetworkDrive { .. })), "{refused:?}");
-    parsed(dir.path());
+    let share = |folder: &str| {
+        let on = dir.path().join(folder);
+        std::fs::create_dir_all(&on).unwrap();
+        AbsolutePath::new(crate::platform::shared(&on)).unwrap()
+    };
+    let downloads = dir.path().join("downloads");
+    let start = || engine_with_trash(dir.path(), SIZE_CHECK_EVERY, super::trash::system());
+    let engine = start().await;
+    let id = add_made(&engine, &downloads, complete_torrent(dir.path()).await, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    let to = |to: AbsolutePath| TorrentCommand::Move { to, clash: None, name: None };
+    engine.command(id, to(share("films"))).await.unwrap();
+    wait_for(&engine, id, Status::Seeding).await;
+    let on = dir.path().join("films");
+    assert!(on.join("pack/a.bin").exists() && !downloads.join("pack").exists());
+
+    engine.command(id, TorrentCommand::Pause).await.unwrap();
+    engine.command(id, TorrentCommand::Rename { name: proto::FileName::new("renamed").unwrap(), clash: None }).await.unwrap();
+    engine.command(id, TorrentCommand::Resume).await.unwrap();
+    wait_for(&engine, id, Status::Seeding).await;
+    assert!(on.join("renamed/a.bin").exists());
+    engine.stop().await;
+
+    let engine = start().await;
+    wait_for(&engine, id, Status::Seeding).await;
+    let (_, why) = refusal(engine.command(id, TorrentCommand::Delete).await);
+    let no_trash = |kept: &[proto::Kept]| !kept.is_empty() && kept.iter().all(|k| k.why == proto::KeptWhy::NoTrash);
+    assert!(matches!(&why, TorrentRefusal::NotTrashed { kept, .. } if no_trash(kept)), "{why:?}");
+    engine.command(id, to(AbsolutePath::new(&downloads).unwrap())).await.unwrap();
+    wait_for(&engine, id, Status::Seeding).await;
+    assert!(downloads.join("renamed/a.bin").exists() && !on.join("renamed").exists());
+    engine.stop().await;
 }
 
 /// Windows: a drive that isn't NTFS (`PHANTOM_TEST_DRIVES`, where CI made some) is refused as it's chosen, for an add and a

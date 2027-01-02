@@ -46,6 +46,11 @@ pub fn symlink(to: impl AsRef<Path>, link: impl AsRef<Path>) -> io::Result<()> {
     }
 }
 
+/// The folder at `path`, on a drive of this computer's, by the share Windows has of each for administrators, as CI's user is.
+pub fn shared(path: &Path) -> String {
+    format!(r"\\localhost\{}", path.to_str().unwrap().replacen(':', "$", 1))
+}
+
 /// Lets a test take the folder `at` away, as a drive taken out goes, while files in it are open. Windows renames no folder
 /// with an open file in it, so `at` is made a link to a folder beside it, and the link is renamed. Nothing where `at`, or
 /// what it led to before, is there already.

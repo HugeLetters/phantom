@@ -138,7 +138,6 @@ pub fn unavailable(reason: &Unavailable) -> Sentence {
         Unavailable::NoPermission { path } => said!["No permission to open folder ", path],
         Unavailable::NotAFolder { path } => said![path, " isn't a folder"],
         Unavailable::CantOpen { path } => said!["Can't open folder ", path],
-        Unavailable::NetworkDrive { path } => said!["Phantom can't use network drives on Windows yet: ", path, " is on one"],
         Unavailable::UnsupportedDrive { path, file_system } => said!["Can't use ", path, ": ", file_system, " drives aren't supported"],
         Unavailable::WaitingForDrive => "Its drive hasn't answered yet".into(),
     }
@@ -152,7 +151,6 @@ pub(crate) fn unavailable_reason(reason: &Unavailable) -> Reason {
         Unavailable::NoPermission { path } => Reason::at("No permission to open the folder", path),
         Unavailable::NotAFolder { path } => Reason::at("Not a folder", path),
         Unavailable::CantOpen { path } => Reason::at("Can't open the folder", path),
-        Unavailable::NetworkDrive { path } => Reason::at("Phantom can't use network drives on Windows yet", path),
         Unavailable::UnsupportedDrive { path, file_system } => Reason::at(format!("{file_system} drives aren't supported"), path),
         Unavailable::WaitingForDrive => Reason::new("Its drive hasn't answered yet"),
     }

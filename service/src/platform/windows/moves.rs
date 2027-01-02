@@ -13,6 +13,8 @@ use windows_sys::Win32::Storage::FileSystem::{
     DELETE, FILE_APPEND_DATA, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, MOVEFILE_WRITE_THROUGH, MoveFileExW,
 };
 
+use super::fs::{Why, why};
+
 /// `path` for a call of Windows', as long as it likes: read as std reads it (`std::path::absolute`), then written `\\?\`,
 /// which lifts the limit of 260 characters, as std's own calls do.
 pub(super) fn wide(path: &Path) -> io::Result<Vec<u16>> {
@@ -146,7 +148,8 @@ pub fn sync_name(path: &Path) -> io::Result<()> {
 /// nothing is ever half there, and what's lost is only the latest. This asks for the log to be on the drive now. Windows
 /// documents that for files and volumes, not for folders: that NTFS does it for a folder too is shown by
 /// `a_new_name_outlives_a_power_cut`, on a drive made of a file. A Move to another drive, which erases the originals next,
-/// asks it of each file as well ([`sync_name`]).
+/// asks it of each file as well ([`sync_name`]). On a share that's all there is: Windows flushes no folder there, whoever
+/// serves it.
 ///
 /// Through a link, as on Unix, a junction too.
 pub fn sync_dir(dir: &Path) -> io::Result<()> {
@@ -156,5 +159,5 @@ pub fn sync_dir(dir: &Path) -> io::Result<()> {
     if !dir.metadata()?.is_dir() {
         return Err(io::ErrorKind::NotADirectory.into());
     }
-    dir.sync_all()
+    dir.sync_all().or_else(|e| if why(&e) == Some(Why::CantDo) { Ok(()) } else { Err(e) })
 }

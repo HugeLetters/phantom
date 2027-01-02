@@ -355,7 +355,7 @@ fn a_drive_is_told_by_its_path() {
 async fn a_letter_given_and_taken_is_told_of() {
     let dir = folder();
     let whole = dir.path().to_str().unwrap().to_owned();
-    let share = format!(r"\\localhost\{}", whole.replacen(':', "$", 1));
+    let share = shared(dir.path());
     let mut moves = crate::platform::mounts().expect("the system tells");
     let commands: [(&str, [&[&str]; 2]); 2] = [
         ("X:", [&["net", "use", "X:", &share], &["net", "use", "X:", "/delete", "/y"]]),
@@ -419,33 +419,29 @@ fn dir_file() -> PathBuf {
     dir.join("c")
 }
 
-/// A network drive is refused whatever it's called, even one of this computer's own, with why: a file there, a folder, and
-/// one open.
+/// A share's files are the same by its letter and by its name, each told from any other, and keep their number when renamed,
+/// as on a drive of this computer's: here one of its own.
 #[test]
-fn a_network_drive_is_refused_by_letter_and_by_name() {
+fn a_shares_files_are_told_apart_by_letter_and_by_name() {
     let dir = folder();
-    let whole = dir.path().to_str().unwrap();
-    std::fs::write(dir.path().join("a"), b"a").unwrap();
-    assert!(fs::metadata(dir.path().join("a")).is_ok(), "the same file, by its own path");
-    let share = format!(r"\\localhost\{}", whole.replacen(':', "$", 1));
+    let share = PathBuf::from(shared(dir.path()));
     let net = |args: &[&str]| {
         let out = Command::new("net").arg("use").args(args).output().unwrap();
         assert!(out.status.success(), "{args:?}: {out:?}");
     };
-    net(&["N:", &share]);
-    let refused = [PathBuf::from(&share), PathBuf::from(r"N:\")].map(|root| {
-        let a = root.join("a");
-        let open = fs::opened(&File::open(&a).unwrap()).map(drop);
-        [fs::metadata(&a).map(drop), fs::symlink_metadata(&a).map(drop), fs::metadata(&root).map(drop), open]
-    });
-    net(&["N:", "/delete", "/y"]);
-    let refused_drive = |path: &Path| fs::refused_drive(&proto::AbsolutePath::new(path).unwrap());
-    assert!(matches!(refused_drive(Path::new(&share)), Some(proto::Unavailable::NetworkDrive { .. })));
-    assert_eq!(refused_drive(dir.path()), None);
-    for refused in refused.into_iter().flatten() {
-        let e = refused.unwrap_err();
-        assert!(why(&e) == Some(Why::CantDo) && e.to_string().contains("network drive"), "{e}");
+    for name in ["a", "b"] {
+        std::fs::write(share.join(name), b"a").unwrap();
     }
+    net(&["N:", share.to_str().unwrap()]);
+    let which = |path: &Path| fs::metadata(path).map(|m| (m.dev(), m.ino()));
+    let by_letter = ["a", "b"].map(|name| which(&PathBuf::from(r"N:\").join(name)));
+    net(&["N:", "/delete", "/y"]);
+    let [a, b] = ["a", "b"].map(|name| which(&share.join(name)).unwrap());
+    assert_eq!(by_letter.map(Result::unwrap), [a, b]);
+    assert_ne!(a, b);
+    rename_excl(&share.join("a"), &share.join("c")).unwrap();
+    assert_eq!(which(&share.join("c")).unwrap(), a);
+    assert_eq!(why(&rename_excl(&share.join("b"), &share.join("c")).unwrap_err()), Some(Why::Taken));
 }
 
 /// A new name that can't be flushed is told, once it's been waited for: here a program lets no other write.

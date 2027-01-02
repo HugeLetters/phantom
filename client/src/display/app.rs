@@ -573,7 +573,6 @@ pub(super) fn short_unavailable(reason: &Unavailable) -> String {
         Unavailable::NoPermission { .. } => "No permission to open its folder".into(),
         Unavailable::NotAFolder { .. } => "Its folder isn't a folder".into(),
         Unavailable::CantOpen { .. } => "Can't open its folder".into(),
-        Unavailable::NetworkDrive { .. } => "Phantom can't use network drives on Windows yet".into(),
         Unavailable::UnsupportedDrive { file_system, .. } => format!("{file_system} drives aren't supported"),
         Unavailable::WaitingForDrive => "Its drive hasn't answered yet".into(),
     }

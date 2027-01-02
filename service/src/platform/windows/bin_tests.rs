@@ -199,7 +199,7 @@ fn a_network_drive_has_no_bin() {
     let dir = tempfile::tempdir().unwrap();
     let a = dir.path().join("a");
     std::fs::write(&a, b"a").unwrap();
-    let shared = PathBuf::from(format!(r"\\localhost\{}", a.to_str().unwrap().replacen(':', "$", 1)));
+    let shared = PathBuf::from(shared(&a));
     assert!(shared.exists(), "the share of the drive, for administrators: {}", shared.display());
     assert_eq!(trash(&shared), Err(KeptWhy::NoTrash));
     assert!(a.exists());
