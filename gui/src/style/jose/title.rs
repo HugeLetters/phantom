@@ -32,9 +32,10 @@ pub fn titles_a_panel(ui: &Ui, d: &TextData) -> bool {
     d.role == Role::Title && ui.ground() == Ground::Panel && !d.plain
 }
 
-/// How large the title of an area that fills the list is, before the face's own fit, and the room left at each side of it.
-const AREA: f32 = 32.0;
-const CLEAR: f32 = 72.0;
+/// How large the title of an area that fills the list is at most, a dialog's question's size, and the room left at each side
+/// of its words: the list's frame and the paper are in it.
+const AREA: f32 = 29.0;
+const CLEAR: f32 = 80.0;
 /// The pane's title, whose paper the numbers here are for.
 pub const PANE: f32 = 17.5;
 
@@ -48,10 +49,9 @@ pub fn area_size(ui: &Ui, d: &TextData) -> f32 {
     AREA * ui.fits_window(rune::text::advance(d.text, face(AREA)), CLEAR)
 }
 
-/// What an area's title, `size` large, keeps round its words for the paper: at either side, over and under them.
-pub fn area_room(size: f32) -> [f32; 3] {
-    let k = size / PANE;
-    [LEFT * k, OVER * k, UNDER * k]
+/// How far the paper reaches past words `size` large: left, right, over and under them.
+pub fn reach(size: f32) -> [f32; 4] {
+    [LEFT, RIGHT, OVER, UNDER].map(|reach| reach * size / PANE)
 }
 
 /// The paper behind a name `w` wide on a line `h` high, `k` times as large as the pane's.
@@ -69,9 +69,8 @@ fn sheets(w: f32, h: f32, k: f32) -> Shape {
 
 /// The title's `words`, `size` large, already in their face and black, on the paper. It takes the words' room and no more.
 pub fn title(words: El, size: f32) -> El {
-    let k = size / PANE;
-    let [left, right, over, under] = [LEFT, RIGHT, OVER, UNDER].map(|reach| reach * k);
-    let drawn = behind(canvas_with(move |[w, h], _| sheets(w - left - right, h - over - under, k)));
+    let [left, right, over, under] = reach(size);
+    let drawn = behind(canvas_with(move |[w, h], _| sheets(w - left - right, h - over - under, size / PANE)));
     // The paper alone is askew: the words stay level, so opening Rename over them moves nothing.
     let drawn = drawn.pin(Some(-left), Some(-over), Some(-right), Some(-under)).rotate(ASKEW);
     el().min_w(0.0).shrink().child(drawn).child(words.min_w(0.0)).instant_changes()

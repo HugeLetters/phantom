@@ -30,8 +30,8 @@ pub fn block(parent: &TextSlot) -> TextSlot {
             () if title::titles_a_panel(ui, d) => title::title(draw(ui, d, shown, &draws), title::PANE),
             () if title::heads_area(d) && ours(ui, d) => {
                 let size = title::area_size(ui, d);
-                let [side, over, under] = title::area_room(size);
-                row().px(side).pt(over).pb(under).child(title::title(draw(ui, d, shown, &draws), size))
+                let [left, right, over, under] = title::reach(size);
+                row().pl(left).pr(right).pt(over).pb(under).child(title::title(draw(ui, d, shown, &draws), size))
             }
             () if on_tip(ui, d) => menu::keys_on(shown, Color::srgb(TIP_KEY)),
             () if floats::sets(ui) => floats::draw(ui, d, shown, floats::plain(ui, d, (draws.plain)(ui, d).font.line_height)),
@@ -45,9 +45,9 @@ pub fn block(parent: &TextSlot) -> TextSlot {
                 if d.role == Role::Value { signed_size(shown, font, wrap) } else { rune::text::measure(shown, &[], font, wrap) }
             }
             () if title::heads_area(d) && ours(ui, d) => {
-                let [side, over, under] = title::area_room(title::area_size(ui, d));
+                let [left, right, over, under] = title::reach(title::area_size(ui, d));
                 let (w, h) = measure(ui, d, shown, wrap, &measures);
-                (w + 2.0 * side, h + over + under)
+                (w + left + right, h + over + under)
             }
             () if ours(ui, d) => measure(ui, d, shown, wrap, &measures),
             () => (measures.measure)(ui, d, shown, wrap),

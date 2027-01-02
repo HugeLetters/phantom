@@ -5,9 +5,9 @@
 use client::display::connection;
 use rune::{Align, El};
 
-use super::sentences::muted_sentence;
+use super::sentences::sentence;
 use crate::service::Connection;
-use crate::ui::Ui;
+use crate::ui::{Role, Ui};
 
 /// The widest what's under the state gets, which the smallest window has room for.
 const HINT_WIDTH: f32 = 420.0;
@@ -24,7 +24,9 @@ pub fn state(s: &crate::model::Phantom, ui: &Ui) -> El {
         Connection::Outdated => connection::outdated_hint().into(),
         _ => connection::connection_why(&s.connection).unwrap_or_else(|| connection::waiting().into()),
     };
-    let hint = muted_sentence(ui, &hint, HINT_WIDTH).max_w(HINT_WIDTH).align(Align::Center);
+    // As the empty list's hint is set.
+    let set = ui.text(Role::Detail, hint.as_str());
+    let hint = sentence(ui, &hint, set.font(), set.ink(), HINT_WIDTH).max_w(HINT_WIDTH).align(Align::Center);
     ui.unavailable_state(connection::connection(&s.connection), hint, action(s, ui)).key("unavailable")
 }
 
