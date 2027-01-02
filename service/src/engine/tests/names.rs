@@ -95,7 +95,9 @@ async fn a_torrent_added_while_its_drive_didnt_answer_gets_names_it_takes_later(
     let silence = super::super::drives::silence(&downloads, patience);
     let id = engine.add(source, true, destination).await.unwrap().id;
     until(&engine, id, |s| *s == Status::Paused).await;
-    assert_eq!(paths(&engine, id).await, ["a.txt".to_owned(), name]);
+    // Windows' own rules hold on any drive, so there it has its name at once.
+    let meanwhile = if cfg!(windows) { cut.clone() } else { name };
+    assert_eq!(paths(&engine, id).await, ["a.txt".to_owned(), meanwhile]);
     drop(silence);
     // The drive's thread returns from the question it was stuck on a moment after the silence ends, on a
     // loaded machine a long one; until then a Check's question to it is found silent, not answered.

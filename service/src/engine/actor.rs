@@ -1677,7 +1677,9 @@ impl Actor {
             }
             self.save();
         }
-        self.fit_names(id);
+        if let Err(e) = self.fit_names(id) {
+            return self.add_failed(id, &e);
+        }
         if checks {
             self.forget_saved(id);
         }
@@ -1776,16 +1778,17 @@ impl Actor {
 
     /// Gives each file of torrent `id` its drive has no room for a path it has (#1157): one that wasn't there to
     /// ask as it was added, say. A file noted at its path is there, so it stays.
-    fn fit_names(&mut self, id: TorrentId) {
-        let Some(torrent) = self.torrents.get_mut(&id) else { return };
+    fn fit_names(&mut self, id: TorrentId) -> Result<()> {
+        let Some(torrent) = self.torrents.get_mut(&id) else { return Ok(()) };
         let noted = torrent.record.notes.keys().copied().collect();
-        let renamed = names::fit_to_its_drive(&mut torrent.record, noted);
+        let renamed = names::fit_to_its_drive(&mut torrent.record, noted)?;
         let told = !renamed.is_empty();
         let too_big = self.drive_asked(id);
         self.tell_renamed(id, renamed, too_big);
         if told {
             self.save();
         }
+        Ok(())
     }
 
     /// Files of torrent `id` were saved under names its drive has room for: every client hears.
@@ -3506,7 +3509,7 @@ pub(super) async fn add_from(
     info.addable(magnet_name.as_deref()).map_err(|why| anyhow!(why))?;
     let mut record = Record::new(listed.info_hash.as_string(), id, magnet_name, destination.clone(), Vec::new(), Wants::Stop);
     record.info = Some(info);
-    let renamed = names::fit_to_its_drive(&mut record, BTreeSet::new());
+    let renamed = names::fit_to_its_drive(&mut record, BTreeSet::new())?;
     let placed = (!renamed.is_empty()).then(|| (record.on_disk.clone(), record.layout.clone(), renamed));
     let (output_folder, paths) = (record.output_folder().context("it has its place")?, record.paths());
     // Never into a place an undo is putting files back to (#371): it waits till that's over.

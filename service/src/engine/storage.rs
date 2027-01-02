@@ -900,6 +900,9 @@ impl TorrentStorage for Files {
             {
                 bail!("{inside:?} takes the name of a folder of Phantom's own");
             }
+            if !path.starts_with(&self.layout.folder) {
+                bail!("{path:?} isn't in its torrent's folder");
+            }
             // Nor one Windows reads otherwise, which leads out of the destination (`C:x`), into another file (`a:b`) or to a
             // device (`NUL`): its drive didn't answer as the names were made to fit it (`names::fit_to_its_drive`).
             let kept = |part: std::path::Component| Names::default().has_characters_for(&part.as_os_str().to_string_lossy());

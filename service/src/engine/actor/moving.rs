@@ -346,14 +346,14 @@ impl Actor {
         }
         // Every file's path in its own folder, padding too, as the drive compares them.
         let parts = |layout: &BTreeMap<usize, FilePath>| -> BTreeMap<usize, Vec<String>> {
-            let at = |i: usize, f: &super::super::store::FileOf| layout.get(&i).map_or_else(|| f.path.clone(), FilePath::to_path_buf);
+            let at = |i: usize, f: &super::super::store::FileOf| layout.get(&i).map_or_else(|| f.path(), FilePath::to_path_buf);
             info.files.iter().enumerate().map(|(i, f)| (i, names.parts(&at(i, f)))).collect()
         };
         let placed: BTreeSet<usize> = now.keys().copied().collect();
         let mut moved = record.clone();
         moved.layout = after;
         let stay: BTreeSet<usize> = (0..info.files.len()).filter(|i| !placed.contains(i)).collect();
-        let mut renamed = names::fit_to_its_drive(&mut moved, stay.clone());
+        let mut renamed = names::fit_to_its_drive(&mut moved, stay.clone())?;
         // Each placed file from its own path (not a stub's) to its new one, inside its destination.
         let destination = record.destination.clone();
         let own = own.strip_prefix(&destination).context("its own folder is in its destination")?.to_owned();
@@ -361,7 +361,7 @@ impl Actor {
         let olds: Vec<(usize, PathBuf)> =
             placed.iter().filter_map(|&i| Some((i, own_paths.get(i)?.strip_prefix(&destination).ok()?.to_owned()))).collect();
         let news_of = |moved: &super::Record| -> Vec<(usize, PathBuf)> {
-            let at = |i: usize| own.join(moved.layout.get(&i).map_or_else(|| info.files[i].path.clone(), FilePath::to_path_buf));
+            let at = |i: usize| own.join(moved.layout.get(&i).map_or_else(|| info.files[i].path(), FilePath::to_path_buf));
             olds.iter().map(|(i, _)| (*i, at(*i))).collect()
         };
         let indices: Vec<usize> = olds.iter().map(|(i, _)| *i).collect();
@@ -389,7 +389,7 @@ impl Actor {
         if let Some(answer) = clash {
             let renaming = self.rename_clashing(id, &destination, &mut moved, &indices, &found, answer)?;
             if !renaming.is_empty() {
-                renamed.extend(names::fit_to_its_drive(&mut moved, stay));
+                renamed.extend(names::fit_to_its_drive(&mut moved, stay)?);
                 let placed_now: BTreeSet<usize> = placed.clone();
                 if let Err(problem) = proto::layout::check(&parts(&record.layout), &parts(&moved.layout), &placed_now) {
                     let (proto::layout::Problem::SamePath(i) | proto::layout::Problem::OnTheWay(i)) = problem;
@@ -564,7 +564,7 @@ impl Actor {
         let torrent = self.torrents.get(&id).ok_or(Failure::torrent(id, TorrentRefusal::NotInList))?;
         let record = &torrent.record;
         let files = inside(record);
-        let (mut moved, mut renamed) = moved_to(record, to, name, places);
+        let (mut moved, mut renamed) = moved_to(record, to, name, places)?;
         let Some(mut found) = self.ladder_in(id, record, &files, to, &moved, into.clone(), at_name, clash)? else { return Ok(None) };
         // The clashing files its answer renames (#1332) go under their new names on the way, as a
         // Place puts them: one move, its new paths written ahead with it.
@@ -572,7 +572,7 @@ impl Actor {
             let indices: Vec<usize> = files.iter().map(|(i, _)| *i).collect();
             let renaming = self.rename_clashing(id, to, &mut moved, &indices, &found, answer)?;
             if !renaming.is_empty() {
-                renamed.extend(names::fit_to_its_drive(&mut moved, BTreeSet::new()));
+                renamed.extend(names::fit_to_its_drive(&mut moved, BTreeSet::new())?);
                 found = self.ladder_in(id, record, &files, to, &moved, into, None, clash)?.context("a move that moves still moves")?;
                 renamed_free(id, &indices, &found, &renaming)?;
             }
@@ -651,7 +651,7 @@ impl Actor {
                     true => FilePath::new(disk_name.clone()),
                     false => match moved.layout.get(&index) {
                         Some(path) => Ok(path.clone()),
-                        None => FilePath::of(&info.files[index].path),
+                        None => FilePath::of(&info.files[index].path()),
                     },
                 }
                 .map_err(|p| anyhow::anyhow!("its path: {p:?}"))?;
@@ -727,7 +727,9 @@ impl Actor {
         for id in ids {
             let name = names.get(&id).map(FileName::as_str);
             // Its files' paths in `to`, under its name there.
-            let paths = |record: &super::Record| -> Vec<(usize, PathBuf)> { inside(&moved_to(record, &to, name, &undo::Places::new()).0) };
+            let paths = |record: &super::Record| -> anyhow::Result<Vec<(usize, PathBuf)>> {
+                Ok(inside(&moved_to(record, &to, name, &undo::Places::new())?.0))
+            };
             let own = match self.plan_move(id, to.clone(), name, None).await {
                 Ok(_) => None,
                 Err(Failure::Refused(proto::Refusal::Torrent { why: TorrentRefusal::Clash { files }, .. })) => Some(files),
@@ -736,15 +738,16 @@ impl Actor {
                     ..
                 })) => {
                     let Some(record) = self.torrents.get(&id).map(|t| &t.record) else { continue };
-                    let Some((_, other)) = moving::anothers(&to, &paths(record), self.others_files(id)) else { continue };
-                    let files = moving::found_at(&to, &paths(record));
+                    let Ok(paths) = paths(record) else { continue };
+                    let Some((_, other)) = moving::anothers(&to, &paths, self.others_files(id)) else { continue };
+                    let files = moving::found_at(&to, &paths);
                     found.push(proto::Clashing { id, files, other: Some(other) });
                     continue;
                 }
                 Err(_) => continue,
             };
             let Some(record) = self.torrents.get(&id).map(|t| &t.record) else { continue };
-            let files = paths(record);
+            let Ok(files) = paths(record) else { continue };
             if let Some((_, other)) = moving::anothers(&to, &files, earlier.iter().cloned()) {
                 found.push(proto::Clashing { id, files: moving::found_at(&to, &files), other: Some(other) });
                 continue;
@@ -775,7 +778,7 @@ impl Actor {
                 // Taken, or the torrent's own place spelled so: the next number.
                 AtName::Own | AtName::Itself { .. } | AtName::Taken(_) | AtName::Anothers { .. } => continue,
             }
-            let news = inside(&moved_to(record, to, Some(free.as_str()), &undo::Places::new()).0);
+            let news = inside(&moved_to(record, to, Some(free.as_str()), &undo::Places::new())?.0);
             if moving::anothers(to, &news, self.others_files(id)).is_none() {
                 return Ok(free);
             }
@@ -1416,7 +1419,12 @@ fn renamed(t: &super::Torrent, was: String, layout: &BTreeMap<usize, FilePath>) 
 /// `record` as a move into `to` leaves it, under `name` if it's given one, its files `places` placed
 /// (a Rename's undo, which puts back what it renamed on the way): its files where the drive there has room
 /// for their names, and those that go elsewhere for it.
-fn moved_to(record: &super::Record, to: &AbsolutePath, name: Option<&str>, places: &undo::Places) -> (super::Record, Vec<names::Renamed>) {
+fn moved_to(
+    record: &super::Record,
+    to: &AbsolutePath,
+    name: Option<&str>,
+    places: &undo::Places,
+) -> anyhow::Result<(super::Record, Vec<names::Renamed>)> {
     let mut moved = super::Record { destination: to.clone(), ..record.clone() };
     if let Some(name) = name {
         moved.on_disk = Some(name.to_owned()).filter(|n| Some(n) != record.info_name().as_ref());
@@ -1427,8 +1435,8 @@ fn moved_to(record: &super::Record, to: &AbsolutePath, name: Option<&str>, place
             None => moved.layout.remove(i),
         };
     }
-    let renamed = names::fit_to_its_drive(&mut moved, BTreeSet::new());
-    (moved, renamed)
+    let renamed = names::fit_to_its_drive(&mut moved, BTreeSet::new())?;
+    Ok((moved, renamed))
 }
 
 /// Each of its files (not BEP 47's padding, never written) by index, with its path inside its

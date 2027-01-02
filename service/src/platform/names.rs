@@ -41,6 +41,11 @@ impl Names {
         }
     }
 
+    /// What holds on every drive of this system, with none asked: on Windows its rules, elsewhere nothing.
+    pub fn unasked() -> Option<Self> {
+        cfg!(windows).then(Self::default)
+    }
+
     /// Those of a drive held to Windows' names.
     #[cfg(test)]
     pub fn windows() -> Self {
@@ -85,6 +90,12 @@ impl proto::layout::Spelling for Names {
     fn composed(&self, name: &str) -> String {
         super::composed(name)
     }
+}
+
+/// `name` as one part of a path, whatever it is: never a drive (`C:` on Windows, in any part: each path after it starts
+/// anew), a second stream of a file there (`a:b`), nor several parts.
+pub fn one_name(name: &str) -> String {
+    name.replace(|c| std::path::is_separator(c) || cfg!(windows) && c == ':', "_")
 }
 
 /// Whether Windows itself, not a drive, takes `name` for something else: a device (`NUL`, `com1.txt`), or the name without

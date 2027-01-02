@@ -6705,6 +6705,8 @@ mod resume_changed;
 mod slow_start;
 mod start;
 mod stop_adds;
+#[cfg(windows)]
+mod strangers;
 mod streaming;
 mod stubs;
 mod stuck;

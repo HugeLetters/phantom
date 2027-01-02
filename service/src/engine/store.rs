@@ -35,7 +35,7 @@ use tracing::warn;
 
 use lifecycle::{Phase, Wants};
 
-use super::inside::{Inside, Outside};
+use super::inside::{Inside, Outside, joined};
 use super::notes::Note;
 use super::trash::{self, Trashed};
 use super::undo::Stash;
@@ -511,22 +511,23 @@ pub struct Info {
     pub name: Option<String>,
 }
 
-/// The path of `names`, one in another. Not pushed one by one: on Windows `a:b` pushed is another drive's, and the
-/// folders before it are lost.
-fn path_of(names: &[String]) -> PathBuf {
-    names.iter().filter(|name| !name.is_empty()).map(String::as_str).collect::<Vec<_>>().join(std::path::MAIN_SEPARATOR_STR).into()
-}
-
 /// A file of a torrent, as its info has it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FileOf {
-    /// Inside the torrent's own folder (or the destination, for a torrent that is a file).
-    pub path: PathBuf,
+    /// What its path is made of, as the torrent has it: a stranger's words, so no path by themselves ([`FileOf::path`]).
+    pub names: Vec<String>,
     pub len: u64,
     /// BEP 47 padding, which only aligns the others and is never written.
     pub padding: bool,
     /// The pieces it's in.
     pub pieces: Range<u32>,
+}
+
+impl FileOf {
+    /// Inside the torrent's own folder (or the destination, for a torrent that is a file).
+    pub fn path(&self) -> PathBuf {
+        joined(&self.names)
+    }
 }
 
 impl Info {
@@ -561,7 +562,15 @@ impl Info {
         let files = info
             .iter_file_details_ext()
             .map(|f| FileOf {
-                path: path_of(&f.details.filename.to_vec()),
+                // A `.` but the first, and an empty one, name no folder.
+                names: f
+                    .details
+                    .filename
+                    .iter_components()
+                    .enumerate()
+                    .filter(|(n, name)| !name.is_empty() && (*n == 0 || name != "."))
+                    .map(|(_, name)| name.into_owned())
+                    .collect(),
                 len: f.details.len,
                 padding: f.details.attrs().padding,
                 pieces: f.pieces.clone(),
@@ -592,7 +601,7 @@ impl Info {
     /// Whether it can be at `place`, one of its own in a destination ([`Info::addable`]); why not, if it can't.
     pub fn usable(&self, place: Result<Inside, Outside>) -> Result<(), String> {
         let place = place.map_err(|why| why.to_string())?;
-        let mut paths = self.files.iter().map(|f| if self.is_file { place.as_path().to_owned() } else { place.as_path().join(&f.path) });
+        let mut paths = self.files.iter().map(|f| if self.is_file { place.as_path().to_owned() } else { place.as_path().join(f.path()) });
         match paths.find(|p| p.components().any(|c| super::storage::phantoms(c.as_os_str()))) {
             Some(path) => Err(format!("{} takes the name of a folder of Phantom's own", path.display())),
             None => Ok(()),
@@ -607,14 +616,15 @@ impl Info {
         if let Some(name) = self.called(magnet_name) {
             return Inside::new(name);
         }
-        let stems = self.files.iter().filter(|f| !f.padding).filter_map(|f| Some((f.len, Inside::new(f.path.file_stem()?).ok()?)));
+        let stems =
+            self.files.iter().filter(|f| !f.padding).filter_map(|f| Some((f.len, Inside::new(f.path().file_stem()?.to_str()?).ok()?)));
         stems.max_by_key(|(len, _)| *len).map(|(_, stem)| stem).ok_or(Outside::Nameless)
     }
 
     /// What [`Info::place`] is called, as its info or its magnet has it: none if it's called by its longest file.
     pub fn called<'a>(&'a self, magnet_name: Option<&'a str>) -> Option<&'a str> {
         match self.is_file {
-            true => self.files.first()?.path.to_str(),
+            true => self.files.first()?.names.first().map(String::as_str),
             false => self.name.as_deref().or(magnet_name).filter(|name| !name.is_empty()),
         }
     }
@@ -793,9 +803,9 @@ impl Record {
     }
 
     /// What [`Record::file_order`] sorts file `index` by.
-    fn order_key(&self, index: usize) -> (Priority, Option<&Path>, usize) {
-        let path = self.info.as_ref().and_then(|info| info.files.get(index)).map(|f| f.path.as_path());
-        (self.priority(index), path, index)
+    fn order_key(&self, index: usize) -> (Priority, Option<&[String]>, usize) {
+        let names = self.info.as_ref().and_then(|info| info.files.get(index)).map(|f| f.names.as_slice());
+        (self.priority(index), names, index)
     }
 
     /// Where it is in its destination by `info`, its own: under the name a Rename gave it, else as its info
@@ -821,8 +831,10 @@ impl Record {
     /// File `f`'s path in its folder as its info names it, wherever it's placed: but of a torrent that is
     /// a file, under the name it has on disk.
     pub fn info_path(&self, f: &FileOf) -> PathBuf {
-        let own = self.info.as_ref().is_some_and(|i| i.is_file).then(|| self.disk_name()).flatten();
-        own.map_or_else(|| f.path.clone(), PathBuf::from)
+        match (&self.on_disk, self.info.as_ref().is_some_and(|i| i.is_file)) {
+            (Some(renamed), true) => PathBuf::from(renamed),
+            (Some(_) | None, _) => f.path(),
+        }
     }
 
     /// Where it is on disk: the file itself for a torrent that is a file, its own folder otherwise.
@@ -1850,7 +1862,7 @@ mod tests {
                 record(&mut load(dir.path()).store, &torrent(), Wants::Run)
             });
             let mut record = ANY.clone();
-            let file = |name: &&str| FileOf { path: name.into(), len: 1, padding: false, pieces: 0..1 };
+            let file = |name: &&str| FileOf { names: name.split('/').map(String::from).collect(), len: 1, padding: false, pieces: 0..1 };
             record.info.as_mut().unwrap().files = names.iter().map(file).collect();
             let mut want = vec![Priority::Normal; names.len()];
             for (files, priority) in sets {

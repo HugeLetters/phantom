@@ -356,7 +356,7 @@ async fn many(folder: &Path) -> Many {
 impl Many {
     /// Its file `index`, in the order they're looked at.
     fn name(&self, index: usize) -> String {
-        super::super::store::Info::parse(&self.0).unwrap().files[index].path.file_name().unwrap().to_str().unwrap().to_owned()
+        super::super::store::Info::parse(&self.0).unwrap().files[index].path().file_name().unwrap().to_str().unwrap().to_owned()
     }
 
     fn source(&self) -> AddSource {

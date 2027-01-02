@@ -5,9 +5,11 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use anyhow::{Context, Result};
 use proto::{FileName, FilePath};
 
-use super::store::Record;
+use super::inside::joined;
+use super::store::{FileOf, Record};
 use super::{drives, files};
 use crate::platform::{self, Names};
 
@@ -20,81 +22,86 @@ pub trait Drive {
     fn takes(&self, path: &Path) -> bool;
 }
 
-/// A file's path as it was, and as it's saved, each inside the torrent's own folder; or the torrent's own name.
+/// A file's path as the torrent has it, only to be shown, and as it's saved, each inside the torrent's own folder; or the torrent's
+/// own name.
 pub type Renamed = (PathBuf, PathBuf);
 
-/// [`fit`] on the drive of `record`'s destination, asked on its own thread: nothing while it's out of reach, or
-/// doesn't answer.
-pub fn fit_to_its_drive(record: &mut Record, stay: BTreeSet<usize>) -> Vec<Renamed> {
+/// [`fit`] on the drive of `record`'s destination, asked on its own thread: by what holds on any drive here while it's out
+/// of reach, or doesn't answer ([`Names::unasked`]).
+pub fn fit_to_its_drive(record: &mut Record, stay: BTreeSet<usize>) -> Result<Vec<Renamed>> {
     let mut fitted = record.clone();
+    let stays = stay.clone();
     let found = drives::ask(&record.destination, move || {
         if files::reachable(&fitted.destination).is_some() {
             return None;
         }
         let drive = Asked { names: Names::of(&fitted.destination), destination: fitted.destination.to_path_buf() };
-        Some((fit(&mut fitted, &stay, &drive), fitted))
+        Some(fit(&mut fitted, &stays, &drive).map(|renamed| (renamed, fitted)))
     });
-    let Ok(Some((renamed, fitted))) = found else { return Vec::new() };
+    let Ok(Some(found)) = found else {
+        let Some(names) = Names::unasked() else { return Ok(Vec::new()) };
+        let destination = record.destination.to_path_buf();
+        return fit(record, &stay, &Asked { names, destination });
+    };
+    let (renamed, fitted) = found?;
     (record.on_disk, record.layout) = (fitted.on_disk, fitted.layout);
-    renamed
+    Ok(renamed)
 }
 
 /// Places each of `record`'s files that doesn't fit on `drive` at the nearest path that does: a name it has no
-/// place for (cut, `_` for a character, `_` after a device's), or one that meets a file before it (numbered). The rest stay, as do
-/// those of `stay`, which are there already.
-pub fn fit(record: &mut Record, stay: &BTreeSet<usize>, drive: &impl Drive) -> Vec<Renamed> {
-    let (Some(info), Some(mut own)) = (record.info.clone(), record.disk_name()) else { return Vec::new() };
+/// place for (cut, `_` for a character, `_` after a device's), or one that meets a file before it (numbered). The rest
+/// stay, as do those of `stay`, which are there already. An error if there's none for one of them.
+pub fn fit(record: &mut Record, stay: &BTreeSet<usize>, drive: &impl Drive) -> Result<Vec<Renamed>> {
+    let (Some(info), Some(mut own)) = (record.info.clone(), record.disk_name()) else { return Ok(Vec::new()) };
     let mut renamed = Vec::new();
-    // As it's called, its colon too: on Windows its place has none ([`super::inside::Inside`]).
+    // As its info has it, which its place may not (`a:b` on Windows); one of several parts is only its place.
     let called = info.called(record.name.as_deref()).filter(|name| record.on_disk.is_none() && !name.contains(std::path::is_separator));
     let name = called.map_or_else(|| own.clone(), str::to_owned);
-    if stay.is_empty()
-        && !drive.takes(name.as_ref())
-        && let Some(nearest) = nearest(&name, drive, |_| true)
-    {
-        own = nearest;
+    if stay.is_empty() && !drive.takes(name.as_ref()) {
+        own = nearest(&name, drive, |_| true).with_context(|| format!("its drive takes no name near its own, {name}"))?;
         renamed.push((name.into(), own.clone().into()));
         record.on_disk = Some(own.clone());
     }
     if info.is_file {
-        return renamed;
+        return Ok(renamed);
     }
+    // One its files already stay in is as it is, and says nothing of them.
+    let own = if drive.takes(own.as_ref()) { PathBuf::from(own) } else { PathBuf::new() };
     let mut taken = Taken::default();
     let mut unfit = Vec::new();
+    let names = |(i, f): (usize, &FileOf)| {
+        (i, record.layout.get(&i).map_or_else(|| f.names.clone(), |path| path.parts().map(str::to_owned).collect()))
+    };
     // Padding is never written.
-    let files = info.files.iter().enumerate().filter(|(_, f)| !f.padding).map(|(i, f)| (i, record.file_path(i, f)));
-    let (staying, moving): (Vec<_>, Vec<_>) = files.partition(|(i, _)| stay.contains(i));
+    let files = info.files.iter().enumerate().filter(|(_, f)| !f.padding).map(names);
+    let (staying, moving): (Vec<(usize, Vec<String>)>, Vec<_>) = files.partition(|(i, _)| stay.contains(i));
     let stays = staying.len();
-    for (n, (i, path)) in staying.into_iter().chain(moving).enumerate() {
+    for (n, (i, names)) in staying.into_iter().chain(moving).enumerate() {
+        let path = joined(&names);
+        let fits = || names.iter().all(|name| drive.takes(name.as_ref())) && drive.takes(&own.join(&path));
         let key = key(&path, drive);
-        match n < stays || drive.takes(&Path::new(&own).join(&path)) && !taken.meets(&key) {
+        match n < stays || fits() && !taken.meets(&key) {
             true => taken.take(key),
-            false => unfit.push((i, path)),
+            false => unfit.push((i, names)),
         }
     }
-    for (i, path) in unfit {
+    for (i, names) in unfit {
         // With its folders too long a path: in the torrent's own folder, then.
-        let alone = names(&path).pop().map(PathBuf::from).unwrap_or_default();
-        let placed =
-            [&path, &alone].into_iter().find_map(|path| taken.place(path, drive).filter(|at| drive.takes(&Path::new(&own).join(at))));
-        let Some((placed, at)) = placed.and_then(|at| Some((FilePath::of(&at).ok()?, at))) else { continue };
+        let alone = &names[names.len().saturating_sub(1)..];
+        let placed = [&names[..], alone].into_iter().find_map(|names| taken.place(names, drive).filter(|at| drive.takes(&own.join(at))));
+        let was = PathBuf::from(names.join(std::path::MAIN_SEPARATOR_STR));
+        let placed = placed.and_then(|at| Some((FilePath::of(&at).ok()?, at)));
+        let (placed, at) = placed.with_context(|| format!("its drive has no name left near its file {}", was.display()))?;
         taken.take(key(&at, drive));
         record.layout.insert(i, placed);
-        renamed.push((path, at));
+        renamed.push((was, at));
     }
-    renamed
+    Ok(renamed)
 }
 
 /// Each part of `path` as `drive` compares it.
 fn key(path: &Path, drive: &impl Drive) -> Vec<String> {
-    names(path).iter().map(|name| drive.key(name)).collect()
-}
-
-/// The names `path` is made of: `a:b` is one, which Windows' own reading splits in a drive and a name there.
-fn names(path: &Path) -> Vec<String> {
-    let path = path.to_string_lossy();
-    let parts = path.split(std::path::is_separator).enumerate();
-    parts.filter(|(n, part)| !part.is_empty() && (*n == 0 || *part != ".")).map(|(_, part)| part.to_owned()).collect()
+    path.iter().map(|part| drive.key(&part.to_string_lossy())).collect()
 }
 
 /// The paths files have, by [`key`].
@@ -116,14 +123,13 @@ impl Taken {
         self.files.insert(key);
     }
 
-    /// The path nearest to `path` whose every name `drive` takes, and where a file meets none.
-    fn place(&self, path: &Path, drive: &impl Drive) -> Option<PathBuf> {
+    /// The path nearest to `names` whose every name `drive` takes, and where a file meets none.
+    fn place(&self, names: &[String], drive: &impl Drive) -> Option<PathBuf> {
         let mut at = PathBuf::new();
-        let parts = names(path);
-        for (n, part) in parts.iter().enumerate() {
+        for (n, part) in names.iter().enumerate() {
             let free = |name: &str| {
                 let key = key(&at.join(name), drive);
-                if n + 1 < parts.len() { !self.files.contains(&key) } else { !self.meets(&key) }
+                if n + 1 < names.len() { !self.files.contains(&key) } else { !self.meets(&key) }
             };
             at.push(nearest(part, drive, free)?);
         }
@@ -143,7 +149,9 @@ fn nearest(name: &str, drive: &impl Drive, free: impl Fn(&str) -> bool) -> Optio
         name.insert(device.len(), '_');
     }
     let (stem, extension) = match name.rfind('.') {
-        Some(dot) if dot > 0 && (2..=EXTENSION).contains(&(name.len() - dot)) => name.split_at(dot),
+        Some(dot) if dot > 0 && (2..=EXTENSION).contains(&(name.len() - dot)) && drive.takes(format!("_{}", &name[dot..]).as_ref()) => {
+            name.split_at(dot)
+        }
         _ => (name.as_str(), ""),
     };
     (1..=FileName::MAX_NUMBER).find_map(|n| {
