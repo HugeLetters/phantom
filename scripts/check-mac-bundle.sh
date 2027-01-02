@@ -16,7 +16,8 @@ exe="$plugin/Contents/MacOS/$(plist "$plugin/Contents/Info.plist" CFBundleExecut
 [[ -x $exe ]] || { echo "check-mac-bundle: no executable $exe" >&2; exit 1; }
 class=$(plist "$plugin/Contents/Info.plist" NSPrincipalClass)
 # The Objective-C class is registered by name when the library loads: its name is in the binary.
-strings -a "$exe" | grep -qx "$class" || { echo "check-mac-bundle: $exe holds no class $class" >&2; exit 1; }
+# grep reads to the end: with -q it leaves early, and pipefail takes the failed write of strings for no match.
+strings -a "$exe" | grep -x "$class" >/dev/null || { echo "check-mac-bundle: $exe holds no class $class" >&2; exit 1; }
 [[ $(plist "$plugin/Contents/Info.plist" CFBundlePackageType) == BNDL ]] || { echo "check-mac-bundle: the plugin isn't a BNDL" >&2; exit 1; }
 codesign --verify --deep --strict "$app" || { echo "check-mac-bundle: the signature doesn't verify" >&2; exit 1; }
 echo "bundle ok: $name ($class)"
