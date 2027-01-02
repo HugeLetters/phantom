@@ -19,12 +19,14 @@ pub struct Amount {
 type Of = dyn Fn(f32, f64) -> f32;
 /// Told its source's number at each step, and the time.
 type Step = Box<dyn Fn(f32, f64)>;
+/// What was read of its source, and the number that was.
+type Read = (Option<Rc<Of>>, f32);
 
 struct Source {
     at: Cell<f32>,
     now: Cell<f64>,
     goes: bool,
-    read: Cell<bool>,
+    read: RefCell<Vec<Read>>,
     follow: RefCell<Vec<Step>>,
 }
 
@@ -39,26 +41,27 @@ impl Amount {
     /// `at` at the time `now`, for one drawing: made anew, it's handed a new one, and what followed this is let go. `goes`: it
     /// moves on from there.
     pub(super) fn new(at: f32, now: f64, goes: bool) -> Amount {
-        let source = Source { at: Cell::new(at), now: Cell::new(now), goes, read: Cell::default(), follow: RefCell::default() };
+        let source = Source { at: Cell::new(at), now: Cell::new(now), goes, read: RefCell::default(), follow: RefCell::default() };
         Amount { source: Rc::new(source), of: None }
     }
 
-    /// It's `at` at the time `now`. Whether what's drawn from it is to be built again for that.
+    /// It's `at` at the time `now`. Whether what's drawn from it is to be built again for that: a number read of it is another.
     pub(super) fn goes_to(&self, at: f32, now: f64) -> bool {
         self.source.at.set(at);
         self.source.now.set(now);
         self.source.follow.borrow().iter().for_each(|follow| follow(at, now));
-        self.source.read.get()
+        self.source.read.borrow().iter().any(|(of, was)| of.as_ref().map_or(at, |of| of(at, now)) != *was)
     }
 
     fn value(&self, at: f32, now: f64) -> f32 {
         self.of.as_ref().map_or(at, |of| of(at, now))
     }
 
-    /// What it is now. What reads it as it's drawn is built again for the next step.
+    /// What it is now. What reads it as it's drawn is built again for the next step that makes it another.
     pub fn get(&self) -> f32 {
-        self.source.read.set(true);
-        self.value(self.source.at.get(), self.source.now.get())
+        let is = self.value(self.source.at.get(), self.source.now.get());
+        self.source.read.borrow_mut().push((self.of.clone(), is));
+        is
     }
 
     /// Whether it stays as it is for as long as this is drawn: nothing need be bound to it.

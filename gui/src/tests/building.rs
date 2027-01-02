@@ -59,6 +59,33 @@ fn the_list_scrolls_with_no_view_built_in_every_style() {
     }
 }
 
+/// The rule: what's behind the list moves on without the view, in a frame that brings new rows too (#1903). Rune builds the
+/// whole view for a frame with both, if what moves is a region drawn anew.
+#[test]
+fn the_list_scrolls_over_what_moves_with_no_view_built_in_every_style() {
+    let mut built = Vec::new();
+    for style in every_style() {
+        let id = style.id();
+        let torrents = (0..400).map(|id| torrent(id, &format!("Torrent {id}"))).collect();
+        let mut rt = in_style_with(style, MemoryService::new().with_torrents(torrents).paused());
+        rt.check_live_only(false);
+        rt.state.screen.locals.hold_turning(false);
+        rt.window_focus(true);
+        (0..30).for_each(|_| _ = rt.frame(FRAME));
+        let (before, mut pictures, mut last) = (rt.state.screen.locals.views(), 0, Vec::new());
+        for _ in 0..120 {
+            rt.wheel(400.0, 300.0, -48.0);
+            rt.frame(FRAME);
+            let now: Vec<_> = rt.element_shaders().iter().map(|s| s.params[0]).collect();
+            pictures += usize::from(now != std::mem::replace(&mut last, now.clone()));
+        }
+        assert!(rt.find("toggle-button-0").is_none(), "{id}: it scrolled");
+        assert!(last.is_empty() || pictures >= 10, "{id}: {pictures} pictures in 2 s");
+        built.push((id, pictures, rt.state.screen.locals.views() - before));
+    }
+    assert!(built.iter().filter(|(_, pictures, _)| *pictures > 0).count() >= 4, "{built:?}: it moves in four styles");
+    assert!(built.iter().all(|(.., views)| *views == 0), "a style, its pictures and the views built: {built:?}");
+}
 /// The rule: what the pointer or a file opened shows no focus, so the focus its first button takes, or gives up as it
 /// closes, builds no second view.
 #[test]

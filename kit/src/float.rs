@@ -136,10 +136,14 @@ impl Ui {
         let was = self.local::<Scrolled<M>>(&format!("{key}\u{0}scrolled"));
         // By its key Rune finds the first of that name, which may be the picture of the one that leaves.
         let path = Rc::new(RefCell::new(String::new()));
-        let (seen, own) = (was.clone(), path.clone());
+        let (seen, own, locals) = (was.clone(), path.clone(), self.locals.clone());
         viewport
             .bind_path(move |path, _| path.clone_into(&mut own.borrow_mut()))
-            .chain_scroll_offset(move |now| *seen.borrow_mut() = Scrolled { at: now.offset, by })
+            .chain_scroll_offset(move |now| {
+                if std::mem::replace(&mut *seen.borrow_mut(), Scrolled { at: now.offset, by }).at != now.offset {
+                    locals.scrolls();
+                }
+            })
             .on_mount_any(move |tx| {
                 let was = was.borrow();
                 match place(was.at, was.by) {

@@ -252,7 +252,7 @@ impl Ui {
             let row = row(ui, s, i);
             let flags = row.flags();
             let flags = row.mark(flags).map_or(flags, |(_, [_, without])| without);
-            Cell::el(cell(&row.content_ui(flags), s, i, column))
+            Cell::el(ui.locals.in_row(|| cell(&row.content_ui(flags), s, i, column)))
         });
         table.row(move |s: &S, i, cells| {
             let (ui, row, cell) = &*of_rows;
@@ -263,7 +263,7 @@ impl Ui {
                     c.size_el(rune::row().h_full().px(pad).center_y().clip_soft(0.0).child(inside), None)
                 }))
             };
-            placed(s, i, row(ui, s, i).build_again(|_, _| cells, Some(&again)))
+            ui.locals.in_row(|| placed(s, i, row(ui, s, i).build_again(|_, _| cells, Some(&again))))
         })
     }
     /// The table, filling the height its parent gives it. Its rows are Highlights the look's

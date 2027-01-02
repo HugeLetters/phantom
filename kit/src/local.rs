@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
-use rune::{Cx, El, LiveRev, RegionToken, RetainedRegion, Shape, Tx, WakeKey, Waker, canvas_with_live};
+use rune::{Cx, El, LiveRev, RegionToken, RetainedRegion, Shape, Tx, VirtualItems, WakeKey, Waker, canvas_with_live, el};
 
 use super::Ui;
 use super::amount::Amount;
@@ -71,6 +71,9 @@ struct Store {
     movers: RefCell<Vec<Weak<dyn Mover>>>,
     /// What turns for as long as it's shown ([`Ui::turning`]).
     turning: RefCell<Vec<Weak<RefCell<Turning>>>>,
+    /// When a list last scrolled ([`Locals::scrolls`]), and whether one's row is being built ([`Locals::in_row`]).
+    scrolled: Cell<Option<f64>>,
+    in_row: Cell<bool>,
     /// Puts a drawing of its own in an element of this window ([`Apart`]), once its first view has said how.
     apart: RefCell<Option<Apart>>,
     /// Whether the keys, not the pointer, moved the focus last, as the poll read it; and the last view drawn by it
@@ -151,6 +154,8 @@ struct Turning {
     /// What's drawn from it, and the number that was handed; none before it's first drawn.
     region: RetainedRegion,
     drawn: Option<Amount>,
+    /// Which item it's drawn as ([`Pictures`]), if it is one.
+    item: Option<u64>,
     /// How far round it is, 0 to 1.
     at: f64,
     /// Seconds once round, and from one picture to the next.
@@ -159,6 +164,28 @@ struct Turning {
     /// When it was last drawn, and when it's next due; none while it stands still, so it goes on from where it
     /// stopped.
     going: Option<(f64, f64)>,
+}
+
+/// What [`Ui::turning`] draws, as Rune's one item of a set the kit picks. While a list scrolls each picture is another item,
+/// which Rune puts in in the same pass as new rows: for a region drawn anew beside them it builds the whole view. That pass
+/// costs more than the region alone, so at rest it's the region. In a list's row it always is: Rune shows no such item there.
+struct Pictures {
+    of: Weak<RefCell<Turning>>,
+    draw: Box<dyn Fn() -> El>,
+}
+
+impl VirtualItems for Pictures {
+    fn version(&self) -> u64 {
+        self.of.upgrade().and_then(|t| t.borrow().item).unwrap_or_default()
+    }
+
+    fn keys(&self) -> Vec<String> {
+        vec![self.version().to_string()]
+    }
+
+    fn build(&self, _: &str) -> El {
+        (self.draw)()
+    }
 }
 
 impl Turning {
@@ -225,8 +252,13 @@ impl Store {
 
     /// Moves on what turns, in the window `tx` is of; how long until the next picture is due, if one is.
     fn turn(&self, now: f64, tx: &mut Tx) -> Option<f64> {
+        /// New rows still come this long after the list last moved.
+        const COME: f64 = 0.5;
         let mut turning = self.turning.borrow_mut();
         turning.retain(|t| t.strong_count() > 0);
+        // An item and a region in one frame would have it build the view too.
+        let all_items = turning.iter().filter_map(Weak::upgrade).all(|t| t.borrow().item.is_some());
+        let as_items = all_items && self.scrolled.get().is_some_and(|at| now - at < COME);
         let turns = tx.window_visible() && self.turns();
         let waits = turning.iter().filter_map(Weak::upgrade).filter_map(|t| {
             let mut t = t.borrow_mut();
@@ -237,7 +269,10 @@ impl Store {
             let (wait, fresh) = t.go_on(now);
             // What's bound to it follows; only what reads it is built again.
             if fresh && t.drawn.as_ref().is_some_and(|drawn| drawn.goes_to(t.at as f32, now)) {
-                tx.invalidate_region(t.region.token());
+                match &mut t.item {
+                    Some(item) if as_items => *item += 1,
+                    _ => tx.invalidate_region(t.region.token()),
+                }
             }
             Some(wait)
         });
@@ -435,6 +470,19 @@ impl Locals {
     /// Wakes the window for a frame, unless its poll already asked for one.
     pub(super) fn wake(&self) {
         self.0.wake();
+    }
+
+    /// A list, or another box, scrolls.
+    pub(super) fn scrolls(&self) {
+        self.0.scrolled.set(Some(self.0.now.get()));
+    }
+
+    /// What `build` builds of a list's row.
+    pub(super) fn in_row<T>(&self, build: impl FnOnce() -> T) -> T {
+        let was = self.0.in_row.replace(true);
+        let built = build();
+        self.0.in_row.set(was);
+        built
     }
 
     /// Whether the window reduces motion, as its view last told Rune.
@@ -806,7 +854,15 @@ impl Ui {
             draw(&number, now)
         };
         match &*store.apart.borrow() {
-            Some(apart) => apart(host, &t.region, Rc::new(draw)),
+            Some(apart) if store.in_row.get() => {
+                t.item = None;
+                apart(host, &t.region, Rc::new(draw))
+            }
+            Some(apart) => {
+                t.item.get_or_insert(0);
+                let pictures: Rc<dyn VirtualItems> = Rc::new(Pictures { of: Rc::downgrade(&turning), draw: Box::new(draw) });
+                apart(host, &t.region, Rc::new(move || el().w_full().h_full().virtual_items(pictures.clone())))
+            }
             // A block drawn alone, in no window.
             None => host,
         }
