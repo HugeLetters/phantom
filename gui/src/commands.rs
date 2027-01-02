@@ -327,11 +327,24 @@ impl<'a> Context<'a> {
 
     /// The main window's, with `focus`: the selection, the pane's files, what's mounted.
     pub fn main(s: &'a Phantom, focus: Focus) -> Context<'a> {
-        let selected = Selected::of(&s.table, &s.torrents);
+        Context {
+            files: selected_in_pane(&s.table, &s.torrents, &s.pane),
+            toggle: toggle(s),
+            ..Context::with(s, focus, Selected::of(&s.table, &s.torrents))
+        }
+    }
+
+    /// The main window's, as if torrent `t` alone were selected: what its row's toggle acts on. Every row in sight asks as
+    /// the view is built, so it goes through no list of torrents.
+    pub fn row(s: &'a Phantom, t: &'a TorrentInfo) -> Context<'a> {
+        Context::with(s, Focus::List, Selected { torrents: vec![t] })
+    }
+
+    /// The main window's with `selected`, but for what the real selection alone has: its files, and what Space does to it.
+    fn with(s: &'a Phantom, focus: Focus, selected: Selected<'a>) -> Context<'a> {
         Context {
             put_back: selected.torrents.iter().filter(|t| put_back(t)).map(|t| t.id).collect(),
             selected,
-            files: selected_in_pane(&s.table, &s.torrents, &s.pane),
             pane_is_file: s.pane.details.as_ref().is_some_and(|d| d.is_file),
             looked: s.looked.clone(),
             mounted: Some(&s.mounted),
@@ -339,19 +352,8 @@ impl<'a> Context<'a> {
             notices: !s.bar.entries().is_empty(),
             zoom: s.zoom.borrow().get(),
             sheet: s.settings_told.sheet,
-            toggle: toggle(s),
             tab_in_sight: s.screen.pane_tabbed.get().then(|| s.prefs.tab()),
             ..Context::empty(Which::Main, focus)
-        }
-    }
-
-    /// The main window's, as if torrent `t` alone were selected: what its row's toggle acts on.
-    pub fn row(s: &'a Phantom, t: &'a TorrentInfo) -> Context<'a> {
-        Context {
-            selected: Selected { torrents: vec![t] },
-            files: None,
-            put_back: put_back(t).then_some(t.id).into_iter().collect(),
-            ..Context::main(s, Focus::List)
         }
     }
 
@@ -812,6 +814,12 @@ fn copy_file_decl(
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many times the selection was looked up in the list of torrents.
+    pub static LOOKED_UP: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// The selected torrents as the service lists them.
 #[derive(Clone)]
 pub struct Selected<'a> {
@@ -820,6 +828,8 @@ pub struct Selected<'a> {
 
 impl<'a> Selected<'a> {
     pub fn of(table: &TableState, torrents: &'a [TorrentInfo]) -> Selected<'a> {
+        #[cfg(test)]
+        LOOKED_UP.set(LOOKED_UP.get() + 1);
         let ids = selected_torrents(table);
         Selected { torrents: torrents.iter().filter(|t| ids.contains(&t.id)).collect() }
     }

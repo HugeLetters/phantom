@@ -701,18 +701,21 @@ impl<P: Part> Wiring<P> {
         }))
     }
 
-    /// What keeps [`Flags::focused`], and takes back what the button asks as the focus leaves it.
+    /// What keeps [`Flags::focused`], and takes back what the button asks as the focus leaves it. Where that changes
+    /// neither (the pointer opened the dialog whose first button it is), no view is built for it.
     fn heard_focus(&self) -> BoolHandler {
         let focus = self.tracked.clone();
         let question = self.question.clone();
         BoolHandler::any(move |focused, tx| {
-            if let Some(question) = question.as_ref().filter(|_| !focused) {
-                question.put_back();
-            }
+            let asked = question.as_ref().is_some_and(|question| !focused && question.put_back());
             let mut t = focus.borrow_mut();
+            let was = (t.flags.focused, t.key);
             t.flags.focused = focused && tx.focus_visible();
             // A key held as the focus leaves never comes up here.
             t.key &= focused;
+            if !asked && was == (t.flags.focused, t.key) {
+                tx.live_only();
+            }
         })
     }
 

@@ -6,6 +6,7 @@
 //! header, not here (#331).
 
 use std::borrow::Cow;
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use super::ListFocus;
@@ -29,14 +30,20 @@ pub fn fitted(s: &Phantom, ui: &Ui, width: f32) -> Fitted {
 }
 
 /// How wide Status is as its longest current word, or as "Unchecked", the longest a quick check shows: one
-/// moves no column.
+/// moves no column. Each word is measured once, however many torrents show it.
 fn longest_status(s: &Phantom, ui: &Ui) -> f32 {
     let least = ui.cell_width(display::status(&Status::Unchecked)).max(ui.header_width(Column::Status.title()));
-    s.torrents
-        .iter()
-        .map(|t| ui.cell_width(status_word(s, t)) + if space::short_on_space(s, t.id).is_some() { SPACE_ICON } else { 0.0 })
-        .fold(least, f32::max)
-        .ceil()
+    let short = space::short_ones(s);
+    let shown: BTreeSet<(&str, bool)> = s.torrents.iter().map(|t| (status_word(s, t), short.contains(&t.id))).collect();
+    #[cfg(test)]
+    MEASURED.set(MEASURED.get() + shown.len());
+    shown.into_iter().map(|(word, short)| ui.cell_width(word) + if short { SPACE_ICON } else { 0.0 }).fold(least, f32::max).ceil()
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many status words were measured for the column's width.
+    pub static MEASURED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// A column's width: the one its edge was dragged to (within its bounds), else its own (Status's
@@ -317,7 +324,7 @@ pub(crate) fn toggle_off_tip(t: &TorrentInfo, offer: &crate::commands::Offer) ->
 fn titles(s: &Phantom, ui: &Ui, fitted: &Fitted, width: f32) -> Titles<Phantom> {
     let fixed: f32 = fitted.iter().filter_map(|(_, w)| *w).sum();
     let rest = width - ui.spacing().row_step - fixed;
-    let spans: Vec<(Column, f32)> = fitted.iter().map(|(c, w)| (*c, w.unwrap_or(rest.max(dragged(s, ui, *c))))).collect();
+    let spans: Vec<(Column, f32)> = fitted.iter().map(|(c, w)| (*c, w.unwrap_or_else(|| rest.max(dragged(s, ui, *c))))).collect();
     // Name's drawn width while it takes the rest: another column's drag fixes it there.
     let name = fitted
         .iter()

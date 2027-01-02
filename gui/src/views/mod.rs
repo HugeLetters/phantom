@@ -185,7 +185,8 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
             ui.tooltip_under("file-rename-note", details::FILE_RENAME_FIELD, sentences::note(&why), &mut overlays);
         }
     }
-    let chosen = s.torrents.iter().position(|t| s.table.cursor() == Some(t.id.to_string().as_str()));
+    let cursor = s.table.cursor().and_then(|id| id.parse().ok());
+    let chosen = cursor.and_then(|id: proto::TorrentId| s.torrents.iter().position(|t| t.id == id));
     let (scrolled, room_for_rows) = (s.screen.scrolled, room - sp.table_header);
     // One out of sight is the table's to scroll to.
     let seen = |foot: &f32| (scrolled..=scrolled + room_for_rows + sp.row).contains(foot);
