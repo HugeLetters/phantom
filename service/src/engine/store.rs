@@ -1614,7 +1614,7 @@ mod tests {
         use lifecycle::Phase;
         use machine::Every;
         let trashed = vec![Trashed { from: "/x/pack/a.bin".into(), to: Some("/trash/a.bin".into()), seen: None }];
-        let stash = Some(Stash { dir: "/data/undo/aa".into(), files: Vec::new() });
+        let stash = Some(Stash { dir: "/data/undo/aa".into() });
         let moving = || {
             let plan = super::super::moving::Plan {
                 from: "/x".into(),
@@ -1707,7 +1707,7 @@ mod tests {
     #[test]
     fn a_delete_keeps_what_one_before_it_moved_and_drops_a_waiting_move() {
         let trashed = vec![Trashed { from: "/x/pack/a.bin".into(), to: Some("/trash/a.bin".into()), seen: None }];
-        let stash = Some(Stash { dir: "/data/undo/aa".into(), files: Vec::new() });
+        let stash = Some(Stash { dir: "/data/undo/aa".into() });
         let kept = vec![proto::Kept { path: proto::platform::test_path("/x/pack/b.bin"), why: proto::KeptWhy::Interrupted }];
         let files = vec![PathBuf::from("/x/pack/b.bin")];
         let plan = super::super::moving::Plan {
@@ -1773,7 +1773,7 @@ mod tests {
     #[test]
     fn each_phase_is_saved_and_read_back_as_it_was() {
         let trashed = || vec![Trashed { from: "/x/pack/a.bin".into(), to: Some("/trash/a.bin".into()), seen: None }];
-        let stash = || Some(Stash { dir: "/data/undo/aa".into(), files: Vec::new() });
+        let stash = || Some(Stash { dir: "/data/undo/aa".into() });
         let kept = vec![proto::Kept { path: proto::platform::test_path("/x/pack/b.bin"), why: proto::KeptWhy::Interrupted }];
         let phases = [
             RecordPhase::default(),

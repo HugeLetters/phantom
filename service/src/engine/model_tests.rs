@@ -36,8 +36,8 @@
 //! stack the model keeps too. An undo puts back what Delete moved, the same bytes at the same paths,
 //! and adds the torrent again under its id, with what librqbit had of it: as at a restart, librqbit
 //! trusts what it saved while it can read each file it says it has, and checks them all when one
-//! had to be made again, and only while every file is as it was when the torrent was kept aside:
-//! one deleted or put there by hand since makes it check them all, and one edited in place has only its
+//! had to be made again, and only while no file is another than the one noted:
+//! one put there by hand since makes it check them all, and one edited in place has only its
 //! pieces checked again (#910). It's refused, and dropped, when something is
 //! at a path it would put back, the trash was emptied, its destination is unavailable, or its
 //! torrent is in the list again. What's on top of the stack is compared too. One removed or
@@ -646,8 +646,6 @@ struct Undo {
     back: Torrent,
     items: Vec<usize>,
     in_list: bool,
-    /// Its pack's files when it was kept aside; none for a magnet.
-    kept: Option<Kept>,
     /// A Move to Trash: each file it was asked for, with the priority it had and the number of the item
     /// that moved it (none: it wasn't moved). The torrent never left the list, so `back` isn't used.
     files: Option<Vec<(usize, Priority, Option<usize>)>>,
@@ -659,11 +657,6 @@ struct Undo {
     /// command does: refused when it would have it downloaded over the person's file at its path.
     priority: Option<(usize, Priority)>,
 }
-
-/// Each file of a pack as it is: what's there, and which file it is (`Model::inodes`): one edited in
-/// place is still the one kept (only its pieces are checked again, #910); one deleted or put there by
-/// hand isn't.
-type Kept = [(OnDisk, u32); FILES];
 
 /// What a pack's Deletes are doing or left of it, as the engine's record keeps it (`RecordPhase`, #528):
 /// one state, with what each kept for Undo.
@@ -946,7 +939,7 @@ struct Stash {
     /// What librqbit had of each file.
     have: [Held; FILES],
     /// Its files as they were.
-    kept: Kept,
+    kept: [OnDisk; FILES],
     /// A check was under way: librqbit saved nothing of what it found, so the Undo checks it in
     /// full (#195).
     checking: bool,
@@ -1471,11 +1464,6 @@ impl Pack {
 }
 
 impl Model {
-    /// The pack's files as they are.
-    fn kept(&self, pack: usize) -> Kept {
-        std::array::from_fn(|f| (self.disk[pack][f], self.inodes[pack][f]))
-    }
-
     fn pack_torrent_ref(&self, pack: usize) -> Option<&Pack> {
         self.torrents.values().find_map(|t| match t {
             Torrent::Pack(p) if p.pack == pack => Some(p),
@@ -1573,10 +1561,6 @@ impl Model {
         }
         // Remove and Delete of a torrent without files can be undone; one with files, its Remove.
         let removed = self.torrents.get(&id).filter(|t| matches!(step, Step::Remove(_)) || matches!(t, Torrent::Magnet)).cloned();
-        let kept_now = match self.torrents.get(&id) {
-            Some(Torrent::Pack(p)) => Some(p.deletion.stash().map_or_else(|| self.kept(p.pack), |stash| stash.kept)),
-            _ => None,
-        };
         // The files that another file replaced at their path since librqbit opened them.
         let replaced: [bool; FILES] = match self.torrents.get(&id) {
             Some(Torrent::Pack(p)) => {
@@ -1598,7 +1582,6 @@ impl Model {
                     back: Torrent::Magnet,
                     items: Vec::new(),
                     in_list: false,
-                    kept: None,
                     files: None,
                     place: None,
                     priority: None,
@@ -1730,7 +1713,6 @@ impl Model {
                     back,
                     items: Vec::new(),
                     in_list: false,
-                    kept: kept_now,
                     files: None,
                     place: None,
                     priority: None,
@@ -2079,7 +2061,7 @@ impl Model {
         } else {
             each(&|f| self.disk[pack][f] != OnDisk::Absent)
         };
-        let kept = self.kept(pack);
+        let kept = self.disk[pack];
         if let Some(Torrent::Pack(p)) = self.torrents.get_mut(&id) {
             p.deletion = p.deletion.begin(Stash { have: p.have, kept, checking: p.checking });
         }
@@ -2097,7 +2079,6 @@ impl Model {
                 back,
                 items: Vec::new(),
                 in_list: false,
-                kept: None,
                 files: None,
                 place: None,
                 priority: None,
@@ -2254,7 +2235,6 @@ impl Model {
         if p.deletion.trashed().is_empty() && !gone {
             return None;
         }
-        let kept = p.deletion.stash().map_or_else(|| self.kept(p.pack), |stash| stash.kept);
         let undo = Undo {
             press: 0,
             running: false,
@@ -2263,7 +2243,6 @@ impl Model {
             back: Torrent::Pack(p.clone()),
             items: p.deletion.trashed().to_vec(),
             in_list: !gone,
-            kept: Some(kept),
             files: None,
             place: None,
             priority: None,
@@ -2330,7 +2309,6 @@ impl Model {
                 back: Torrent::Pack(whole(p_of(&self.torrents, id))),
                 items: Vec::new(),
                 in_list: true,
-                kept: None,
                 // Told, while it runs, as asked: one per file.
                 files: Some(vec![(0, Priority::Normal, None); asked.len()]),
                 place: None,
@@ -2409,7 +2387,6 @@ impl Model {
                 back,
                 items,
                 in_list: true,
-                kept: None,
                 files: Some(files),
                 place: None,
                 priority: None,
@@ -2548,10 +2525,12 @@ impl Model {
                 p.granted = [false; FILES];
                 // A note holds only of the file it names: one whose path holds another file now (an item
                 // that stayed in the Trash) goes; one whose file is gone stays (ADR 0015).
+                let mut another = false;
                 #[allow(clippy::needless_range_loop, reason = "f indexes four arrays")]
                 for f in 0..FILES {
                     if disk[f] != OnDisk::Absent && matches!(p.noted[f], Note::Of(i, _) if i != self.inodes[p.pack][f]) {
                         p.noted[f] = Note::None;
+                        another = true;
                     }
                 }
                 // The destination is available now (else the Undo was refused above): one removed
@@ -2562,18 +2541,10 @@ impl Model {
                     p.have = [Held::No; FILES];
                 } else {
                     // As at a restart: what librqbit saved holds unless a file it had is made again,
-                    // and only while every file is as it was when it was kept aside.
+                    // and only while no file is another than the one noted.
                     // Its folder and priorities known, as an add again's, it makes only the files
                     // it gets that aren't there (#67, #158).
                     let made_again = (0..FILES).any(|f| p.have[f].any() && disk[f] == OnDisk::Absent);
-                    // Another file than the one kept, or one gone or put where none was (`Stash::same_files`).
-                    let inodes = &self.inodes[p.pack];
-                    let changed = undo.kept.is_some_and(|kept| {
-                        (0..FILES).any(|f| match (kept[f].0 == OnDisk::Absent, disk[f] == OnDisk::Absent) {
-                            (false, false) => kept[f].1 != inodes[f],
-                            (was, is) => was != is,
-                        })
-                    });
                     self.moved.retain(|(k, _)| *k != p.pack);
                     // Unchecked, as at a restart: it comes back so, whatever librqbit samples; but
                     // one that said Missing files comes back as any torrent does.
@@ -2581,7 +2552,7 @@ impl Model {
                     p.missing.clear();
                     // A file it gets that isn't the one noted is checked in full, as at a restart (#393, #374).
                     let differs = p.replaced(disk, &self.inodes[p.pack]);
-                    if checking || was_unavailable || ((checked || made_again || changed || differs) && !p.unchecked) {
+                    if checking || was_unavailable || ((checked || made_again || another || differs) && !p.unchecked) {
                         p.check(disk, &mut self.folder[p.pack], &self.inodes[p.pack], held);
                     } else if !p.unchecked {
                         // Added back with them, a file edited in place has its pieces checked again (#910).
@@ -4308,7 +4279,6 @@ impl ReferenceStateMachine for EngineModel {
                             back,
                             items: Vec::new(),
                             in_list: true,
-                            kept: None,
                             files: None,
                             place: None,
                             priority: Some((*file, was)),
@@ -4432,7 +4402,6 @@ impl ReferenceStateMachine for EngineModel {
                             back,
                             items: Vec::new(),
                             in_list: true,
-                            kept: None,
                             files: None,
                             place,
                             priority: None,
@@ -5177,11 +5146,11 @@ fn restorable(model: &Model) -> bool {
         // a file Off too unless it was gone: librqbit's sampling reads none of a file it doesn't get,
         // so it never finds one Off changed by hand (#244's long run).
         Torrent::Pack(p) if p.deleting() && aborted(id) => p.deletion.stash().is_none_or(|stash| {
-            let off_and_gone = |f: usize| p.off[f] && stash.kept[f].0 == OnDisk::Absent;
+            let off_and_gone = |f: usize| p.off[f] && stash.kept[f] == OnDisk::Absent;
             // Nor of one that's the person's: none of it is had (#1070).
             (0..FILES)
                 .filter(|&f| !p.missing.contains(&f) && !p.dont_match.contains(&f) && !off_and_gone(f))
-                .all(|f| p.have[f] == stash.kept[f].0.held())
+                .all(|f| p.have[f] == stash.kept[f].held())
         }),
         Torrent::Pack(_) => true,
     })
