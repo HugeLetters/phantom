@@ -53,7 +53,7 @@ ConfirmUninstall=Remove %1?%n%nYour downloads, your list of torrents and your se
 ; In place of Inno's "Setup is currently running", which doesn't say whose. It shows for a second setup.
 SetupAppRunningError=Phantom's setup is already running.%n%nClose it, then click OK to continue, or Cancel to exit.
 ; Under why Phantom couldn't be closed.
-CannotContinue=To try again, click Back, then Next. If that doesn't help, click Cancel and restart the computer.
+CannotContinue=To try again, click Back, then Install. If that doesn't help, click Cancel and restart the computer.
 
 [Tasks]
 Name: path; Description: "Add the phantom command to the terminal (your PATH)"; GroupDescription: "Command line:"
@@ -201,6 +201,13 @@ begin
     WizardForm.PreparingLabel.Visible := True;
   end;
   Result := Quit;
+end;
+
+// With no Ready page, the page before it is where the install starts.
+procedure CurPageChanged(Page: Integer);
+begin
+  if Page = wpSelectTasks then
+    WizardForm.NextButton.Caption := SetupMessage(msgButtonInstall);
 end;
 
 procedure CurStepChanged(Step: TSetupStep);
