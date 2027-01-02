@@ -804,10 +804,11 @@ fn a_write_after_the_mark_still_shows() {
     let a = dir.path().join("a");
     let file = File::options().read(true).write(true).create_new(true).open_no_follow(&a).unwrap();
     mark_downloaded(&file);
-    let marked = fs::metadata(&a).unwrap().modified().unwrap();
-    std::thread::sleep(Duration::from_millis(50));
+    // Through another handle: the one a time is set through keeps it.
+    let earlier = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
+    File::options().write(true).open(&a).unwrap().set_modified(earlier).unwrap();
     file.write_all_at(b"more", 0).unwrap();
-    assert!(fs::metadata(&a).unwrap().modified().unwrap() > marked);
+    assert!(fs::metadata(&a).unwrap().modified().unwrap() > earlier);
 }
 
 /// Marked while another program has it open and lets nobody else write into it, as some players do; and the mark is that very

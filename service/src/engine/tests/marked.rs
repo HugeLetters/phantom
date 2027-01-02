@@ -226,3 +226,15 @@ async fn a_file_replace_makes_is_marked() {
     }
     goes_on(&torrent, engine, id).await;
 }
+
+/// Another client's half of a program with no piece of its own, which ends where its bytes do, is marked.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cut_half_of_a_small_file_is_marked() {
+    const SMALL: Files = &[("a.txt", PIECE / 2), ("setup.exe", PIECE), ("z.txt", PIECE / 2)];
+    let torrent = Torrent::of(SMALL).await;
+    std::fs::write(torrent.at("a.txt"), bytes_of(SMALL[0])).unwrap();
+    std::fs::write(torrent.at("setup.exe"), &bytes_of(SMALL[1])[..PIECE / 2]).unwrap();
+    let (engine, _) = torrent.seeding().await;
+    engine.stop().await;
+    assert_eq!(mark_of(&torrent.at("setup.exe")).as_deref(), Some(MARK));
+}

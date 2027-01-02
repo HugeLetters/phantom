@@ -343,7 +343,8 @@ impl Slots {
             self.granted_made(&opening, index, &file, want).map_err(fail)?;
         }
         // Its time stays, so its note does. One whole but for pieces it shares may be the person's, only checked.
-        if !want.complete {
+        // `complete` is an estimate: a file shorter than the torrent's surely lacks bytes.
+        if !want.complete || meta.len() < want.size {
             crate::platform::mark_downloaded(&file);
         }
         // Whether Phantom changes it here: then its note is to keep it as it is after, however this ends.
@@ -1635,6 +1636,30 @@ mod tests {
             let mark = format!("{}:Zone.Identifier", dir.path("a").display());
             assert_eq!(std::fs::read_to_string(mark).is_ok_and(|mark| mark.contains("ZoneId=3")), !complete);
         }
+    }
+
+    /// #1927: a grant given up just after it made a file whose every piece is shared leaves it empty; the next one marks it.
+    #[cfg(windows)]
+    #[test]
+    fn a_small_file_made_as_its_grant_is_given_up_is_marked_by_the_next() {
+        let dir = Dir::new();
+        let asked = Arc::new(Asked::default());
+        let given_up = asked.clone();
+        let mut slots = Slots::new(Parts::new(Some(dir.path("parts"))), Arc::default());
+        slots.hook = Some(Arc::new(move |at| {
+            if at == super::super::storage::At::Made {
+                given_up.give_up();
+            }
+        }));
+        let slots = Arc::new(slots);
+        let _handle = closed(&dir, &slots);
+        let small = |asked, noted| Want { whole: false, asked, noted, ..want(&dir, 8, true) };
+        assert!(grant(&slots, 1, &small(asked, None)).is_err(), "given up");
+        let noted = Identity::at(&dir.path("b")).map(note);
+        grant(&slots, 1, &small(Arc::default(), noted)).unwrap();
+        // Not `dir.path`: joined to a folder, `b:` is a drive.
+        let mark = format!("{}:Zone.Identifier", dir.path("b").display());
+        assert!(std::fs::read_to_string(mark).is_ok());
     }
 
     /// The gate's first case (#374): the file its note names is written; another, though no other
