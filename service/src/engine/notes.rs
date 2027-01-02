@@ -275,12 +275,12 @@ pub fn made(notes: &mut BTreeMap<usize, Note>, made: BTreeMap<usize, Made>) {
 }
 
 /// How long the file at a path, `now`, must be at least (rule 2). Phantom never cuts a file, so one shorter than its `note`
-/// keeps it is a person's: cut, or another put there, but for an empty one, which is no one's yet. One as long as noted holds
-/// what Phantom `had` of it, but for what's kept aside. With no note to tell, it's what Phantom had of it.
+/// keeps it is a person's: cut, or another put there. But an empty one is no one's: it must hold what Phantom `had`, as one
+/// of no known length must. The file noted, no shorter, holds that but for what's kept aside.
 pub fn must_hold(note: Option<&Note>, noted: Noted, now: &Stamp, had: u64) -> u64 {
     match note.and_then(|n| n.kept) {
-        Some(left) if now.len < left.len && (noted == Noted::Same || now.len > 0) => left.len,
-        Some(_) if noted == Noted::Same => had.min(now.len),
+        Some(left) if now.len > 0 && now.len < left.len => left.len,
+        Some(left) if noted == Noted::Same && now.len >= left.len => had.min(now.len),
         Some(_) | None => had,
     }
 }
@@ -427,8 +427,8 @@ mod tests {
         for noted in [Noted::Same, Noted::Differs] {
             assert_eq!((must(Some(&note), noted, 99), must(Some(&note), noted, 100)), (100, 60), "{noted:?}");
         }
-        assert_eq!(must(Some(&note), Noted::Same, 0), 100, "emptied");
-        assert_eq!(must(Some(&note), Noted::Differs, 0), 60, "an empty one put there: by what was had");
+        assert_eq!(must(Some(&note), Noted::Same, 0), 60, "emptied: by what was had");
+        assert_eq!(must(Some(&note), Noted::Differs, 0), 60, "an empty one put there");
         let short = Note { kept: Some(Kept { len: 40, modified: None }), ..note };
         assert_eq!(must(Some(&short), Noted::Same, 40), 40, "as Phantom left it: the rest is kept aside");
         assert_eq!(must(None, Noted::None, 40), 60, "no note: what was had");

@@ -25,24 +25,19 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
    junk instead of zeros stops at Files don't match too.
 
    A file of a size the torrent's can't have is *Files don't match* without a Check: longer than the
-   torrent's file, or shorter than what Phantom had of it. Phantom doesn't guess whether a crash or
-   you changed it, and nothing resumes into it by itself (#903). What it shares with a neighbour that doesn't
-   match or is missing counts too: a file you cut short within it doesn't match either, and Replace names both (#1671). An
-   edit within it that keeps the file's length, made after the torrent stopped and before you press Replace,
-   isn't caught: Replace doesn't name that file and writes over those bytes, with no copy in the Trash. If
-   Phantom restarts first, it finds the edit, and Replace names the file.
+   torrent's file, or shorter than Phantom left it, whether you cut it or put another there. A Check
+   doesn't change that, and nothing resumes into it: Replace is the way on, and keeps what still matches. Phantom
+   doesn't guess whether a crash or you changed it (#903). An edit that keeps the file's length, made
+   after the torrent stopped and before you press Replace, isn't caught: Replace doesn't name that file and
+   writes over those bytes, with no copy in the Trash. If Phantom restarts first, it finds the edit, and Replace
+   names the file.
 
-   **One kind of cut-short file can be written over** (#1532): one that starts with the torrent's bytes and
-   ends, where you cut it, in bytes of your own. A Check reads the piece the new end cuts through as not
-   downloaded yet, so Phantom downloads into the file: your bytes in that piece are written over, the file
-   grows back to full size, and no copy goes to the Trash. Nothing asks first. It happens:
-   - when you press Check, or Resume checks the torrent
-   - when you set the file Normal again after Off, yourself or with ⌘Z
-   - when you add the torrent again over the file
-   - at any check, ⌘Z's after a Delete too, if Phantom never had any of the file (it didn't match from the
-     start, say)
-
-   Otherwise the torrent stays at Files don't match, and Replace sends the file to the Trash whole.
+   **One kind of cut-short file can be written over** (#1532): one Phantom has no note of that starts with the
+   torrent's bytes and ends, where you cut it, in bytes of your own. A Check reads the piece the new end cuts
+   through as not downloaded yet, so Phantom downloads into the file: your bytes in that piece are written over,
+   and no copy goes to the Trash. Nothing asks first. It happens when you set the file Normal again after
+   Off, yourself or with ⌘Z, when you add the torrent again over it, and at any check of a file that wasn't the
+   torrent's before.
 
    **Resume looks for a change first.** At *Files don't match*, if a file that didn't match, or a
    missing one, changed since Phantom last read it and is now the torrent's full size, Resume checks
