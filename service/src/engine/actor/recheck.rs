@@ -143,7 +143,7 @@ impl Actor {
             let must = |b: &lifecycle::disk::Stamp| notes::must_hold(note, Noted::Same, b, f.progress_bytes, shared, || 0);
             asked.edited.contains(&f.index) && asked.before.get(&f.index).is_some_and(|b| b.len < must(b))
         };
-        let cut: BTreeSet<usize> = super::expected(torrent).iter().filter(|f| short(f)).map(|f| f.index).collect();
+        let cut: BTreeSet<usize> = super::expected(torrent).iter().filter(|f| record.gets(f.index) && short(f)).map(|f| f.index).collect();
         if !cut.is_empty() {
             torrent.observed(lifecycle::Observation::DontMatch { files: cut });
             torrent.keep_had();
