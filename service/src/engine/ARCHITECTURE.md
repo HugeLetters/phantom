@@ -143,9 +143,9 @@ a file missing already, once the check that starts is cancelled (#773). The mode
 where it now stops at Files don't match.
 
 Known and kept (#1532): a person's file that starts with the torrent's bytes and is cut short can be written over, as
-the piece its new end cuts through reads as not downloaded yet. It takes a check that has nothing had of the file: the
-person's Check or Resume, a file set Normal from its stub (⌘Z too), an add, or any check of one Phantom never had any
-of. Telling such a file apart needs a stored fact per file. The oracle excuses it (`CutEdit` in `KNOWN_OPEN`).
+the piece its new end cuts through reads as not downloaded yet. It takes a check with no note of a longer file: a file
+set Normal again after Off (⌘Z too), an add, or any check of one that wasn't the torrent's before. Telling such a file
+apart needs a stored fact per file. The oracle excuses it (`CutEdit` in `KNOWN_OPEN`).
 
 On a drive with coarse file times (HFS+, exFAT, FAT, a network drive), an edit of the same length made within the time step
 in which a grant lengthens the file, its torrent then added back (a Rename), is written over with no copy in the Trash (#1767).
