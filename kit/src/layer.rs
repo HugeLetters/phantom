@@ -35,8 +35,9 @@ struct Built {
     /// Where in the overlays the first modal starts, right over the scrim, and the last one ends.
     from: usize,
     to: usize,
-    /// What hangs on the last one.
+    /// What hangs on the last one, and what hung on the last one of the view before.
     hung: Option<Rc<Hung>>,
+    before: Option<Rc<Hung>>,
 }
 
 /// What's anchored in a modal, one object with it: drawn as opaque as the modal's content, and kept to
@@ -48,6 +49,7 @@ pub(super) struct Hung {
     /// In the view before: what changes with it lands at once, and a popup that closes in a modal at
     /// rest fades as it does anywhere.
     was: Cell<f32>,
+    /// Those of the view before, until this one's are on the layer: they're pushed after the modal is drawn.
     els: RefCell<Vec<El>>,
 }
 
@@ -91,12 +93,14 @@ impl Ui {
             layer.extend(self.scrim(data));
             let mut built = modals.0.borrow_mut();
             (built.view, built.from) = (Some(self.locals.view()), layer.len());
+            built.before = built.hung.take();
+        }
+        if let (Some(hung), Some(was)) = (&hung, modals.0.borrow().before.as_ref().filter(|was| was.key == format!("{}-hung", data.key))) {
+            hung.was.set(was.opacity.borrow().get());
+            hung.els.replace(was.els.take());
         }
         layer.extend(draw());
         let mut built = modals.0.borrow_mut();
-        if let (Some(hung), Some(was)) = (&hung, built.hung.as_ref().filter(|was| was.key == format!("{}-hung", data.key))) {
-            hung.was.set(was.opacity.borrow().get());
-        }
         (built.to, built.hung) = (layer.len(), hung);
     }
 
@@ -124,7 +128,11 @@ impl Ui {
             let over = over.into_iter().filter(|(over, _)| over.as_ref() == Some(&hung.key)).map(|(_, el)| el);
             let open = overlays.split_off(modals.to);
             self.locals.exits().hang(&open, &hung.key);
-            hung.els.replace(over.chain(open).collect());
+            let held = !hung.els.replace(over.chain(open).collect()).is_empty();
+            if hung.holds() && !held {
+                // The modal is drawn without knowing of its first popup: once more, for a style that asks.
+                self.locals.keep_drawing();
+            }
             overlays.push(hung.draw());
         }
         let under = if shown { modals.from } else { 0 };
