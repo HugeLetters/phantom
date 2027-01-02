@@ -744,8 +744,12 @@ impl Files {
     }
 }
 
-/// The file at `path`, of the torrent whose files `slots` are, if it's there, closed. On its drive's thread.
-pub(super) fn open_closed(slots: &Slots, path: &Path) -> Result<Opened> {
+/// The file at `path`, of the torrent whose files `slots` are, if it's there, closed. On its drive's thread. None outside
+/// `destination`, whatever the path comes from: the torrent isn't added, so nothing is made there either.
+pub(super) fn open_closed(slots: &Slots, destination: &Path, path: &Path) -> Result<Opened> {
+    if !path.strip_prefix(destination).is_ok_and(|inside| inside.iter().all(|part| part != "..")) {
+        bail!("{path:?} isn't in {destination:?}");
+    }
     // Opened to read, a folder would pass for a file, and a pipe would wait for someone to write into it.
     if fs::symlink_metadata(path).is_ok_and(|m| !m.is_file() && !m.is_symlink()) {
         bail!("{path:?} isn't a file");
@@ -933,7 +937,7 @@ impl TorrentStorage for Files {
                 continue;
             }
             let path = self.layout.of(index, &info.relative_filename);
-            let file = open_closed(&self.torrent.slots, &path)?;
+            let file = open_closed(&self.torrent.slots, &self.destination, &path)?;
             files.push((Some(path), file));
         }
         self.files = self.torrent.slots.open_on(files, &self.destination);

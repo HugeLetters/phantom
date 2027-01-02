@@ -135,7 +135,7 @@ impl FoundFiles {
                     if let Some(there) = At::of(path).ok().and_then(|at| at.file) {
                         self.at.insert(index, there);
                     }
-                    super::storage::open_closed(&self.slots, path)?
+                    super::storage::open_closed(&self.slots, &self.destination, path)?
                 }
             };
             self.files.push((path.clone(), opened));
