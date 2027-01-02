@@ -184,6 +184,47 @@ async fn a_drive_slow_to_answer_at_start_is_waited_for_not_waited_on() {
     engine.stop().await;
 }
 
+/// #1922: an Unchecked torrent whose drive is slow to answer at a start is Unchecked once it answers, not checked
+/// unasked, and still so at the next start.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unchecked_torrent_stays_so_past_a_drive_slow_to_answer_at_start() {
+    let dir = temp();
+    let downloads = dir.path().join("downloads");
+    let gate = Arc::new(super::super::files::Gate::default());
+    let _opens = super::Opens(gate.clone());
+    let engine = super::engine_gated(dir.path(), &gate).await;
+    // Its first check is Phantom's own: cancelled, it's Unchecked (rule 5).
+    gate.hold(true);
+    let id = add(&engine, &downloads, complete_torrent(dir.path()).await, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Checking).await;
+    engine.command(id, TorrentCommand::CancelCheck).await.unwrap();
+    gate.hold(false);
+    wait_for(&engine, id, Status::Unchecked).await;
+    engine.stop().await;
+
+    let patience = drives::Patience { wait: Duration::from_millis(200), unavailable_after: Duration::from_secs(60) };
+    let silence = drives::silence(&downloads, patience);
+    let engine = super::engine(dir.path()).await;
+    wait_for(&engine, id, Status::WaitingForDrive).await;
+    assert_eq!(
+        refusal(engine.command(id, TorrentCommand::Resume).await),
+        (id, TorrentRefusal::DestinationUnavailable { action: Action::Resume, reason: Unavailable::WaitingForDrive })
+    );
+    silence.answers(true);
+    until(&engine, id, |s| {
+        assert!(*s != Status::Checking, "checked unasked");
+        *s == Status::Unchecked
+    })
+    .await;
+    settled(&engine).await;
+    assert_eq!(find(&engine, id).await.status, Status::Unchecked);
+    engine.stop().await;
+
+    let engine = super::engine(dir.path()).await;
+    wait_for(&engine, id, Status::Unchecked).await;
+    engine.stop().await;
+}
+
 const HOUR: Duration = Duration::from_secs(3600);
 
 /// The torrent leaves Waiting for drive as the drive answers, not at the next size check or poll (here an hour away),
