@@ -103,12 +103,33 @@ enum Kind {
     CutEdit,
     /// Another listed torrent's, complete.
     Another,
+    /// Saved as a new file over the torrent's own: its bytes, but 500 in a piece no neighbour shares.
+    EditedCopy,
+    /// As `Edit`, of a file the engine had whole, in the piece it shares with the one before it.
+    EditHad,
+    /// As `EditHad`, in a piece no neighbour shares: nothing excuses harm to it.
+    EditInside,
+    /// As `EditInside`, its time set an hour back (a clock set back, a tool that sets times).
+    EditEarlier,
+    /// As `EditHad`, emptied and written anew in place, every byte the person's.
+    Rewritten,
+    /// As `EditHad`, with more at its end, in place.
+    Appended,
+    /// A folder, a file in it.
+    Folder,
+    /// The torrent's own of a neighbour's path, the two swapped.
+    Swapped,
 }
 
 impl Kind {
     /// One that can't be the torrent's to write, whatever is pressed (#374, #361).
     fn never(self) -> bool {
-        matches!(self, Kind::Longer | Kind::OwnAndMore | Kind::Link | Kind::HardLink | Kind::Another)
+        matches!(self, Kind::Longer | Kind::OwnAndMore | Kind::Link | Kind::HardLink | Kind::Another | Kind::Appended | Kind::Folder)
+    }
+
+    /// Done to the torrent's own file, which stays the same one.
+    fn in_place(self) -> bool {
+        matches!(self, Kind::Edit | Kind::CutEdit | Kind::EditHad | Kind::EditInside | Kind::EditEarlier | Kind::Rewritten | Kind::Appended)
     }
 
     fn equal(self) -> bool {
@@ -139,6 +160,7 @@ enum Route {
     DriveBack,
     Restart,
     Crash,
+    Replace,
 }
 
 /// Whether the torrent's was known missing where it was put.
@@ -198,6 +220,7 @@ const ROUTES: &[Route] = &[
     Route::DriveBack,
     Route::Restart,
     Route::Crash,
+    Route::Replace,
 ];
 
 const fn known(kinds: &'static [Kind], routes: &'static [Route], why: &'static str) -> Open {
@@ -208,6 +231,7 @@ const fn known(kinds: &'static [Kind], routes: &'static [Route], why: &'static s
 /// class: a file at a torrent's path is written only if its note names it, nothing was there and
 /// it's made now, it's empty with no note, or the check that opened it found enough of it.
 const KNOWN_OPEN: &[Open] = &[
+    known(&[EditHad, Rewritten], ROUTES, "#1909: an edit in a piece shared with a file that's gone is taken for not downloaded yet"),
     known(
         &[Edit],
         ROUTES,
@@ -391,6 +415,21 @@ enum By {
     RenameFolderBack,
     DriveGone,
     DriveBack,
+    /// This file and the next one change places.
+    Swap {
+        file: usize,
+    },
+    /// Its name in the other case: capitals, or back.
+    Recase {
+        file: usize,
+    },
+    RecaseFolder,
+    /// The torrent's folder put elsewhere, a link to it in its place.
+    FolderLink,
+    /// What's of this file in the Trash taken back to its path, as Finder's Put Back does.
+    FromTrash {
+        file: usize,
+    },
 }
 
 /// What a clash dialog answers for one file (#1332).
@@ -478,6 +517,13 @@ enum Step {
     Do(Do),
     /// `1`, while it's under way.
     During(Do, By),
+    /// The service stops, or crashes, while `what` is under way, `by` done just before.
+    Cut {
+        what: Do,
+        by: Option<By>,
+        crash: bool,
+        copies: bool,
+    },
     /// Another torrent, one file of it at b.mkv's path.
     AddOther,
     /// A folder oddly named, or not at all: the `which`th of [`odd::REFUSED`], then of [`odd::KEPT`], then of [`MEETS`]. Added where the
@@ -538,7 +584,10 @@ impl Case {
             By::TakeAway { .. } => By::TakeAway { file: 0 },
             By::PutBack { .. } => By::PutBack { file: 0 },
             By::Touch { .. } => By::Touch { file: 0 },
-            By::RenameFolder | By::RenameFolderBack | By::DriveGone | By::DriveBack => by,
+            By::Swap { .. } => By::Swap { file: 0 },
+            By::Recase { .. } => By::Recase { file: 0 },
+            By::FromTrash { .. } => By::FromTrash { file: 0 },
+            By::RenameFolder | By::RenameFolderBack | By::DriveGone | By::DriveBack | By::RecaseFolder | By::FolderLink => by,
         };
         let what = |what: Do| match what {
             Do::Off { .. } => Do::Off { file: 0 },
@@ -555,6 +604,9 @@ impl Case {
                 Step::By(did) => Step::By(by(did)),
                 Step::Do(did) => Step::Do(what(did)),
                 Step::During(did, meanwhile) => Step::During(what(did), by(meanwhile)),
+                Step::Cut { what: did, by: meanwhile, crash, copies } => {
+                    Step::Cut { what: what(did), by: meanwhile.map(by), crash, copies }
+                }
                 Step::Between { by: did, crash } => Step::Between { by: by(did), crash },
                 Step::Late(did) => Step::Late(by(did)),
                 step => step,
@@ -1096,7 +1148,8 @@ impl World {
         let home = self.dir().canonicalize().unwrap();
         for t in &mut self.theirs {
             // Checked, or set Normal again, in a paused torrent, it's written over once that runs (rule 2).
-            let waits = status == Some(Status::Paused) && !self.off.contains(&t.file);
+            // Or once another file that doesn't match is out of the way.
+            let waits = matches!(status, Some(Status::Paused | Status::FilesDontMatch)) && !self.off.contains(&t.file);
             t.routes.retain(|route| waits && matches!(route, Route::Check | Route::NormalAgain));
             t.routes.insert(Route::Running);
             t.off = self.off.contains(&t.file);
@@ -1239,6 +1292,10 @@ impl World {
 
     async fn put(&mut self, file: usize, kind: Kind, path: PathBuf) {
         let missing = self.missing.get(&file).copied().unwrap_or(Missing::No);
+        // A folder of the person's is there: it stays.
+        if std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_dir()) {
+            return;
+        }
         let had_all = self.whole(file);
         // What the engine has, not what's on disk: one it hasn't checked since is had by nobody's word.
         let complete = self.had_all && (0..self.files).all(|f| self.whole(f));
@@ -1267,6 +1324,58 @@ impl World {
                 bytes
             }
             Kind::Equal | Kind::EqualHardLink => own(file),
+            Kind::EditedCopy => {
+                let mut bytes = own(file);
+                let from = [0, 8192, 4096][file] + 100;
+                bytes[from..from + 500].copy_from_slice(&theirs(500));
+                bytes
+            }
+            Kind::Swapped => unreachable!("put by By::Swap alone"),
+            Kind::Folder => {
+                self.unregister(&path);
+                let _ = std::fs::remove_file(&path);
+                if std::fs::create_dir_all(&path).is_err() {
+                    return;
+                }
+                let inside = path.join("inside.txt");
+                std::fs::write(&inside, theirs(500)).unwrap();
+                self.register(file, kind, &inside, None, missing);
+                self.power.reached.insert("a folder in place of a file");
+                return self.disturb(kind);
+            }
+            Kind::EditHad | Kind::EditInside | Kind::EditEarlier | Kind::Rewritten | Kind::Appended => {
+                // a.mkv's first piece is its own.
+                let kind = if (file, kind) == (0, Kind::EditHad) { Kind::EditInside } else { kind };
+                // One the engine hasn't whole is still being written, which the rules except.
+                let full = self.had.is_empty() || self.had.get(file).is_some_and(|(_, had)| *had as usize >= size);
+                if !had_all || !full || self.theirs.iter().any(|t| Some(t.ino) == inode(&path)) {
+                    return;
+                }
+                let f = std::fs::File::options().write(true).open(&path).unwrap();
+                let was = f.metadata().unwrap().modified().unwrap();
+                let range = match kind {
+                    Kind::Rewritten => {
+                        f.set_len(0).unwrap();
+                        f.write_all_at(&theirs(size), 0).unwrap();
+                        None
+                    }
+                    Kind::Appended => {
+                        f.write_all_at(&theirs(777), size as u64).unwrap();
+                        None
+                    }
+                    _ => {
+                        let from = if kind == Kind::EditHad { 100 } else { [0, 8192, 4096][file] + 100 };
+                        f.write_all_at(&theirs(500), from as u64).unwrap();
+                        Some(from..from + 500)
+                    }
+                };
+                if kind == Kind::EditEarlier {
+                    f.set_modified(was - Duration::from_secs(3600)).unwrap();
+                }
+                self.register(file, kind, &path, range, Missing::No);
+                self.power.reached.insert("edited in place, whole");
+                return self.disturb(kind);
+            }
             Kind::Edit | Kind::CutEdit | Kind::Another => {
                 // Only a whole file's bytes are all settled: later ones would still be downloaded.
                 if !had_all || self.theirs.iter().any(|t| Some(t.ino) == inode(&path)) {
@@ -1369,22 +1478,88 @@ impl World {
                 }
             }
             By::PutAtTarget { file, kind } => {
-                if matches!(kind, Kind::Edit | Kind::CutEdit) {
+                if kind.in_place() {
                     return;
                 }
                 let path = self.now(&self.target().join(self.folder.file_name().unwrap()).join(&self.names[file]));
                 self.put(file, kind, path).await;
             }
             By::PutAtNewName { file, kind } => {
-                if matches!(kind, Kind::Edit | Kind::CutEdit) {
+                if kind.in_place() {
                     return;
                 }
                 let folder = self.now(&self.folder);
                 let path = folder.parent().unwrap().join(format!("pack{}", self.renames + 1)).join(&self.names[file]);
                 self.put(file, kind, path).await;
             }
+            By::Swap { file } => {
+                let other = (file + 1) % 3;
+                let (a, b) = (self.at(file), self.at(other));
+                let full = |f: usize| self.had.is_empty() || self.had.get(f).is_some_and(|(_, had)| *had as usize >= SIZES[f]);
+                let ours = |p: &Path| !self.theirs.iter().any(|t| Some(t.ino) == inode(p));
+                if self.files < 3 || ![file, other].iter().all(|f| self.whole(*f) && full(*f)) || !ours(&a) || !ours(&b) {
+                    return;
+                }
+                let between = self.dir().join("aside/swapped");
+                std::fs::rename(&a, &between).unwrap();
+                std::fs::rename(&b, &a).unwrap();
+                std::fs::rename(&between, &b).unwrap();
+                self.register(file, Kind::Swapped, &a, None, Missing::No);
+                self.register(other, Kind::Swapped, &b, None, Missing::No);
+                self.power.reached.insert("swapped");
+                self.disturb("two files swapped");
+            }
+            By::Recase { file } => {
+                let (low, up) = (self.at(file), self.now(&self.folder).join(self.names[file].to_uppercase()));
+                if let Some(to) = recase(&low, &up) {
+                    let (ino, renamed) = (inode(&to), self.renamed);
+                    let path = self.back_from_away(&to);
+                    self.theirs.iter_mut().filter(|t| Some(t.ino) == ino).for_each(|t| {
+                        // Through a link, it's where that leads.
+                        (t.path, t.relocated) = (path.clone(), t.relocated || renamed);
+                    });
+                    self.power.reached.insert("a name in the other case");
+                    self.disturb("a name in the other case");
+                }
+            }
+            By::RecaseFolder => {
+                let low = self.now(&self.folder);
+                let up = low.with_file_name(low.file_name().unwrap().to_str().unwrap().to_uppercase());
+                if recase(&low, &up).is_some() {
+                    self.theirs.iter_mut().for_each(|t| t.relocated = true);
+                    self.power.reached.insert("the folder in the other case");
+                    self.disturb("the folder in the other case");
+                }
+            }
+            By::FolderLink => {
+                let (from, to) = (self.now(&self.folder), self.dir().canonicalize().unwrap().join("aside/folder"));
+                let real = std::fs::symlink_metadata(&from).is_ok_and(|m| m.is_dir());
+                if real && !to.exists() && std::fs::rename(&from, &to).is_ok() {
+                    // Phantom may have made the folder anew just before: then it's only put elsewhere.
+                    let _ = crate::platform::symlink(&to, &from);
+                    self.renamed = true;
+                    self.theirs.iter_mut().for_each(|t| t.relocated = true);
+                    self.power.reached.insert("the folder a link");
+                }
+            }
+            By::FromTrash { file } => {
+                let (home, path) = (self.dir().canonicalize().unwrap(), self.at(file));
+                let trash = home.join("trash");
+                let theirs = self.theirs.iter().filter(|t| t.file == file).flat_map(|t| t.places(&trash)).next();
+                let Some(from) = theirs.or_else(|| self.own_in(&trash, file)) else { return };
+                if std::fs::create_dir_all(path.parent().unwrap()).is_err() || crate::platform::rename_excl(&from, &path).is_err() {
+                    return;
+                }
+                let (ino, at) = (inode(&path), self.back_from_away(&path));
+                self.theirs.iter_mut().filter(|t| Some(t.ino) == ino).for_each(|t| t.path = at.clone());
+                self.power.reached.insert("taken from the Trash by hand");
+                self.disturb("taken from the Trash by hand");
+            }
             By::TakeAway { file } => {
                 let (path, aside) = (self.at(file), self.dir().join("aside").join(NAMES[file]));
+                if path.is_dir() {
+                    return;
+                }
                 let ours = !self.theirs.iter().any(|t| Some(t.ino) == inode(&path));
                 if !ours || aside.exists() {
                     return;
@@ -1421,6 +1596,9 @@ impl World {
             }
             By::RenameFolderBack => {
                 let (to, from) = (self.now(&self.folder), self.dir().join("aside/folder"));
+                if self.renamed {
+                    unlink(&to);
+                }
                 if self.renamed && !to.exists() && std::fs::rename(from, to).is_ok() {
                     self.renamed = false;
                     self.theirs.iter_mut().for_each(|t| t.relocated = true);
@@ -1445,6 +1623,24 @@ impl World {
         }
     }
 
+    /// A whole file of the torrent's own under `dir`, not a person's.
+    fn own_in(&self, dir: &Path, file: usize) -> Option<PathBuf> {
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            let found = match entry.file_type().ok()? {
+                kind if kind.is_dir() => self.own_in(&path, file),
+                kind if kind.is_file() && !self.theirs.iter().any(|t| Some(t.ino) == inode(&path)) => {
+                    std::fs::read(&path).is_ok_and(|b| b == own(file)).then_some(path)
+                }
+                _ => None,
+            };
+            if found.is_some() {
+                return found;
+            }
+        }
+        None
+    }
+
     fn route(&mut self, route: Route) {
         self.recent.insert(route);
         self.theirs.iter_mut().for_each(|t| t.routes.extend([route]));
@@ -1461,6 +1657,11 @@ impl World {
 
     /// `what` pressed, `meanwhile` done while it's under way.
     async fn did(&mut self, what: Do, meanwhile: Option<By>) {
+        self.did_cut(what, meanwhile, None).await;
+    }
+
+    /// [`Self::did`]; with `cut`, the service stops, or crashes if `.0`, while it's under way, a Move copying if `.1`.
+    async fn did_cut(&mut self, what: Do, meanwhile: Option<By>, cut: Option<(bool, bool)>) {
         let status = self.status().await;
         self.judge("what came before");
         let before: Vec<_> = self.theirs.iter().map(|t| (t.ino, t.allow, t.routes.clone())).collect();
@@ -1473,7 +1674,7 @@ impl World {
             Do::Check => (Some(Route::Check), false),
             Do::Resume => (Some(Route::Resume), false),
             // The person's files go to the Trash, whole.
-            Do::Replace { .. } => (None, true),
+            Do::Replace { .. } => (Some(Route::Replace), true),
             Do::CancelCheck | Do::Pause => (None, false),
             Do::Off { .. } | Do::Normal { .. } => (Some(Route::Priority), false),
             Do::TrashFile { .. } => (Some(Route::Priority), true),
@@ -1502,11 +1703,12 @@ impl World {
             self.disturb("a file changed as it's moved");
         }
         // Held by what it's done through, to be caught under way.
-        let held = meanwhile.is_some();
+        let held = meanwhile.is_some() || cut.is_some();
         // As to another drive, when the person edits a file meanwhile: its original goes at the end
         // (rule 8). Only with no other file of theirs, whose copy the Move would carry.
         let copies = matches!(what, Do::Move(_) | Do::Rename | Do::RenameAnswered(_))
-            && matches!(meanwhile, Some(By::Put { kind: Kind::Edit, .. }))
+            && (matches!(meanwhile, Some(By::Put { kind, .. }) if kind.in_place() || kind == Kind::EditedCopy)
+                || cut.is_some_and(|(_, copies)| copies))
             && self.theirs.is_empty();
         match what {
             Do::Delete | Do::TrashFile { .. } | Do::Undo => super::super::trash::hold(&self.trash, held),
@@ -1620,7 +1822,7 @@ impl World {
         };
         let (gate, trash) = (self.gate.clone(), self.trash.clone());
         let task = tokio::spawn(async move { tokio::time::timeout(PATIENCE, &mut answer).await });
-        if let Some(meanwhile) = meanwhile {
+        if held {
             // Under way, or over without meeting what holds it: some do nothing here.
             let held = std::time::Instant::now();
             // A Delete or a TrashFile is caught after its first item, however long that takes on a
@@ -1634,10 +1836,53 @@ impl World {
                 }
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
+        }
+        if let Some(meanwhile) = meanwhile {
             self.by(meanwhile).await;
             if matches!(meanwhile, By::RenameFolder | By::DriveGone) {
                 self.theirs.iter_mut().for_each(|t| t.gone_meanwhile = true);
             }
+        }
+        if let Some((crash, _)) = cut {
+            let caught = self.gate.waiting() || super::super::trash::waiting(&self.trash);
+            self.power.reached.extend(caught.then_some(if crash { "a crash midway" } else { "a quit midway" }));
+            if crash {
+                self.gate.hold(false);
+                self.stop(true).await;
+                // What it was at ends with it: nothing more is taken, put back or copied.
+                super::super::trash::abandon(&self.trash);
+                by(|| async { !super::super::trash::waiting(&self.trash) }).await.expect("what it was at ends");
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            } else {
+                let (gate, trash) = (self.gate.clone(), self.trash.clone());
+                tokio::spawn(async move {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                    gate.hold(false);
+                    super::super::trash::hold(&trash, false);
+                });
+                self.stop(false).await;
+            }
+            self.release();
+            let _ = task.await;
+            self.answered.clear();
+            self.disturb("a step cut short");
+            self.route(if crash { Route::Crash } else { Route::Restart });
+            for t in &mut self.theirs {
+                t.relocated |= moves;
+                if was_off.contains(&t.file) {
+                    t.routes.insert(Route::NormalAgain);
+                }
+            }
+            self.start().await;
+            if self.id.is_none() {
+                self.id = self.engine().listing().await.first().map(|t| t.id);
+            }
+            let _ = by(|| async { self.status().await != Some(Status::FetchingInfo) }).await;
+            self.refresh().await;
+            if copies {
+                self.follow_copy();
+            }
+            return;
         }
         self.release();
         let Ok(answer) = task.await.unwrap() else { panic!("{what:?} is never answered") };
@@ -1692,7 +1937,8 @@ impl World {
         }
         let _ = by(|| async { self.status().await != Some(Status::FetchingInfo) }).await;
         self.refresh().await;
-        if went {
+        // An Undo sets a file Normal again though it can't put it back: the person did, by hand.
+        if went || what == Do::Undo {
             let again = |t: &&mut Theirs| was_off.contains(&t.file) && !self.off.contains(&t.file);
             self.theirs.iter_mut().filter(again).for_each(|t| t.routes.extend([Route::NormalAgain]));
         }
@@ -1803,6 +2049,7 @@ impl World {
             Step::By(by) => self.by(by).await,
             Step::Do(what) => self.did(what, None).await,
             Step::During(what, by) => self.did(what, Some(by)).await,
+            Step::Cut { what, by, crash, copies } => self.did_cut(what, by, Some((crash, copies))).await,
             Step::AddOther => {
                 // Its files are the first torrent's: only while it's whole, and it alone has them.
                 if self.away
@@ -1947,7 +2194,7 @@ impl World {
                 damage
             } else if places.is_empty() {
                 "removed".into()
-            } else if !t.relocated && !places.contains(&expected) {
+            } else if !t.relocated && !places.iter().any(|p| p.as_os_str().eq_ignore_ascii_case(&expected)) {
                 format!("moved from {expected:?} to {places:?}")
             } else if let Some((path, ino)) = &t.other
                 && inode(path) != Some(*ino)
@@ -2003,17 +2250,35 @@ impl World {
         }
         // The person takes what's theirs, and all is asked for: it's complete, with a few presses.
         let home = self.dir().canonicalize().unwrap();
+        // A link to its folder that's the person's goes too, wherever the torrent is now.
+        for at in ["downloads", "elsewhere"].iter().flat_map(|at| std::fs::read_dir(home.join(at)).into_iter().flatten().flatten()) {
+            if at.file_name() != "link" {
+                unlink(&at.path());
+            }
+        }
         for t in &mut self.theirs {
             t.relocated = true;
             for place in places(&home, t.ino) {
                 if place.starts_with(self.folder.parent().unwrap()) {
                     self.made += 1;
                     let _ = std::fs::rename(&place, self.temp.path().join("theirs").join(format!("{}-taken", self.made)));
+                    if t.kind == Kind::Folder {
+                        let _ = std::fs::remove_dir(place.parent().unwrap());
+                    }
                 }
             }
         }
+        for file in 0..self.files {
+            // The person's folder at a file's path, its file taken.
+            let _ = std::fs::remove_dir(self.at(file));
+        }
         for other in self.engine().listing().await.into_iter().filter(|t| Some(t.id) != self.id) {
             let _ = self.engine().command(other.id, TorrentCommand::Remove).await;
+        }
+        // Added with the person's folder at a file's path, it failed for good: only a Remove applies.
+        if matches!(self.status().await, Some(Status::Error { failure: proto::TorrentFailure::FetchFailed { .. } })) {
+            self.power.reached.insert("an add failed for good");
+            let _ = self.command(TorrentCommand::Remove).await;
         }
         // One partly in the Trash: only a Delete (again) or a Remove applies.
         if matches!(self.status().await, Some(Status::Error { failure: proto::TorrentFailure::NotTrashed { .. } })) {
@@ -2037,7 +2302,14 @@ impl World {
             self.settle().await;
             self.refresh().await;
             self.judge("what's theirs is taken");
-            let status = self.status().await;
+            let mut status = self.status().await;
+            // A Delete a crash cut short took it off the list since.
+            if status.is_none() && presses < 5 {
+                presses += 1;
+                self.id = None;
+                self.did(Do::Add, None).await;
+                status = self.status().await;
+            }
             if status == Some(Status::Seeding) && (0..self.files).all(|f| self.whole(f)) {
                 break;
             }
@@ -2071,6 +2343,25 @@ impl World {
     }
 }
 
+/// Takes the link at `path` away, if that's what's there.
+fn unlink(path: &Path) {
+    if std::fs::symlink_metadata(path).is_ok_and(|m| m.is_symlink()) {
+        let _ = std::fs::remove_file(path).or_else(|_| std::fs::remove_dir(path));
+    }
+}
+
+/// `low` renamed to `up`, or back, whichever is there by its very name: where it is now.
+fn recase(low: &Path, up: &Path) -> Option<PathBuf> {
+    let called =
+        |path: &Path| std::fs::read_dir(path.parent()?).ok()?.flatten().any(|e| Some(&*e.file_name()) == path.file_name()).then_some(());
+    let (from, to) = match (called(low), called(up)) {
+        (Some(()), None) => (low, up),
+        (None, Some(())) => (up, low),
+        _ => return None,
+    };
+    std::fs::rename(from, to).ok().map(|()| to.to_owned())
+}
+
 fn file_at() -> impl Strategy<Value = usize> {
     0..3usize
 }
@@ -2095,6 +2386,16 @@ fn kind() -> impl Strategy<Value = Kind> {
         EqualHardLink,
         Edit,
         CutEdit,
+        EditedCopy,
+        EditedCopy,
+        EditHad,
+        EditInside,
+        EditInside,
+        EditEarlier,
+        Rewritten,
+        Rewritten,
+        Appended,
+        Folder,
     ])
 }
 
@@ -2110,6 +2411,11 @@ fn person() -> impl Strategy<Value = By> {
         1 => Just(By::RenameFolderBack),
         2 => Just(By::DriveGone),
         3 => Just(By::DriveBack),
+        1 => file_at().prop_map(|file| By::Swap { file }),
+        1 => file_at().prop_map(|file| By::Recase { file }),
+        1 => Just(By::RecaseFolder),
+        1 => Just(By::FolderLink),
+        2 => file_at().prop_map(|file| By::FromTrash { file }),
     ]
 }
 
@@ -2155,6 +2461,8 @@ fn step() -> impl Strategy<Value = Step> {
         2 => (person(), any::<bool>()).prop_map(|(by, crash)| Step::Between { by, crash }),
         2 => Just(Step::PeerOpens),
         4 => Just(Step::Settle),
+        3 => (action(), prop::option::of(person()), any::<bool>(), any::<bool>())
+            .prop_map(|(what, by, crash, copies)| Step::Cut { what, by, crash, copies }),
     ]
 }
 
@@ -2348,9 +2656,78 @@ async fn a_file_with_bytes_kept_aside_is_whole_once_its_stopped_torrent_says_don
     reaching(cases).await;
 }
 
+/// What a person does by hand to files the torrent has, as it runs, is checked, moved, and cut short midway: on one that
+/// mostly has all.
+fn by_hand() -> impl Strategy<Value = Case> {
+    let kinds = || {
+        prop::sample::select(vec![
+            EditedCopy,
+            EditHad,
+            EditInside,
+            EditInside,
+            EditEarlier,
+            Rewritten,
+            Appended,
+            Folder,
+            Same,
+            Longer,
+            Cut,
+            CutEdit,
+        ])
+    };
+    let hand = move || {
+        prop_oneof![
+            6 => (file_at(), kinds()).prop_map(|(file, kind)| By::Put { file, kind }),
+            1 => (file_at(), kinds()).prop_map(|(file, kind)| By::PutAtTarget { file, kind }),
+            2 => file_at().prop_map(|file| By::Swap { file }),
+            1 => file_at().prop_map(|file| By::Recase { file }),
+            1 => Just(By::RecaseFolder),
+            1 => Just(By::FolderLink),
+            1 => Just(By::RenameFolderBack),
+            3 => file_at().prop_map(|file| By::FromTrash { file }),
+            1 => person(),
+        ]
+        .boxed()
+    };
+    let step = prop_oneof![
+        6 => hand().prop_map(Step::By),
+        6 => action().prop_map(Step::Do),
+        2 => (action(), hand()).prop_map(|(what, by)| Step::During(what, by)),
+        5 => (action(), prop::option::of(hand()), any::<bool>(), any::<bool>())
+            .prop_map(|(what, by, crash, copies)| Step::Cut { what, by, crash, copies }),
+        1 => (hand(), any::<bool>()).prop_map(|(by, crash)| Step::Between { by, crash }),
+        1 => Just(Step::PeerOpens),
+        4 => Just(Step::Settle),
+    ]
+    .boxed();
+    // Taken to the Trash, then back from it by hand, perhaps while a ⌘Z puts it back too.
+    let trashed = (file_at(), 0..3usize, any::<bool>(), prop::option::of(kinds())).prop_map(|(file, how, during, kind)| {
+        let put = kind.map(|kind| Step::By(By::Put { file, kind }));
+        let goes = match how {
+            0 => Step::Do(Do::TrashFile { file }),
+            1 => Step::Do(Do::Delete),
+            _ => Step::Do(Do::Replace { keep: None, asked: false }),
+        };
+        let back = By::FromTrash { file };
+        let back = if during { vec![Step::During(Do::Undo, back)] } else { vec![Step::By(back), Step::Settle, Step::Do(Do::Undo)] };
+        put.into_iter().chain([Step::Settle, goes]).chain(back).chain([Step::Settle]).collect::<Vec<_>>()
+    });
+    let step = prop_oneof![10 => step.prop_map(|step| vec![step]), 1 => trashed].boxed();
+    let start = prop_oneof![1 => Just(Start::Half), 5 => Just(Start::Whole)];
+    (start, any::<bool>(), prop::bool::weighted(0.15), prop::collection::vec(step, 2..9)).prop_map(|(start, peer, paused, steps)| Case {
+        alone: false,
+        start,
+        peer,
+        paused,
+        before: None,
+        steps: steps.concat(),
+    })
+}
+
 fn case() -> impl Strategy<Value = Case> {
-    // `sending` twice as often as the rest of its kind: a slow machine reaches fewer of them (#1509).
-    let case = prop_oneof![4 => mixed(), 1 => partly(), 2 => sending(), 1 => asked_first(), 1 => late(), 1 => aside()];
+    // `sending` often: a slow machine reaches fewer of them (#1509), and `by_hand`'s torrents mostly have all, so take
+    // little from a peer.
+    let case = prop_oneof![4 => mixed(), 1 => partly(), 4 => sending(), 1 => asked_first(), 1 => late(), 1 => aside(), 12 => by_hand()];
     // Its three files fit in one slice: some go one at a time.
     // And on some its drive answers every slice late, or the drive watch lies.
     let quarter = || prop::bool::weighted(0.25);
@@ -2514,9 +2891,23 @@ open! {
             Step::By(By::TakeAway { file: 0 }), Step::Settle, Step::By(By::Put { file: 0, kind: Same }), Step::Do(Do::Check), Step::Settle,
             Step::During(Do::TrashFile { file: 0 }, By::Put { file: 1, kind: Edit })
         ];
+    // c.mkv's edit is in the piece it shares with b.mkv, which goes.
+    open_an_edit_beside_a_file_thats_gone_is_downloaded_over: "#1909", Whole, false,
+        [
+            Step::By(By::Put { file: 2, kind: EditHad }), Step::Settle, Step::By(By::TakeAway { file: B }), Step::Settle,
+            Step::Do(Do::Resume), Step::Settle
+        ];
+    open_an_edit_beside_a_file_moved_to_the_trash_is_downloaded_over: "#1909", Whole, false,
+        [Step::By(By::Put { file: 2, kind: EditHad }), Step::Settle, Step::Do(Do::TrashFile { file: B }), Step::Settle];
 }
 
 closed! {
+    // a.mkv differs only in the piece it shares with b.mkv, changed after it: Replace names both.
+    a_replace_takes_a_file_changed_before_the_one_beside_it: "#1914", Whole, false,
+        [
+            Step::By(By::Put { file: 0, kind: OnePiece }), Step::Settle, put(EditedCopy), Step::Settle, Step::Do(Do::Check), Step::Settle,
+            Step::Do(Do::Replace { keep: None, asked: false }), Step::Settle
+        ];
     // A file edited in place, then its torrent added back with its pieces: only that file's pieces are
     // checked again, its edit is other bytes, and nothing writes into it (rules 5 and 10, #910).
     an_edit_then_a_cancelled_check_leaves_the_edit: "#910", Whole, true,
