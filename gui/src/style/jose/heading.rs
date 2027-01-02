@@ -1,5 +1,5 @@
-//! A section's title that folds it: the title as any other's, a small lemon arrow before it. Under the pointer a line runs out under its word, a
-//! star at its end, as under a column's title.
+//! A section's title that folds it: the title as any other's, a small lemon arrow before it. Under the pointer, and with the
+//! keyboard on it, a line runs out under its word, a star at its end, as under a column's title.
 
 use rune::{Color, El, LineCap, Shape as Drawing, canvas_with, el, row};
 
@@ -15,7 +15,7 @@ use super::shapes::star;
 const WORD: f32 = 12.0;
 
 pub fn heading(ui: &Ui, d: &HighlightData, mut content: El, wiring: &HighlightWiring) -> El {
-    let a = amounts(ui, d.key, Flags { hovered: d.flags.hovered, ..Flags::default() });
+    let a = amounts(ui, d.key, Flags { hovered: d.flags.hovered || d.flags.focused, ..Flags::default() });
     let over = a.over;
     let from = WORD + ui.spacing().s3;
     let drawn = canvas_with(move |[w, h], _| {
@@ -34,5 +34,5 @@ pub fn heading(ui: &Ui, d: &HighlightData, mut content: El, wiring: &HighlightWi
         }
         content = content.child(row().child(words.child(behind(drawn))));
     }
-    wiring.attach(content.radius(4.0).focus_ring(2.0, 1.0, ui.tokens().c.border_focus).instant_changes())
+    wiring.attach(content.no_focus_ring().instant_changes())
 }
