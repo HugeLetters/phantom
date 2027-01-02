@@ -167,9 +167,8 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
    of rule 2).
 
 7. **A Move decides file by file.** One that won't fit is refused before it copies anything. On a drive
-   with no rename that never replaces (exFAT, FAT, some network drives) it needs twice the room of the
-   files it moves, within the drive too, as does a Rename there: each is written twice, and the first
-   copies stay till the end (#1932). File by file:
+   that can't rename a file without risking another one (exFAT, FAT, some network drives), a Move needs
+   twice the room of its files. So does a Rename there. File by file:
    - **the torrent's own file at the old place:** carried. One changed since Phantom noted it has its
      pieces checked again at the new place.
    - **a missing file:** nothing to carry. It stays missing at the new place.
