@@ -120,7 +120,8 @@ fn notices(s: &Phantom, newest: &crate::notice::Notice, ui: &Ui, window: f32, li
     let sp = ui.spacing();
     let line = notices_button(s, ui, "notice").on_press(crate::overlay::press_notices).build_in_label(|button| {
         let row = row().gap(sp.s3).center_y().h(sp.status_line).px(sp.s3).min_w(0.0).shrink();
-        row.children(mark).child(words).child(button)
+        // The words change at once: a button gliding after them to its new place would cross them.
+        row.children(mark).child(words).child(button.instant_changes())
     });
     let line = line.min_w(0.0).shrink();
     // As wide as the widest notice in the list needs, so it doesn't change from page to page.

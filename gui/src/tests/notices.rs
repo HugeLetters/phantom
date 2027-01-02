@@ -1592,8 +1592,7 @@ fn rect(rt: &Runtime<Phantom>, key: &str) -> [f32; 4] {
 /// never glides over them (#1864).
 #[test]
 fn a_notices_button_never_crosses_its_words() {
-    let styles: [&dyn crate::style::AppStyle; 2] = [&crate::style::thieves::THIEVES, &crate::style::jose::JOSE];
-    for style in styles {
+    for style in crate::style::styles().iter().chain(crate::style::begun()).copied() {
         let mut rt = told(style, (960.0, 540.0), &[Notice::warning("Moved".to_owned())]);
         for words in ["Back in the list, with its files, and a good deal more to say", "Moved"] {
             rt.update(move |s, _| {
