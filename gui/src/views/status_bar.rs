@@ -5,7 +5,7 @@
 //! buttons. Only × dismisses (#87). The popover opens over the other overlays ([`crate::overlay`]).
 //!
 //! While the connection is wrong, the bar keeps only its dot and few words; the list says why and
-//! offers Show log, Try again or Restart ([`super::unavailable`]). While it's
+//! offers Show log, Restart service or Restart ([`super::unavailable`]). While it's
 //! fine but peers on the internet likely can't connect, "Peers can't connect" takes the place of
 //! "Connected" (#9): a word, not a button, with the cause and what to do on its hover; Settings ▸
 //! Network says the whole ([`super::settings`]).
@@ -28,8 +28,12 @@ pub fn status_bar(s: &Phantom, ui: &Ui, width: f32, room: f32, layer: &mut Vec<E
         Connection::Connected { .. } => Tone::Good,
         // Nothing failed: the app only has to be restarted.
         Connection::Outdated => Tone::Warning,
-        Connection::Lost { .. } | Connection::Stuck { .. } => Tone::Error,
-        Connection::Connecting | Connection::Replacing { .. } | Connection::Terminating { .. } | Connection::Spawning { .. } => Tone::Muted,
+        Connection::Lost { .. } | Connection::Stuck { .. } | Connection::Silent { .. } => Tone::Error,
+        Connection::Connecting
+        | Connection::Replacing { .. }
+        | Connection::Terminating { .. }
+        | Connection::Ending { .. }
+        | Connection::Spawning { .. } => Tone::Muted,
     };
     // The words are red while the dot is, as an error notice's line is.
     let said = client::display::connection::connection(&s.connection);

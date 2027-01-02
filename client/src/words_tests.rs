@@ -1,5 +1,5 @@
 //! The words a connection that fails shows, pinned (#780): the CLI's error and the app's hover over
-//! "Disconnected" or "An older Phantom service won't stop", each from a real cause on a real
+//! "Disconnected" or "An old app version is still running", each from a real cause on a real
 //! socket in a temp data dir. The CLI prints `Error: ` and the same words; the hover makes them a
 //! sentence.
 
@@ -14,12 +14,8 @@ use super::*;
 use crate::connection::{Event, Lost, Step, decide};
 use crate::display::connection_why;
 
-/// The hover over an older service that won't stop.
-const STUCK: &str = if cfg!(windows) {
-    "End phantom-service in Task Manager or restart your computer, then press Try again"
-} else {
-    "Quit phantom-service in Activity Monitor or restart your Mac, then press Try again"
-};
+/// The hover once the system couldn't end the service.
+const CANT_END: &str = "Failed to close it. Please restart your computer";
 
 /// The system's words for a file that isn't there.
 const NO_FILE: &str =
@@ -62,17 +58,21 @@ fn set_data_dir(dir: &Path) {
 fn each_way_a_connection_fails_says_why() {
     for (state, said) in [
         (Lost::OldDidNotStop, "The old service didn't stop"),
+        (Lost::NotAnswering, "The Phantom service isn't answering"),
         (Lost::DidNotStart, "The service didn't start; see service.log in the data dir"),
         (Lost::StoppedEarly, "The service stopped right after it started; see service.log in the data dir"),
         (Lost::Taken, "A service of another build started instead"),
-        (Lost::StillRunning, "A Phantom service of another build is still running: it didn't stop when asked, nor when told to quit. End phantom-service, then try again"),
+        (Lost::StillRunning, "An old app version is still running"),
         (Lost::Outdated, "Phantom was updated: restart the app"),
     ]
     .map(|(why, said)| (State::Lost { why, retry_at: Instant::now() }, said))
     .into_iter()
     .chain([
         (State::Outdated, "Phantom was updated: restart the app"),
-        (State::Stuck { refused: None }, STUCK),
+        (State::Stuck { refused: None, cant_end: None }, "Close it to use the app as normal"),
+        (State::Silent { look_at: Instant::now(), cant_end: false }, "Restart it to use the app as normal"),
+        (State::Stuck { refused: None, cant_end: Some(Instant::now()) }, CANT_END),
+        (State::Silent { look_at: Instant::now(), cant_end: true }, CANT_END),
     ]) {
         assert_eq!(connection_why(&state).as_ref().map(crate::display::Sentence::as_str), Some(said), "{state:?}");
     }
@@ -133,12 +133,13 @@ fn each_cause_on_the_socket_says_why() {
     // Told to quit, the process on the socket isn't a phantom-service: this test is.
     let at = Instant::now();
     let telling = State::Terminating { deadline: at + connection::TERMINATE_WITHIN, step: Step::Act };
-    let what = socket.run(&Do::Terminate);
-    let stuck = decide(&telling, &Event::Observed { what, at }).unwrap();
+    let stuck = connection::step(&telling, &mut socket).expect("it's told to quit");
     assert!(matches!(stuck, State::Stuck { .. }), "{stuck:?}");
-    // The window says what to do; the technical reason is the CLI's and the log's.
-    assert_eq!(connection_why(&stuck).as_ref().map(crate::display::Sentence::as_str), Some(STUCK));
-    let State::Stuck { refused } = stuck else { unreachable!() };
+    // The window has a button for it; the technical reason is the CLI's and the log's.
+    assert_eq!(connection_why(&stuck).unwrap().as_str(), "Close it to use the app as normal");
+    let State::Stuck { refused, .. } = stuck else { unreachable!() };
+    let log = std::fs::read_to_string(data.join("service.log")).unwrap();
+    assert!(log.starts_with("phantom: couldn't tell the old service to quit: the process on the service's socket ("), "{log}");
     let said = Failure::Stuck { refused }.to_string();
     let (start, end) = (
         format!(

@@ -62,7 +62,7 @@ fn texts(rt: &Runtime<Phantom>, key: &str) -> Vec<String> {
     super::generated::texts_under(rt, key)
 }
 
-fn resize(rt: &mut Runtime<Phantom>, w: f32, h: f32) {
+pub(super) fn resize(rt: &mut Runtime<Phantom>, w: f32, h: f32) {
     rt.set_viewport((w, h), 2.0);
     for _ in 0..3 {
         settle(rt);
@@ -1833,7 +1833,10 @@ fn a_service_that_isnt_connected_replaces_the_list_with_its_state() {
     let states = [
         (Connection::Connecting, None),
         (Connection::Lost { why: Lost::DidNotStart, retry_at: Instant::now() }, Some("show-log")),
-        (Connection::Stuck { refused: None }, Some("try-again")),
+        (Connection::Stuck { refused: None, cant_end: None }, Some("restart-service")),
+        (Connection::Stuck { refused: None, cant_end: Some(Instant::now()) }, None),
+        (Connection::Silent { look_at: Instant::now(), cant_end: false }, Some("restart-service")),
+        (Connection::Silent { look_at: Instant::now(), cant_end: true }, None),
         (Connection::Outdated, Some("restart")),
     ];
     for (connection, button) in states {
@@ -1841,7 +1844,11 @@ fn a_service_that_isnt_connected_replaces_the_list_with_its_state() {
         settle(&mut rt);
         assert!(rt.find("unavailable").is_some(), "the state");
         assert!(rt.find("empty").is_none() && rt.find("rows/1").is_none() && rt.find("details").is_none(), "no list, no pane");
-        assert_eq!(button.is_some(), ["show-log", "try-again", "restart"].iter().any(|k| rt.find(k).is_some()), "its button");
+        assert_eq!(
+            button.is_some(),
+            ["show-log", "restart-service", "try-again", "restart"].iter().any(|k| rt.find(k).is_some()),
+            "its button"
+        );
         if let Some(button) = button {
             assert!(rt.find(button).is_some(), "{button}");
         }

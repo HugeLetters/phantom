@@ -1,11 +1,16 @@
 //! Windows' known folders (`directories`, which asks the shell): a person may have moved any of
 //! them, so none is built from the profile folder's path.
 
+use std::io;
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
+use std::ptr::null;
 
 use directories::{BaseDirs, UserDirs};
-use windows_sys::Win32::Foundation::{HWND, LPARAM};
+use windows_sys::Win32::Foundation::{ERROR_MORE_DATA, HWND, LPARAM};
+use windows_sys::Win32::System::RestartManager::{
+    CCH_RM_SESSION_KEY, RM_PROCESS_INFO, RmEndSession, RmGetList, RmRegisterResources, RmStartSession,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetClassNameW, GetWindowThreadProcessId};
 use windows_sys::core::BOOL;
 
@@ -45,6 +50,52 @@ pub fn window_of(pid: u32, class: &str) -> Option<HWND> {
         };
         of == pid && name[..len as usize] == class[..class.len() - 1]
     })
+}
+
+/// The processes that have any of `files` open now, as Restart Manager tells it, which installers use.
+pub fn users_of(files: &[PathBuf]) -> io::Result<Vec<RM_PROCESS_INFO>> {
+    let session = Session::start()?;
+    let names: Vec<Vec<u16>> = files.iter().map(|file| file.as_os_str().encode_wide().chain([0]).collect()).collect();
+    let names: Vec<*const u16> = names.iter().map(|name| name.as_ptr()).collect();
+    // SAFETY: as many names as told, each ending in a zero, which outlive the call.
+    told(unsafe { RmRegisterResources(session.0, names.len() as u32, names.as_ptr(), 0, null(), 0, null()) })?;
+    let mut list: Vec<RM_PROCESS_INFO> = Vec::new();
+    loop {
+        let (mut needed, mut count, mut reasons) = (0, list.len() as u32, 0);
+        // SAFETY: room for as many as told.
+        match unsafe { RmGetList(session.0, &mut needed, &mut count, list.as_mut_ptr(), &mut reasons) } {
+            // More may start before it's asked again.
+            ERROR_MORE_DATA => list.resize(needed as usize + 4, RM_PROCESS_INFO::default()),
+            code => {
+                told(code)?;
+                list.truncate(count as usize);
+                return Ok(list);
+            }
+        }
+    }
+}
+
+/// One question to Restart Manager. It tells what was so as it was asked, so each look is a new one.
+struct Session(u32);
+
+impl Session {
+    fn start() -> io::Result<Self> {
+        let (mut session, mut key) = (0, [0u16; CCH_RM_SESSION_KEY as usize + 1]);
+        // SAFETY: room for the key and its zero.
+        told(unsafe { RmStartSession(&mut session, 0, key.as_mut_ptr()) })?;
+        Ok(Self(session))
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        // SAFETY: started here, and ended once.
+        unsafe { RmEndSession(self.0) };
+    }
+}
+
+fn told(code: u32) -> io::Result<()> {
+    if code == 0 { Ok(()) } else { Err(io::Error::from_raw_os_error(code as i32)) }
 }
 
 /// The profile folder, `C:\Users\<name>`.

@@ -16,7 +16,7 @@ fn a_service_of_our_build_is_not_told_to_quit() {
     let mut client = client::Client::connect_or_spawn(exe).unwrap();
 
     let mut socket = Socket::new(exe);
-    assert_eq!(socket.run(&Do::Terminate), Observed::Hello { build: Build::Ours });
+    assert_eq!(socket.run(&Do::Signal { force: false }), Observed::Hello { build: Build::Ours });
     assert!(socket.take().is_some(), "its connection is kept, as a hello's is");
     assert_eq!(socket.run(&Do::Hello), Observed::Hello { build: Build::Ours }, "it's still there");
     client.shutdown().unwrap();

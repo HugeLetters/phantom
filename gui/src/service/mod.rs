@@ -73,9 +73,9 @@ pub trait Service {
     /// Have every [`Live::Snapshot`] carry the details of these torrents (those with info), until
     /// told others.
     fn watch_details(&mut self, ids: Vec<TorrentId>);
-    /// The person tries again: a connection stuck on a service that won't go connects anew
-    /// ([`client::connection::Command::Retry`]).
-    fn retry(&mut self);
+    /// The person restarts the service: one that doesn't answer, or won't stop, is ended by force and a new one started
+    /// ([`client::connection::Command::Restart`]).
+    fn restart(&mut self);
     /// Everything that came since the last call, in order. `now` is the app clock in seconds.
     fn poll(&mut self, now: f64) -> Vec<Incoming>;
     /// When the app should poll again even if nothing wakes it (a fake simulating progress).

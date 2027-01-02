@@ -9,18 +9,15 @@
 //! (`watch`, `keepalive`) ends with it.
 
 use std::io;
-use std::os::windows::ffi::{OsStrExt, OsStringExt};
+use std::os::windows::ffi::OsStringExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-use std::path::{Path, PathBuf};
-use std::ptr::null;
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
-use proto::platform::{QUIT_WINDOW, SERVICE_EXE, succeeded, window_of};
-use windows_sys::Win32::Foundation::{ERROR_INVALID_WINDOW_HANDLE, ERROR_MORE_DATA, HWND};
-use windows_sys::Win32::System::RestartManager::{
-    CCH_RM_SESSION_KEY, RM_PROCESS_INFO, RmEndSession, RmGetList, RmRegisterResources, RmStartSession,
-};
+use proto::platform::{QUIT_WINDOW, SERVICE_EXE, succeeded, users_of, window_of};
+use windows_sys::Win32::Foundation::{ERROR_INVALID_WINDOW_HANDLE, HWND};
+use windows_sys::Win32::System::RestartManager::RM_PROCESS_INFO;
 use windows_sys::Win32::System::Threading::{
     OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, QueryFullProcessImageNameW, WaitForSingleObject,
 };
@@ -140,50 +137,5 @@ fn exe_name(process: &OwnedHandle) -> io::Result<String> {
 
 /// The processes that have any of `files` open now, without this one.
 fn users(files: &[PathBuf]) -> io::Result<Vec<User>> {
-    let session = Session::start()?;
-    let names: Vec<Vec<u16>> = files.iter().map(|file| path(file)).collect();
-    let names: Vec<*const u16> = names.iter().map(|name| name.as_ptr()).collect();
-    // SAFETY: as many names as told, each ending in a zero, which outlive the call.
-    told(unsafe { RmRegisterResources(session.0, names.len() as u32, names.as_ptr(), 0, null(), 0, null()) })?;
-    let mut list: Vec<RM_PROCESS_INFO> = Vec::new();
-    loop {
-        let (mut needed, mut count, mut reasons) = (0, list.len() as u32, 0);
-        // SAFETY: room for as many as told.
-        match unsafe { RmGetList(session.0, &mut needed, &mut count, list.as_mut_ptr(), &mut reasons) } {
-            // More may start before it's asked again.
-            ERROR_MORE_DATA => list.resize(needed as usize + 4, RM_PROCESS_INFO::default()),
-            code => {
-                told(code)?;
-                list.truncate(count as usize);
-                return Ok(list.iter().filter(|user| user.Process.dwProcessId != std::process::id()).map(User::of).collect());
-            }
-        }
-    }
-}
-
-/// One question to Restart Manager. It tells what was so as it was asked, so each look is a new one.
-struct Session(u32);
-
-impl Session {
-    fn start() -> io::Result<Self> {
-        let (mut session, mut key) = (0, [0u16; CCH_RM_SESSION_KEY as usize + 1]);
-        // SAFETY: room for the key and its zero.
-        told(unsafe { RmStartSession(&mut session, 0, key.as_mut_ptr()) })?;
-        Ok(Self(session))
-    }
-}
-
-impl Drop for Session {
-    fn drop(&mut self) {
-        // SAFETY: started here, and ended once.
-        unsafe { RmEndSession(self.0) };
-    }
-}
-
-fn told(code: u32) -> io::Result<()> {
-    if code == 0 { Ok(()) } else { Err(io::Error::from_raw_os_error(code as i32)) }
-}
-
-fn path(path: &Path) -> Vec<u16> {
-    path.as_os_str().encode_wide().chain([0]).collect()
+    Ok(users_of(files)?.iter().filter(|user| user.Process.dwProcessId != std::process::id()).map(User::of).collect())
 }

@@ -5,7 +5,6 @@
 //! |---|---|---|---|
 //! | [`trash!`](crate::trash) | Trash | Trash | Recycle Bin |
 //! | the file manager | Finder | Files (GNOME's) | Explorer |
-//! | where a program is ended | Activity Monitor | (the Mac's) | Task Manager |
 
 /// Where Delete puts files, as this system calls it, for `concat!`: "the Trash", "the Recycle Bin".
 #[cfg(not(windows))]

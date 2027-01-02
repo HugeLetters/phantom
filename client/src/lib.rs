@@ -126,19 +126,24 @@ pub fn sibling_service_exe() -> Result<PathBuf> {
 pub struct Client {
     reader: BufReader<Stream>,
     writer: Stream,
+    /// A hello was said on it, and isn't answered yet.
+    greeted: bool,
     pub service_version: String,
 }
 
 impl Client {
-    /// Connects to a running service. Fails if none is running or it isn't the sibling
-    /// `phantom-service` build.
+    /// Connects to a running service. Fails if none is running, it isn't the sibling
+    /// `phantom-service` build, or it doesn't answer ([`Lost::NotAnswering`], as a [`Failure`]).
     pub fn connect() -> Result<Self> {
         Self::connect_to_build_of(&sibling_service_exe()?)
     }
 
     fn connect_to_build_of(service_exe: &Path) -> Result<Self> {
         let mut client = Self::connect_raw()?;
-        let build_id = client.hello()?;
+        let build_id = match client.greet(HELLO_WITHIN)?.ok_or(Failure::Lost(Lost::NotAnswering))? {
+            Greeting::Build(build_id) => build_id,
+            Greeting::Stopping(progress) => bail!("the service is stopping (progress {progress})"),
+        };
         let ours = our_build_id(service_exe)?;
         if build_id != ours {
             bail!("{}", display::connection::other_build(&build_id, ours));
@@ -147,48 +152,77 @@ impl Client {
     }
 
     /// Connects to the service, starting `service_exe` if none is running. A service
-    /// that isn't `service_exe`'s build, or is stopping, is waited for to go and replaced.
+    /// that isn't `service_exe`'s build, or is stopping, is waited for to go and replaced. One that
+    /// doesn't answer may only be slow: it's given as long as one that stops.
     pub fn connect_or_spawn(service_exe: &Path) -> Result<Self, Failure> {
         let mut socket = Socket::new(service_exe);
-        match connection::settle(State::Connecting, &mut socket) {
+        let until = Instant::now() + connection::REPLACE_WITHIN;
+        let mut state = connection::settle(State::Connecting, &mut socket);
+        while matches!(state, State::Silent { .. }) && Instant::now() < until {
+            state = connection::step(&state, &mut socket).expect("a silent service is looked at");
+            state = connection::settle(state, &mut socket);
+        }
+        match state {
             State::Lost { why, .. } => Err(Failure::Lost(why)),
             State::Outdated => Err(Failure::Lost(Lost::Outdated)),
-            State::Stuck { refused } => Err(Failure::Stuck { refused }),
+            State::Stuck { refused, .. } => Err(Failure::Stuck { refused }),
+            State::Silent { .. } => Err(Failure::Lost(Lost::NotAnswering)),
             State::Connected { .. } => Ok(socket.take().expect("connected through a hello")),
-            State::Connecting | State::Replacing { .. } | State::Terminating { .. } | State::Spawning { .. } => {
-                unreachable!("settle stops at Connected, Lost, Stuck or Outdated")
+            State::Connecting | State::Replacing { .. } | State::Terminating { .. } | State::Ending { .. } | State::Spawning { .. } => {
+                unreachable!("settle stops at Connected, Lost, Stuck, Silent or Outdated")
             }
         }
     }
 
     /// Another connection to the service the machine reached, as it is: no hello, no starting one.
     pub fn open() -> Result<Self> {
-        Self::connect_raw()
+        Ok(Self::connect_raw()?)
     }
 
-    fn connect_raw() -> Result<Self> {
-        let stream = Stream::connect(socket_path())?;
-        Ok(Self { reader: BufReader::new(stream.try_clone()?), writer: stream, service_version: String::new() })
+    fn connect_raw() -> Result<Self, Failure> {
+        let stream = Stream::connect(socket_path()).map_err(|e| match e.kind() {
+            // It took none of the clients before. Or it died, and only they still have its pipe (Windows).
+            std::io::ErrorKind::TimedOut if data_dir_held().unwrap_or(true) => Failure::Lost(Lost::NotAnswering),
+            _ => e.into(),
+        })?;
+        Ok(Self { reader: BufReader::new(stream.try_clone()?), writer: stream, greeted: false, service_version: String::new() })
     }
 
-    /// The service's build id.
-    fn hello(&mut self) -> Result<String> {
-        match self.greet()? {
-            Ok(build_id) => Ok(build_id),
-            Err(progress) => bail!("the service is stopping (progress {progress})"),
+    /// What the service answers a hello, if it says anything `within`. Otherwise the hello stands, and another call waits for
+    /// the same answer.
+    fn greet(&mut self, within: Duration) -> Result<Option<Greeting>> {
+        if !self.greeted {
+            self.send(&Request::Hello)?;
+            self.greeted = true;
+        }
+        // Each fails only on a connection that's over, which the read then says.
+        let _ = self.reader.get_ref().set_read_timeout(Some(within));
+        if self.silent() {
+            return Ok(None);
+        }
+        self.greeted = false;
+        let _ = self.reader.get_ref().set_read_timeout(Some(HELLO_WITHIN));
+        let answer = self.receive();
+        let _ = self.reader.get_ref().set_read_timeout(None);
+        match answer? {
+            Response::Hello { build_id, service_version } => {
+                self.service_version = service_version;
+                Ok(Some(Greeting::Build(build_id)))
+            }
+            Response::Stopping { progress } => Ok(Some(Greeting::Stopping(progress))),
+            other => bail!("unexpected response: {other:?}"),
         }
     }
 
-    /// The service's build id, or how far its stop has got, when it's stopping and says so
-    /// ([`Response::Stopping`]).
-    fn greet(&mut self) -> Result<Result<String, u64>> {
-        match self.call(&Request::Hello)? {
-            Response::Hello { build_id, service_version } => {
-                self.service_version = service_version;
-                Ok(Ok(build_id))
+    /// Whether the service says nothing for the connection's read timeout: no word, and no end.
+    fn silent(&mut self) -> bool {
+        use std::io::ErrorKind::{Interrupted, TimedOut, WouldBlock};
+        loop {
+            match self.reader.fill_buf() {
+                Err(e) if e.kind() == Interrupted => {}
+                Err(e) => return matches!(e.kind(), TimedOut | WouldBlock),
+                Ok(_) => return false,
             }
-            Response::Stopping { progress } => Ok(Err(progress)),
-            other => bail!("unexpected response: {other:?}"),
         }
     }
 
@@ -378,6 +412,14 @@ impl Client {
     }
 }
 
+/// What a service answers a hello.
+enum Greeting {
+    /// Its build id.
+    Build(String),
+    /// It's stopping, and how far that has got ([`Response::Stopping`]).
+    Stopping(u64),
+}
+
 /// A connection the service pushes [`Snapshot`]s on: blocks for the next; another thread can
 /// change what it watches through [`watcher`](Self::watcher). Closing it ends the stream.
 pub struct Subscription {
@@ -432,10 +474,15 @@ fn our_build_id(service_exe: &Path) -> Result<&'static str, Cant> {
     Ok(ID.get_or_init(|| id))
 }
 
+/// `service.log` in the data dir, to add to.
+fn service_log() -> std::io::Result<File> {
+    std::fs::OpenOptions::new().create(true).append(true).open(data_dir().join("service.log"))
+}
+
 fn spawn_service(service_exe: &Path) -> Result<(), Cant> {
     let data_dir_error = |e: std::io::Error| Cant::DataDir(e.into());
     std::fs::create_dir_all(data_dir()).map_err(data_dir_error)?;
-    let log = std::fs::OpenOptions::new().create(true).append(true).open(data_dir().join("service.log")).map_err(data_dir_error)?;
+    let log = service_log().map_err(data_dir_error)?;
     platform::service(service_exe, log).map_err(|e| Cant::Spawn { exe: service_exe.to_owned(), error: e.into() })
 }
 
@@ -444,12 +491,15 @@ pub struct Socket {
     service_exe: PathBuf,
     /// The connection that answered the last hello.
     client: Option<Client>,
+    /// The connection whose hello is unanswered. It's kept, so the answer is heard as it comes, a service that's
+    /// silent for hours isn't left a queue of them, and who's at its other end stays known.
+    unanswered: Option<Client>,
 }
 
 impl Socket {
     /// For a connection that starts `service_exe`.
     pub fn new(service_exe: &Path) -> Self {
-        Self { service_exe: service_exe.to_owned(), client: None }
+        Self { service_exe: service_exe.to_owned(), client: None, unanswered: None }
     }
 
     /// The connection a hello from our build came through, once connected.
@@ -463,67 +513,79 @@ impl Socket {
             Ok(ours) => ours,
             Err(cant) => return Observed::Failed(cant),
         };
-        let Ok(mut client) = Client::connect_raw() else {
-            return held();
-        };
-        // One that accepts but never answers is as good as going.
-        let _ = client.reader.get_ref().set_read_timeout(Some(HELLO_WITHIN));
-        let hello = client.greet();
-        let _ = client.reader.get_ref().set_read_timeout(None);
-        match hello {
-            Ok(Ok(build_id)) => {
+        match self.reach() {
+            Ok((client, within)) => self.greet(client, within, ours),
+            Err(seen) => seen,
+        }
+    }
+
+    /// What the service on `client` answers a hello, if it does `within`. The connection is kept.
+    fn greet(&mut self, mut client: Client, within: Duration, ours: &str) -> Observed {
+        match client.greet(within) {
+            Ok(None) => {
+                self.unanswered = Some(client);
+                Observed::Silent
+            }
+            Ok(Some(Greeting::Build(build_id))) => {
                 self.client = Some(client);
                 if build_id == ours { Observed::Hello { build: Build::Ours } } else { self.which(&build_id, ours) }
             }
-            Ok(Err(progress)) => Observed::Going { progress: Some(progress) },
+            Ok(Some(Greeting::Stopping(progress))) => Observed::Going { progress: Some(progress) },
             // Refused as stopping (a build before #625), or closed unanswered: on its way out.
             Err(_) => Observed::Going { progress: None },
+        }
+    }
+
+    /// The connection whose hello is unanswered, or else a new one, and how long to wait for the answer; or what there
+    /// is instead of one.
+    fn reach(&mut self) -> Result<(Client, Duration), Observed> {
+        if let Some(client) = self.unanswered.take() {
+            return Ok((client, connection::TICK));
+        }
+        match Client::connect_raw() {
+            Ok(client) => Ok((client, HELLO_WITHIN)),
+            Err(Failure::Lost(_)) => Err(Observed::Silent),
+            Err(_) => Err(held()),
         }
     }
 }
 
 impl Socket {
-    /// Tells the service on the socket to quit (SIGTERM), unless it answers as ours or as the
-    /// build installed since: one of ours may have started since the last look. Told when it
-    /// answers as another build, refuses (stopping) or doesn't answer in time.
-    fn terminate(&mut self) -> Observed {
-        self.terminate_target(Target::of)
+    /// Has the service on the socket told to quit, or ended by `force`, unless it answers as ours or as the
+    /// build installed since: one of ours may have started since the last look. Done when it
+    /// answers as another build, refuses (stopping) or doesn't answer in time. One that was silent and has said something
+    /// since, or went, isn't the one the person meant to end: what it says is what comes of it.
+    fn signal(&mut self, force: bool) -> Observed {
+        self.signal_target(force, Target::of)
     }
 
-    /// [`terminate`](Self::terminate), whom to tell found by `target_of`.
-    fn terminate_target(&mut self, target_of: impl FnOnce(&Stream) -> Result<Target, PeerError>) -> Observed {
+    /// [`signal`](Self::signal), whom to signal found by `target_of`.
+    fn signal_target(&mut self, force: bool, target_of: impl FnOnce(&Stream) -> Result<Target, PeerError>) -> Observed {
         self.client = None;
         let ours = match our_build_id(&self.service_exe) {
             Ok(ours) => ours,
             Err(cant) => return Observed::Failed(cant),
         };
-        let Ok(mut client) = Client::connect_raw() else {
-            // Nothing on the socket to tell: as a hello finds it.
-            return held();
-        };
+        let was_silent = self.unanswered.is_some();
         // Whom to tell, fixed before anything is said on the connection. A failure waits: the
         // hello may show there's nobody to tell (one of ours, or the build installed since).
-        let target = target_of(&client.writer);
-        let _ = client.reader.get_ref().set_read_timeout(Some(HELLO_WITHIN));
-        let hello = client.hello();
-        let _ = client.reader.get_ref().set_read_timeout(None);
-        if let Ok(build_id) = hello {
-            if build_id == ours {
-                self.client = Some(client);
-                return Observed::Hello { build: Build::Ours };
-            }
-            match self.which(&build_id, ours) {
-                Observed::Hello { build: Build::Other } => {}
-                // A build being installed: looked at again, which finds it settled or Lost.
-                Observed::Failed(_) => return Observed::Going { progress: None },
-                seen => {
-                    self.client = Some(client);
-                    return seen;
-                }
-            }
+        let (target, seen) = match self.reach() {
+            Ok((client, within)) => (target_of(&client.writer), self.greet(client, within, ours)),
+            Err(Observed::Silent) => (Target::holding(&proto::files::lock_path()), Observed::Silent),
+            // Nothing on the socket to tell: as a hello finds it.
+            Err(seen) => return seen,
+        };
+        match seen {
+            Observed::Silent => {}
+            // A build being installed: looked at again, which finds it settled or Lost.
+            Observed::Failed(_) => return Observed::Going { progress: None },
+            Observed::Hello { build: Build::Ours | Build::Updated } => return seen,
+            _ if force && was_silent => return seen,
+            _ => {}
         }
-        drop(client);
-        match target.and_then(Target::terminate) {
+        // Nothing more is said on it.
+        self.client = None;
+        match target.and_then(|target| target.signal(force)) {
             Ok(()) => Observed::Signalled,
             // Gone since: as a hello finds it.
             Err(PeerError::Gone) => held(),
@@ -560,7 +622,7 @@ impl World for Socket {
                 }
                 Observed::Closed
             }
-            Do::Terminate => self.terminate(),
+            Do::Signal { force } => self.signal(*force),
             Do::Spawn => match spawn_service(&self.service_exe) {
                 Ok(()) => Observed::Spawned,
                 Err(cant) => Observed::Failed(cant),
@@ -579,6 +641,11 @@ impl World for Socket {
         if !matches!(state, State::Connected { .. }) && connection::next(state, Instant::now()) != Some(Do::Shutdown) {
             self.client = None;
         }
+    }
+
+    fn log(&mut self, line: &str) {
+        // Nowhere left to say it if the log can't be written.
+        let _ = service_log().and_then(|mut log| writeln!(log, "phantom: {line}"));
     }
 }
 

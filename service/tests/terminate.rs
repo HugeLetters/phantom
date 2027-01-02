@@ -42,7 +42,7 @@ fn start(exe: &Path, log: &Path) -> Child {
 
 /// Told, it goes: its log says it heard so.
 fn told_and_gone(socket: &mut Socket, mut service: Child, log: &Path) {
-    assert_eq!(socket.run(&Do::Terminate), Observed::Signalled);
+    assert_eq!(socket.run(&Do::Signal { force: false }), Observed::Signalled);
     until(socket, Observed::Gone);
     assert!(service.wait().unwrap().success(), "it stopped as it does when told");
     let log = std::fs::read_to_string(log).unwrap();
@@ -71,12 +71,12 @@ fn only_a_phantom_service_of_another_build_is_told_to_quit() {
             writeln!(writer, "{}", serde_json::to_string(&hello).unwrap()).unwrap();
         }
     });
-    let told = socket.run(&Do::Terminate);
+    let told = socket.run(&Do::Signal { force: false });
     assert!(matches!(&told, Observed::Failed(Cant::Tell(TellRefusal::NotPhantomService { .. }))), "{told:?}");
     answering.join().unwrap();
 
     // Nothing on the socket: nothing to tell, as a hello finds it.
-    assert_eq!(socket.run(&Do::Terminate), Observed::Gone);
+    assert_eq!(socket.run(&Do::Signal { force: false }), Observed::Gone);
 
     // A real one, of another build.
     let log = dir.path().join("service.log");
@@ -85,8 +85,8 @@ fn only_a_phantom_service_of_another_build_is_told_to_quit() {
     started(&mut socket);
     told_and_gone(&mut socket, service, &log);
 
-    // Linux: one whose executable was deleted since it started is still a phantom-service.
-    #[cfg(target_os = "linux")]
+    // One whose executable was deleted since it started is still a phantom-service. Windows deletes none that runs.
+    #[cfg(unix)]
     {
         let copy = dir.path().join("bin/phantom-service");
         std::fs::create_dir_all(copy.parent().unwrap()).unwrap();

@@ -1,5 +1,5 @@
 //! macOS: the socket's peer by `LOCAL_PEERPID`, its executable by `proc_pidpath`, a process told to
-//! quit by `kill(pid)` once its executable is checked, and an installed app's service started as
+//! quit by `kill(pid)` once its executable and start time are checked, and an installed app's service started as
 //! its own *responsible process*.
 //!
 //! Local Network privacy then judges the service by its own signing identifier, which
@@ -11,7 +11,7 @@ use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 
 use super::Stream;
-use super::unix::{Result, kill};
+use super::unix::{Error, Result, gone, kill};
 use crate::connection::TellRefusal;
 
 /// Starts `exe` with no input and `log` as its output.
@@ -28,23 +28,53 @@ fn in_app_bundle(exe: &Path) -> bool {
     exe.parent().is_some_and(|dir| dir.ends_with("Contents/MacOS"))
 }
 
-/// What holds the process to tell, apart from its pid: nothing here.
-pub struct Held;
+/// What tells the process to signal from another that got its pid since: when it started, in seconds and microseconds. macOS
+/// has nothing public to hold one by, so it's looked at again just before the signal.
+pub struct Held(
+    /// `None`: only in tests.
+    Option<(u64, u64)>,
+);
 
 impl Held {
-    pub fn open(_: libc::pid_t) -> Result<Self> {
-        Ok(Self)
+    pub fn open(pid: libc::pid_t) -> Result<Self> {
+        match info(pid) {
+            Ok(info) => Ok(Self(Some(started(&info)))),
+            Err(e) if gone(&e) => Err(Error::Gone),
+            Err(e) => Err(TellRefusal::CantHold { pid, error: e.into() }.into()),
+        }
     }
 
-    /// SIGTERM to `pid`.
-    pub fn signal(&self, pid: libc::pid_t) -> std::io::Result<()> {
-        kill(pid)
+    /// `signal` to `pid`, unless it's another process by now.
+    pub fn signal(&self, pid: libc::pid_t, signal: libc::c_int) -> std::io::Result<()> {
+        if let Some(held) = self.0
+            && started(&info(pid)?) != held
+        {
+            return Err(std::io::Error::from_raw_os_error(libc::ESRCH));
+        }
+        kill(pid, signal)
     }
 
     #[cfg(test)]
     pub fn none() -> Self {
-        Self
+        Self(None)
     }
+}
+
+/// What the system keeps of `pid`.
+fn info(pid: libc::pid_t) -> std::io::Result<libc::proc_bsdinfo> {
+    let mut info = std::mem::MaybeUninit::<libc::proc_bsdinfo>::uninit();
+    let size = size_of::<libc::proc_bsdinfo>() as libc::c_int;
+    // SAFETY: `info` is valid for writing `size` bytes.
+    let got = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, info.as_mut_ptr().cast(), size) };
+    if got != size {
+        return Err(std::io::Error::last_os_error());
+    }
+    // SAFETY: written whole.
+    Ok(unsafe { info.assume_init() })
+}
+
+fn started(info: &libc::proc_bsdinfo) -> (u64, u64) {
+    (info.pbi_start_tvsec, info.pbi_start_tvusec)
 }
 
 /// The peer's pid and user.
@@ -62,16 +92,21 @@ pub fn of(stream: &Stream) -> Result<(libc::pid_t, libc::uid_t)> {
     Ok((pid, uid))
 }
 
-/// The executable `pid` runs.
+/// The executable `pid` runs: only its name, kept from its start, once the file was deleted or replaced, as an update does.
 pub fn exe(pid: libc::pid_t) -> std::io::Result<PathBuf> {
     use std::os::unix::ffi::OsStrExt;
     let mut buf = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
     // SAFETY: `buf` is valid for writing its whole length.
     let len = unsafe { libc::proc_pidpath(pid, buf.as_mut_ptr().cast(), buf.len() as u32) };
     if len <= 0 {
-        return Err(std::io::Error::last_os_error());
+        let e = std::io::Error::last_os_error();
+        if e.kind() != std::io::ErrorKind::NotFound {
+            return Err(e);
+        }
+        buf = info(pid)?.pbi_name.iter().take_while(|&&c| c != 0).map(|&c| c as u8).collect();
+    } else {
+        buf.truncate(len as usize);
     }
-    buf.truncate(len as usize);
     Ok(PathBuf::from(std::ffi::OsStr::from_bytes(&buf)))
 }
 
@@ -191,6 +226,20 @@ mod tests {
         }
         let (_, responsible) = responsible_for_child(false);
         assert_eq!(responsible, me);
+    }
+
+    /// A pid another process has by now: its start time isn't the one held, so it isn't signalled.
+    #[test]
+    fn another_process_with_the_pid_is_left_alone() {
+        let mut other = std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap();
+        let pid = other.id() as libc::pid_t;
+        let Held(Some((secs, micros))) = Held::open(pid).unwrap() else { unreachable!("held") };
+        let before = Held(Some((secs - 1, micros)));
+        assert!(gone(&before.signal(pid, libc::SIGKILL).unwrap_err()));
+        assert!(other.try_wait().unwrap().is_none(), "it still runs");
+        Held::open(pid).unwrap().signal(pid, libc::SIGKILL).unwrap();
+        other.wait().unwrap();
+        assert!(matches!(Held::open(pid), Err(Error::Gone)));
     }
 
     #[test]

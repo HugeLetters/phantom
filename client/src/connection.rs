@@ -13,14 +13,20 @@
 //! Connected --closed or stopping, within STABLE_AFTER--> Lost (it crashed: no tight restart loop)
 //! Replacing, asked --its stop's progress rises--> Replacing (the deadline counted from then)
 //! Replacing, asked --deadline--> Terminating (tells it to quit: SIGTERM) --gone--> Spawning
-//! Terminating --deadline, or it can't be told--> Stuck (until the person tries again) --retry--> Connecting
+//! Terminating --deadline, or it can't be told--> Stuck (until the person restarts it)
 //! Replacing, not asked, Spawning --deadline--> Lost --retry_at--> Connecting
+//! Connecting, Replacing (not asked) --silent--> Silent (looks until it answers or goes, as Connecting then)
+//! Silent, Stuck --the person restarts the service--> Ending (ends its process by force) --gone--> Spawning
+//! Ending --deadline, or it can't be ended--> where it came from, `cant_end` (looks until it answers or goes)
 //! ```
 //!
 //! A service of another build that won't go ends in Stuck, never in Lost: Lost tries again by
 //! itself, and each try would meet the same service, ask it again and wait again, for as long as
 //! the app runs. One only seen stopping (ours too, finishing a Delete that takes minutes) is never
 //! told to quit: past the deadline the connection is Lost, and looks again by itself.
+//!
+//! One that takes the connection but says nothing (#1915: suspended, or waiting for a broken drive) isn't
+//! stopping: it's Silent, and may only be slow, so nothing is done to it until the person says so.
 //!
 //! One asked to stop that says how far its stop has got (a hello's [`Observed::Going`]) has
 //! [`REPLACE_WITHIN`] from the last rise the connection saw (#625): a long stop that goes on is never cut
@@ -40,6 +46,8 @@ pub(crate) const TICK: Duration = Duration::from_millis(100);
 pub use proto::REPLACE_WITHIN;
 /// How long a service told to quit (SIGTERM) has to go, once it didn't when asked.
 pub(crate) const TERMINATE_WITHIN: Duration = Duration::from_secs(10);
+/// How often a silent service is looked at: it may stay so for hours.
+pub(crate) const SILENT_LOOK: Duration = Duration::from_secs(1);
 /// How long a service started has to answer.
 pub(crate) const START_WITHIN: Duration = Duration::from_secs(10);
 /// How long a lost connection waits before connecting again.
@@ -70,10 +78,28 @@ pub enum State {
         step: Step,
     },
     /// The service didn't go even when told to quit, or couldn't be told (`refused`, why). Final
-    /// until the person tries again ([`Command::Retry`]): requests are refused meanwhile, with
+    /// until the person restarts it ([`Command`]): requests are refused meanwhile, with
     /// [`Lost::StillRunning`].
     Stuck {
         refused: Option<Cant>,
+        /// Ending it by force didn't do either: when it's looked at next. It goes on by itself once it goes, or one
+        /// of ours answers.
+        cant_end: Option<Instant>,
+    },
+    /// The service took the connection, but doesn't answer a hello. It's looked at again at `look_at`, and the
+    /// connection goes on by itself once it answers or goes; requests are refused meanwhile, with
+    /// [`Lost::NotAnswering`].
+    Silent {
+        look_at: Instant,
+        /// Ending it by force didn't do, once the person tried.
+        cant_end: bool,
+    },
+    /// The person restarts the service: its process is ended by force, and has until `deadline` to go.
+    Ending {
+        deadline: Instant,
+        step: Step,
+        /// It was asked to stop and told to quit before ([`State::Stuck`]), not only silent.
+        asked: bool,
     },
     /// A service started has until `deadline` to answer.
     Spawning {
@@ -93,7 +119,7 @@ pub enum State {
     Outdated,
 }
 
-/// Where a wait is: acting once (asking the old service to stop, telling it to quit, starting a new
+/// Where a wait is: acting once (asking the old service to stop, telling it to quit, ending it, starting a new
 /// one), then looking at `TICK`s.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Step {
@@ -108,6 +134,8 @@ pub enum Lost {
     OldDidNotStop,
     /// The old service didn't go, asked to stop nor told to quit: [`State::Stuck`].
     StillRunning,
+    /// The service doesn't answer: [`State::Silent`].
+    NotAnswering,
     /// The service started didn't answer within [`START_WITHIN`].
     DidNotStart,
     /// The service went within [`STABLE_AFTER`] of connecting.
@@ -130,7 +158,7 @@ pub enum Cant {
     Spawn { exe: PathBuf, error: OsError },
     /// The data dir, or the `service.log` in it, couldn't be made ready to start the service.
     DataDir(OsError),
-    /// The service of another build couldn't be told to quit.
+    /// The service couldn't be told to quit, or ended.
     Tell(TellRefusal),
 }
 
@@ -162,7 +190,7 @@ impl From<std::io::Error> for OsError {
     }
 }
 
-/// Why the process on the service's socket can't, or mustn't, be told to quit.
+/// Why the process on the service's socket can't, or mustn't, be told to quit or ended.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum TellRefusal {
     /// Which process is at the other end of the socket can't be asked.
@@ -197,8 +225,8 @@ pub enum Event {
 pub enum Command {
     /// Any request a client makes: held until connected, refused while lost.
     Request,
-    /// The person tries again: a stuck connection connects anew. Elsewhere it changes nothing.
-    Retry,
+    /// The person restarts the service, at `at`: a stuck or silent one is ended by force. Elsewhere it changes nothing.
+    Restart { at: Instant },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -212,12 +240,14 @@ pub enum Observed {
     Going {
         progress: Option<u64>,
     },
+    /// A service took the connection and says nothing.
+    Silent,
     /// Nothing holds the data dir: no service.
     Gone,
     /// The connection closed: after a `Shutdown`, or while connected.
     Closed,
     Spawned,
-    /// The service was told to quit.
+    /// The service was told to quit, or its process ended.
     Signalled,
     Failed(Cant),
     /// Time passed: the clock reached `at`.
@@ -239,16 +269,17 @@ pub enum Build {
 /// What the connection carries out.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Do {
-    /// Connect and say hello: answered with Hello, Going, Gone or Failed.
+    /// Connect and say hello: answered with Hello, Going, Silent, Gone or Failed.
     Hello,
     /// Ask the service that answered hello to stop: answered with Closed.
     Shutdown,
-    /// Tell the service on the socket to quit (SIGTERM), once it's certain it's a
+    /// Tell the service on the socket to quit (SIGTERM), or end its process by `force`, once it's certain it's a
     /// `phantom-service` of this user that isn't ours: it's said hello to first, and one that
-    /// answers as ours or as the build installed since is answered with that Hello, untold.
+    /// answers as ours or as the build installed since is answered with that Hello, untold. So is a silent one to be
+    /// ended that has said anything since.
     /// Otherwise answered with Signalled; Going or Gone, as a hello is, when nothing is on the
     /// socket to tell; Failed when what is there can't be told.
-    Terminate,
+    Signal { force: bool },
     /// Start `phantom-service`: answered with Spawned or Failed.
     Spawn,
     /// Wait until then: answered with Tick, the time it is.
@@ -262,6 +293,8 @@ pub trait World {
     fn run(&mut self, act: &Do) -> Observed;
     /// The connection is now in `state`: told after every decision, before what it asks is carried out.
     fn observed(&mut self, _state: &State) {}
+    /// What the window doesn't say: why a service couldn't be ended or told to quit.
+    fn log(&mut self, _line: &str) {}
 }
 
 /// What a request does in a state: the one place that says it.
@@ -271,41 +304,49 @@ pub(crate) enum Route {
     Hold,
     /// Connected: run it now.
     Run,
-    /// Lost or outdated: fail it, with why.
+    /// Lost, stuck, silent or outdated: fail it, with why.
     Refuse(Lost),
 }
 
 /// What a request does in `state`: held until connected, run when connected, refused while lost,
-/// stuck or outdated.
+/// stuck, silent or outdated.
 pub(crate) fn route(state: &State) -> Route {
     match state {
         State::Connected { .. } => Route::Run,
-        State::Connecting | State::Replacing { .. } | State::Terminating { .. } | State::Spawning { .. } => Route::Hold,
+        State::Connecting | State::Replacing { .. } | State::Terminating { .. } | State::Ending { .. } | State::Spawning { .. } => {
+            Route::Hold
+        }
         State::Lost { why, .. } => Route::Refuse(why.clone()),
         State::Stuck { .. } => Route::Refuse(Lost::StillRunning),
+        State::Silent { .. } => Route::Refuse(Lost::NotAnswering),
         State::Outdated => Route::Refuse(Lost::Outdated),
     }
 }
 
-/// Only a request is ever refused, while lost, stuck or outdated, with why. Observations never are.
-/// A request leaves the state as it is, held or run alike: [`route`] says which. Trying again
-/// connects anew only a stuck connection: anywhere else the connection is already on its way.
+/// Only a request is ever refused, while lost, stuck, silent or outdated, with why. Observations never are.
+/// A request leaves the state as it is, held or run alike: [`route`] says which. Restarting the service
+/// acts only on a stuck or silent connection: anywhere else it's already on its way.
 pub fn decide(state: &State, event: &Event) -> Result<State, Lost> {
     match event {
         Event::Command(Command::Request) => match route(state) {
             Route::Hold | Route::Run => Ok(state.clone()),
             Route::Refuse(why) => Err(why),
         },
-        Event::Command(Command::Retry) => Ok(match state {
-            State::Stuck { .. } => State::Connecting,
-            State::Connecting
-            | State::Replacing { .. }
-            | State::Terminating { .. }
-            | State::Spawning { .. }
-            | State::Connected { .. }
-            | State::Lost { .. }
-            | State::Outdated => state.clone(),
-        }),
+        Event::Command(Command::Restart { at }) => {
+            let ending = |asked| State::Ending { deadline: *at + TERMINATE_WITHIN, step: Step::Act, asked };
+            Ok(match state {
+                State::Stuck { .. } => ending(true),
+                State::Silent { .. } => ending(false),
+                State::Connecting
+                | State::Replacing { .. }
+                | State::Terminating { .. }
+                | State::Ending { .. }
+                | State::Spawning { .. }
+                | State::Connected { .. }
+                | State::Lost { .. }
+                | State::Outdated => state.clone(),
+            })
+        }
         Event::Observed { what, at } => Ok(observe(state, what, *at)),
     }
 }
@@ -339,7 +380,7 @@ impl<T> Requests<T> {
     }
 
     /// The held requests, after `state` changed: all run in order when it's connected, all refused
-    /// when it's lost, stuck or outdated, none yet otherwise.
+    /// when it's lost, stuck, silent or outdated, none yet otherwise.
     pub fn settle(&mut self, state: &State) -> Vec<Verdict<T>> {
         match route(state) {
             Route::Hold => Vec::new(),
@@ -362,20 +403,49 @@ impl<T> Requests<T> {
 
 fn observe(state: &State, what: &Observed, at: Instant) -> State {
     use Observed::*;
-    // Not `State::*`: its `Lost` would hide the reason's type.
-    use State::{Connected, Connecting, Outdated, Replacing, Spawning, Stuck, Terminating};
+    // Not `State::*`: its `Lost` would hide the reason's type, its `Silent` what was seen.
+    use State::{Connected, Connecting, Ending, Outdated, Replacing, Spawning, Stuck, Terminating};
     let look = Step::LookAt(at + TICK);
     let lost = |why| State::Lost { why, retry_at: at + RETRY_AFTER };
     let replacing = |step, asked| Replacing { deadline: at + REPLACE_WITHIN, step, asked, progress: None };
     let spawning = Spawning { deadline: at + START_WITHIN, step: Step::Act };
+    let silent = |cant_end| State::Silent { look_at: at + SILENT_LOOK, cant_end };
+    // Asked before, it's Stuck again, which asks nothing of it by itself; only silent, it's looked at on.
+    let cant_end = |asked| if asked { Stuck { refused: None, cant_end: Some(at + SILENT_LOOK) } } else { silent(true) };
     match (state, what) {
-        (Connecting | Replacing { .. } | Terminating { .. } | Spawning { .. }, Hello { build: Build::Ours }) => Connected { since: at },
+        (
+            Connecting
+            | Replacing { .. }
+            | Terminating { .. }
+            | State::Silent { .. }
+            | Stuck { cant_end: Some(_), .. }
+            | Ending { .. }
+            | Spawning { .. },
+            Hello { build: Build::Ours },
+        ) => Connected { since: at },
         // Replacing it would only start the same build again.
-        (Connecting | Replacing { .. } | Terminating { .. } | Spawning { .. }, Hello { build: Build::Updated }) => Outdated,
-        (Connecting, Hello { build: Build::Other }) => replacing(Step::Act, true),
-        (Connecting, Going { .. }) => replacing(look, false),
-        (Connecting | Replacing { .. } | Terminating { .. }, Gone) => spawning,
+        (
+            Connecting
+            | Replacing { .. }
+            | Terminating { .. }
+            | State::Silent { .. }
+            | Stuck { cant_end: Some(_), .. }
+            | Ending { .. }
+            | Spawning { .. },
+            Hello { build: Build::Updated },
+        ) => Outdated,
+        (Connecting | State::Silent { .. }, Hello { build: Build::Other }) => replacing(Step::Act, true),
+        (Connecting | State::Silent { .. }, Going { .. }) => replacing(look, false),
+        (
+            Connecting | Replacing { .. } | Terminating { .. } | State::Silent { .. } | Stuck { cant_end: Some(_), .. } | Ending { .. },
+            Gone,
+        ) => spawning,
         (Connecting, Closed | Spawned | Signalled | Tick) => Connecting,
+
+        // It may only be slow: nothing is done to it, and it's looked at until it answers or goes.
+        (Connecting | Replacing { asked: false, .. }, Silent) => silent(false),
+        (State::Silent { cant_end, .. }, Silent) => silent(*cant_end),
+        (State::Silent { .. }, Closed | Spawned | Signalled | Tick) => state.clone(),
 
         // Still answering: ask again.
         (Replacing { deadline, .. }, Hello { build: Build::Other }) => {
@@ -385,7 +455,7 @@ fn observe(state: &State, what: &Observed, at: Instant) -> State {
         (Replacing { asked: true, progress: seen, .. }, Going { progress: Some(now) }) if *seen != Some(*now) => {
             Replacing { deadline: at + REPLACE_WITHIN, step: look, asked: true, progress: Some(*now) }
         }
-        (Replacing { deadline, asked, progress, .. }, Going { .. } | Closed) => {
+        (Replacing { deadline, asked, progress, .. }, Going { .. } | Silent | Closed) => {
             Replacing { deadline: *deadline, step: look, asked: *asked, progress: *progress }
         }
         // Asking didn't do: told to quit, once.
@@ -397,21 +467,38 @@ fn observe(state: &State, what: &Observed, at: Instant) -> State {
         (Replacing { .. }, Spawned | Signalled | Tick) => state.clone(),
 
         // Told once: only looked at from then on.
-        (Terminating { deadline, .. }, Hello { build: Build::Other } | Going { .. } | Closed | Signalled) => {
+        (Terminating { deadline, .. }, Hello { build: Build::Other } | Going { .. } | Silent | Closed | Signalled) => {
             Terminating { deadline: *deadline, step: look }
         }
         // Nothing more to try: the person decides when to try again.
-        (Terminating { step: Step::Act, .. }, Failed(why)) => Stuck { refused: Some(why.clone()) },
+        (Terminating { step: Step::Act, .. }, Failed(why)) => Stuck { refused: Some(why.clone()), cant_end: None },
         // A hello that failed, as anywhere else.
         (Terminating { step: Step::LookAt(_), .. }, Failed(e)) => lost(Lost::Failed(e.clone())),
-        (Terminating { deadline, .. }, Tick) if at >= *deadline => Stuck { refused: None },
+        (Terminating { deadline, .. }, Tick) if at >= *deadline => Stuck { refused: None, cant_end: None },
         (Terminating { .. }, Spawned | Tick) => state.clone(),
-        (Stuck { .. }, Hello { .. } | Going { .. } | Gone | Closed | Spawned | Signalled | Failed(_) | Tick) => state.clone(),
+
+        // It went, or woke, just before it was ended: nobody was. Looked at anew.
+        (Ending { step: Step::Act, .. }, Hello { build: Build::Other } | Going { .. }) => Connecting,
+        // Ended once: only looked at from then on.
+        (Ending { deadline, asked, .. }, Hello { build: Build::Other } | Going { .. } | Silent | Closed | Signalled) => {
+            Ending { deadline: *deadline, step: look, asked: *asked }
+        }
+        (Ending { step: Step::Act, asked, .. }, Failed(_)) => cant_end(*asked),
+        (Ending { step: Step::LookAt(_), .. }, Failed(e)) => lost(Lost::Failed(e.clone())),
+        (Ending { deadline, asked, .. }, Tick) if at >= *deadline => cant_end(*asked),
+        (Ending { .. }, Spawned | Tick) => state.clone(),
+        // Ending it didn't do, so nobody is asked anything more: it's looked at until it goes, or one of ours answers.
+        (Stuck { refused, cant_end: Some(_) }, Hello { build: Build::Other } | Going { .. } | Silent | Failed(_)) => {
+            Stuck { refused: refused.clone(), cant_end: Some(at + SILENT_LOOK) }
+        }
+        (Stuck { .. }, Hello { .. } | Going { .. } | Silent | Gone | Closed | Spawned | Signalled | Failed(_) | Tick) => state.clone(),
 
         // Replacing it would start a second service on the way to one connection.
         (Spawning { .. }, Hello { build: Build::Other }) => lost(Lost::Taken),
         // Not up yet, or not yet holding the data dir: it has until the deadline.
-        (Spawning { deadline, .. }, Spawned | Going { .. } | Gone | Closed | Signalled) => Spawning { deadline: *deadline, step: look },
+        (Spawning { deadline, .. }, Spawned | Going { .. } | Silent | Gone | Closed | Signalled) => {
+            Spawning { deadline: *deadline, step: look }
+        }
         (Spawning { deadline, .. }, Tick) if at >= *deadline => lost(Lost::DidNotStart),
         (Spawning { .. }, Tick) => state.clone(),
 
@@ -420,13 +507,17 @@ fn observe(state: &State, what: &Observed, at: Instant) -> State {
         // No service, as anywhere else: a new one is started, and requests wait for it.
         (Connected { .. }, Closed | Gone) => Connecting,
         (Connected { .. }, Going { .. }) => replacing(look, false),
-        (Connected { .. }, Hello { .. } | Spawned | Signalled | Tick) => state.clone(),
+        (Connected { .. }, Hello { .. } | Silent | Spawned | Signalled | Tick) => state.clone(),
 
-        (Connecting | Replacing { .. } | Spawning { .. } | Connected { .. }, Failed(e)) => lost(Lost::Failed(e.clone())),
+        (Connecting | Replacing { .. } | State::Silent { .. } | Spawning { .. } | Connected { .. }, Failed(e)) => {
+            lost(Lost::Failed(e.clone()))
+        }
 
         (State::Lost { retry_at, .. }, Tick) if at >= *retry_at => Connecting,
-        (State::Lost { .. }, Hello { .. } | Going { .. } | Gone | Closed | Spawned | Signalled | Failed(_) | Tick) => state.clone(),
-        (Outdated, Hello { .. } | Going { .. } | Gone | Closed | Spawned | Signalled | Failed(_) | Tick) => Outdated,
+        (State::Lost { .. }, Hello { .. } | Going { .. } | Silent | Gone | Closed | Spawned | Signalled | Failed(_) | Tick) => {
+            state.clone()
+        }
+        (Outdated, Hello { .. } | Going { .. } | Silent | Gone | Closed | Spawned | Signalled | Failed(_) | Tick) => Outdated,
     }
 }
 
@@ -459,12 +550,16 @@ pub fn next(state: &State, now: Instant) -> Option<Do> {
     match state {
         State::Connecting => Some(Do::Hello),
         State::Replacing { step: Step::Act, .. } => Some(Do::Shutdown),
-        State::Terminating { step: Step::Act, .. } => Some(Do::Terminate),
+        State::Terminating { step: Step::Act, .. } => Some(Do::Signal { force: false }),
+        State::Ending { step: Step::Act, .. } => Some(Do::Signal { force: true }),
         State::Spawning { step: Step::Act, .. } => Some(Do::Spawn),
         State::Replacing { step: Step::LookAt(at), .. }
         | State::Terminating { step: Step::LookAt(at), .. }
+        | State::Silent { look_at: at, .. }
+        | State::Ending { step: Step::LookAt(at), .. }
         | State::Spawning { step: Step::LookAt(at), .. } => Some(look(*at)),
-        State::Connected { .. } | State::Stuck { .. } | State::Outdated => None,
+        State::Stuck { cant_end: Some(at), .. } => Some(look(*at)),
+        State::Connected { .. } | State::Stuck { cant_end: None, .. } | State::Outdated => None,
         State::Lost { retry_at, .. } => Some(Do::Wait(*retry_at)),
     }
 }
@@ -479,9 +574,27 @@ pub(crate) fn step(state: &State, world: &mut impl World) -> Option<State> {
 /// `act` carried out in `state`, and what came of it decided.
 fn carry_out(state: &State, world: &mut impl World, act: &Do) -> State {
     let what = world.run(act);
-    let state = decide(state, &Event::Observed { what, at: world.now() }).expect("observations are never refused");
-    world.observed(&state);
-    state
+    let next = decide(state, &Event::Observed { what: what.clone(), at: world.now() }).expect("observations are never refused");
+    if let Some(line) = gave_up(state, &what, &next) {
+        world.log(&line);
+    }
+    world.observed(&next);
+    next
+}
+
+/// Why the step from `from` to `to` gave up on ending a service, or on telling it to quit: for the log, as the window
+/// says only that it couldn't.
+fn gave_up(from: &State, what: &Observed, to: &State) -> Option<String> {
+    let ending =
+        matches!(from, State::Ending { .. }) && matches!(to, State::Stuck { cant_end: Some(_), .. } | State::Silent { cant_end: true, .. });
+    match what {
+        Observed::Failed(why) if ending => Some(format!("couldn't end the service: {why}")),
+        _ if ending => Some("couldn't end the service: it's still running after being ended by force".into()),
+        Observed::Failed(why) if matches!((from, to), (State::Terminating { .. }, State::Stuck { .. })) => {
+            Some(format!("couldn't tell the old service to quit: {why}"))
+        }
+        _ => None,
+    }
 }
 
 /// One turn of a connection that also hears from outside (the app's thread): `event` decided, then
@@ -499,9 +612,9 @@ pub fn turn(state: &State, world: &mut impl World, event: &Event) -> State {
     }
 }
 
-/// Turns of a connection from `state` until it's connected, lost, stuck or outdated.
+/// Turns of a connection from `state` until it's connected, lost, stuck, silent or outdated.
 pub fn settle(mut state: State, world: &mut impl World) -> State {
-    while !matches!(state, State::Lost { .. }) {
+    while !matches!(state, State::Lost { .. } | State::Stuck { .. } | State::Silent { .. }) {
         match step(&state, world) {
             Some(next) => state = next,
             None => break,

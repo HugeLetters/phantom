@@ -44,7 +44,7 @@
 use std::hash::{Hash, Hasher};
 use std::time::{Duration, Instant};
 
-use client::connection::{self as link, Build, Command as LinkCommand, Do as Act, Event as LinkEvent, Observed as Seen, Step};
+use client::connection::{self as link, Build, Do as Act, Event as LinkEvent, Observed as Seen, Step};
 use stateright::{Checker, Model, Property};
 
 use crate::lifetime::{self, Admit, Needs};
@@ -210,14 +210,13 @@ struct Client {
     call: Option<Instant>,
     /// How long it has wanted a service without one (cut past the bound).
     waited: Duration,
-    retried: bool,
     /// The service whose answer to its Shutdown it last had.
     answered: Option<usize>,
 }
 
 impl Client {
     fn new(who: Who, ours: B, link: link::State, on: Option<usize>) -> Self {
-        Client { who, ours, link, on, call: None, waited: Duration::ZERO, retried: false, answered: None }
+        Client { who, ours, link, on, call: None, waited: Duration::ZERO, answered: None }
     }
 
     fn connected(&self) -> bool {
@@ -261,7 +260,6 @@ enum Action {
     Closes(usize),
     /// Connected, its connection closed: the service refuses or went.
     Notices(usize),
-    Retry(usize),
     Quit(usize),
     Launch(usize),
     /// Phantom is updated: the build installed is the new one.
@@ -295,6 +293,7 @@ impl Times {
         let deadline = |s: &link::State| match s {
             link::State::Replacing { deadline, .. }
             | link::State::Terminating { deadline, .. }
+            | link::State::Ending { deadline, .. }
             | link::State::Spawning { deadline, .. } => *deadline,
             other => unreachable!("no deadline in {other:?}"),
         };
@@ -328,12 +327,15 @@ fn looking(state: &link::State) -> Option<Instant> {
     match state {
         link::State::Replacing { step: Step::LookAt(_), .. }
         | link::State::Terminating { step: Step::LookAt(_), .. }
+        | link::State::Ending { step: Step::LookAt(_), .. }
         | link::State::Spawning { step: Step::LookAt(_), .. } => deadline(state),
         link::State::Replacing { step: Step::Act, .. }
         | link::State::Terminating { step: Step::Act, .. }
+        | link::State::Ending { step: Step::Act, .. }
         | link::State::Spawning { step: Step::Act, .. }
         | link::State::Connecting
         | link::State::Stuck { .. }
+        | link::State::Silent { .. }
         | link::State::Connected { .. }
         | link::State::Lost { .. }
         | link::State::Outdated => None,
@@ -342,11 +344,13 @@ fn looking(state: &link::State) -> Option<Instant> {
 
 fn deadline(state: &link::State) -> Option<Instant> {
     match state {
-        link::State::Replacing { deadline, .. } | link::State::Terminating { deadline, .. } | link::State::Spawning { deadline, .. } => {
-            Some(*deadline)
-        }
+        link::State::Replacing { deadline, .. }
+        | link::State::Terminating { deadline, .. }
+        | link::State::Ending { deadline, .. }
+        | link::State::Spawning { deadline, .. } => Some(*deadline),
         link::State::Connecting
         | link::State::Stuck { .. }
+        | link::State::Silent { .. }
         | link::State::Connected { .. }
         | link::State::Lost { .. }
         | link::State::Outdated => None,
@@ -448,9 +452,11 @@ impl Lifecycle {
                 link::State::Replacing { deadline, step: step(s), asked, progress }
             }
             link::State::Terminating { deadline, step: s } => link::State::Terminating { deadline, step: step(s) },
+            link::State::Ending { deadline, step: s, asked } => link::State::Ending { deadline, step: step(s), asked },
             link::State::Spawning { deadline, step: s } => link::State::Spawning { deadline, step: step(s) },
             link::State::Connecting
             | link::State::Stuck { .. }
+            | link::State::Silent { .. }
             | link::State::Connected { .. }
             | link::State::Lost { .. }
             | link::State::Outdated => state,
@@ -474,7 +480,7 @@ impl Lifecycle {
                 let (seen, _) = self.hello(w, c);
                 self.norm(hear(&client.link, seen, self.now)) != client.link
             }
-            Some(Act::Hello | Act::Shutdown | Act::Terminate | Act::Spawn) => true,
+            Some(Act::Hello | Act::Shutdown | Act::Signal { .. } | Act::Spawn) => true,
         }
     }
 
@@ -694,7 +700,7 @@ impl Lifecycle {
                 }
                 w.clients[c].call = Some(now + link::REPLACE_WITHIN);
             }
-            Some(Act::Terminate) => {
+            Some(Act::Signal { force: false }) => {
                 // Said hello to first: one that answers as ours or the build installed since is left.
                 let (seen, on) = self.hello(w, c);
                 match (seen, w.socket) {
@@ -714,6 +720,7 @@ impl Lifecycle {
                 w.spawns += 1;
                 self.client_hears(w, c, Seen::Spawned, None);
             }
+            Some(Act::Signal { force: true }) => unreachable!("nobody presses Restart service here"),
             Some(Act::Wait(_)) | None => unreachable!("not due"),
         }
     }
@@ -794,10 +801,11 @@ impl Lifecycle {
                 link::State::Replacing { deadline: back(deadline, now), step: step(s), asked, progress }
             }
             link::State::Terminating { deadline, step: s } => link::State::Terminating { deadline: back(deadline, now), step: step(s) },
+            link::State::Ending { deadline, step: s, asked } => link::State::Ending { deadline: back(deadline, now), step: step(s), asked },
             link::State::Spawning { deadline, step: s } => link::State::Spawning { deadline: back(deadline, now), step: step(s) },
             link::State::Connected { since } => link::State::Connected { since: back(since, now - t.stable) },
             link::State::Lost { why, retry_at } => link::State::Lost { why, retry_at: back(retry_at, now) },
-            link::State::Connecting | link::State::Stuck { .. } | link::State::Outdated => state,
+            link::State::Connecting | link::State::Stuck { .. } | link::State::Silent { .. } | link::State::Outdated => state,
         }
     }
 
@@ -903,9 +911,6 @@ impl Model for Lifecycle {
             match client.who {
                 Who::Off => actions.push(Action::Launch(c)),
                 Who::On => {
-                    if matches!(client.link, link::State::Stuck { .. }) && !client.retried {
-                        actions.push(Action::Retry(c));
-                    }
                     let settled = matches!(
                         client.link,
                         link::State::Connected { .. } | link::State::Stuck { .. } | link::State::Lost { .. } | link::State::Outdated
@@ -975,11 +980,6 @@ impl Model for Lifecycle {
                 self.client_hears(&mut w, c, Seen::Closed, None);
             }
             Action::Notices(c) => self.client_hears(&mut w, c, Seen::Closed, None),
-            Action::Retry(c) => {
-                let client = &mut w.clients[c];
-                client.retried = true;
-                client.link = link::decide(&client.link, &LinkEvent::Command(LinkCommand::Retry)).expect("a retry is never refused");
-            }
             Action::Quit(c) => {
                 let client = &mut w.clients[c];
                 client.who = Who::Quit;

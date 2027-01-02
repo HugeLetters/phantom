@@ -435,7 +435,7 @@ struct Late {
 type Sent = (Vec<TorrentId>, TorrentCommand);
 
 /// The newest snapshot the fake sent, on its stream or with a command's answer, the commands it was
-/// sent, how often it was asked to try again, and what its stream did, for tests to compare the
+/// sent, how often it was asked to try again and to restart, and what its stream did, for tests to compare the
 /// app with.
 #[derive(Clone, Default)]
 pub struct Probe(Arc<Mutex<Option<Snapshot>>>, Arc<Mutex<Vec<Sent>>>, Arc<std::sync::atomic::AtomicUsize>, Arc<Mutex<Stream>>);
@@ -487,9 +487,9 @@ impl Probe {
         self.1.lock().unwrap().clone()
     }
 
-    /// How often [`Service::retry`] was called.
+    /// How often [`Service::restart`] was called.
     #[cfg(test)]
-    pub fn retries(&self) -> usize {
+    pub fn restarts(&self) -> usize {
         self.2.load(std::sync::atomic::Ordering::Relaxed)
     }
 }
@@ -2420,8 +2420,8 @@ impl Service for MemoryService {
         self.incoming.push(answer(done, result));
     }
 
-    /// Always connected: nothing to try again, but the probe counts it.
-    fn retry(&mut self) {
+    /// Always connected: nothing to restart, but the probe counts it.
+    fn restart(&mut self) {
         self.probe.2.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
 
