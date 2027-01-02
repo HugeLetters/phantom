@@ -38,7 +38,11 @@ impl At {
         super::drives::wait_if_silenced(path);
         let meta = match fs::symlink_metadata(path) {
             Ok(meta) => meta,
-            Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory | io::ErrorKind::InvalidFilename) => {
+            // Asked first: it reads what the failed call just left.
+            Err(e)
+                if fs::being_deleted(&e)
+                    || matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory | io::ErrorKind::InvalidFilename) =>
+            {
                 return Ok(Self { links: 1, ..Self::default() });
             }
             Err(e) => return Err(e),

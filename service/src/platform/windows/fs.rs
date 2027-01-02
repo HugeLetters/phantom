@@ -24,7 +24,7 @@ use windows_sys::Win32::Foundation::{
     ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, ERROR_CALL_NOT_IMPLEMENTED, ERROR_CANT_RESOLVE_FILENAME, ERROR_DIRECTORY, ERROR_DISK_FULL,
     ERROR_DISK_QUOTA_EXCEEDED, ERROR_FILE_EXISTS, ERROR_HANDLE_DISK_FULL, ERROR_INVALID_FUNCTION, ERROR_INVALID_PARAMETER,
     ERROR_NETWORK_ACCESS_DENIED, ERROR_NOT_SAME_DEVICE, ERROR_NOT_SUPPORTED, ERROR_PATH_NOT_FOUND, ERROR_REPARSE_POINT_ENCOUNTERED,
-    ERROR_WRITE_PROTECT, RtlNtStatusToDosError,
+    ERROR_WRITE_PROTECT, NTSTATUS, RtlNtStatusToDosError, STATUS_DELETE_PENDING,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     FILE_ATTRIBUTE_COMPRESSED, FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_SPARSE_FILE, FILE_ATTRIBUTE_TAG_INFO, FILE_BASIC_INFO,
@@ -89,6 +89,19 @@ pub fn metadata(path: impl AsRef<Path>) -> io::Result<Metadata> {
 /// What's at `path`, a link itself if one is.
 pub fn symlink_metadata(path: impl AsRef<Path>) -> io::Result<Metadata> {
     look(path.as_ref(), FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+}
+
+/// Whether `e`, just returned by a look at a path, is of a file being deleted: Windows keeps its name until the last
+/// program that has it open closes it, and refuses it meanwhile as one there's no right to. Only the thread's last
+/// status, not yet overwritten, tells the two apart.
+pub fn being_deleted(e: &io::Error) -> bool {
+    // SAFETY: it only reads a field of the calling thread's own block.
+    e.raw_os_error() == Some(ERROR_ACCESS_DENIED as i32) && unsafe { RtlGetLastNtStatus() } == STATUS_DELETE_PENDING
+}
+
+#[link(name = "ntdll")]
+unsafe extern "system" {
+    fn RtlGetLastNtStatus() -> NTSTATUS;
 }
 
 /// Opened for nothing but its attributes, which another program's exclusive hold of the file doesn't refuse.
