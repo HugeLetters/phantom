@@ -68,7 +68,7 @@ fn an_open_file_can_be_renamed_and_deleted() {
 }
 
 /// The way a program that knows nothing of POSIX deletes deletes: Explorer's and older ones' (`FileDispositionInfo`). The
-/// name stays, and nothing can be opened or made there, until the last one lets go.
+/// name stays, though a look finds no file, and nothing can be opened or made there, until the last one lets go.
 #[test]
 fn a_file_deleted_the_old_way_holds_its_name_until_its_let_go_of() {
     use std::os::windows::io::AsRawHandle;
@@ -86,7 +86,7 @@ fn a_file_deleted_the_old_way_holds_its_name_until_its_let_go_of() {
     let looked = fs::symlink_metadata(&a).map(|m| m.nlink());
     let made = OpenOptions::new().write(true).create_new(true).open_no_follow(&a).map(drop);
     assert_eq!(fs::opened(&held).unwrap().nlink(), 0, "no name left");
-    assert_eq!(why(&looked.unwrap_err()), Some(Why::Denied), "not nothing there, so not a missing file");
+    assert_eq!(looked.unwrap_err().kind(), ErrorKind::NotFound, "a missing file, not one there's no right to");
     assert_eq!(why(&made.unwrap_err()), Some(Why::Denied));
     drop(held);
     assert_eq!(fs::symlink_metadata(&a).unwrap_err().kind(), ErrorKind::NotFound);

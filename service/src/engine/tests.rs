@@ -2554,6 +2554,33 @@ async fn setting_the_missing_file_off_of_a_paused_torrent_leaves_it_paused() {
     engine.stop().await;
 }
 
+/// #1945: on Windows a file deleted while a program has it open keeps its name until that program closes it, and a
+/// look at it is refused. It's missing, not a folder there's no permission for.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_being_deleted_is_missing_not_refused() {
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{DELETE, FILE_DISPOSITION_INFO, FileDispositionInfo, SetFileInformationByHandle};
+
+    let dir = temp();
+    let engine = engine(dir.path()).await;
+    let id = add(&engine, &dir.path().join("downloads"), complete_torrent(dir.path()).await, true).await.unwrap().id;
+    wait_for(&engine, id, Status::Done { reached: None }).await;
+    // Deleted the old way, its name kept while the handle is open.
+    let held = std::fs::OpenOptions::new().access_mode(DELETE).open(file(dir.path(), "a.bin")).unwrap();
+    let delete = FILE_DISPOSITION_INFO { DeleteFile: true };
+    let size = size_of::<FILE_DISPOSITION_INFO>() as u32;
+    // SAFETY: an open handle, and the class's own struct with its size.
+    let told = unsafe { SetFileInformationByHandle(held.as_raw_handle(), FileDispositionInfo, (&raw const delete).cast(), size) };
+    assert_ne!(told, 0, "{}", std::io::Error::last_os_error());
+    wait_for(&engine, id, Status::MissingFiles).await;
+    settled(&engine).await;
+    assert_eq!(find(&engine, id).await.status, Status::MissingFiles);
+    drop(held);
+    engine.stop().await;
+}
+
 /// #366's review: a file deleted by hand, its destination gone, the service stopped, the destination
 /// back before the next start. Another file put at the missing file's path then isn't the torrent's
 /// own: it's left as it is, and its files don't match (ADR 0014 step 4). The count shown for the
