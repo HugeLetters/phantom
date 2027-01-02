@@ -352,15 +352,15 @@ fn a_style_is_told_a_messages_size() {
     assert_eq!(messages, [("No files yet", TextSize::Regular), ("No torrents", TextSize::Large), (outdated, TextSize::Large)]);
 }
 
-/// The longest title of an area that fills the list is whole, on one line and inside the smallest window in every style:
+/// The longest titles of an area that fills the list are whole, on one line and inside the smallest window in every style:
 /// a style that sets it large sets it smaller there.
 #[test]
 fn in_every_style_the_longest_title_of_an_empty_area_fits_the_smallest_window() {
-    let title = "An older Phantom service won't stop";
-    let stuck = MAIN.iter().find(|(name, _)| *name == "stuck").expect("the scene").1;
-    for style in super::wired::every_style() {
+    let titles = [("stuck", "An old app version is still running"), ("silent", "The Phantom service isn't answering")];
+    for (style, (scene, title)) in super::wired::every_style().into_iter().flat_map(|style| titles.map(|title| (style, title))) {
         let id = style.id();
-        let mut rt = main_window(stuck, style);
+        let scene = MAIN.iter().find(|(name, _)| *name == scene).expect("the scene").1;
+        let mut rt = main_window(scene, style);
         // The status bar says it too, under it.
         let mut shown = |size: (f32, f32)| {
             rt.set_viewport(size, 2.0);

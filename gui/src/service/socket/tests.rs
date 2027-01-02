@@ -104,10 +104,7 @@ fn a_request_refused_while_lost_says_why() {
         (Lost::StoppedEarly, "the service stopped right after it started; see service.log in the data dir"),
         (Lost::Outdated, "Phantom was updated: restart the app"),
         (Lost::NotAnswering, "the Phantom service isn't answering"),
-        (
-            Lost::StillRunning,
-            "a Phantom service of another build is still running: it didn't stop when asked, nor when told to quit. End phantom-service, then try again",
-        ),
+        (Lost::StillRunning, "an old app version is still running"),
     ] {
         let failure = lost(&why);
         assert_eq!(failure.to_string(), said);
