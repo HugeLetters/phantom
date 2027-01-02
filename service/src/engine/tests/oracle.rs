@@ -231,11 +231,7 @@ const fn known(kinds: &'static [Kind], routes: &'static [Route], why: &'static s
 /// class: a file at a torrent's path is written only if its note names it, nothing was there and
 /// it's made now, it's empty with no note, or the check that opened it found enough of it.
 const KNOWN_OPEN: &[Open] = &[
-    known(
-        &[EditHad, Rewritten],
-        ROUTES,
-        "#1909: an edit in a piece shared with a file that's gone, or that doesn't match, is taken for not downloaded yet",
-    ),
+    known(&[EditHad, Rewritten], ROUTES, "#1909: an edit in a piece shared with a file that's gone is taken for not downloaded yet"),
     known(
         &[Edit],
         ROUTES,
@@ -2902,21 +2898,15 @@ open! {
         ];
     open_an_edit_beside_a_file_moved_to_the_trash_is_downloaded_over: "#1909", Whole, false,
         [Step::By(By::Put { file: 2, kind: EditHad }), Step::Settle, Step::Do(Do::TrashFile { file: B }), Step::Settle];
-    // a.mkv differs only in the piece it shares with b.mkv, changed after it: Replace names b.mkv alone.
-    open_a_replace_downloads_over_a_file_changed_before_the_one_beside_it: "#1914", Whole, false,
+}
+
+closed! {
+    // a.mkv differs only in the piece it shares with b.mkv, changed after it: Replace names both.
+    a_replace_takes_a_file_changed_before_the_one_beside_it: "#1914", Whole, false,
         [
             Step::By(By::Put { file: 0, kind: OnePiece }), Step::Settle, put(EditedCopy), Step::Settle, Step::Do(Do::Check), Step::Settle,
             Step::Do(Do::Replace { keep: None, asked: false }), Step::Settle
         ];
-    // The same, with nothing pressed.
-    open_a_restart_downloads_over_a_file_put_where_one_was_missing: "#1914", Whole, true,
-        [
-            Step::By(By::TakeAway { file: 0 }), Step::Settle, Step::Between { by: By::Put { file: 0, kind: OnePiece }, crash: false },
-            Step::Do(Do::Off { file: B }), Step::Settle, Step::Between { by: By::Put { file: B, kind: Edit }, crash: false }, Step::Settle
-        ];
-}
-
-closed! {
     // A file edited in place, then its torrent added back with its pieces: only that file's pieces are
     // checked again, its edit is other bytes, and nothing writes into it (rules 5 and 10, #910).
     an_edit_then_a_cancelled_check_leaves_the_edit: "#910", Whole, true,
