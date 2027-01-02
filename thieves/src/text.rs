@@ -264,7 +264,8 @@ fn draw(pal: Palette, names: Names, ui: &Ui, d: &TextData, shown: &str) -> El {
     }
     let (ink, behind) = (ink(pal, ui, d), behind(pal, ui, d));
     match plate(ui, d) {
-        None => words(names, ui, d, shown, ink, behind).pb(under(d)),
+        None if under(d) > 0.0 => row().pb(under(d)).child(words(names, ui, d, shown, ink, behind)),
+        None => words(names, ui, d, shown, ink, behind),
         Some(([x, y], draws)) => {
             // By its words, as a text has no key.
             let kept = backdrop::kept(pal, ui, &format!("{}\u{0}{:?}", d.text, d.role), move |w, h| draws(pal, w, h));

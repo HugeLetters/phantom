@@ -45,7 +45,12 @@ impl Ui {
             rest = after;
         }
         words.push_str(rest);
-        let line = text(&words).build().align(Align::Center).label(hint);
+        let line = text(&words).build();
+        // A look that sets the line in elements of its own has no place for a key among its words.
+        if line.text.is_none() {
+            return text(hint).build();
+        }
+        let line = line.align(Align::Center).label(hint);
         drawn.into_iter().fold(line, |line, (at, room, key)| line.inline(at, room, key.a11y_hidden()))
     }
 
