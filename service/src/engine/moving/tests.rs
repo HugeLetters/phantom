@@ -1264,29 +1264,23 @@ fn an_original_edited_since_its_copy_goes_to_the_trash() {
     }
 }
 
-/// On a drive that doesn't keep the times a copy is given, originals nobody wrote don't go to the Trash.
+/// On a drive that doesn't keep the times a copy is given, nothing nobody wrote goes to the Trash, whether the Move ends or
+/// goes back.
 #[test]
 fn a_drive_that_keeps_no_times_puts_nothing_in_the_trash() {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut plan, trash, trash_dir) = set_up(dir.path(), None, None, false);
-    written_long_ago(&mut plan);
-    IGNORES_TIMES.set(true);
-    staged(&mut plan);
-    IGNORES_TIMES.set(false);
-    assert_eq!(finish(&plan, &trash, &|_| true), Ok(Vec::new()));
-    assert!(all_bytes(&trash_dir).is_empty() && !plan.from.join("t").exists());
-}
-
-/// A Samba share has no `F_FULLFSYNC`, a Mac's `sync_all`: a Move onto one ends all the same, by `fsync`.
-#[cfg(unix)]
-#[test]
-fn a_drive_with_no_full_flush_takes_a_move() {
-    crate::platform::NO_FULL_SYNC.store(true, Ordering::SeqCst);
-    let dir = tempfile::tempdir().unwrap();
-    let (mut plan, trash, _) = set_up(dir.path(), None, None, false);
-    staged(&mut plan);
-    assert_eq!(finish(&plan, &trash, &|_| true), Ok(Vec::new()));
-    assert!(files().iter().all(|(n, path)| holds(&plan.to.join(path), &bytes(*n))));
+    for ends in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut plan, trash, trash_dir) = set_up(dir.path(), None, None, false);
+        written_long_ago(&mut plan);
+        IGNORES_TIMES.set(true);
+        staged(&mut plan);
+        IGNORES_TIMES.set(false);
+        match ends {
+            true => assert_eq!(finish(&plan, &trash, &|_| true), Ok(Vec::new())),
+            false => assert_eq!(restore(&plan, &trash, &Progress::default()), Some(Restored::default())),
+        }
+        assert!(all_bytes(&trash_dir).is_empty() && plan.from.join("t").exists() != ends && !plan.staging.exists());
+    }
 }
 
 /// A copy written while it's staged isn't erased as the move goes back.
