@@ -314,36 +314,3 @@ written over or erased. Known cases:
   says it's NTFS, which doesn't give a number twice
 
 Phantom still does its own part: it asks before it writes, moves or deletes, and it acts on what it's told.
-
-## What goes from today's model
-
-- the "bar" (every piece that was had, plus one), `had_pieces`, and the bar's zero-piece rule
-  (rule 2's exception stays: a piece of zeros that matches counts as zeros, or Phantom would download
-  into your blank disk image)
-- persistent `theirs` and `off_had`
-- the let-go's step-by-step record and its resume at start
-- undo progress written ahead, its resume after a crash, and the crash-only refusals (#722, #739)
-- an undo cut short by a crash put back on the stack, and `undo.json` repaired entry by entry
-  (#1032): a crash drops the entries of the torrents it touched, and a file that doesn't read is reset
-- sending Phantom's new copy to the Trash before a Move to Trash undo (back since #1032, for a file
-  the torrent's note names: rule 9)
-- progress counting for halted torrents (#822's shared rule shrinks to running torrents)
-- #633's "Check first" refusal of a Move or Rename with a file missing, and #517's "find it here"
-- Replace in the menus and palette (it stays in the clash dialog and in Resume's ask)
-- a Delete cut short by a crash left in Error for "Delete again", when it could have been finished
-
-## What stays
-
-- the notes (which files are the torrent's own), the gate's default deny, and the Trash-only rule
-- the undo stack in `undo.json`, and ⌘Z for Move to Trash
-- the clash dialog for a Move, and Move's write-ahead rollback
-- `parts/` for Off and not-yet-granted files
-- a held Delete stopping after the file in flight when ⌘Z comes
-
-## What you lose
-
-- a progress number on a halted torrent: "—" until a Check
-- a Check at start for a torrent with a file changed since Phantom last saw it
-- a half file from a client that doesn't leave zeros resumes only through Replace
-- a file cut short by a crash stops at Files don't match too; Replace keeps what still matches
-- a file missing only through a drive hiccup stays behind on a Move

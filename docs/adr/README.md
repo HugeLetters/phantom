@@ -23,9 +23,11 @@ before changing its area.
 | [0016](0016-styles-build-input-blocks.md) | A style builds its input blocks whole; Phantom's wiring is attached to them | Current |
 | [0017](0017-drive-news-is-never-leave-to-act.md) | What the drive watch says is news, never leave to act | Current |
 
-**A new ADR** is titled with its decision as a sentence. It says what was decided and why, then
-lists the options rejected, one line each with the reason: that list is what stops the question
-being argued again. Add it to this table in the same PR.
+**A new ADR** is titled with its decision as a sentence, and is about a page. It says what was decided and why, then
+lists the options rejected, one line each with the reason and, where it's known, what would make it worth another look:
+that list is what stops the question being argued again. How it's built isn't in it. Add it to this table in the same PR.
+
+**An ADR changes only when its decision does,** not with the code that carries it out.
 
 **Reopening one** needs a new argument, one the ADR didn't weigh. The new ADR, or the amendment,
 names the record it reopens and marks what it supersedes there; this table's status follows.

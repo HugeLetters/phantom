@@ -20,7 +20,9 @@ Themes are built into the app (Rust code with their assets in their own folder).
 
 - **No Editions or conditional settings.** A setting may change a style's colors, but never which settings there are or their defaults. Close variants that need that (Persona 5 and Persona 5 Royal; Persona 3 Reload's Full Moon and Dark Hour, #12) are separate styles that share code: one type given its look, as `Reload` is (`gui/src/style/reload/mod.rs`).
 - **The colors in the kit's `Colors` are derived only:** a style works them out from its palette, and none is a setting.
-- **No type, shadow or tempo settings.** Text size is the app-wide zoom.
+- **No type, shadow or tempo settings.** Text size is the app-wide zoom. *Motion* only turns motion on or off.
+- **No density** (#428, built and dropped): Compact was cramped, as Rune's own controls keep their height. Worth another look if a style can set that height.
+- **No transparency in a picked color:** a translucent color is picked as it's seen on the surface.
 
 ## Considered options
 
