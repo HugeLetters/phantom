@@ -873,6 +873,12 @@ impl Actor {
             }
             if self.removes_too_soon(seq, id) {
                 self.write_in_as_it_stops(id).await;
+                // Too slow for them: its torrent stays in the list, and the next start writes them in (#1918).
+                if self.removes_too_soon(seq, id) {
+                    let why = Refusal::DestinationUnavailable { action: proto::Action::Remove, reason: Unavailable::WaitingForDrive };
+                    self.step_ended(seq, id, Over::Action(None), Err(Failure::torrent(id, why)));
+                    continue;
+                }
             }
             self.start_now(seq, id).await;
         }

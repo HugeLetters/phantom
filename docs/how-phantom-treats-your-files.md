@@ -135,7 +135,9 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
      file is set Normal again, or comes back from the Trash. Then Phantom writes those bytes into the
      file at once, even if the torrent is stopped, and downloads
      nothing again (#1640). Till they're in, a stopped torrent shows Paused, not Done, and a Remove
-     waits for them: Done means every file it gets is whole on disk. It writes only its own missing
+     waits for them: Done means every file it gets is whole on disk. If Phantom quits before a slow
+     drive has taken them, the Remove isn't done: the torrent is in the list again at the next start,
+     which writes them in (#1918). It writes only its own missing
      bytes, and only into the very file it noted, unchanged since. It doesn't write into one you
      edited, or that has another name too (a hard link), nor while the destination is away or the files
      are being checked or moved: the torrent stays Paused, or says what's wrong. If the write fails (a

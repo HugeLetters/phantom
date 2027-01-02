@@ -416,11 +416,15 @@ impl Actor {
     }
 
     /// Whether bytes kept aside of torrent `id` are on their way into a file it gets: a Remove waits for them, as nothing
-    /// puts them there once it's off the list. Not on a drive that doesn't answer.
+    /// puts them there once it's off the list. Not on a drive that doesn't answer, but as the service stops: the next start
+    /// does then.
     pub(super) fn writes_in(&self, id: TorrentId) -> bool {
         let Some(torrent) = self.torrents.get(&id) else { return false };
-        if torrent.lifecycle.phase != Phase::Ready || self.away(id) || self.kept_aside(torrent).is_empty() {
+        if torrent.lifecycle.phase != Phase::Ready || self.kept_aside(torrent).is_empty() {
             return false;
+        }
+        if self.away(id) {
+            return self.ending();
         }
         match &torrent.granting {
             Some(grant) => !matches!(grant.stage, Stage::Held),

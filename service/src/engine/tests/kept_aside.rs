@@ -245,6 +245,81 @@ async fn a_remove_waits_for_the_bytes_kept_aside_and_so_does_a_quit_after_it() {
     .await;
 }
 
+/// How a service ends while a Remove waits for the bytes kept aside, its drive too slow to take them in time.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Ends {
+    Quits,
+    /// The drive is known not to answer by then, as another torrent's step found.
+    QuitsSilent,
+    /// For new settings.
+    Restarts,
+    Dies,
+}
+
+/// #1918: the Remove isn't done. Its torrent is in the list at the next start, which writes the bytes in.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_remove_the_bytes_kept_aside_are_too_slow_for_isnt_done_as_the_service_ends() {
+    side_by_side(4, [Ends::Quits, Ends::QuitsSilent, Ends::Restarts, Ends::Dies], |ends| async move {
+        let dir = temp();
+        let mut t = stopped(dir.path()).await;
+        let patience = patient(dir.path());
+        patience.waited_for(drives::Patience { wait: Duration::from_secs(20), unavailable_after: Duration::from_secs(60) });
+        t.writes.0.hold(true);
+        t.normal().await;
+        let gate = t.writes.0.clone();
+        assert!(eventually(20, move || gate.waiting()).await, "{ends:?}: nothing is written in");
+        let removed = t.engine.sent(t.id, TorrentCommand::Remove).await;
+        t.engine.inspect(|_| ()).await;
+        // It's too slow only from the stop on, however slow the machine: till then it's waited for.
+        let begins = Opens(t.engine.stop_gate());
+        begins.0.hold(true);
+        let too_slow = async {
+            stop_begun(&t.engine).await;
+            patience.waited_for(drives::Patience { wait: Duration::from_millis(100), unavailable_after: Duration::from_secs(60) });
+            if ends == Ends::QuitsSilent {
+                let downloads = dir.path().join("downloads");
+                let asked = tokio::task::spawn_blocking(move || drives::ask(&downloads, || ())).await.unwrap();
+                assert!(asked.is_err(), "the write holds it up");
+            }
+            begins.0.hold(false);
+        };
+        let stops = async {
+            match ends {
+                Ends::Quits | Ends::QuitsSilent => t.engine.stop().await,
+                Ends::Restarts => drop(t.engine.stop_to_restart().await),
+                Ends::Dies => t.engine.kill().await,
+            }
+        };
+        tokio::join!(stops, too_slow);
+        if ends != Ends::Dies {
+            let why = proto::TorrentRefusal::DestinationUnavailable {
+                action: proto::Action::Remove,
+                reason: proto::Unavailable::WaitingForDrive,
+            };
+            let removed = removed.await;
+            assert_eq!(format!("{removed:?}"), format!("{:?}", Err::<(), _>(Failure::torrent(t.id, why))), "{ends:?}");
+        }
+        assert!(t.on_disk() != t.whole, "{ends:?}: the write is held still");
+        t.writes.0.hold(false);
+        drop(patience);
+        t.engine = engine_gated_at(dir.path(), At::Growing, &t.writes.0).await;
+        // Once it has started, and so ended what was cut short.
+        t.engine.inspect(|_| ()).await;
+        assert_eq!(t.engine.listing().await.len(), 1, "{ends:?}: a Remove leaves a hole");
+        t.done_once_whole(&format!("{ends:?}")).await;
+        // ⌘Z is of what came before it: the file set Normal. A crash leaves none.
+        match ends {
+            Ends::Dies => {}
+            Ends::Quits | Ends::QuitsSilent | Ends::Restarts => {
+                let undone = t.engine.undo().await.unwrap().undo.action;
+                assert_eq!(undone, proto::UndoAction::SetPriority { count: 1 }, "{ends:?}");
+                assert!(t.on_disk() == t.whole, "{ends:?}: set Off again, it's left as it is");
+            }
+        }
+        t.engine.stop().await;
+    })
+    .await;
+}
 /// What keeps the bytes out of a stopped torrent's file: it never says Done, and the file stays as it is.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Keeps {
