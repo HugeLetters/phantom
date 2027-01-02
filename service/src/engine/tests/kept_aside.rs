@@ -199,7 +199,9 @@ async fn a_file_that_isnt_as_phantom_left_it_isnt_written_into() {
         t.normal().await;
         let _ = t.engine.command(t.id, TorrentCommand::Resume).await;
         until(&t.engine, t.id, |s| match keeps {
-            Keeps::Edited | Keeps::Linked => *s == Status::FilesDontMatch,
+            Keeps::Edited => *s == Status::FilesDontMatch,
+            // Had but for what's kept aside, it's only read.
+            Keeps::Linked => *s == Status::Seeding,
             Keeps::ReadOnly => matches!(s, Status::Error { .. }),
         })
         .await;
