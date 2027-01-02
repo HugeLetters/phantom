@@ -147,7 +147,7 @@ pub fn wiped(ui: &Ui, d: &BackdropData, el: El, form: Form, pal: &Rc<Palette>) -
         })
     };
     // Told how far gone it is, first of all.
-    let eats = Eaten::new(ui, &eaten_by, |[w, h], gone| eaten([w, h], [-12.0, -14.0], [w + 24.0, h + 34.0], gone));
+    let eats = Eaten::new(&eaten_by, |[w, h], gone| eaten([w, h], [-12.0, -14.0], [w + 24.0, h + 34.0], gone));
     let opens = {
         let mut s = state.borrow_mut();
         if s.eaten >= 1.0 {

@@ -440,6 +440,13 @@ that's in front, and none while the style saves power (Phantom Thieves' stars). 
 
 Each picture is kept until the next, so a frame drawn for something else only copies it.
 
+**While the machine is busy** (#1825) what never stops gives way, in every style and with no style knowing of it. The window knows
+one number, how much of a frame's time is to spare (`kit/src/spare.rs`, `Spare`): all of it, halved with each frame that comes late to
+the screen, and doubled again after 0.3 s without one, or up to 2 s if they've been coming late for that long. What's drawn may
+ask for its share by what it is (`ui.spare(Gives::Endless)`). `ui.turning` and `ui.canvas_on_beat` do: their pictures come twice
+as far apart each time it's halved, down to 2.5 a second. Something else that's to give way gets its own name in `Gives`, and
+there its own part of the same number.
+
 **Saving power** (#1439). `ui.still()` says when what never stops stands still: under Reduce Motion, and while the
 style saves power (`Built::power_saving`, against what `gui/src/platform/power.rs` hears from the system). A drawing
 with no end asks it; one that answers the person and ends asks `ui.reduced_motion()`. A style with neither a setting

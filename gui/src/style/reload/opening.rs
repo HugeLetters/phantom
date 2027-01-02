@@ -20,7 +20,7 @@ use rune::{BlendMode, Color, El, ElementInfo, Live, Shadow, Shape, ShapeGradient
 use super::flock::{self, Flock};
 use super::foam::{self, Place, Pose, smooth};
 use super::palette::{Look, Palette};
-use super::scenery::{AS_ONE, HIDDEN, Pace, filling};
+use super::scenery::{AS_ONE, HIDDEN, filling};
 use super::tris;
 use super::water::{Drawn, Moment, SHADE, Water};
 use kit::{Amount, Moves, Ui};
@@ -296,9 +296,8 @@ pub fn of(ui: &Ui, modal: &Modal) -> Option<Opening> {
     let pal = way.borrow().pal.clone().unwrap_or_else(|| modal.pal.clone());
     let look = pal.look;
     let time = {
-        let (way, over, ui, pace) = (way.clone(), kept.over.clone(), ui.clone(), Pace::of(ui));
+        let (way, over, ui) = (way.clone(), kept.over.clone(), ui.clone());
         move || {
-            pace.moves(ui.clocks()[0]);
             let way = way.borrow();
             let t = way.since?;
             if t >= way.lasts() {
