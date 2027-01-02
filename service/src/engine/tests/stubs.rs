@@ -702,7 +702,7 @@ async fn two_off_files_whose_names_the_drive_treats_as_one_get_a_stub_each() {
     wait_for(&engine, id, Status::Paused).await;
     // By the names the torrent gives them: the drive holds one of them under another (#1176).
     let infos = engine.inspect(move |a| a.torrents[&id].record.info.as_ref().unwrap().files.clone()).await;
-    let at = |name: &str| infos.iter().position(|f| f.path == Path::new(name)).unwrap_or_else(|| panic!("no {name} in {infos:?}"));
+    let at = |name: &str| infos.iter().position(|f| f.path() == Path::new(name)).unwrap_or_else(|| panic!("no {name} in {infos:?}"));
     let (iu, il) = (at("Notes.txt"), at("notes.txt"));
     engine.command(id, TorrentCommand::SetPriority { files: vec![iu, il], priority: Priority::Off }).await.unwrap();
     engine.command(id, TorrentCommand::Resume).await.unwrap();

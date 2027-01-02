@@ -2,8 +2,9 @@
 //! place they become a path on disk (#1426). A .torrent is anyone's to write, and a record may come from an
 //! older build: whatever they say, a torrent's place is strictly inside its destination, or it has none.
 
-use std::ffi::OsStr;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
+
+use crate::platform;
 
 /// A path strictly inside a destination: one name or more, none of them `.` or `..`. Only [`Inside::new`] makes one.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,20 +19,23 @@ pub enum Outside {
     LeadsOut(PathBuf),
 }
 
+/// The path `names` come to, each in the one before it. Every name a torrent gives becomes a path here and nowhere
+/// else: one that's relative, with no drive or root in any part of it, whatever the names are ([`platform::one_name`]).
+pub fn joined<N: AsRef<str>>(names: &[N]) -> PathBuf {
+    let names: Vec<String> = names.iter().map(|n| n.as_ref()).filter(|n| !n.is_empty()).map(platform::one_name).collect();
+    names.join(std::path::MAIN_SEPARATOR_STR).into()
+}
+
 impl Inside {
     /// The path `name` comes to, its `.` and doubled or closing `/` left out: `./a/.` is `a`. As written it
     /// would name the same folder, but the system renames nothing whose path ends in `.`.
-    pub fn new(name: impl AsRef<OsStr>) -> Result<Self, Outside> {
-        let name = Path::new(name.as_ref());
-        let mut inside = PathBuf::new();
-        for part in name.components() {
-            match part {
-                Component::Normal(part) => inside.push(part),
-                Component::CurDir => {}
-                Component::ParentDir | Component::RootDir | Component::Prefix(_) => return Err(Outside::LeadsOut(name.to_owned())),
-            }
+    pub fn new(name: impl AsRef<str>) -> Result<Self, Outside> {
+        let name = name.as_ref();
+        let parts: Vec<&str> = name.split(std::path::is_separator).filter(|part| !matches!(*part, "" | ".")).collect();
+        if name.starts_with(std::path::is_separator) || parts.contains(&"..") {
+            return Err(Outside::LeadsOut(name.into()));
         }
-        if inside.as_os_str().is_empty() { Err(Outside::Nameless) } else { Ok(Self(inside)) }
+        if parts.is_empty() { Err(Outside::Nameless) } else { Ok(Self(joined(&parts))) }
     }
 
     pub fn as_path(&self) -> &Path {
@@ -52,6 +56,8 @@ impl std::error::Error for Outside {}
 
 #[cfg(test)]
 mod tests {
+    use std::path::Component;
+
     use proptest::prelude::*;
 
     use super::*;
@@ -62,6 +68,11 @@ mod tests {
             // As strings: paths compare part by part.
             let path: PathBuf = path.split('/').collect();
             assert_eq!(Inside::new(name).unwrap().as_path().as_os_str(), path.as_os_str(), "{name}");
+        }
+        // On Windows a drive's letter is a name like any, in any part of it.
+        let drive = if cfg!(windows) { "C_" } else { "C:" };
+        for (name, path) in [("C:", vec![drive]), ("a/C:/x", vec!["a", drive, "x"]), ("C:/x", vec![drive, "x"])] {
+            assert_eq!(Inside::new(name).unwrap().as_path().iter().collect::<Vec<_>>(), path, "{name}");
         }
         for name in ["", ".", "./.", "./"] {
             assert_eq!(Inside::new(name), Err(Outside::Nameless), "{name}");

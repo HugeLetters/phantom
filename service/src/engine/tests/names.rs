@@ -95,7 +95,9 @@ async fn a_torrent_added_while_its_drive_didnt_answer_gets_names_it_takes_later(
     let silence = super::super::drives::silence(&downloads, patience);
     let id = engine.add(source, true, destination).await.unwrap().id;
     until(&engine, id, |s| *s == Status::Paused).await;
-    assert_eq!(paths(&engine, id).await, ["a.txt".to_owned(), name]);
+    // Windows' own rules hold on any drive, so there it has its name at once.
+    let meanwhile = if cfg!(windows) { cut.clone() } else { name };
+    assert_eq!(paths(&engine, id).await, ["a.txt".to_owned(), meanwhile]);
     drop(silence);
     // The drive's thread returns from the question it was stuck on a moment after the silence ends, on a
     // loaded machine a long one; until then a Check's question to it is found silent, not answered.
@@ -226,5 +228,48 @@ async fn a_file_too_big_for_the_drive_isnt_downloaded_and_the_rest_is() {
         "{refused:?}"
     );
     assert!(!on.join("pack").exists(), "nothing copied");
+    engine.stop().await;
+}
+
+/// #1924: names Windows forbids, as a .torrent has them: each file is one, in its folder, by its letters, and it's told.
+/// The torrent's own name too, a file's and a folder's.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_name_windows_forbids_keeps_its_letters_and_its_folder() {
+    let dir = temp();
+    let downloads = dir.path().join("downloads");
+    let files = ["CON.txt", "sub/aux", "a:b.txt", "sub/c:d.txt", "a_b.txt"];
+    let want = ["CON_.txt", "sub/aux_", "a_b (2).txt", "sub/c_d.txt", "a_b.txt"];
+    std::fs::create_dir_all(downloads.join("pack/sub")).unwrap();
+    for (n, path) in want.iter().enumerate() {
+        std::fs::write(downloads.join("pack").join(path), bytes(n)).unwrap();
+    }
+    let engine = engine(dir.path()).await;
+    let id = add(&engine, &downloads, pack(&files), false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    assert_eq!(paths(&engine, id).await, want);
+    let saved: Vec<_> = files.iter().zip(want).take(4).map(|(a, b)| (PathBuf::from(a), PathBuf::from(b))).collect();
+    assert_eq!(told(&engine), [proto::SavedAs { torrent: "pack".into(), files: saved, too_big: Vec::new() }]);
+
+    let odd = |path, name| super::super::odd::torrent(Some(name), &[(path, 2 * PIECE, false)]);
+    let folder = AddSource::TorrentFile(odd("a.mkv", "M: films"));
+    std::fs::create_dir_all(downloads.join("M_ films")).unwrap();
+    std::fs::write(downloads.join("M_ films/a.mkv"), super::super::odd::bytes(0)).unwrap();
+    let id = add(&engine, &downloads, folder, false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    assert_eq!(engine.details(id).await.unwrap().location, downloads.join("M_ films"));
+
+    let hashes = match pack(&["a"]) {
+        AddSource::TorrentFile(of) => of[of.len() - 42..].to_vec(),
+        other => panic!("{other:?}"),
+    };
+    let mut one = format!("d4:infod6:lengthi{}e4:name11:M: film.mkv12:piece lengthi{PIECE}e6:pieces40:", 2 * PIECE).into_bytes();
+    one.extend(hashes);
+    std::fs::write(downloads.join("M_ film.mkv"), bytes(0)).unwrap();
+    let id = add(&engine, &downloads, AddSource::TorrentFile(one), false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    assert_eq!(engine.details(id).await.unwrap().location, downloads.join("M_ film.mkv"));
+    let own: Vec<_> = told(&engine).into_iter().flat_map(|t| t.files).skip(4).collect();
+    assert_eq!(own, [("M: films", "M_ films"), ("M: film.mkv", "M_ film.mkv")].map(|(a, b)| (PathBuf::from(a), PathBuf::from(b))));
     engine.stop().await;
 }

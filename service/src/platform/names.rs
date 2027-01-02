@@ -41,11 +41,22 @@ impl Names {
         }
     }
 
+    /// What holds on every drive of this system, with none asked: on Windows its rules, elsewhere nothing.
+    pub fn unasked() -> Option<Self> {
+        cfg!(windows).then(Self::default)
+    }
+
+    /// Those of a drive held to Windows' names.
+    #[cfg(test)]
+    pub fn windows() -> Self {
+        Self { windows: true, ..Self::default() }
+    }
+
     /// Whether the drive has a place for each character of `name`, where that's known without asking it: some
     /// say so only as a file is made.
     pub fn has_characters_for(&self, name: &str) -> bool {
         let refused = |c: char| c.is_control() || "\"*:<>?\\|".contains(c);
-        let taken = || cfg!(windows) && windows_reads_otherwise(name);
+        let taken = || windows_reads_otherwise(name);
         !self.windows || !(name.contains(refused) || name.ends_with('.') || name.encode_utf16().count() > 255 || taken())
     }
 
@@ -81,8 +92,14 @@ impl proto::layout::Spelling for Names {
     }
 }
 
+/// `name` as one part of a path, whatever it is: never a drive (`C:` on Windows, in any part: each path after it starts
+/// anew), a second stream of a file there (`a:b`), nor several parts.
+pub fn one_name(name: &str) -> String {
+    name.replace(|c| std::path::is_separator(c) || cfg!(windows) && c == ':', "_")
+}
+
 /// Whether Windows itself, not a drive, takes `name` for something else: a device (`NUL`, `com1.txt`), or the name without
-/// the space it ends in. Other systems keep such names on the same drive as they are.
+/// the space it ends in. Linux keeps such names on FAT and exFAT, but Windows, given the drive, opens none of them.
 fn windows_reads_otherwise(name: &str) -> bool {
     let base = name.split('.').next().unwrap_or(name).trim_end_matches(' ').to_uppercase();
     let numbered =

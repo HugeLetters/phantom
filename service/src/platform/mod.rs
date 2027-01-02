@@ -119,6 +119,7 @@ pub use listen::{any_address, ipv4_only};
 pub use macos::*;
 #[cfg(target_os = "linux")]
 pub use mounts::*;
+pub use names::one_name;
 #[cfg(unix)]
 pub use names::takes_length;
 pub use names::{Names, Same};
