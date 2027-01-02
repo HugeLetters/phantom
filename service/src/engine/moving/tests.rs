@@ -842,7 +842,7 @@ fn a_drive_with_no_exclusive_rename_needs_room_twice() {
         let all: u64 = files().iter().map(|(_, path)| meta(&plan.from.join(path)).unwrap().blocks() * 512).sum();
         let room_in = |free| {
             crate::platform::fake_disk(&plan.to, free, None);
-            super::room(&plan)
+            super::room(&plan).unwrap()
         };
         // Renamed within a drive that can, nothing is copied.
         let once = if renames { 0 } else { all };
@@ -856,6 +856,19 @@ fn a_drive_with_no_exclusive_rename_needs_room_twice() {
         assert!(!room_in(2 * all - 1), "renames {renames}: a crash's leftover");
         NO_EXCLUSIVE_RENAME.store(false, Ordering::SeqCst);
     }
+}
+
+/// A new drive that stops answering as it's asked for room holds its caller, the actor, no longer than
+/// any question does: everything is asked of it on its own thread.
+#[test]
+fn a_silent_drive_isnt_waited_for_as_its_room_is_asked() {
+    let dir = tempfile::tempdir().unwrap();
+    let (plan, _, _) = set_up(dir.path(), None, None, false);
+    let patience = drives::Patience { wait: Duration::from_millis(100), unavailable_after: Duration::from_secs(60) };
+    let silence = drives::silence(&plan.to, patience);
+    assert!(super::room(&plan).is_err());
+    assert!(silence.waiting() && silence.outside() == 0);
+    assert!(!plan.staging.exists(), "nothing asked of it yet");
 }
 
 /// #904: a drive with no exclusive rename (exFAT) takes each file by a copy made with `O_EXCL`;
@@ -1560,7 +1573,7 @@ fn a_copy_has_room_by_the_figure_the_system_shows() {
     crate::platform::fake_disk(&purgeable, 4096, Some(1 << 30));
     crate::platform::fake_disk(&full, 4096, None);
     let files = [(0, PathBuf::from("t/a.bin"))];
-    let room = |to: &Path| super::room(&plan(&from, to, None, "hash", &files, &BTreeSet::new(), None, false).unwrap());
+    let room = |to: &Path| super::room(&plan(&from, to, None, "hash", &files, &BTreeSet::new(), None, false).unwrap()).unwrap();
     assert!(room(&purgeable), "256 KiB fits the 1 GiB Finder shows, though statfs says 4 KiB");
     assert!(!room(&full), "256 KiB doesn't fit 4 KiB");
 }

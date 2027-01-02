@@ -165,7 +165,7 @@ fn a_reason_keeps_its_path_out_of_its_words() {
     let taken = refused_why(&TorrentRefusal::NameOfAnother { path: path.clone(), other: "Beta".into() });
     assert_eq!((taken.text.as_str(), taken.paths.clone()), ("Beta keeps its files at", vec![shown("/Users/me/Downloads/Album")]));
     let full = refused_why(&TorrentRefusal::NotMoved { name: "Album".into(), why: NotMoved::DiskFull });
-    assert_eq!(full.text, "Not enough room on the new destination's disk", "no \"Not moved:\", the line says it");
+    assert_eq!(full.text, "Not enough room on that drive. Free some space, or pick another folder", "no \"Not moved:\", the line says it");
     let gone = cant_undo_reason(&CantUndo::NotInTrash { path }, &[]);
     assert_eq!((gone.text.as_str(), gone.paths.len()), (concat!("Not in the ", crate::trash!(), " any more"), 1));
     let kept = [Kept { path: at("/d/pack/a"), why: KeptWhy::Failed { detail: "Operation not permitted (os error 1)".into() } }];
