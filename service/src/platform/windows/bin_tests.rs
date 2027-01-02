@@ -256,9 +256,8 @@ fn only_what_is_larger_than_the_bin_may_hold_is_kept() {
     };
     let set = |name: &str, to: u32| reg(&["add", "/v", name, "/t", "REG_DWORD", "/d", &to.to_string()]);
     let was = setting(HKEY_CURRENT_USER, &key, "MaxCapacity").expect("set as the bin was asked about");
-    let over = "That's more than the drive's Recycle Bin holds. You can raise its limit in Windows";
     let kept = |file: &Path| {
-        assert_eq!(trash(file), Err(KeptWhy::Failed { detail: over.into() }));
+        assert_eq!(trash(file), Err(KeptWhy::OverLimit));
         assert!(file.exists());
     };
     set("MaxCapacity", 1);
@@ -271,7 +270,7 @@ fn only_what_is_larger_than_the_bin_may_hold_is_kept() {
     }
     // Three that would each go, and don't together.
     let all = [a.clone(), b.clone(), c.clone()];
-    assert_eq!(room(&all), Err(over.into()));
+    assert_eq!(room(&all), Err(KeptWhy::OverLimit));
     assert_eq!(room(&all[..2]), Ok(()));
     assert_eq!(room(&[a.clone(), b.clone(), dir.path().join("gone")]), Ok(()), "what isn't there counts as nothing");
     reg(&["delete", "/v", "MaxCapacity"]);

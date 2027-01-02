@@ -7,7 +7,7 @@ use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
-use proto::{AbsolutePath, Unavailable};
+use proto::{AbsolutePath, KeptWhy, Unavailable};
 use tokio::signal::unix::{Signal, SignalKind, signal};
 
 use super::Interface;
@@ -47,7 +47,7 @@ pub(super) fn fsync(file: &fs::File) -> io::Result<()> {
 }
 
 /// Only Windows' Recycle Bin erases what's too much for it.
-pub fn room(_items: &[PathBuf]) -> Result<(), String> {
+pub fn room(_items: &[PathBuf]) -> Result<(), KeptWhy> {
     Ok(())
 }
 

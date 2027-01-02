@@ -257,15 +257,18 @@ pub fn refused_why(why: &TorrentRefusal) -> Reason {
         TorrentRefusal::NotMoved { why, .. } | TorrentRefusal::NotRenamed { why, .. } => not_moved_reason(why),
         TorrentRefusal::DestinationUnavailable { reason, .. } => unavailable_reason(reason),
         TorrentRefusal::NotTrashed { kept, .. } if no_trash(kept) => Reason::new(concat!("The drive has no ", crate::trash!())),
+        TorrentRefusal::NotTrashed { kept, .. } if over_limit(kept) => over_limit_reason(IT).into(),
         TorrentRefusal::NotTrashed { kept, .. } => {
             kept_reason(concat!("Phantom stopped before moving everything to the ", crate::trash!()), "Still at:", kept)
         }
         TorrentRefusal::FilesNotTrashed { kept, .. } if no_trash(kept) => {
             Reason::new(concat!("The drive has no ", crate::trash!(), " to move its files to"))
         }
+        TorrentRefusal::FilesNotTrashed { kept, .. } if over_limit(kept) => over_limit_reason(files_are(kept)).into(),
         TorrentRefusal::FilesNotTrashed { kept, .. } => {
             kept_reason(concat!("Phantom stopped before moving every file to the ", crate::trash!()), "Still at (set to Off):", kept)
         }
+        TorrentRefusal::NotPlaced { why: NotPlaced::Failed { why: why @ NotMoved::OverLimit }, .. } => not_moved_reason(why),
         other => Reason::new(torrent_reason(other)),
     }
 }
@@ -275,7 +278,7 @@ pub fn refused_why(why: &TorrentRefusal) -> Reason {
 pub(super) fn kept_reason(stopped: &str, label: &str, kept: &[Kept]) -> Reason {
     let detail = kept.iter().find_map(|k| match &k.why {
         KeptWhy::Failed { detail } => Some(sentence(without_os_code(detail))),
-        KeptWhy::NoTrash | KeptWhy::Interrupted => None,
+        KeptWhy::NoTrash | KeptWhy::OverLimit | KeptWhy::Interrupted => None,
     });
     let text = detail.unwrap_or_else(|| stopped.to_owned());
     Reason::new(text).still(label, kept.iter().map(|k| k.path.display().to_string()).collect())
@@ -442,6 +445,41 @@ pub fn no_trash(kept: &[Kept]) -> bool {
     kept.iter().all(|k| k.why == KeptWhy::NoTrash)
 }
 
+/// Whether what Delete or Move to Trash kept is larger than the Recycle Bin may hold: none of it went.
+fn over_limit(kept: &[Kept]) -> bool {
+    kept.iter().any(|k| k.why == KeptWhy::OverLimit)
+}
+
+/// Whether `failure` is for the Recycle Bin's limit, which its Properties window sets: Delete, Move to Trash, or a Replace.
+pub fn is_over_limit(failure: &Failure) -> bool {
+    let Failure::Refused(Refusal::Torrent { why, .. }) = failure else { return false };
+    match why {
+        TorrentRefusal::NotTrashed { kept, .. } | TorrentRefusal::FilesNotTrashed { kept, .. } => over_limit(kept),
+        TorrentRefusal::NotMoved { why, .. }
+        | TorrentRefusal::NotRenamed { why, .. }
+        | TorrentRefusal::NotPlaced { why: NotPlaced::Failed { why }, .. } => *why == NotMoved::OverLimit,
+        _ => false,
+    }
+}
+
+/// What's larger than the bin may hold: the torrent the line is about.
+const IT: &str = "It's";
+
+/// [`IT`], for a torrent's files.
+fn files_are(kept: &[Kept]) -> &'static str {
+    if kept.len() == 1 { "The file is" } else { "Together the files are" }
+}
+
+/// Why `what` ("It's") can't go to the Recycle Bin, over its button ([`bin_properties`](super::app::bin_properties)).
+pub(super) fn over_limit_reason(what: &str) -> String {
+    format!("{what} larger than the {TRASH}'s limit. You can raise the limit in the bin's properties")
+}
+
+/// [`over_limit_reason`] in one sentence, for the CLI, which has no button.
+pub(super) fn over_limit_sentence(what: &str) -> String {
+    format!("{what} larger than the {TRASH}'s limit, which you can raise in the bin's properties")
+}
+
 /// What Delete of the torrent called `name` left where it was, and why. Where the drive has no
 /// Trash it's a sentence, "Couldn't delete Album: the drive has no Trash"; otherwise lowercase,
 /// as a refusal's tail. Nothing is ever erased instead.
@@ -450,9 +488,10 @@ pub(crate) fn not_trashed(name: &str, kept: &[Kept]) -> Sentence {
     let what = if kept.len() == 1 { "it is" } else { "they are" };
     match kept.iter().find_map(|k| match &k.why {
         KeptWhy::Failed { detail } => Some(detail),
-        KeptWhy::NoTrash | KeptWhy::Interrupted => None,
+        KeptWhy::NoTrash | KeptWhy::OverLimit | KeptWhy::Interrupted => None,
     }) {
         _ if no_trash(kept) => format!("Couldn't delete {name}: the drive has no {TRASH}").into(),
+        _ if over_limit(kept) => format!("Couldn't delete {name}: {}", lower(&over_limit_sentence(IT))).into(),
         Some(detail) => {
             said![concat!("couldn't move everything to the ", crate::trash!(), ": "), detail, " (", what, " still there: ", paths, ")"]
         }
@@ -469,9 +508,12 @@ pub(crate) fn files_not_trashed(name: &str, kept: &[Kept]) -> Sentence {
     let what = if kept.len() == 1 { "it is" } else { "they are" };
     match kept.iter().find_map(|k| match &k.why {
         KeptWhy::Failed { detail } => Some(detail),
-        KeptWhy::NoTrash | KeptWhy::Interrupted => None,
+        KeptWhy::NoTrash | KeptWhy::OverLimit | KeptWhy::Interrupted => None,
     }) {
         _ if no_trash(kept) => format!("Couldn't move files of {name} to the {TRASH}: the drive has no {TRASH}").into(),
+        _ if over_limit(kept) => {
+            format!("Couldn't move files of {name} to the {TRASH}: {}", lower(&over_limit_sentence(files_are(kept)))).into()
+        }
         Some(detail) => said![
             concat!("couldn't move every file to the ", crate::trash!(), ": "),
             detail,
@@ -518,9 +560,9 @@ pub(super) fn torrent(name: &str, why: &TorrentRefusal) -> Sentence {
         TorrentRefusal::PartlyDeleted => format!("{name} is partly in the {TRASH}: delete it again, or remove it").into(),
         TorrentRefusal::NoFile { index } => format!("{name} has no file {index}").into(),
         // Names the torrent itself.
-        TorrentRefusal::NotTrashed { name, kept } if no_trash(kept) => not_trashed(name, kept),
+        TorrentRefusal::NotTrashed { name, kept } if no_trash(kept) || over_limit(kept) => not_trashed(name, kept),
         TorrentRefusal::NotTrashed { name: torrent, kept } => said![name, ": ", not_trashed(torrent, kept)],
-        TorrentRefusal::FilesNotTrashed { name, kept } if no_trash(kept) => files_not_trashed(name, kept),
+        TorrentRefusal::FilesNotTrashed { name, kept } if no_trash(kept) || over_limit(kept) => files_not_trashed(name, kept),
         TorrentRefusal::FilesNotTrashed { name: torrent, kept } => said![name, ": ", files_not_trashed(torrent, kept)],
         TorrentRefusal::Moving => format!("{name} is being moved").into(),
         TorrentRefusal::WaitingToMove => format!("{name} is waiting to move").into(),

@@ -1791,6 +1791,7 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
     }),
     // A Delete the drive's missing Trash refused (#367): Try again, Remove; the -before one has neither.
     ("notice-delete-no-trash", |s| no_trash_notice(s, true)),
+    ("notice-delete-over-limit", over_limit_notice),
     ("notice-delete-no-trash-before", |s| no_trash_notice(s, false)),
     // An undo the connection failed: Try again; the -before one has none.
     // Remove, then press the bar's Undo and the notice: the connection fails the undo (a script does the presses).
@@ -3434,6 +3435,18 @@ fn no_trash_notice(s: &mut Phantom, buttons: bool) {
     let actions =
         if buttons { vec![model::retry::command(s, &[1], proto::Action::Delete), model::retry::remove(s, &[1])] } else { Vec::new() };
     s.bar.tell(Notice::error(display::commands_failed(proto::Action::Delete, 1, 1)).with_listing(list).with_actions(actions));
+}
+
+/// A Delete of torrent 1, larger than the Recycle Bin's limit (Windows).
+fn over_limit_notice(s: &mut Phantom) {
+    listed(s, demo_service());
+    let name = "Big Buck Bunny (2008)";
+    let kept =
+        vec![proto::Kept { path: proto::platform::test_path("/Users/me/Downloads/Big Buck Bunny (2008)"), why: proto::KeptWhy::OverLimit }];
+    let why = display::torrents::refused_why(&proto::TorrentRefusal::NotTrashed { name: name.into(), kept });
+    let title = display::torrents::command_failed_of(proto::Action::Delete, name);
+    let actions = model::retry::or_bin_properties(Vec::new(), 1, 1);
+    s.bar.tell(Notice::error(title).with_listing(notice::Listing::reason(&why)).with_actions(actions));
 }
 
 /// An undo whose connection failed, with Try again or without. The entry is the app's own, listed.

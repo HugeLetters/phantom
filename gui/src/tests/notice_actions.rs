@@ -798,6 +798,48 @@ fn a_delete_for_want_of_a_trash_offers_remove_which_removes_the_torrent() {
     assert!(!notice_is_there(&rt, id), "pressing it takes its notice away");
 }
 
+/// Row: larger than the Recycle Bin's limit. Recycle Bin Properties is the only button, for a Delete and for a Move whose
+/// Replace was refused so, and opens that window; the notice stays. Beside a failure of another kind it follows Try again.
+#[test]
+fn what_is_over_the_recycle_bins_limit_offers_its_properties() {
+    let over = proto::KeptWhy::OverLimit;
+    let to = proto::platform::test_path("/full");
+    let service = MemoryService::new()
+        .with_torrents(vec![torrent(0, "A"), torrent(1, "B")])
+        .kept_for("A", over)
+        .trash_refusing("B")
+        .move_failing(to.to_path_buf(), proto::NotMoved::OverLimit);
+    let mut rt = app(service);
+    let shown = crate::platform::Shown::default();
+    rt.state.desktop = Box::new(shown.clone());
+    wait(&mut rt, 0.5);
+    let button = client::display::app::bin_properties();
+    let limit = format!("larger than the {}'s limit. You can raise the limit in the bin's properties", client::display::TRASH);
+
+    rt.update(|s, _| crate::model::remove_ids(s, vec![0], true));
+    wait(&mut rt, 1.0);
+    let id = newest(&rt);
+    let list = list_of(&mut rt, id);
+    assert_eq!(&list[list.len() - 2..], [format!("It's {limit}"), button.to_owned()]);
+    press(&mut rt, id, 0);
+    assert_eq!(shown.all(), [("Recycle Bin".into(), crate::platform::Show::Open)]);
+    assert!(notice_is_there(&rt, id));
+
+    rt.update(|s, _| crate::model::remove_ids(s, vec![0, 1], true));
+    wait(&mut rt, 1.0);
+    let id = newest(&rt);
+    let list = list_of(&mut rt, id);
+    assert_eq!(&list[list.len() - 2..], ["Try again", button]);
+
+    for ids in [vec![0], vec![0, 1]] {
+        rt.update(|s, _| crate::model::moving::start(s, ids, to.clone()));
+        wait(&mut rt, 3.0);
+        let id = newest(&rt);
+        let list = list_of(&mut rt, id);
+        assert_eq!(&list[list.len() - 2..], [format!("What it would replace is {limit}"), button.to_owned()]);
+    }
+}
+
 /// Row: Couldn't undo, outside error. Try again takes the same entry again; the notice goes, and the
 /// torrent is back.
 #[test]

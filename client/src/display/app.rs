@@ -120,6 +120,11 @@ pub fn remove_keeping_files() -> &'static str {
     "Remove"
 }
 
+/// The button of what was larger than the Recycle Bin's limit (Windows): opens the window that sets it.
+pub fn bin_properties() -> &'static str {
+    concat!(crate::trash!(), " Properties")
+}
+
 /// The command that checks a torrent's files on disk: "Check". Also the button of a failed Open.
 pub fn check_files() -> &'static str {
     "Check"

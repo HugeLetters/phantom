@@ -5727,8 +5727,9 @@ async fn an_undo_sends_new_copies_to_the_trash_all_or_none() {
     engine.undo().await.unwrap();
 
     most.store(1, std::sync::atomic::Ordering::SeqCst);
-    let stayed = engine.undo().await.unwrap().stayed;
-    assert_eq!((stayed.len(), in_trash(), new.iter().all(|f| f.exists())), (2, 2, true), "{stayed:?}");
+    let stayed = stayed_of(engine.undo().await);
+    assert!(stayed.len() == 2 && stayed.iter().all(|(_, why)| *why == proto::Stayed::OverLimit), "{stayed:?}");
+    assert_eq!((in_trash(), new.iter().all(|f| f.exists())), (2, true));
     engine.stop().await;
 }
 

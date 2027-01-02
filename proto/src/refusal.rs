@@ -252,6 +252,8 @@ pub enum NotMoved {
     Cancelled,
     /// Phantom stopped (or crashed) while it moved.
     Interrupted,
+    /// What Replace would send to the Recycle Bin is larger than that may hold ([`KeptWhy::OverLimit`]): none of it went.
+    OverLimit,
     /// The new destination's drive holds no file as large as `path`, only up to `largest` bytes: refused before
     /// anything is copied.
     TooBig { path: AbsolutePath, largest: u64 },
@@ -275,6 +277,8 @@ pub enum KeptWhy {
     /// erase it instead. On Linux, also a drive with no trash Phantom may write, whose items would
     /// go to the home trash on another drive: copied there and deleted, which Phantom never does.
     NoTrash,
+    /// Windows: with what was to go along, it's larger than its drive's Recycle Bin may hold, so Windows would erase some.
+    OverLimit,
     /// Moving it failed otherwise, e.g. it's locked; `detail` is the system's text.
     Failed { detail: String },
     /// Phantom stopped (or crashed) before it was moved.

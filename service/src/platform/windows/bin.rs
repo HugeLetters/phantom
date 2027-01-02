@@ -35,17 +35,16 @@ use super::volume::{open, plain, real, root, space, text};
 /// a rename has Windows clear nothing, but soon after the next deletion through the shell it erases the bin's oldest items,
 /// Phantom's too, until it's within its limit.
 pub fn trash(path: &Path) -> Result<Option<PathBuf>, KeptWhy> {
-    let kept = |detail: String| KeptWhy::Failed { detail };
-    let failed = |e: io::Error| kept(e.to_string());
+    let failed = |e: io::Error| KeptWhy::Failed { detail: e.to_string() };
     let bin = Bin::of(path).map_err(failed)?.ok_or(KeptWhy::NoTrash)?;
     let size = size(path).map_err(failed)?;
-    bin.fits(size).map_err(kept)?;
+    bin.fits(size)?;
     bin.take(path, size).map(Some).map_err(failed)
 }
 
 /// Whether the bin may hold all of `items` at once: else Windows would erase the first of them for the last. One
 /// whose size can't be told isn't counted, as it can't go; where there's no bin, each is told so as it's tried.
-pub fn room(items: &[PathBuf]) -> Result<(), String> {
+pub fn room(items: &[PathBuf]) -> Result<(), KeptWhy> {
     let Some(bin) = items.first().and_then(|first| Bin::of(first).ok().flatten()) else { return Ok(()) };
     bin.fits(items.iter().filter_map(|item| size(item).ok()).sum())
 }
@@ -116,10 +115,10 @@ impl Bin {
     }
 
     /// Whether it may hold `size` bytes, else why not.
-    fn fits(&self, size: u64) -> Result<(), String> {
+    fn fits(&self, size: u64) -> Result<(), KeptWhy> {
         match self.holds {
-            None => Err("how much its drive's Recycle Bin may hold can't be told".into()),
-            Some(most) if size > most => Err("That's more than the drive's Recycle Bin holds. You can raise its limit in Windows".into()),
+            None => Err(KeptWhy::Failed { detail: "how much its drive's Recycle Bin may hold can't be told".into() }),
+            Some(most) if size > most => Err(KeptWhy::OverLimit),
             Some(_) => Ok(()),
         }
     }

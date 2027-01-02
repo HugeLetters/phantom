@@ -27,7 +27,7 @@ use super::notes::Identity;
 pub trait Bin: Send + Sync {
     /// Whether `items` may all go, which whoever sends several asks once before the first does, as the last could
     /// have the first erased: else why none does.
-    fn room(&self, _items: &[PathBuf]) -> Result<(), String> {
+    fn room(&self, _items: &[PathBuf]) -> Result<(), KeptWhy> {
         Ok(())
     }
     /// Moves one file or folder to the Trash: where it went there, if the system says.
@@ -86,7 +86,7 @@ pub fn system() -> Trash {
 struct System;
 
 impl Bin for System {
-    fn room(&self, items: &[PathBuf]) -> Result<(), String> {
+    fn room(&self, items: &[PathBuf]) -> Result<(), KeptWhy> {
         crate::platform::room(items)
     }
 
@@ -112,7 +112,7 @@ struct Counted {
 }
 
 impl Bin for Counted {
-    fn room(&self, items: &[PathBuf]) -> Result<(), String> {
+    fn room(&self, items: &[PathBuf]) -> Result<(), KeptWhy> {
         self.trash.room(items)
     }
 
@@ -331,7 +331,7 @@ pub fn carry_out_holding(
     around: impl Fn(&mut dyn FnMut() -> Result<Trashed, KeptWhy>) -> Result<Trashed, KeptWhy>,
 ) -> Carried {
     let mut carried = Carried::default();
-    let room = trash.room(&plan.items).map_err(|detail| KeptWhy::Failed { detail });
+    let room = trash.room(&plan.items);
     for (n, item) in plan.items.iter().enumerate() {
         if stop.load(std::sync::atomic::Ordering::SeqCst) {
             carried.kept.extend(plan.items[n..].iter().map(|item| (item.clone(), KeptWhy::Interrupted)));
@@ -415,9 +415,9 @@ fn on_the_way(destination: &Path, path: &Path) -> bool {
 /// another merged into it, each of its files and folders an item of its own; else it stays where it
 /// is. Never fails whole and never takes anything back to the Trash, so running it again, after a
 /// crash, does only what's left. An item whose path is taken asks `clear` first, which may send
-/// what's there to the Trash and say so (a Move to Trash's undo: its torrent's own file, #1032); then
-/// it's judged again. What it did with each, the items a merge met among them.
-pub fn put_back(items: &[Trashed], destination: &Path, trash: &Trash, clear: &dyn Fn(&Path) -> bool) -> Vec<(Trashed, Item)> {
+/// what's there to the Trash, or says why the item stays (a Move to Trash's undo: its torrent's own file, #1032);
+/// then it's judged again. What it did with each, the items a merge met among them.
+pub fn put_back(items: &[Trashed], destination: &Path, trash: &Trash, clear: &dyn Fn(&Path) -> Result<(), Stayed>) -> Vec<(Trashed, Item)> {
     let mut done = Vec::new();
     for item in items.iter().rev() {
         put_back_one(item, destination, trash, clear, &mut done);
@@ -425,9 +425,18 @@ pub fn put_back(items: &[Trashed], destination: &Path, trash: &Trash, clear: &dy
     done
 }
 
-fn put_back_one(item: &Trashed, destination: &Path, trash: &Trash, clear: &dyn Fn(&Path) -> bool, done: &mut Vec<(Trashed, Item)>) {
+fn put_back_one(
+    item: &Trashed,
+    destination: &Path,
+    trash: &Trash,
+    clear: &dyn Fn(&Path) -> Result<(), Stayed>,
+    done: &mut Vec<(Trashed, Item)>,
+) {
     let (in_trash, mut at) = judge(item, destination);
-    if (in_trash, at) == (TrashSpot::AsItWent, AtPath::Other) && clear(&item.from) {
+    if (in_trash, at) == (TrashSpot::AsItWent, AtPath::Other) {
+        if let Err(why) = clear(&item.from) {
+            return done.push((item.clone(), Item::Stays(why)));
+        }
         at = judge(item, destination).1;
     }
     let what = match (::undo::item(in_trash, at), &item.to) {
@@ -562,9 +571,9 @@ struct Small(Trash, Arc<std::sync::atomic::AtomicUsize>);
 
 #[cfg(test)]
 impl Bin for Small {
-    fn room(&self, items: &[PathBuf]) -> Result<(), String> {
+    fn room(&self, items: &[PathBuf]) -> Result<(), KeptWhy> {
         let most = self.1.load(std::sync::atomic::Ordering::SeqCst);
-        if items.len() > most { Err("no room".into()) } else { Ok(()) }
+        if items.len() > most { Err(KeptWhy::OverLimit) } else { Ok(()) }
     }
     fn take(&self, path: &Path) -> Result<Option<PathBuf>, KeptWhy> {
         self.0.take(path)
@@ -914,7 +923,7 @@ mod tests {
             let mut told = Vec::new();
             let carried = delete(&location, &files, t.single, &trash, |m| told.push(m.clone()));
             prop_assert_eq!(&told, &carried.moved, "told of each item as it went");
-            let done = put_back(&carried.moved, root.path(), &trash, &|_| false);
+            let done = put_back(&carried.moved, root.path(), &trash, &|_| Err(Stayed::Taken));
             prop_assert!(done.iter().all(|(_, i)| *i == Item::PutBack), "{:?}", done);
             prop_assert_eq!(done.len(), carried.moved.len());
             prop_assert_eq!(contents(root.path()), before);
@@ -936,9 +945,9 @@ mod tests {
             prop_assume!(!moved.is_empty());
             // Newest first: the last k went back before the crash.
             let k = cut.index(moved.len() + 1);
-            let first = put_back(&moved[moved.len() - k..], root.path(), &trash, &|_| false);
+            let first = put_back(&moved[moved.len() - k..], root.path(), &trash, &|_| Err(Stayed::Taken));
             prop_assert!(first.iter().all(|(_, i)| *i == Item::PutBack));
-            let again = did(&put_back(&moved, root.path(), &trash, &|_| false));
+            let again = did(&put_back(&moved, root.path(), &trash, &|_| Err(Stayed::Taken)));
             for (n, item) in moved.iter().enumerate() {
                 let want = if n >= moved.len() - k { Item::LeftAlone } else { Item::PutBack };
                 prop_assert_eq!(&again[&item.from], &want, "{}", item.from.display());
@@ -959,7 +968,7 @@ mod tests {
             let taken = &moved[pick.index(moved.len())];
             write(&taken.from);
             std::fs::write(&taken.from, b"mine").unwrap();
-            let done = did(&put_back(&moved, root.path(), &trash, &|_| false));
+            let done = did(&put_back(&moved, root.path(), &trash, &|_| Err(Stayed::Taken)));
             prop_assert_eq!(&done[&taken.from], &Item::Stays(Stayed::Taken));
             prop_assert_eq!(std::fs::read(&taken.from).unwrap(), b"mine".to_vec());
             prop_assert!(taken.to.as_ref().unwrap().exists(), "it's still in the trash");
@@ -985,7 +994,7 @@ mod tests {
             } else {
                 std::fs::write(&to, b"another").unwrap();
             }
-            let done = did(&put_back(&moved, root.path(), &trash, &|_| false));
+            let done = did(&put_back(&moved, root.path(), &trash, &|_| Err(Stayed::Taken)));
             prop_assert_eq!(&done[&swapped.from], &Item::Stays(Stayed::Emptied));
             prop_assert!(std::fs::symlink_metadata(&swapped.from).is_err(), "nothing is put at its path");
             prop_assert!(to.exists(), "what's in the trash now stays there");
@@ -1005,7 +1014,7 @@ mod tests {
             std::fs::create_dir(&elsewhere).unwrap();
             std::fs::rename(&location, root.path().join("was-pack")).unwrap();
             crate::platform::symlink(&elsewhere, &location).unwrap();
-            let done = put_back(&moved, root.path(), &trash, &|_| false);
+            let done = put_back(&moved, root.path(), &trash, &|_| Err(Stayed::Taken));
             prop_assert!(done.iter().all(|(_, i)| *i == Item::Stays(Stayed::NotAFolder)), "{:?}", done);
             prop_assert!(tree(&elsewhere).is_empty(), "nothing behind the link: {:?}", tree(&elsewhere));
         }
@@ -1027,14 +1036,14 @@ mod tests {
         write(&pack.join("a"));
         std::fs::write(pack.join("a"), b"mine").unwrap();
         write(&pack.join("theirs"));
-        let done = did(&put_back(&moved, root.path(), &trash, &|_| false));
+        let done = did(&put_back(&moved, root.path(), &trash, &|_| Err(Stayed::Taken)));
         assert_eq!(done[&pack], Item::Merge);
         assert_eq!(done[&pack.join("a")], Item::Stays(Stayed::Taken));
         assert_eq!(done[&pack.join("sub")], Item::PutBack);
         assert_eq!(std::fs::read(pack.join("a")).unwrap(), b"mine");
         assert!(pack.join("sub/b").exists() && pack.join("theirs").exists());
         assert!(moved[0].to.as_ref().unwrap().join("a").exists(), "the clashing file is still in the trash");
-        let again = did(&put_back(&moved, root.path(), &trash, &|_| false));
+        let again = did(&put_back(&moved, root.path(), &trash, &|_| Err(Stayed::Taken)));
         assert_eq!(again[&pack.join("a")], Item::Stays(Stayed::Taken));
         assert!(!again.contains_key(&pack.join("sub")), "what merged in left the trash");
     }
@@ -1059,7 +1068,7 @@ mod tests {
         let trash = into(root.path().join("trash"), Arc::default(), Arc::default());
         let moved = delete(&file, std::slice::from_ref(&file), true, &trash, |_| {}).moved;
         let racing: Trash = Arc::new(Races(trash));
-        let done = put_back(&moved, root.path(), &racing, &|_| false);
+        let done = put_back(&moved, root.path(), &racing, &|_| Err(Stayed::Taken));
         assert!(matches!(&done[..], [(_, Item::Stays(Stayed::Failed { .. }))]), "{done:?}");
         assert_eq!(std::fs::read(&file).unwrap(), b"mine", "what was put there stays");
         assert!(moved[0].to.as_ref().unwrap().exists(), "and the item stays in the trash");
@@ -1076,7 +1085,7 @@ mod tests {
         let trash = into(root.path().join("trash"), Arc::default(), Arc::default());
         let moved = delete(&destination.join("pack"), &files, false, &trash, |_| {}).moved;
         std::fs::remove_dir_all(&destination).unwrap();
-        let done = put_back(&moved, &destination, &trash, &|_| false);
+        let done = put_back(&moved, &destination, &trash, &|_| Err(Stayed::Taken));
         assert!(done.iter().all(|(_, i)| matches!(i, Item::Stays(Stayed::Failed { .. }))), "{done:?}");
         assert!(!destination.exists());
     }
@@ -1093,7 +1102,7 @@ mod tests {
         // As the engine hands it over, counted.
         let done = delete(&pack, &files, false, &counted(trash, Default::default()), |_| {});
         assert_eq!(done.moved, []);
-        assert_eq!(done.kept, files.iter().map(|f| (f.clone(), KeptWhy::Failed { detail: "no room".into() })).collect::<Vec<_>>());
+        assert_eq!(done.kept, files.iter().map(|f| (f.clone(), KeptWhy::OverLimit)).collect::<Vec<_>>());
         assert!(files.iter().all(|f| f.exists()));
     }
 
@@ -1170,7 +1179,7 @@ mod tests {
             assert_ne!(old_to, new_to);
             assert_eq!(std::fs::read(&old_to).unwrap(), b"old");
             assert_eq!(std::fs::read(&new_to).unwrap(), b"new");
-            let back = put_back(std::slice::from_ref(&older), &sandbox.files(), &system(), &|_| false);
+            let back = put_back(std::slice::from_ref(&older), &sandbox.files(), &system(), &|_| Err(Stayed::Taken));
             assert_eq!(back, vec![(older, Item::PutBack)]);
             assert_eq!(std::fs::read(&file).unwrap(), b"old");
             assert!(!sandbox.lists(&old_to, &file), "what's back isn't listed");
@@ -1235,7 +1244,7 @@ mod tests {
                         Item::Stays(Stayed::Taken)
                     }
                 };
-                let done = did(&put_back(moved, root.path(), &system(), &|_| false));
+                let done = did(&put_back(moved, root.path(), &system(), &|_| Err(Stayed::Taken)));
                 for item in moved {
                     prop_assert_eq!(&done[&item.from], if item.from == one.from { &expected } else { &Item::PutBack });
                     let to = item.to.as_deref().unwrap();
@@ -1261,7 +1270,7 @@ mod tests {
                 delete(&file, std::slice::from_ref(&file), true, &system(), |_| {}).moved.remove(0)
             };
             let went = Went(vec![take(b"old"), take(b"new")]);
-            let back = put_back(&went.0[..1], root.path(), &system(), &|_| false);
+            let back = put_back(&went.0[..1], root.path(), &system(), &|_| Err(Stayed::Taken));
             assert_eq!(back, vec![(went.0[0].clone(), Item::PutBack)]);
             assert_eq!(std::fs::read(&file).unwrap(), b"old");
             assert_eq!(std::fs::read(went.0[1].to.as_ref().unwrap()).unwrap(), b"new");

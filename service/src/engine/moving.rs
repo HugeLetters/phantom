@@ -783,7 +783,7 @@ fn erase(path: &Path, file: Identity, copied: bool, trash: &Trash) -> Result<(),
 /// a path by now is left. What stayed, with why.
 fn send(files: &[(PathBuf, Identity)], trash: &Trash) -> Vec<String> {
     let paths: Vec<PathBuf> = files.iter().map(|(path, _)| path.clone()).collect();
-    let room = trash.room(&paths).map_err(|detail| KeptWhy::Failed { detail });
+    let room = trash.room(&paths);
     let there = files.iter().filter(|(path, file)| is_at(path, Some(*file)));
     there
         .filter_map(|(path, _)| match room.clone().and_then(|()| trash.take(path)) {
@@ -827,10 +827,14 @@ pub fn land(plan: &Plan, trash: &Trash, progress: &Progress, between: &dyn Fn(&P
     for item in plan.items.iter().filter(|i| !i.kept && blocked.is_none()) {
         progress.made();
         // Only now, not before the first: those a run a crash cut short landed are taken back too.
-        if let Err(detail) = &room
+        if let Err(why) = &room
             && sent.contains(&plan.arrival(item))
         {
-            blocked = Some(NotMoved::Failed { detail: detail.clone() });
+            blocked = Some(match why {
+                KeptWhy::OverLimit => NotMoved::OverLimit,
+                KeptWhy::Failed { detail } => NotMoved::Failed { detail: detail.clone() },
+                KeptWhy::NoTrash | KeptWhy::Interrupted => NotMoved::Failed { detail: format!("{why:?}") },
+            });
             break;
         }
         let Some(staged) = item.staged else {

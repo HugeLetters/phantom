@@ -142,8 +142,8 @@ pub struct MemoryService {
     /// Trash refuses.
     trash_secs: f64,
     trash_refusing: BTreeSet<String>,
-    /// Torrents whose drive has no Trash: their Delete fails for that reason ([`MemoryService::no_trash`]).
-    no_trash: BTreeSet<String>,
+    /// Torrents whose Delete fails for a reason of its own, by name ([`MemoryService::no_trash`]), not as a locked file's.
+    kept_for: BTreeMap<String, KeptWhy>,
     /// How many of the next Undos find the connection lost ([`MemoryService::losing_undos`]).
     lost_undos: usize,
     lost_setting_undos: usize,
@@ -551,7 +551,7 @@ impl Default for MemoryService {
             stale_answers: 0.0,
             trash_secs: 0.0,
             trash_refusing: BTreeSet::new(),
-            no_trash: BTreeSet::new(),
+            kept_for: BTreeMap::new(),
             lost_undos: 0,
             lost_setting_undos: 0,
             trash_partly: BTreeSet::new(),
@@ -654,8 +654,14 @@ impl MemoryService {
     /// The drive of the torrent named `name` has no Trash: its Delete moves nothing and fails for
     /// that, as the engine's does (`KeptWhy::NoTrash`).
     #[cfg_attr(not(test), allow(dead_code))]
-    pub fn no_trash(mut self, name: &str) -> Self {
-        self.no_trash.insert(name.to_owned());
+    pub fn no_trash(self, name: &str) -> Self {
+        self.kept_for(name, KeptWhy::NoTrash)
+    }
+
+    /// The files of the torrent named `name` don't go to the Trash, for `why`: its Delete moves nothing, and fails.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn kept_for(mut self, name: &str, why: KeptWhy) -> Self {
+        self.kept_for.insert(name.to_owned(), why);
         self.trash_refusing.insert(name.to_owned());
         self
     }
@@ -1849,8 +1855,10 @@ impl MemoryService {
         let refused = partly || self.trash_refusing.contains(&name);
         let location = self.location(torrent).or_else(|| AbsolutePath::new(downloads().join(torrent.display_name())).ok());
         let kept: Vec<Kept> = match location {
-            Some(path) if self.no_trash.contains(&name) => vec![Kept { path, why: KeptWhy::NoTrash }],
-            Some(path) if refused => vec![Kept { path, why: KeptWhy::Failed { detail: "it's locked".into() } }],
+            Some(path) if refused => {
+                let why = self.kept_for.get(&name).cloned().unwrap_or(KeptWhy::Failed { detail: "it's locked".into() });
+                vec![Kept { path, why }]
+            }
             _ => Vec::new(),
         };
         let behind = self.left_by_delete(id);

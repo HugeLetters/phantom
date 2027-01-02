@@ -1146,6 +1146,7 @@ fn command_holding(
                 })
                 .map(|(id, _)| *id)
                 .collect();
+            let over_limit = failed.iter().filter(|(_, e)| display::torrents::is_over_limit(e)).count();
             let failed: Vec<AddFailure> = failed
                 .iter()
                 .map(|(id, e)| {
@@ -1189,6 +1190,7 @@ fn command_holding(
                 | Action::Reveal
                 | Action::Replace => Vec::new(),
             };
+            let again = retry::or_bin_properties(again, over_limit, failed.len());
             let notice = Notice { more: Some(list), of, ..Notice::error(title) };
             s.bar.tell(notice.with_actions(again));
         }),

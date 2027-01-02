@@ -1,16 +1,16 @@
 //! Windows only: hands paths to the shell, which opens a file in its default app, and shows items selected in an Explorer
-//! window. Both may wait for what they start, so never on the UI thread.
+//! window, and the Recycle Bin's Properties. All may wait for what they start, so never on the UI thread.
 
 use std::io;
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
-use std::ptr::null;
+use std::ptr::{null, null_mut};
 
 use windows_sys::Win32::System::Com::{COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize};
 use windows_sys::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows_sys::Win32::UI::Shell::{
-    ILCreateFromPathW, ILFindLastID, ILFree, SEE_MASK_FLAG_NO_UI, SEE_MASK_IDLIST, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW,
-    SHOpenFolderAndSelectItems, ShellExecuteExW,
+    FOLDERID_RecycleBinFolder, ILCreateFromPathW, ILFindLastID, ILFree, SEE_MASK_FLAG_NO_UI, SEE_MASK_IDLIST, SEE_MASK_INVOKEIDLIST,
+    SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, SHGetKnownFolderIDList, SHOpenFolderAndSelectItems, ShellExecuteExW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
@@ -61,6 +61,26 @@ fn open(path: &Path) -> io::Result<()> {
     };
     // SAFETY: the struct with its size told, an item, and a name that ends in a zero, which outlive the call.
     if unsafe { ShellExecuteExW(&mut ask) } == 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
+}
+
+/// The Recycle Bin's Properties, as its menu in Explorer opens them. The window is this process's, on a thread of the shell's.
+/// What goes wrong Windows tells in a window of its own.
+pub fn bin_properties() {
+    let _com = Com::start();
+    let mut bin = Item(null_mut());
+    // SAFETY: a folder Windows knows, this user's, and a place for its list, which `Item` frees; none is left if it fails.
+    unsafe { SHGetKnownFolderIDList(&FOLDERID_RecycleBinFolder, 0, null_mut(), &mut bin.0) };
+    let verb = wide(Path::new("properties"));
+    let mut ask = SHELLEXECUTEINFOW {
+        cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_NOASYNC | SEE_MASK_INVOKEIDLIST,
+        lpVerb: verb.as_ptr(),
+        lpIDList: bin.0.cast(),
+        nShow: SW_SHOWNORMAL,
+        ..Default::default()
+    };
+    // SAFETY: the struct with its size told, an item, and a name that ends in a zero, which outlive the call.
+    unsafe { ShellExecuteExW(&mut ask) };
 }
 
 fn reveal(folder: &Path, items: &[&Path]) -> io::Result<()> {
@@ -121,6 +141,38 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use super::*;
+
+    /// The window outlives the thread that asked for it, as the button's does.
+    #[test]
+    fn the_recycle_bins_properties_stay_open() {
+        use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            FindWindowExW, GetWindowThreadProcessId, IsWindowVisible, PostMessageW, WM_CLOSE,
+        };
+        // A dialog of this process that shows.
+        let shown = || {
+            let (mut at, class) = (null_mut(), wide(Path::new("#32770")));
+            loop {
+                // SAFETY: a class's name that ends in a zero, and the window found before it.
+                at = unsafe { FindWindowExW(null_mut(), at, class.as_ptr(), null()) };
+                let mut of = 0;
+                // SAFETY: a window, gone or not, and a place for its process.
+                unsafe { GetWindowThreadProcessId(at, &mut of) };
+                // SAFETY: takes no pointer.
+                if at.is_null() || (of == unsafe { GetCurrentProcessId() } && unsafe { IsWindowVisible(at) } != 0) {
+                    return at;
+                }
+            }
+        };
+        std::thread::spawn(bin_properties).join().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while shown().is_null() {
+            assert!(Instant::now() < deadline, "not in 20 s: the window");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        // SAFETY: takes no pointer.
+        unsafe { PostMessageW(shown(), WM_CLOSE, 0, 0) };
+    }
 
     /// By its name alone, Windows would sooner run `Album.cmd` than open the folder `Album` beside it, and so with a file whose
     /// name has no extension. A torrent may hold both.

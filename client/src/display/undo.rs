@@ -155,10 +155,15 @@ pub fn stayed(item: &proto::InTrash) -> Sentence {
     }
 }
 
+/// Why an item stayed, where Phantom's own new files are at the paths and too large for the Recycle Bin. It says nothing of
+/// raising the limit: the undo is over, and a larger bin brings nothing back.
+const OVER_LIMIT: &str = concat!("the new files in the way are larger than the ", crate::trash!(), "'s limit");
+
 /// Why an item stayed in the Trash, as a sentence goes on after a colon.
 fn stayed_why(why: &proto::Stayed) -> String {
     match why {
         proto::Stayed::Taken | proto::Stayed::NotAFolder => "something is already at its path".into(),
+        proto::Stayed::OverLimit => OVER_LIMIT.into(),
         proto::Stayed::Emptied => "it isn't there any more".into(),
         proto::Stayed::Failed { detail } => format!("it couldn't go back ({})", without_os_code(detail)),
     }
@@ -168,11 +173,13 @@ fn stayed_why(why: &proto::Stayed) -> String {
 /// the Trash, under why, a path a line.
 pub fn stayed_lines(stayed: &[proto::InTrash]) -> Vec<Line> {
     let mut lines = Vec::new();
-    type Group = (&'static str, fn(&proto::Stayed) -> bool);
-    let groups: [Group; 3] = [
+    type Group<'a> = (&'a str, fn(&proto::Stayed) -> bool);
+    let over = format!("Stayed in the {TRASH}: {OVER_LIMIT}");
+    let groups: [Group; 4] = [
         (concat!("Stayed in the ", crate::trash!(), ": something is already at its path"), |w| {
             matches!(w, proto::Stayed::Taken | proto::Stayed::NotAFolder)
         }),
+        (&over, |w| matches!(w, proto::Stayed::OverLimit)),
         (concat!("Not in the ", crate::trash!(), " any more"), |w| matches!(w, proto::Stayed::Emptied)),
         (concat!("Stayed in the ", crate::trash!(), ": it couldn't go back"), |w| matches!(w, proto::Stayed::Failed { .. })),
     ];

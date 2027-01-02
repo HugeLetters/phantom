@@ -589,10 +589,10 @@ impl Actor {
     /// What a Move to Trash's undo, `entry`, does with a path an item would go back to that's taken
     /// (#1032): a file there that its torrent's note names (a new copy Phantom made since, or one a
     /// Check vouched for) goes to the Trash first, closed as it goes, as a Move to Trash takes it
-    /// (`Storage::take`); then the item goes back. Whether it went. Anything else there, the person's,
+    /// (`Storage::take`); then the item goes back. Why not, if it didn't go. Anything else there, the person's,
     /// stays, and so does the item (rule 1). Without room in the Trash for all of them none goes. Any other undo clears
     /// nothing.
-    fn clearing(&self, entry: &Entry) -> impl Fn(&std::path::Path) -> bool + Send + 'static + use<> {
+    fn clearing(&self, entry: &Entry) -> impl Fn(&std::path::Path) -> Result<(), proto::Stayed> + Send + 'static + use<> {
         let torrent = self.by_hash(&entry.info_hash).filter(|t| t.record.id == entry.id && matches!(entry.back, Back::Files { .. }));
         let ours: Vec<(usize, PathBuf, Identity)> = torrent.map_or_else(Vec::new, |t| {
             let paths = t.record.own_paths();
@@ -605,17 +605,19 @@ impl Actor {
         let (hash, storage, trash) = (entry.info_hash.clone(), self.factory.storage().clone(), self.trash.clone());
         let room = std::cell::OnceCell::new();
         move |path: &std::path::Path| {
-            let Some((i, path, seen)) = ours.iter().find(|(_, p, _)| p == path) else { return false };
+            let Some((i, path, seen)) = ours.iter().find(|(_, p, _)| p == path) else { return Err(proto::Stayed::Taken) };
             // Still the one noted: nothing else is ever taken for it.
             if !Identity::at(path).is_some_and(|now| seen.is(&now)) {
-                return false;
+                return Err(proto::Stayed::Taken);
             }
-            if room.get_or_init(|| trash.room(&ours.iter().map(|(_, path, _)| path.clone()).collect::<Vec<_>>())).is_err() {
-                return false;
+            if room.get_or_init(|| trash.room(&ours.iter().map(|(_, path, _)| path.clone()).collect::<Vec<_>>()))
+                == &Err(proto::KeptWhy::OverLimit)
+            {
+                return Err(proto::Stayed::OverLimit);
             }
             let plan = trash::Plan { location: location.clone(), items: vec![path.clone()] };
             let carried = storage.take(&hash, &plan, &[(*i, path.clone())], &trash, |_| (), &std::sync::atomic::AtomicBool::new(false));
-            !carried.moved.is_empty()
+            if carried.moved.is_empty() { Err(proto::Stayed::Taken) } else { Ok(()) }
         }
     }
 

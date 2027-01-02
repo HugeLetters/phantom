@@ -1416,7 +1416,7 @@ fn replace_sends_nothing_to_a_trash_without_room_for_all_of_it() {
             assert!(plan.to.join("t/a.bin").exists(), "{case}: the first in place");
         }
         let small = trash::small(trash, &Arc::new(1.into()));
-        assert_eq!(finish(&plan, &small, &|_| true), Err(NotMoved::Failed { detail: "no room".into() }), "{case}");
+        assert_eq!(finish(&plan, &small, &|_| true), Err(NotMoved::OverLimit), "{case}");
         assert_eq!(restore(&plan, &small, &Progress::default()), Some(Restored::default()), "{case}");
         assert!(all_bytes(&trash_dir).is_empty(), "{case}: nothing went");
         for (n, path) in files() {

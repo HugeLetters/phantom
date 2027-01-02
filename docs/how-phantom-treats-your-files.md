@@ -191,6 +191,9 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
      does every folder it's in (#1448). So does one that a symbolic link leads to. The cost: Phantom doesn't
      keep which folders it made, so an empty folder of yours exactly where the torrent's goes counts as the torrent's.
 
+   On Windows, the Recycle Bin has a size limit. When it's full, Windows erases the oldest items in it, including
+   what Phantom put there. Phantom keeps the files and says so if they're larger than the whole bin.
+
 9. **⌘Z undoes your last Remove, Delete, Move to Trash, Rename, priority change or setting, also after a restart.**
    The stack keeps the last 20. Running an undo is safe to repeat, file by file:
    - **in the Trash:** put back
