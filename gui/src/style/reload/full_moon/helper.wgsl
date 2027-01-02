@@ -19,18 +19,18 @@ fn fs_main(in: RuneShaderIn) -> @location(0) vec4<f32> {
     }
     var s = set_scene(vec2<f32>(0.0, top + (f32(px.y) + 0.5) / u_rune.scale));
     let column = px.x - squares - columns_wide();
-    if (column < 0) {
-        s.x = column_at(column + columns_wide());
-        return vec4<f32>(waves(s, -1e9).slope, train_at(s), 0.0);
-    }
     let further = i32(columns_further());
     // The rest of the picture is spare.
     if (column >= columns_wide() + further) { return vec4<f32>(0.0); }
-    s.x = column_at(column - further);
+    let first = column < 0;
+    s.x = column_at(select(column - further, column + columns_wide(), first));
+    // The first columns have no fine slope. A curve near the end of where it's looked at passes through columns a little further.
+    let beyond = select(3.0 * pitch(), -1e9, first);
+    var w = Waves(vec2<f32>(0.0), vec2<f32>(0.0));
+    // Called from one place for both, as in scene.wgsl.
+    if (first || length(s - MOON.xy) < MOON.z * WHOLE + beyond) { w = waves(s, beyond); }
+    if (first) { return vec4<f32>(w.slope, train_at(s), 0.0); }
     var inside = vec2<f32>(-1.0);
     if (s.y < ENDS) { inside = patches(s); }
-    var fine_slope = vec2<f32>(0.0);
-    // A curve near the end of where it's looked at passes through columns a little further.
-    if (length(s - MOON.xy) < MOON.z * WHOLE + 3.0 * pitch()) { fine_slope = waves(s, 3.0 * pitch()).fine_slope; }
-    return vec4<f32>(fine_slope, inside);
+    return vec4<f32>(w.fine_slope, inside);
 }

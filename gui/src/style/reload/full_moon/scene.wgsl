@@ -12,13 +12,17 @@ fn scene(s: vec2<f32>, at: vec2<f32>) -> vec3<f32> {
     var w = Waves(vec2<f32>(0.0), vec2<f32>(0.0));
     var to = Seen(q, q, q);
     var inside = vec2<f32>(-1.0);
+    // What the helper has is enough but on an edge or near one: there it's worked out in full. The two below are called from
+    // one place each: Windows' compiler goes through a function again for every place that calls it.
+    var full_top = top;
+    var full_moon = near_moon;
     if (aided) {
         // Further from the moon than this the fine slope isn't looked at.
         let close = near_moon && length(q) < MOON.z * WHOLE;
         let f = fields(s, near_moon, close || top);
         if (top) {
             inside = f.rest.zw;
-            if (edge_near(inside)) { inside = patches(s); }
+            full_top = edge_near(inside);
         }
         if (near_moon) {
             w.slope = f.waves.xy;
@@ -27,17 +31,13 @@ fn scene(s: vec2<f32>, at: vec2<f32>) -> vec3<f32> {
             // All that's on the moon and its loose pieces, and near their edges, is worked out here: the train too, which
             // moves an edge more than it seems.
             let from_edge = length(to.outline) - MOON.z;
-            if (from_edge < 2.0 * max(fwidth(from_edge), 1.0 / fine) + MOON_NEAR) {
-                w = waves(s, 0.0);
-                to = seen(s, w, train_at(s));
-            }
+            full_moon = from_edge < 2.0 * max(fwidth(from_edge), 1.0 / fine) + MOON_NEAR;
         }
-    } else {
-        if (top) { inside = patches(s); }
-        if (near_moon) {
-            w = waves(s, 0.0);
-            to = seen(s, w, train_at(s));
-        }
+    }
+    if (full_top) { inside = patches(s); }
+    if (full_moon) {
+        w = waves(s, 0.0);
+        to = seen(s, w, train_at(s));
     }
     let r = length(q);
     let radius = MOON.z;
