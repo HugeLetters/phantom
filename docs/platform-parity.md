@@ -81,14 +81,16 @@ works there.
 
 ## Windows gaps
 
-Nothing runs on Windows for a person yet: the service and `phantom` do in CI's tests, the app doesn't. There's a **type-check**: with the
+Nothing runs on Windows for a person yet: the service, `phantom` and the app do in CI's tests. There's a **type-check**: with the
 laptop up, `scripts/windows-check.sh` checks that the workspace compiles for
 `x86_64-pc-windows-msvc` (through `heavy.sh`; [step 4 of the workflow](agent-workflow.md)), so code
 outside the seam that only works on Unix or macOS shows up as a failure, and what's missing for
 Windows is the list below.
 
 CI's Windows job type-checks the same way and runs the tests of the platform-free crates (`proto`, `machine`,
-`lifecycle`, `undo`, `settings_changes`, `cases`), and for a PR that can affect them those of `service`, `client` and `cli`: a failure there is a fault like any other.
+`lifecycle`, `undo`, `settings_changes`, `cases`), for a PR that can affect them those of `service`, `client` and `cli`, and for one that touches
+the app the app's: headless, and its real window over the real service (`gui/tests/windows_start.rs`). A failure there is a fault like any other.
+Pictures of that window in each style are made when asked for: the workflow *Windows pictures*, run by hand.
 
 **A new failure of that check means code outside the seam, or a new gap to list here.**
 Fix the first (put it behind `platform` or add the `cfg`); list the second in this table.
@@ -134,19 +136,34 @@ makes too (`scripts/windows-test-drives.ps1`). One that Windows can't pass is ig
 | Windows says so when a letter is given to a drive or a share, or taken from it. Not of a share used by its own name (`\\nas\films`), a drive mounted in a folder, nor a server that goes | The poll finds those, within 2 s. Nor is a service told that wasn't started on the desktop (over ssh, say) | `a_drives_eject_and_return_are_told_of_by_the_systems_events`, `a_letter_given_and_taken_is_told_of` |
 | A VPN is told by its adapter's type: Windows' own, WireGuard's and what's built on it, OpenVPN's newer driver | OpenVPN's older one (TAP) says it's Ethernet: with it on, Phantom may name the router as why peers can't connect, as with a tap on Linux | `the_interfaces_list_loopback_and_this_machines_address`; no VPN was tried |
 | A window is reached only from its own session | A service of another build started over ssh can't be told to quit by the app, nor the other way round, if it doesn't stop when asked: the connection is Stuck, saying so. Nor does a normal client's message reach an elevated service | not tested |
+
+### What Windows does otherwise with the app
+
+| What | Phantom | Shown by |
+|---|---|---|
+| No menu bar | The band has the main menu (☰), at the left: the window buttons are at the right | `in_every_style_the_band_fits_whole_beside_windows_buttons` |
+| The window buttons are Rune's drawing of Windows' own, 138 points wide at any zoom, and answer as they do (snap layouts, the window's menu on a right click of the band) | Settings' tabs, in the middle elsewhere, move left where the buttons would cover them | `settings_tabs_are_clear_of_windows_buttons`; the rest by the *Windows pictures* |
+| A launch's links and files are only arguments, and Rune delivers just `scheme://…` | Phantom reads them itself, its own and a later launch's. A launch that begins with a link opens links alone: one with `" "` in it comes as several arguments, and could name a file on somebody's server | `gui/src/platform/opened_args.rs`; `gui/tests/windows_start.rs` |
+| A second launch before the first has ended is handed to the first | A restart after an update waits for the one before to end | `after_restart`, not tested |
+| A program of an item's name runs in its place: Open of the folder `Album` would start `Album.exe` beside it | The shell is given the item, not its path | `open_never_runs_a_program_named_as_the_item_is` |
+| A program holds the folder it was started in | The app moves to the top of its program's drive | `gui/tests/windows_start.rs` |
+| A path's case says nothing | `~` stands for the home folder in any case | `gui/src/views/paths.rs` |
+| A player says it takes a URL in `App Paths`, if at all | VLC, mpv and those that say so play a video still downloading; any other opens the file | `a_files_default_app_is_a_player_if_its_known_or_says_it_takes_a_url` |
+| Phantom Thieves' field is set in Avenir Next, which only a Mac has | It's in Segoe UI, as it's in DejaVu Sans on Linux | `thieves/src/field.rs`; `no_text_is_in_phantoms_face_or_greys` |
+| The Trash is the Recycle Bin, Finder is Explorer, Activity Monitor is Task Manager | Said so, from one place | `client/src/platform/words.rs` |
+
 ### Fails to compile (found by the check)
 
 | Gap | Where | Stand-in on Windows |
 |---|---|---|
-| The service and `phantom` run for nobody yet, though they're whole: what's left before they do is on [#597](https://github.com/HugeLetters/phantom/issues/597) | `proto::platform::unfinished` | `phantom` and `phantom-service` refuse a person ("unsupported on Windows", `proto::platform::unfinished`); `PHANTOM_UNFINISHED_WINDOWS` set, as CI has it, lets Phantom's own tests past |
-| The main window's band: Rune's `App::titlebar` draws Windows' caption buttons at the right and keeps Aero Snap, so the adapter will be `Linux`'s with the buttons always at the right. `Windows` in the band seam has `unimplemented!` for `install` and `buttons` (its `menu` says yes: no menu bar there either) | `gui/src/platform/band.rs`, `Windows` (`WINDOWS GAP`, `grep -rn "WINDOWS GAP" gui/src`) | it type-checks, but `main` refuses ("unsupported on Windows: the main window's band"), before the app is built, so the stubs are never reached |
-| The GUI's other non-macOS arms are Linux's, taken as they are: the single-instance claim (`rune::single_instance`), the launcher's `.desktop` file, no App icon; the menu bar's items are the band's main menu | `gui/src/platform/` | they type-check; none is known to work on Windows (and `main` refuses anyway) |
-| A magnet link or `.torrent` path in a launch's arguments: `launch_args` re-executes the GUI with them in the forms Rune routes, byte-wise through `std::os::unix` (`OsStrExt`, `CommandExt::exec`) | `gui/src/platform/launch_args.rs` (`#[cfg(target_os = "linux")]`), `gui/tests/launch_forward.rs` | not compiled on Windows; a launch with a magnet there is left to Rune, which drops a bare `magnet:?…` |
+| The service, `phantom` and the app run for nobody yet, though they're whole: what's left before they do is on [#597](https://github.com/HugeLetters/phantom/issues/597) | `proto::platform::unfinished` | `phantom`, `phantom-service` and the app refuse a person ("unsupported on Windows", `proto::platform::unfinished`); `PHANTOM_UNFINISHED_WINDOWS` set, as CI has it, lets Phantom's own tests past |
 | Dependencies with C parts that need a Windows C toolchain: `aws-lc-sys`, `libsql-ffi`, `blake3`, `stacker`/`psm`. The check compiles no C: `scripts/windows-check.sh` stubs the C compiler and archiver for the target, which is fine because a check never links. The crates' Rust is still checked, under the cfgs a successful C build would set | `scripts/windows-check.sh` | a real Windows build needs MSVC; none is attempted |
 
 ### Compiles, but is wrong on Windows (found by reading)
 
 | Gap | Where |
 |---|---|
-| Opening and revealing run macOS's `open`; a video streamed to a player has none (`platform::player::Windows`: no default app, so Open is a plain Open) (`file_manager`, the Linux arm, is `cfg`-gated: its `file://` URIs are built byte-wise through `std::os::unix`) | `gui/src/platform/mod.rs`, `SystemDesktop::show`, `open_args` |
-| The restart after an update runs `/bin/sh` | `gui/src/platform/mod.rs`, `relaunch_command` |
+| The App icon chosen in Settings isn't shown: windows and the taskbar keep the program's own | `gui/src/platform/dock_icon.rs` (Linux's); Rune has `set_app_icon` |
+| Whether it runs on its battery, or saves power, isn't known, so a style that draws less then doesn't | `gui/src/platform/power.rs` |
+| A program without a console prints nothing: what a build that people install says as it refuses a launch is lost | `windows_subsystem`, `gui/src/main.rs` |
+| No installer, and nothing registers Phantom for magnet links and .torrent files | the package's (#1138) |

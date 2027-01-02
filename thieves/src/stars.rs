@@ -39,7 +39,7 @@ const SPREAD: [&[u8; 12]; 12] = [
     b"752063430506",
 ];
 
-static SHADER: LazyLock<ShaderSpec> = LazyLock::new(|| ShaderSpec::new(include_str!("stars.wgsl")));
+pub(super) static SHADER: LazyLock<ShaderSpec> = LazyLock::new(|| ShaderSpec::new(include_str!("stars.wgsl")));
 
 /// How long what covers the stars must have stood where it is before they aren't drawn under it, in seconds. It fades
 /// in, and Rune says where it is only once it's drawn: clipped to that, a drag or a resize would show black where the
@@ -127,7 +127,7 @@ fn strips([w, h]: [f32; 2], edge: [f32; 2], mut hidden: Vec<[f32; 4]>) -> Vec<[f
 /// and at its foot, in its widths from the left. They're drawn only where nothing opaque is over them, and kept as a
 /// picture until the next, so a frame drawn for something else draws none.
 pub(super) fn stars(pal: Palette, ui: &Ui, edge: [f32; 2]) -> El {
-    let still = ui.reduced_motion();
+    let (still, kept) = (ui.reduced_motion(), ui.shaders_ready());
     let Some((w, h)) = ui.window_size() else { return el() };
     let covers = std::mem::take(&mut ui.local::<Covers>(COVERS).borrow_mut().0);
     // In a window resized or zoomed, or one a pane opens or closes in, everything is about to move.
@@ -141,13 +141,14 @@ pub(super) fn stars(pal: Palette, ui: &Ui, edge: [f32; 2]) -> El {
         let hidden = covers.iter().filter_map(|c| c.borrow().hides(now)).collect();
         // Read, not bound to: Rune keeps no picture of what a shader with a bound value draws.
         let at = if still { -1.0 } else { at.get() };
-        let strip = |strip| field(pal, strip, [w, h], edge, at);
+        let strip = |strip| field(pal, strip, [w, h], edge, at, kept);
         el().w_full().h_full().children(strips([w, h], edge, hidden).into_iter().map(strip))
     }))
 }
 
-/// The stars in `[left, top, right, foot]` of a `w` × `h` window, `at` in their cycle; below 0, the still picture.
-fn field(pal: Palette, [left, top, right, foot]: [f32; 4], [w, h]: [f32; 2], edge: [f32; 2], at: f32) -> El {
+/// The stars in `[left, top, right, foot]` of a `w` × `h` window, `at` in their cycle; below 0, the still picture. `kept`: its shader
+/// is ready ([`Ui::shaders_ready`]).
+fn field(pal: Palette, [left, top, right, foot]: [f32; 4], [w, h]: [f32; 2], edge: [f32; 2], at: f32, kept: bool) -> El {
     let mut all = ShaderUniforms::new().f32(at).vec2(edge.map(|x| (1.0 - x) * w));
     for c in pal.star_lines.into_iter().flatten() {
         all = all.f32(f32::from(c) / 255.0);
@@ -158,7 +159,8 @@ fn field(pal: Palette, [left, top, right, foot]: [f32; 4], [w, h]: [f32; 2], edg
     }
     let all = all.vec2([left - w, top]).f32(h);
     let drawn = el().w_full().h_full().fill(pal.bare_shard).shader(ElementShader::new(&*SHADER).uniforms(all));
-    el().absolute(left, top).size(right - left, foot - top).instant_changes().cache().child(drawn)
+    let strip = el().absolute(left, top).size(right - left, foot - top).instant_changes().child(drawn);
+    if kept { strip.cache() } else { strip }
 }
 
 #[cfg(test)]

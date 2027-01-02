@@ -1,7 +1,7 @@
 //! Who Phantom is to the desktop on Linux: the app id its windows report (Wayland's `app_id`,
 //! X11's `WM_CLASS`), which the launcher `<APP_ID>.desktop` matches so the dock shows its icon
 //! and one entry, and the one running GUI a later launch hands itself to (`rune::single_instance`),
-//! which brings the main window back (`on_reopen`). macOS does both itself, by the bundle.
+//! which brings the main window back (`on_reopen`). macOS does both itself, by the bundle; Windows has only the second.
 
 use std::ffi::OsStr;
 
@@ -26,6 +26,9 @@ pub fn instance_id(data_dir: Option<&OsStr>) -> String {
 #[cfg(not(target_os = "macos"))]
 pub fn claim() -> bool {
     rune::set_app_id(APP_ID);
+    // Windows: what a launch is to open is read from its arguments whole (`opened_args`), so none is Rune's to deliver.
+    #[cfg(windows)]
+    rune::url_schemes(std::iter::empty::<&str>());
     rune::single_instance(&instance_id(std::env::var_os("PHANTOM_DATA_DIR").as_deref()))
 }
 

@@ -1,14 +1,15 @@
 //! macOS integration: what the system hands Phantom from outside its window, the magnet links
 //! clicked anywhere and the .torrent files opened from Finder (the bundle declares both), and
-//! what Phantom hands it: Open and Reveal in Finder (Linux: `xdg-open`, the file manager), the App icon, the menu bar's own items, and
+//! what Phantom hands it: Open and Reveal in Finder (Linux: `xdg-open`, the file manager; Windows: the shell), the App icon, the menu bar's own items, and
 //! the Settings window's frame, kept from one run to the next ([`remember_frame`]). On Linux the
-//! same two hooks get a launch's magnet link or file from its arguments ([`launch_args`]).
+//! same two hooks get a launch's magnet link or file from its arguments (`launch_args`), and on Windows (`opened_args`).
 
 pub mod app_icon;
 pub mod band;
 pub mod desktop_entry;
 pub mod dock_icon;
-#[cfg(target_os = "linux")]
+#[cfg(not(target_os = "macos"))]
+#[cfg_attr(windows, path = "explorer.rs")]
 pub mod file_manager;
 pub mod front;
 pub mod instance;
@@ -18,6 +19,8 @@ pub mod launch_args;
 pub mod looks;
 pub mod menu_bar;
 pub mod names;
+#[cfg(any(windows, test))]
+pub mod opened_args;
 pub mod player;
 pub mod power;
 
@@ -288,7 +291,7 @@ pub trait Desktop {
 /// A Show that failed after [`Desktop::show`] returned: what was shown, and why not.
 pub type Failed = (PathBuf, Show, ShowError);
 
-/// Runs `open` (macOS); on Linux `xdg-open` and the file manager's `ShowItems` ([`file_manager`]),
+/// Runs `open` (macOS); on Linux `xdg-open` and the file manager's `ShowItems`, on Windows the shell ([`file_manager`]),
 /// off the UI thread, a failure told by [`Desktop::failed`], as a player's is.
 pub struct SystemDesktop {
     looks: looks::Looks,
@@ -307,65 +310,37 @@ impl SystemDesktop {
         Self { looks, wake, failed: Arc::default() }
     }
 
-    /// [`Self::show_on_linux`] for several paths revealed in one `ShowItems` call: a failure comes
-    /// back through `failed`, once for each path.
-    #[cfg(target_os = "linux")]
-    fn reveal_many_on_linux(&self, paths: &[&PathBuf]) {
-        let items: Vec<(PathBuf, bool)> = paths.iter().map(|p| ((*p).clone(), p.is_dir())).collect();
+    /// Linux and Windows: `show` may take as long as what it starts, so it's on a thread of its own; what it couldn't show, and
+    /// why, comes back through `failed`.
+    #[cfg(not(target_os = "macos"))]
+    fn in_background(&self, how: Show, show: impl FnOnce() -> Vec<(PathBuf, String)> + Send + 'static) {
         let (failed, wake) = (self.failed.clone(), self.wake.clone());
         std::thread::spawn(move || {
-            let paths: Vec<&Path> = items.iter().map(|(p, _)| p.as_path()).collect();
-            let mut processes = file_manager::Processes;
-            if file_manager::run(&[file_manager::show_items(&paths)], &mut processes).is_ok() {
-                return;
-            }
-            // No `ShowItems`: each on its own, with its folder opened in its place.
-            for (path, is_dir) in &items {
-                if let Err(why) = file_manager::run(&file_manager::commands(path, Show::Reveal, *is_dir), &mut processes) {
-                    failed.lock().unwrap().push((path.clone(), Show::Reveal, ShowError::CantStart(why)));
-                    wake();
-                }
-            }
-        });
-    }
-
-    /// `gdbus` and `xdg-open` run to their end, so on a thread of their own; a failure comes back
-    /// through `failed`.
-    #[cfg(target_os = "linux")]
-    fn show_on_linux(&self, path: &Path, how: Show) -> Result<(), ShowError> {
-        let commands = file_manager::commands(path, how, path.is_dir());
-        let (path, failed, wake) = (path.to_owned(), self.failed.clone(), self.wake.clone());
-        std::thread::spawn(move || {
-            if let Err(why) = file_manager::run(&commands, &mut file_manager::Processes) {
+            for (path, why) in show() {
                 failed.lock().unwrap().push((path, how, ShowError::CantStart(why)));
                 wake();
             }
         });
-        Ok(())
     }
 }
 
 /// Opens the file at `path` as the system does any file, to the end of the command: where a player couldn't be started.
 fn open_plainly(path: &Path) -> Result<(), String> {
-    #[cfg(target_os = "linux")]
-    {
-        file_manager::run(&file_manager::commands(path, Show::Open, path.is_dir()), &mut file_manager::Processes)
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        Command::new("open").args(open_args(path, Show::Open)).spawn().map(drop).map_err(|e| e.to_string())
-    }
+    #[cfg(not(target_os = "macos"))]
+    return file_manager::show(path, Show::Open);
+    #[cfg(target_os = "macos")]
+    Command::new("open").args(open_args(path, Show::Open)).spawn().map(drop).map_err(|e| e.to_string())
 }
 
 /// The arguments of the Mac's `open` for `path`: `-R` (selected in Finder) to reveal.
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
 fn open_args(path: &Path, how: Show) -> Vec<&std::ffi::OsStr> {
     let flag = (how == Show::Reveal).then(|| std::ffi::OsStr::new("-R"));
     flag.into_iter().chain([path.as_os_str()]).collect()
 }
 
 /// The Mac's commands stay `open` and `open -R`.
-#[cfg(all(test, not(target_os = "linux")))]
+#[cfg(all(test, target_os = "macos"))]
 #[test]
 fn the_mac_still_runs_open_and_open_dash_r() {
     let path = Path::new("/Users/me/Downloads/a b.mkv");
@@ -387,13 +362,14 @@ impl Desktop for SystemDesktop {
         if !path.exists() {
             return Err(ShowError::NotOnDisk);
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(target_os = "macos")]
+        return Command::new("open").args(open_args(path, how)).spawn().map(drop).map_err(|e| ShowError::CantStart(e.to_string()));
+        #[cfg(not(target_os = "macos"))]
         {
-            // The Mac's `open` (Windows has no file manager arm yet: the same, which fails there).
-            Command::new("open").args(open_args(path, how)).spawn().map(drop).map_err(|e| ShowError::CantStart(e.to_string()))
+            let path = path.to_owned();
+            self.in_background(how, move || file_manager::show(&path, how).err().map(|why| (path, why)).into_iter().collect());
+            Ok(())
         }
-        #[cfg(target_os = "linux")]
-        self.show_on_linux(path, how)
     }
 
     /// The system's default app, if it can be given a URL ([`player::Native`]); none for a folder.
@@ -425,7 +401,7 @@ impl Desktop for SystemDesktop {
     }
 
     /// Reveal is one call with every path, where the platform takes a list: the Mac's `open -R a b`
-    /// and Linux's `ShowItems`, so the file manager selects items that share a folder in one
+    /// Linux's `ShowItems` and Windows' own, so the file manager selects items that share a folder in one
     /// window. Open is one call per item, as its default has it.
     fn show_many(&mut self, paths: &[PathBuf], how: Show) -> Vec<Result<(), ShowError>> {
         if how != Show::Reveal || paths.len() < 2 {
@@ -434,12 +410,13 @@ impl Desktop for SystemDesktop {
         let there: Vec<&PathBuf> = paths.iter().filter(|p| p.exists()).collect();
         let started = match there.is_empty() {
             true => Ok(()),
-            #[cfg(target_os = "linux")]
+            #[cfg(not(target_os = "macos"))]
             false => {
-                self.reveal_many_on_linux(&there);
+                let there: Vec<PathBuf> = there.into_iter().cloned().collect();
+                self.in_background(how, move || file_manager::reveal_together(&there));
                 Ok(())
             }
-            #[cfg(not(target_os = "linux"))]
+            #[cfg(target_os = "macos")]
             false => Command::new("open").arg("-R").args(&there).spawn().map(drop).map_err(|e| ShowError::CantStart(e.to_string())),
         };
         paths.iter().map(|p| if p.exists() { started.clone() } else { Err(ShowError::NotOnDisk) }).collect()
@@ -601,10 +578,44 @@ pub fn forwarded_env(get: impl Fn(&str) -> Option<String>) -> Vec<(String, Strin
     ["PHANTOM_DATA_DIR", "PHANTOM_DOWNLOAD_DIR"].into_iter().filter_map(|name| Some((name.to_owned(), get(name)?))).collect()
 }
 
+/// The command that opens the app once process `pid` has exited: this program again, told whom to wait for
+/// ([`after_restart`]), which keeps this one's environment.
+#[cfg(windows)]
+pub fn relaunch_command(pid: u32, exe: &Path, args: &[String], _: &[(String, String)]) -> Command {
+    let args: Vec<_> = args.iter().map(std::ffi::OsString::from).collect();
+    let mut command = Command::new(exe);
+    command.args(if opened_args::only_opens(&args) { Vec::new() } else { args }).env(RESTARTS, pid.to_string());
+    command
+}
+
+/// The process a restarted Phantom takes over from, in its environment.
+#[cfg(windows)]
+const RESTARTS: &str = "PHANTOM_RESTARTS";
+
+/// First thing at a start: after a restart, waits for the Phantom before to exit, which would otherwise take this launch for a
+/// second one. 20 s at most: one that hangs is then treated as a running one.
+#[cfg(windows)]
+pub fn after_restart() {
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
+    let Some(pid) = std::env::var(RESTARTS).ok().and_then(|pid| pid.parse().ok()) else { return };
+    // SAFETY: at the start of `main`, before any other thread exists.
+    unsafe { std::env::remove_var(RESTARTS) };
+    // SAFETY: takes no pointer.
+    let process = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
+    if !process.is_null() {
+        // SAFETY: just opened, and nobody else's.
+        let process = unsafe { OwnedHandle::from_raw_handle(process) };
+        // SAFETY: an open process.
+        unsafe { WaitForSingleObject(process.as_raw_handle(), 20_000) };
+    }
+}
+
 /// The command that waits for process `pid` to exit, then opens the app: the bundle (`open -n`, a
 /// new instance, since the old one may still be quitting) when `exe` is inside one, else `exe`
 /// itself with `args`. `open` doesn't pass this process's environment on, so `env` goes to it as
 /// `--env`; a bare binary keeps it. Everything reaches the shell as an argument, never in its script.
+#[cfg(not(windows))]
 pub fn relaunch_command(pid: u32, exe: &Path, args: &[String], env: &[(String, String)]) -> Command {
     let bundle = exe.ancestors().find(|p| p.extension().is_some_and(|e| e == "app"));
     let mut sh = Command::new("/bin/sh");
@@ -663,7 +674,10 @@ impl Relauncher for Relaunched {
 
 #[cfg(test)]
 mod tests {
-    use super::{placed, relaunch_command};
+    use super::placed;
+    #[cfg(not(windows))]
+    use super::relaunch_command;
+    #[cfg(not(windows))]
     use std::path::Path;
 
     /// A laptop's display, and an external one to its right; the main display's area under the
@@ -685,6 +699,7 @@ mod tests {
 
     /// A bundled app is relaunched through `open -n` of the bundle once the process is gone; a bare
     /// binary (a development run) is run again with its arguments.
+    #[cfg(not(windows))]
     #[test]
     fn a_restart_waits_for_the_exit_then_opens_the_bundle_or_runs_the_binary_again() {
         let args = |c: &std::process::Command| c.get_args().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>();

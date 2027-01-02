@@ -24,7 +24,7 @@ fn one() -> MemoryService {
 /// A file of torrent 0 already in /Films, asked about, in `style`, `frames` after it opened.
 fn asked_after(style: &'static dyn AppStyle, frames: usize) -> Runtime<Phantom> {
     let mut rt = in_style_with(style, one());
-    rt.update(|s, _| crate::model::moving::start(s, vec![0], proto::AbsolutePath::new("/Films").expect("a path")));
+    rt.update(|s, _| crate::model::moving::start(s, vec![0], proto::platform::test_path("/Films")));
     for _ in 0..60 {
         rt.frame(FRAME);
         if open(&rt) {
@@ -154,7 +154,7 @@ fn its_first_frame_is_right_as_it_opens_and_as_its_list_unfolds() {
         rt.set_viewport(size, 2.0);
         wait(&mut rt, 0.5);
         let drawn = |rt: &mut Runtime<Phantom>| rt.capture_subtree_pixels("clash-layer").expect("drawn").rgba().to_vec();
-        rt.update(|s, _| crate::model::moving::start(s, vec![0], proto::AbsolutePath::new("/Films").expect("a path")));
+        rt.update(|s, _| crate::model::moving::start(s, vec![0], proto::platform::test_path("/Films")));
         let mut last = Vec::new();
         for what in ["opening", "unfolding", "folding"] {
             if what != "opening" {
@@ -177,10 +177,17 @@ fn its_first_frame_is_right_as_it_opens_and_as_its_list_unfolds() {
                 let (x, y) = ((i % wide) as f32 / 2.0, (i / wide) as f32 / 2.0);
                 x > list[0] - 20.0 && x < list[0] + list[2] + 20.0 && y > list[1] - 4.0 && y < list[1] + list[3]
             };
-            // On Linux, letters' edges in the lowest window round by one step of 255 as the list unfolds.
-            let rounds = u8::from(cfg!(target_os = "linux") && size.1 < 600.0 && what == "unfolding");
+            // Off the Mac, letters' edges in the lowest window round otherwise as the list unfolds: by one step of 255 on Linux, by
+            // up to 7 on Windows, in some 130 bytes of the picture. A slab or × out of place differs by far more.
+            let here = match std::env::consts::OS {
+                "linux" => 1,
+                "windows" => 8,
+                _ => 0,
+            };
+            let rounds = if size.1 < 600.0 && what == "unfolding" { here } else { 0 };
             let off = first.iter().zip(&last).enumerate().filter(|(i, (a, b))| a.abs_diff(**b) > rounds && !in_list(i / 4)).count();
-            assert_eq!(off, 0, "{size:?}, {what}: the first frame isn't the one that stays");
+            let most = first.iter().zip(&last).enumerate().filter(|(i, _)| !in_list(i / 4)).map(|(_, (a, b))| a.abs_diff(*b)).max();
+            assert_eq!(off, 0, "{size:?}, {what}: the first frame isn't the one that stays, by {most:?} of 255 at most");
         }
     }
 }
@@ -253,7 +260,7 @@ fn it_leaves_as_well_when_the_services_answer_closed_it() {
         .clashes_take(1.0);
     let mut rt = in_style_with(&THIEVES, service);
     rt.update(|s, _| {
-        crate::model::moving::start(s, vec![0], proto::AbsolutePath::new("/Films").expect("a path"));
+        crate::model::moving::start(s, vec![0], proto::platform::test_path("/Films"));
         crate::model::replacing::resume(s, &[1]);
     });
     wait(&mut rt, 0.5);
@@ -321,7 +328,7 @@ fn under_reduce_motion_it_opens_whole_and_nothing_moves() {
     let mut rt = in_style_with(&THIEVES, one());
     rt.set_system_reduced_motion(true);
     wait(&mut rt, 0.5);
-    rt.update(|s, _| crate::model::moving::start(s, vec![0], proto::AbsolutePath::new("/Films").expect("a path")));
+    rt.update(|s, _| crate::model::moving::start(s, vec![0], proto::platform::test_path("/Films")));
     settle(&mut rt);
     settle(&mut rt);
     let first = rt.capture_subtree_pixels("clash-layer").expect("drawn").rgba().to_vec();
@@ -337,7 +344,7 @@ fn the_next_file_keeps_the_slabs() {
         MemoryService::new().with_torrents(vec![torrent(0, "Album")]).with_files(0, super::moving::files(3)).holding_all("/Films");
     let mut rt = in_style_with(&THIEVES, service);
     wait(&mut rt, 0.5);
-    rt.update(|s, _| crate::model::moving::start(s, vec![0], proto::AbsolutePath::new("/Films").expect("a path")));
+    rt.update(|s, _| crate::model::moving::start(s, vec![0], proto::platform::test_path("/Films")));
     wait(&mut rt, 1.0);
     press(&mut rt, "clash-show-all");
     press(&mut rt, "clash-show-all");
@@ -409,7 +416,7 @@ fn the_scrim_stays(style: &'static dyn AppStyle, by_answer: bool) {
         // What a modal opens with there reaches far out of it.
         rt.set_system_reduced_motion(reload::BOTH.iter().any(|both| both.id() == style.id()));
         rt.set_viewport(WIDE, SCALE);
-        rt.update(|s, _| crate::model::moving::start(s, vec![0], proto::AbsolutePath::new("/Films").expect("a path")));
+        rt.update(|s, _| crate::model::moving::start(s, vec![0], proto::platform::test_path("/Films")));
         if by_answer {
             rt.update(|s, _| crate::model::replacing::resume(s, &[1]));
             // The answer comes a frame or two into what's watched.

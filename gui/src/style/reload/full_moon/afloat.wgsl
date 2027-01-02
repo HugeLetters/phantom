@@ -115,7 +115,9 @@ fn afloat(under_it: vec3<f32>, s: vec2<f32>, at: vec2<f32>, open: f32) -> vec3<f
         } else {
             air = lump(p, b.y, b.z, round_trip * f32(12 + 3 * i % 5));
         }
-        layers[layer] = max(layers[layer], air * fits_under(b.y));
+        // By name: Windows' shader compiler takes no part of a vector by its number, to write to.
+        let shows = air * fits_under(b.y);
+        if (layer == 0u) { layers.x = max(layers.x, shows); } else { layers.y = max(layers.y, shows); }
     }
     // They're gone before the surface.
     layers *= ease(45.0, 120.0, s.y);

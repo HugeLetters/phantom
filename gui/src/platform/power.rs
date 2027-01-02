@@ -17,6 +17,7 @@ impl Power {
     }
 
     /// The system says something: `change` writes it down. Whether that's news.
+    #[cfg_attr(windows, allow(dead_code))]
     pub fn set(&self, change: impl FnOnce(&mut State)) -> bool {
         let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let before = *state;

@@ -90,10 +90,10 @@ const SHAKE_PERIOD: f64 = 0.09;
 const ON_SLIP: f32 = 15.5;
 const AFTER: f32 = 3.0;
 
-/// The text's face: the sketch's, Avenir Next, demi bold; elsewhere DejaVu Sans, a stand-in, as the
-/// button's letters fall back to.
+/// The text's face: the sketch's, Avenir Next, demi bold; elsewhere a stand-in: DejaVu Sans, as the button's letters fall back
+/// to, and Windows' Segoe UI.
 pub fn face(size: f32) -> TextStyle {
-    TextStyle::new(size, 600.0).family(Family::Named("Avenir Next, DejaVu Sans"))
+    TextStyle::new(size, 600.0).family(Family::Named("Avenir Next, DejaVu Sans, Segoe UI"))
 }
 
 /// The field's slot ([`kit::blocks::Field`]).

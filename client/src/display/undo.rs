@@ -9,8 +9,8 @@ pub fn happened(action: UndoAction, torrents: usize) -> String {
     let done = match action {
         UndoAction::Remove => "Removed",
         UndoAction::Delete => "Deleted",
-        UndoAction::TrashFiles { count: 1 } => return "Moved a file to the Trash".into(),
-        UndoAction::TrashFiles { count } => return format!("Moved {count} files to the Trash"),
+        UndoAction::TrashFiles { count: 1 } => return concat!("Moved a file to the ", crate::trash!()).into(),
+        UndoAction::TrashFiles { count } => return format!("Moved {count} files to the {TRASH}"),
         UndoAction::Rename => "Renamed",
         UndoAction::PlaceFiles { count: 1 } => return "Moved a file".into(),
         UndoAction::PlaceFiles { count } => return format!("Moved {count} files"),
@@ -28,8 +28,8 @@ pub fn happened(action: UndoAction, torrents: usize) -> String {
 /// out: a Delete's files are in the Trash, a moved file is Off.
 pub fn happened_listing(action: UndoAction, count: usize, names: &[String]) -> Listing {
     let note = match (action, count) {
-        (UndoAction::Delete, 1) => "Its files are in the Trash",
-        (UndoAction::Delete, _) => "Their files are in the Trash",
+        (UndoAction::Delete, 1) => concat!("Its files are in the ", crate::trash!()),
+        (UndoAction::Delete, _) => concat!("Their files are in the ", crate::trash!()),
         (UndoAction::TrashFiles { count: 1 }, _) => "Its priority is now Off",
         (UndoAction::TrashFiles { .. }, _) => "Their priority is now Off",
         (UndoAction::Remove | UndoAction::Rename | UndoAction::PlaceFiles { .. } | UndoAction::SetPriority { .. }, _) => "",
@@ -81,7 +81,7 @@ pub(super) fn undo_action(action: UndoAction) -> &'static str {
     match action {
         UndoAction::Remove => "Remove",
         UndoAction::Delete => "Delete",
-        UndoAction::TrashFiles { .. } => "Move to Trash",
+        UndoAction::TrashFiles { .. } => concat!("Move to ", crate::trash!()),
         UndoAction::Rename => "Rename",
         UndoAction::PlaceFiles { .. } => "Move of Files",
         UndoAction::SetPriority { .. } => "Priority Change",
@@ -106,12 +106,12 @@ pub fn undone(undo: &Undoable, stayed: &[proto::InTrash]) -> String {
         (UndoAction::Delete, _) if !stayed.is_empty() => format!("{name} is back, but not all its files"),
         (UndoAction::Delete, _) => format!("{name} is back, with its files"),
         (UndoAction::TrashFiles { count }, _) => match (count, files_back(count, stayed)) {
-            (1, 0) => format!("A file of {name} couldn't come back from the Trash"),
-            (_, 0) => format!("{count} files of {name} couldn't come back from the Trash"),
-            (1, _) => format!("A file of {name} is back from the Trash"),
-            (_, back) if back == count => format!("{count} files of {name} are back from the Trash"),
-            (_, 1) => format!("1 of {count} files of {name} is back from the Trash"),
-            (_, back) => format!("{back} of {count} files of {name} are back from the Trash"),
+            (1, 0) => format!("A file of {name} couldn't come back from the {TRASH}"),
+            (_, 0) => format!("{count} files of {name} couldn't come back from the {TRASH}"),
+            (1, _) => format!("A file of {name} is back from the {TRASH}"),
+            (_, back) if back == count => format!("{count} files of {name} are back from the {TRASH}"),
+            (_, 1) => format!("1 of {count} files of {name} is back from the {TRASH}"),
+            (_, back) => format!("{back} of {count} files of {name} are back from the {TRASH}"),
         },
         (UndoAction::Rename, _) => format!("{name} has its old name back"),
         (UndoAction::PlaceFiles { count: 1 }, _) => format!("A file of {name} is back where it was"),
@@ -150,8 +150,8 @@ pub fn not_back(not: &proto::NotBack) -> (String, Sentence) {
 pub fn stayed(item: &proto::InTrash) -> Sentence {
     let path = &item.path;
     match &item.why {
-        proto::Stayed::Emptied => said![path, " isn't in the Trash any more"],
-        why => said![path, " stayed in the Trash: ", stayed_why(why)],
+        proto::Stayed::Emptied => said![path, concat!(" isn't in the ", crate::trash!(), " any more")],
+        why => said![path, concat!(" stayed in the ", crate::trash!(), ": "), stayed_why(why)],
     }
 }
 
@@ -170,9 +170,11 @@ pub fn stayed_lines(stayed: &[proto::InTrash]) -> Vec<Line> {
     let mut lines = Vec::new();
     type Group = (&'static str, fn(&proto::Stayed) -> bool);
     let groups: [Group; 3] = [
-        ("Stayed in the Trash: something is already at its path", |w| matches!(w, proto::Stayed::Taken | proto::Stayed::NotAFolder)),
-        ("Not in the Trash any more", |w| matches!(w, proto::Stayed::Emptied)),
-        ("Stayed in the Trash: it couldn't go back", |w| matches!(w, proto::Stayed::Failed { .. })),
+        (concat!("Stayed in the ", crate::trash!(), ": something is already at its path"), |w| {
+            matches!(w, proto::Stayed::Taken | proto::Stayed::NotAFolder)
+        }),
+        (concat!("Not in the ", crate::trash!(), " any more"), |w| matches!(w, proto::Stayed::Emptied)),
+        (concat!("Stayed in the ", crate::trash!(), ": it couldn't go back"), |w| matches!(w, proto::Stayed::Failed { .. })),
     ];
     for (lead, of) in groups {
         let paths: Vec<Line> = stayed.iter().filter(|s| of(&s.why)).map(|s| Line::Path(s.path.display().to_string())).collect();
@@ -195,12 +197,12 @@ pub fn undone_line(undo: &Undoable, stayed: &[proto::InTrash]) -> String {
         (UndoAction::Delete, _) if !stayed.is_empty() => "Back in the list, but not all its files".into(),
         (UndoAction::Delete, _) => "Back in the list, with its files".into(),
         (UndoAction::TrashFiles { count }, _) => match (count, files_back(count, stayed)) {
-            (1, 0) => "A file couldn't come back from the Trash".into(),
-            (_, 0) => format!("{count} files couldn't come back from the Trash"),
-            (1, _) => "A file is back from the Trash".into(),
-            (_, back) if back == count => format!("{count} files are back from the Trash"),
-            (_, 1) => format!("1 of {count} files is back from the Trash"),
-            (_, back) => format!("{back} of {count} files are back from the Trash"),
+            (1, 0) => concat!("A file couldn't come back from the ", crate::trash!()).into(),
+            (_, 0) => format!("{count} files couldn't come back from the {TRASH}"),
+            (1, _) => concat!("A file is back from the ", crate::trash!()).into(),
+            (_, back) if back == count => format!("{count} files are back from the {TRASH}"),
+            (_, 1) => format!("1 of {count} files is back from the {TRASH}"),
+            (_, back) => format!("{back} of {count} files are back from the {TRASH}"),
         },
         (UndoAction::Rename, _) => "Renamed back".into(),
         (UndoAction::PlaceFiles { count: 1 }, _) => "A file is back where it was".into(),
@@ -264,7 +266,7 @@ pub fn not_back_line(not: &proto::NotBack) -> (String, Listing) {
 /// a line of its own.
 pub fn cant_undo_reason(why: &CantUndo, torrents: &[proto::Named]) -> Reason {
     match why {
-        CantUndo::NotInTrash { path } => Reason::at("Not in the Trash any more", path),
+        CantUndo::NotInTrash { path } => Reason::at(concat!("Not in the ", crate::trash!(), " any more"), path),
         CantUndo::PathTaken { path } => Reason::at("Something is already at", path),
         CantUndo::NotAFolder { path } => Reason::at("A link or a file is where a folder should be", path),
         CantUndo::Destination { reason } => unavailable_reason(reason),
@@ -282,7 +284,7 @@ pub(super) fn cant_undo_why(why: &CantUndo, torrents: &[proto::Named]) -> Senten
         }
         CantUndo::NotInList => "it isn't in the list any more".into(),
         CantUndo::Deleting => "it's being deleted".into(),
-        CantUndo::NotInTrash { path } => said![path, " isn't in the Trash any more"],
+        CantUndo::NotInTrash { path } => said![path, concat!(" isn't in the ", crate::trash!(), " any more")],
         CantUndo::PathTaken { path } => said!["something else is at ", path, " now"],
         CantUndo::NotAFolder { path } => said![path, " isn't a folder: a link or a file is there now"],
         CantUndo::Changed => "something changed since".into(),

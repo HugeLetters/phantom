@@ -117,7 +117,7 @@ fn a_dialog_opens_behind_another_app_and_stands() {
         Asleep::new(rt, 1.0, |s| &s.screen.locals)
     };
     let open = |w: &mut Asleep<Phantom>| {
-        w.rt.update(|s, _| crate::model::moving::start(s, vec![0], proto::AbsolutePath::new("/Films").expect("a path")));
+        w.rt.update(|s, _| crate::model::moving::start(s, vec![0], proto::platform::test_path("/Films")));
         w.handle();
     };
     let mut window = dialog();

@@ -258,11 +258,15 @@ pub fn refused_why(why: &TorrentRefusal) -> Reason {
         TorrentRefusal::UsedBy { other, path } => Reason::at(format!("Used by {}", other.name), path),
         TorrentRefusal::NotMoved { why, .. } | TorrentRefusal::NotRenamed { why, .. } => not_moved_reason(why),
         TorrentRefusal::DestinationUnavailable { reason, .. } => unavailable_reason(reason),
-        TorrentRefusal::NotTrashed { kept, .. } if no_trash(kept) => Reason::new("The drive has no Trash"),
-        TorrentRefusal::NotTrashed { kept, .. } => kept_reason("Phantom stopped before moving everything to the Trash", "Still at:", kept),
-        TorrentRefusal::FilesNotTrashed { kept, .. } if no_trash(kept) => Reason::new("The drive has no Trash to move its files to"),
+        TorrentRefusal::NotTrashed { kept, .. } if no_trash(kept) => Reason::new(concat!("The drive has no ", crate::trash!())),
+        TorrentRefusal::NotTrashed { kept, .. } => {
+            kept_reason(concat!("Phantom stopped before moving everything to the ", crate::trash!()), "Still at:", kept)
+        }
+        TorrentRefusal::FilesNotTrashed { kept, .. } if no_trash(kept) => {
+            Reason::new(concat!("The drive has no ", crate::trash!(), " to move its files to"))
+        }
         TorrentRefusal::FilesNotTrashed { kept, .. } => {
-            kept_reason("Phantom stopped before moving every file to the Trash", "Still at (set to Off):", kept)
+            kept_reason(concat!("Phantom stopped before moving every file to the ", crate::trash!()), "Still at (set to Off):", kept)
         }
         other => Reason::new(torrent_reason(other)),
     }
@@ -290,11 +294,13 @@ pub(super) fn torrent_reason(why: &TorrentRefusal) -> Sentence {
         TorrentRefusal::UsedBy { other, path } => said!["Used by ", &other.name, ": ", path],
         TorrentRefusal::FetchFailed => "No info: fetching it failed".into(),
         TorrentRefusal::Deleting => "Being deleted".into(),
-        TorrentRefusal::PartlyDeleted => "Partly in the Trash: delete it again, or remove it".into(),
+        TorrentRefusal::PartlyDeleted => concat!("Partly in the ", crate::trash!(), ": delete it again, or remove it").into(),
         TorrentRefusal::NoFile { index } => format!("No file {index}").into(),
-        TorrentRefusal::NotTrashed { kept, .. } if no_trash(kept) => "The drive has no Trash".into(),
+        TorrentRefusal::NotTrashed { kept, .. } if no_trash(kept) => concat!("The drive has no ", crate::trash!()).into(),
         TorrentRefusal::NotTrashed { name, kept } => not_trashed(name, kept).capital(),
-        TorrentRefusal::FilesNotTrashed { kept, .. } if no_trash(kept) => "The drive has no Trash to move its files to".into(),
+        TorrentRefusal::FilesNotTrashed { kept, .. } if no_trash(kept) => {
+            concat!("The drive has no ", crate::trash!(), " to move its files to").into()
+        }
         TorrentRefusal::FilesNotTrashed { name, kept } => files_not_trashed(name, kept).capital(),
         TorrentRefusal::DestinationUnavailable { reason, .. } => unavailable(reason),
         TorrentRefusal::Moving => "Being moved".into(),
@@ -320,7 +326,7 @@ pub(super) fn torrent_reason(why: &TorrentRefusal) -> Sentence {
 
 /// What Resume asks at Files don't match (rule 4), by the dialog and by the refusal alike.
 pub fn replace_question() -> &'static str {
-    "Replace your files with the torrent's? Yours go to the Trash."
+    concat!("Replace your files with the torrent's? Yours go to the ", crate::trash!(), ".")
 }
 
 /// The buttons of that question, Cancel (the default) then Replace.
@@ -379,11 +385,11 @@ pub fn commands_failed(action: Action, failed: usize, total: usize) -> String {
     let verb = command_verb(action);
     let of = verb.ends_with(" of");
     match (total, of) {
-        (1, _) if matches!(action, Action::TrashFiles) => "Couldn't move the torrent's files to the Trash".to_owned(),
+        (1, _) if matches!(action, Action::TrashFiles) => concat!("Couldn't move the torrent's files to the ", crate::trash!()).to_owned(),
         (1, _) => format!("Couldn't {verb} the torrent"),
         (_, true) if matches!(action, Action::TrashFiles) => match failed {
-            1 => "Couldn't move the files of a torrent to the Trash".to_owned(),
-            n => format!("Couldn't move the files of {n} torrents to the Trash"),
+            1 => concat!("Couldn't move the files of a torrent to the ", crate::trash!()).to_owned(),
+            n => format!("Couldn't move the files of {n} torrents to the {TRASH}"),
         },
         (_, true) => match failed {
             1 => format!("Couldn't {verb} a torrent"),
@@ -406,7 +412,7 @@ fn command_verb(action: Action) -> &'static str {
         Action::Check => "check",
         Action::CancelCheck => "cancel the check of",
         Action::SetPriority => "change the priority of",
-        Action::TrashFiles => "move files to the Trash of",
+        Action::TrashFiles => concat!("move files to the ", crate::trash!(), " of"),
         Action::Remove => "remove",
         Action::Delete => "delete",
         Action::Move => "move",
@@ -448,9 +454,13 @@ pub(crate) fn not_trashed(name: &str, kept: &[Kept]) -> Sentence {
         KeptWhy::Failed { detail } => Some(detail),
         KeptWhy::NoTrash | KeptWhy::Interrupted => None,
     }) {
-        _ if no_trash(kept) => format!("Couldn't delete {name}: the drive has no Trash").into(),
-        Some(detail) => said!["couldn't move everything to the Trash: ", detail, " (", what, " still there: ", paths, ")"],
-        None => said!["Phantom stopped before moving everything to the Trash (", what, " still there: ", paths, ")"],
+        _ if no_trash(kept) => format!("Couldn't delete {name}: the drive has no {TRASH}").into(),
+        Some(detail) => {
+            said![concat!("couldn't move everything to the ", crate::trash!(), ": "), detail, " (", what, " still there: ", paths, ")"]
+        }
+        None => {
+            said![concat!("Phantom stopped before moving everything to the ", crate::trash!(), " ("), what, " still there: ", paths, ")"]
+        }
     }
 }
 
@@ -463,9 +473,23 @@ pub(crate) fn files_not_trashed(name: &str, kept: &[Kept]) -> Sentence {
         KeptWhy::Failed { detail } => Some(detail),
         KeptWhy::NoTrash | KeptWhy::Interrupted => None,
     }) {
-        _ if no_trash(kept) => format!("Couldn't move files of {name} to the Trash: the drive has no Trash").into(),
-        Some(detail) => said!["couldn't move every file to the Trash: ", detail, " (", what, " still there, set to Off: ", paths, ")"],
-        None => said!["Phantom stopped before moving every file to the Trash (", what, " still there, set to Off: ", paths, ")"],
+        _ if no_trash(kept) => format!("Couldn't move files of {name} to the {TRASH}: the drive has no {TRASH}").into(),
+        Some(detail) => said![
+            concat!("couldn't move every file to the ", crate::trash!(), ": "),
+            detail,
+            " (",
+            what,
+            " still there, set to Off: ",
+            paths,
+            ")"
+        ],
+        None => said![
+            concat!("Phantom stopped before moving every file to the ", crate::trash!(), " ("),
+            what,
+            " still there, set to Off: ",
+            paths,
+            ")"
+        ],
     }
 }
 
@@ -493,7 +517,7 @@ pub(super) fn torrent(name: &str, why: &TorrentRefusal) -> Sentence {
         }
         TorrentRefusal::FetchFailed => format!("{name} has no info: fetching it failed").into(),
         TorrentRefusal::Deleting => format!("{name} is being deleted").into(),
-        TorrentRefusal::PartlyDeleted => format!("{name} is partly in the Trash: delete it again, or remove it").into(),
+        TorrentRefusal::PartlyDeleted => format!("{name} is partly in the {TRASH}: delete it again, or remove it").into(),
         TorrentRefusal::NoFile { index } => format!("{name} has no file {index}").into(),
         // Names the torrent itself.
         TorrentRefusal::NotTrashed { name, kept } if no_trash(kept) => not_trashed(name, kept),
@@ -532,17 +556,20 @@ pub(super) fn torrent(name: &str, why: &TorrentRefusal) -> Sentence {
                 Action::Check => "be checked",
                 Action::CancelCheck => "have its check cancelled",
                 Action::SetPriority => "change its priorities",
-                Action::TrashFiles => "have its files moved to the Trash",
+                Action::TrashFiles => concat!("have its files moved to the ", crate::trash!()),
                 Action::Remove => "be removed",
-                Action::Delete => "move its files to the Trash",
+                Action::Delete => concat!("move its files to the ", crate::trash!()),
                 Action::Move => "be moved",
                 Action::Rename => "be renamed",
                 Action::PlaceFiles => "have its files moved",
                 Action::CancelMove => "have its move cancelled",
                 Action::Replace => "replace its files",
                 Action::Open => "be opened",
-                Action::Reveal if cfg!(target_os = "macos") => "be shown in Finder",
-                Action::Reveal => "be shown in Files",
+                Action::Reveal => match System::HERE {
+                    System::Mac => "be shown in Finder",
+                    System::Linux => "be shown in Files",
+                    System::Windows => "be shown in Explorer",
+                },
             };
             said![name, " can't ", what, ": its destination is unavailable. ", unavailable(reason)]
         }

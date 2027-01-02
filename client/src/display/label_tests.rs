@@ -45,7 +45,7 @@ proptest! {
 fn what_delete_left_says_why_and_where() {
     let at = |p: &str| proto::platform::test_path(p);
     let no_trash = [Kept { path: at("/Volumes/USB/pack"), why: KeptWhy::NoTrash }];
-    assert_eq!(not_trashed("Album", &no_trash), "Couldn't delete Album: the drive has no Trash");
+    assert_eq!(not_trashed("Album", &no_trash), concat!("Couldn't delete Album: the drive has no ", crate::trash!()));
     let locked = [
         Kept { path: at("/d/pack/a"), why: KeptWhy::Failed { detail: "it's locked".into() } },
         Kept { path: at("/d/pack/b"), why: KeptWhy::NoTrash },
@@ -53,7 +53,7 @@ fn what_delete_left_says_why_and_where() {
     assert_eq!(
         not_trashed("Pack", &locked),
         format!(
-            "couldn't move everything to the Trash: it's locked (they are still there: {}, {})",
+            concat!("couldn't move everything to the ", crate::trash!(), ": it's locked (they are still there: {}, {})"),
             at("/d/pack/a").display(),
             at("/d/pack/b").display()
         )
@@ -61,13 +61,20 @@ fn what_delete_left_says_why_and_where() {
     );
     let why = TorrentRefusal::NotTrashed { name: "Album".into(), kept: no_trash.to_vec() };
     let refused = Refusal::Torrent { id: 3, why };
-    assert_eq!(refusal(&refused), "Couldn't delete Album: the drive has no Trash");
+    assert_eq!(refusal(&refused), concat!("Couldn't delete Album: the drive has no ", crate::trash!()));
     let failure = crate::Failure::Refused(refused);
-    assert_eq!(command_failure("Album", &failure), ("Album".to_owned(), Reason::new("The drive has no Trash")), "the name, then why");
+    assert_eq!(
+        command_failure("Album", &failure),
+        ("Album".to_owned(), Reason::new(concat!("The drive has no ", crate::trash!()))),
+        "the name, then why"
+    );
     let waiting = Status::Error { failure: TorrentFailure::NotTrashed { kept: no_trash.to_vec() } };
-    assert_eq!(status_reason("Album", &waiting).as_ref().map(Sentence::as_str), Some("Couldn't delete Album: the drive has no Trash"));
+    assert_eq!(
+        status_reason("Album", &waiting).as_ref().map(Sentence::as_str),
+        Some(concat!("Couldn't delete Album: the drive has no ", crate::trash!()))
+    );
     let two = Refusal::Torrent { id: 4, why: TorrentRefusal::NotTrashed { name: "Film".into(), kept: no_trash.to_vec() } };
-    assert_eq!(refusal(&two), "Couldn't delete Film: the drive has no Trash");
+    assert_eq!(refusal(&two), concat!("Couldn't delete Film: the drive has no ", crate::trash!()));
 }
 
 #[test]

@@ -8,12 +8,21 @@ use rune::{Color, El, ElementShader, ShaderSpec, ShaderUniforms, Shape, Transiti
 use super::dark_hour::dark_hour;
 use super::full_moon::{Water, full_moon};
 use super::palette::{Look, Palette};
+use kit::style::Shader;
 use kit::{Amount, Ui};
 
 /// What's before each scenery's own shaders.
 pub(super) const SHADING: &str = include_str!("shading.wgsl");
 /// Seconds once through either one's loop. `shading.wgsl` has the same.
 pub(super) const LOOP: f64 = 512.0;
+/// The shaders of `look`'s scenery.
+pub(super) fn shaders(look: Look) -> Vec<&'static Shader> {
+    match look {
+        Look::DarkHour => vec![&super::dark_hour::SHADER, &super::dark_hour::HELPER],
+        Look::FullMoon => vec![&super::full_moon::SHADER, &super::full_moon::HELPER],
+    }
+}
+
 /// How many points a unit of the scene is in any window with room for it, and how many units wide and high that room is: the
 /// moon's, with some round it (`shading.wgsl` has the same).
 const GROWN: f32 = 1.5;
@@ -136,9 +145,10 @@ fn strips([w, h]: [f32; 2]) -> Vec<(f32, Option<f32>)> {
 /// What the shader `spec` draws in a window of `size` points, as large as it. `values` is what the shader is given for a strip
 /// of it: where that begins, and how high the window is, or 0 and 0 for the whole window. `helper` is the strip's [`helper`], if
 /// the shader has one: it's told where the strip begins and how large it is. Where no shader runs there's nothing, and the
-/// window's own ground shows.
+/// window's own ground shows. Rune keeps its picture if `kept` ([`Ui::shaders_ready`]).
 pub(super) fn drawn(
     size: [f32; 2],
+    kept: bool,
     spec: &ShaderSpec,
     values: impl Fn([f32; 2]) -> ShaderUniforms,
     helper: impl Fn(f32, [f32; 2]) -> Option<El>,
@@ -154,7 +164,8 @@ pub(super) fn drawn(
             Some(high) => el().pin(side, Some(top), side, None).h(high),
             None => el().pin(side, Some(top), side, side),
         };
-        strip.instant_changes().child(shaded).cache()
+        let strip = strip.instant_changes().child(shaded);
+        if kept { strip.cache() } else { strip }
     }))
 }
 

@@ -235,7 +235,10 @@ fn the_palette_lists_the_selected_files_commands_as_the_file_menu_words_them() {
     select(&mut rt, 1);
     cmd_p(&mut rt);
     let without: Vec<String> = drawn_palette(&rt).into_iter().map(|(l, _)| l).collect();
-    assert!(!without.iter().any(|l| l.starts_with("Priority") || l == "Move to Trash"), "no file selected: {without:?}");
+    assert!(
+        !without.iter().any(|l| l.starts_with("Priority") || l == concat!("Move to ", client::trash!())),
+        "no file selected: {without:?}"
+    );
     press(&mut rt, Key::Escape);
 
     tap(&mut rt, "files/viewport/rows/0");
@@ -258,7 +261,7 @@ fn the_palette_lists_the_selected_files_commands_as_the_file_menu_words_them() {
         .collect();
     drop(elements);
     let wording: Vec<&str> = file_menu.iter().map(|(l, _)| l.as_str()).collect();
-    assert_eq!(wording, ["Open", REVEAL, "Rename…", "Move to Folder…", "Copy", "Priority", "Move to Trash"]);
+    assert_eq!(wording, ["Open", REVEAL, "Rename…", "Move to Folder…", "Copy", "Priority", concat!("Move to ", client::trash!())]);
     press(&mut rt, Key::Escape);
 
     cmd_p(&mut rt);
@@ -301,8 +304,8 @@ fn the_palette_lists_the_selected_files_commands_as_the_file_menu_words_them() {
         }
     }
     assert_eq!(drawn.get(drawn.len() - 5).map(|(l, _)| l.as_str()), Some("Add file…"));
-    type_text(&mut rt, "move to trash");
-    assert!(labels(&rt).iter().any(|l| l == "Move to Trash"), "filtering finds a file command: {:?}", labels(&rt));
+    type_text(&mut rt, &format!("move to {}", client::display::TRASH.to_lowercase()));
+    assert!(labels(&rt).iter().any(|l| l == concat!("Move to ", client::trash!())), "filtering finds a file command: {:?}", labels(&rt));
     press(&mut rt, Key::Enter);
     assert!(!rt.state.palette.is_open());
     let priorities: Vec<proto::Priority> = rt.state.pane.details.as_ref().expect("details").files.iter().map(|f| f.priority).collect();
@@ -746,7 +749,10 @@ fn the_palette_groups_its_commands_under_headings_naming_the_selection() {
     cmd_p(&mut rt);
     assert_eq!(headings(&rt), ["Album", "front.jpg", "Phantom", "Settings"], "one file, by its name, between the torrent's and the app's");
     let groups = drawn_groups(&rt);
-    assert!(groups[1].1.contains(&"Move to Trash".to_owned()) && !groups[0].1.contains(&"Move to Trash".to_owned()));
+    assert!(
+        groups[1].1.contains(&concat!("Move to ", client::trash!()).to_owned())
+            && !groups[0].1.contains(&concat!("Move to ", client::trash!()).to_owned())
+    );
     press(&mut rt, Key::Escape);
 
     select_two_files(&mut rt);
@@ -780,14 +786,16 @@ fn a_heading_is_hidden_once_nothing_under_it_matches() {
         press(&mut rt, Key::Backspace);
     }
     assert_eq!(headings(&rt), ["Album", "front.jpg", "Phantom", "Settings"], "the text cleared, all are back");
-    type_text(&mut rt, "trash");
+    let trash = client::display::TRASH.to_lowercase();
+    type_text(&mut rt, &trash);
     assert_eq!(headings(&rt), ["front.jpg", "Album"], "the Trash commands of the file, which match best, then the torrent's");
-    for _ in 0.."trash".len() {
+    for _ in 0..trash.len() {
         press(&mut rt, Key::Backspace);
     }
-    type_text(&mut rt, "move to t");
+    let (first, rest) = trash.split_at(1);
+    type_text(&mut rt, &format!("move to {first}"));
     assert_eq!(headings(&rt), ["front.jpg", "Album"], "{:?}", drawn_groups(&rt));
-    type_text(&mut rt, "rash");
+    type_text(&mut rt, rest);
     assert_eq!(headings(&rt), ["front.jpg"], "the torrent's group has nothing left: its heading goes");
     type_text(&mut rt, "zzz");
     assert!(headings(&rt).is_empty());
@@ -856,7 +864,7 @@ fn return_runs_the_highlighted_command_when_rows_above_it_go_away() {
     for _ in 0..remove {
         press(&mut rt, Key::Down);
     }
-    let folder = proto::AbsolutePath::new("/Films").unwrap();
+    let folder = proto::platform::test_path("/Films");
     rt.update(|s, _| crate::model::moving::start(s, vec![1], folder));
     settle(&mut rt);
     streamed(&mut rt, &probe);
@@ -882,7 +890,7 @@ fn return_runs_the_row_highlighted_when_the_highlighted_command_goes_away() {
     for _ in 0..rename {
         press(&mut rt, Key::Down);
     }
-    let folder = proto::AbsolutePath::new("/Films").unwrap();
+    let folder = proto::platform::test_path("/Films");
     rt.update(|s, _| crate::model::moving::start(s, vec![1], folder));
     settle(&mut rt);
     streamed(&mut rt, &probe);
@@ -1222,8 +1230,9 @@ fn where_the_bar_appears_at_once_so_do_the_inks_on_it() {
             let soon = rt.capture_subtree_pixels(key).expect("drawn on the CPU").rgba().to_vec();
             wait(rt, 1.0);
             let rest = rt.capture_subtree_pixels(key).expect("drawn on the CPU");
-            // The last step of the light's spring is a level or two.
-            soon.iter().zip(rest.rgba()).filter(|(a, b)| a.abs_diff(*b) > 2).count()
+            // The last step of the light's spring is a level or two, and on Windows some pixels at the letters' edges are
+            // up to 9 levels off in the frame after a scroll. An ink that comes late is over 64 off.
+            soon.iter().zip(rest.rgba()).filter(|(a, b)| a.abs_diff(*b) > 16).count()
         };
         let torrents = (0..8).map(|i| torrent(i, &format!("Torrent {i}"))).collect();
         let mut rt = app(MemoryService::new().with_torrents(torrents).paused());
@@ -1260,11 +1269,11 @@ fn a_word_that_begins_a_name_ranks_over_a_whole_word_further_in() {
         crate::model::palette::listed(&rt.state).first().map(|e| e.label.clone()).unwrap_or_default()
     };
     assert_eq!(first("the"), "Themes");
-    // Elsewhere the reveal command is "Show in Files".
-    assert_eq!(first("files"), if cfg!(target_os = "macos") { "Remove (keep files)" } else { "Show in Files" });
+    // On Linux the reveal command is "Show in Files".
+    assert_eq!(first("files"), if cfg!(target_os = "linux") { "Show in Files" } else { "Remove (keep files)" });
     assert_eq!(first("h"), "Copy info hash");
     assert_eq!(first("move"), "Move to…");
-    assert_eq!(first("trash"), "Delete (files to the Trash)");
+    assert_eq!(first("trash"), concat!("Delete (files to the ", client::trash!(), ")"));
     assert_eq!(first("folder"), "Move to…");
 }
 

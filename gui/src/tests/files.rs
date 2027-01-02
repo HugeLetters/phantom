@@ -427,7 +427,7 @@ fn expected(
     items.push(Some((client::display::app::priority_title(), None, None)));
     // Hidden with no selected file on disk, as Open is.
     if any_on_disk {
-        items.extend([None, Some(("Move to Trash", Some(shortcuts::hint(OnTorrents::Delete)), None))]);
+        items.extend([None, Some((concat!("Move to ", client::trash!()), Some(shortcuts::hint(OnTorrents::Delete)), None))]);
     }
     items
 }
@@ -476,7 +476,7 @@ proptest! {
             let command = match label.as_str() {
                 "Open" => Some(OnTorrents::Open),
                 REVEAL => Some(OnTorrents::Reveal),
-                "Move to Trash" => Some(OnTorrents::Delete),
+                concat!("Move to ", client::trash!()) => Some(OnTorrents::Delete),
                 _ => None,
             };
             let shown_for = command.map(shortcuts::hint);
@@ -494,7 +494,7 @@ proptest! {
         which in 0..3usize,
     ) {
         let command = [OnTorrents::Open, OnTorrents::Reveal, OnTorrents::Delete][which];
-        let label = ["Open", REVEAL, "Move to Trash"][which];
+        let label = ["Open", REVEAL, concat!("Move to ", client::trash!())][which];
         let effect = |keyed: bool| {
             let service = album_of(priorities, [false; 3], missing);
             let probe = service.probe();
@@ -645,7 +645,7 @@ fn move_to_trash_of_a_mixed_selection_moves_only_the_files_on_disk() {
         probe.commands().into_iter().map(|(_, c)| c).filter(|c| matches!(c, TorrentCommand::TrashFiles { .. })).collect();
     assert_eq!(sent, [TorrentCommand::TrashFiles { files: vec![0, 2] }]);
     let told = rt.state.bar.newest().map(|n| n.short.to_string());
-    assert_eq!(told.as_deref(), Some("Moved 2 files to the Trash"));
+    assert_eq!(told.as_deref(), Some(concat!("Moved 2 files to the ", client::trash!())));
 }
 
 /// #276, the user's steps: a file downloaded, set Off, then moved to the Trash shows none of it,
@@ -690,7 +690,7 @@ fn a_file_set_off_and_moved_to_the_trash_shows_none_and_its_undo_puts_the_old_co
     }
     let off = file(&rt);
     assert_eq!((off.priority, off.on_disk), (Priority::Off, true), "Off again, the new download where it is: {off:?}");
-    assert_eq!(crate::changes::menu_title(&rt.state), "Undo Move to Trash");
+    assert_eq!(crate::changes::menu_title(&rt.state), concat!("Undo Move to ", client::trash!()));
     rt.key(shortcuts::keys(InApp::Undo)[0].event());
     for _ in 0..200 {
         settle(&mut rt);

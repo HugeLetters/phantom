@@ -921,7 +921,7 @@ fn a_refused_undo_keeps_the_notice_and_says_why_in_its_own_words() {
     settle(&mut rt);
     let why = rt.state.why_off_note.as_ref().map(ToString::to_string).expect("the Undo is off and says why");
     assert!(why.starts_with("Couldn't be undone: "), "{why}");
-    assert!(why.contains("isn't in the Trash any more"), "{why}");
+    assert!(why.contains(concat!("isn't in the ", client::trash!(), " any more")), "{why}");
 }
 
 /// Past the last 20 the oldest leave the stack: their notices stay, saying so, which isn't an undo.
@@ -1015,7 +1015,7 @@ fn an_undo_refused_for_another_client_keeps_the_notice_and_says_why() {
     quiet(&mut rt);
     assert_eq!(shorts(&rt), ["Deleted"], "no \"is back\", no notice gone");
     let why = press_undo_of(&mut rt, "Deleted").expect("off, with why");
-    assert!(why.starts_with("Couldn't be undone: ") && why.contains("isn't in the Trash any more"), "{why}");
+    assert!(why.starts_with("Couldn't be undone: ") && why.contains(concat!("isn't in the ", client::trash!(), " any more")), "{why}");
 }
 
 /// The first Delete of a torrent failed partway; Delete again fails the same way: each is undone by a
@@ -1069,7 +1069,7 @@ fn a_move_drops_the_undo_of_a_move_to_trash_of_its_torrent_and_its_notice_says_w
     super::pick_choice(&mut rt, "row-menu", "Other…");
     super::choose(&mut rt, Some("/Films"));
     quiet(&mut rt);
-    assert_eq!(rt.state.torrents[0].location.as_deref(), Some(std::path::Path::new("/Films/Zero")), "moved");
+    assert_eq!(rt.state.torrents[0].location, Some(proto::platform::test_path("/Films/Zero")), "moved");
     assert!(rt.state.undo.is_empty(), "the Move to Trash left the stack");
     assert_eq!(press_undo_of(&mut rt, &trashed), Some("Something changed since".to_owned()));
 }
@@ -1276,7 +1276,7 @@ fn an_undos_answer_names_the_entry_it_took_refused_or_not() {
     use crate::changes::machine::{Change, Command, Entry, Event, Observed, Press, State, decide};
     use crate::model::taken_entry;
     let undo = |seq| Undoable { seq, action: UndoAction::Delete, torrents: vec![Named { id: 7, name: "Seven".into() }] };
-    let path = proto::AbsolutePath::new("/Users/me/Downloads/Seven").unwrap();
+    let path = proto::platform::test_path("/Users/me/Downloads/Seven");
     let refused = client::Failure::Refused(proto::Refusal::Undo { undo: undo(3), why: proto::CantUndo::NotInTrash { path } });
     let seven = |seq| Some(Entry { seq, torrents: vec![7] });
     assert_eq!(taken_entry(&Ok(proto::Undone { undo: undo(2), refused: Vec::new(), stayed: Vec::new() })), seven(2), "undone");
@@ -1289,7 +1289,7 @@ fn an_undos_answer_names_the_entry_it_took_refused_or_not() {
         list: vec![Change::Action { seq: 1, press: Press::No }, port.clone(), Change::Action { seq: 3, press: Press::Asked }],
         ..State::default()
     };
-    let path = proto::AbsolutePath::new("/Users/me/Downloads/Seven").unwrap();
+    let path = proto::platform::test_path("/Users/me/Downloads/Seven");
     let refused = client::Failure::Refused(proto::Refusal::Undo { undo: undo(3), why: proto::CantUndo::NotInTrash { path } });
     let state = decide(&state, &Event::Observed(Observed::ActionAnswered { asked: 3, took: taken_entry(&Err(refused)) })).unwrap();
     let state = decide(&state, &Event::Command(Command::Press)).unwrap();

@@ -31,9 +31,9 @@ const START: f32 = 20.0 / 512.0;
 /// How many values the shader is given before the colors.
 pub(super) const BEFORE: usize = 6;
 
-static SHADER: LazyLock<ShaderSpec> = LazyLock::new(|| ShaderSpec::new(source(include_str!("scene.wgsl"))));
+pub(super) static SHADER: LazyLock<ShaderSpec> = LazyLock::new(|| ShaderSpec::new(source(include_str!("scene.wgsl"))));
 /// It says where feathers, flakes and stars may be ([`helper`]).
-static HELPER: LazyLock<ShaderSpec> = LazyLock::new(|| ShaderSpec::new(source(include_str!("helper.wgsl"))));
+pub(super) static HELPER: LazyLock<ShaderSpec> = LazyLock::new(|| ShaderSpec::new(source(include_str!("helper.wgsl"))));
 
 /// A shader of the scenery's: all that's in it, and `last`, which draws.
 fn source(last: &str) -> String {
@@ -44,6 +44,7 @@ fn source(last: &str) -> String {
 /// The scenery of the window keyed `key`, with the veil if a list lies on it.
 pub fn dark_hour(ui: &Ui, key: &str, list: bool, pal: &Rc<Palette>) -> El {
     let (pal, size) = (pal.clone(), size(ui));
+    let kept = ui.shaders_ready();
     behind(turning(ui, &format!("{key}\u{0}dark hour"), [LOOP, PICTURE], START, move |at| {
         let at = at.get();
         let yes = |is| f32::from(u8::from(is));
@@ -52,7 +53,7 @@ pub fn dark_hour(ui: &Ui, key: &str, list: bool, pal: &Rc<Palette>) -> El {
             debug_assert_eq!(all.len(), BEFORE);
             pal.given(all)
         };
-        drawn(size, &SHADER, values, |top, strip| {
+        drawn(size, kept, &SHADER, values, |top, strip| {
             Some(helper(strip.map(squares), &HELPER, ShaderUniforms::new().f32(at).f32(top).vec2(size)))
         })
     }))

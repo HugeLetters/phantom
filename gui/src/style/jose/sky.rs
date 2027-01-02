@@ -57,7 +57,8 @@ const COARSE: f32 = 3.0;
 /// A comet's cyan; every other one is lemon.
 const COMET: u32 = 0x8ff4ff;
 
-static GROUND: LazyLock<ShaderSpec> = LazyLock::new(|| ShaderSpec::new(concat!(include_str!("shared.wgsl"), include_str!("ground.wgsl"))));
+pub(super) static GROUND: LazyLock<ShaderSpec> =
+    LazyLock::new(|| ShaderSpec::new(concat!(include_str!("shared.wgsl"), include_str!("ground.wgsl"))));
 static GLOW: LazyLock<ShaderSpec> = LazyLock::new(|| ShaderSpec::new(concat!(include_str!("shared.wgsl"), include_str!("glow.wgsl"))));
 
 /// What's worked out once, one set for all windows.
@@ -84,7 +85,7 @@ fn pictures() -> Rc<Pictures> {
 
 /// The sky of the window keyed `key`, as large as it and taking no pointer.
 pub fn sky(ui: &Ui, key: &str) -> El {
-    let (still, pictures) = (ui.reduced_motion(), pictures());
+    let (still, kept, pictures) = (ui.reduced_motion(), ui.shaders_ready(), pictures());
     let size: [f32; 2] = ui.window_size().map_or([960.0, 600.0], Into::into);
     let stars_then = RefCell::new((-1.0, Shape::new()));
     behind(ui.turning(&format!("{key}\u{0}sky"), el(), [LOOP, PICTURE], move |at, _| {
@@ -100,7 +101,7 @@ pub fn sky(ui: &Ui, key: &str) -> El {
         let whole = |shape: Shape| canvas(shape).absolute(0.0, 0.0).size(size[0], size[1]).instant_changes().pixel_snap(false);
         el().w_full()
             .h_full()
-            .child(ground(then, size, &pictures))
+            .child(ground(then, size, &pictures, kept))
             .child(whole(stars_then.1.clone()))
             .child(whole(comets(at, size)))
             .child(glow(at, size))
@@ -160,8 +161,8 @@ fn enlarged(soft: El, larger: f32, left: f32) -> El {
 }
 
 /// What's soft in the night, in a window of `size` points. Rune keeps its picture for as long as nothing in it changes: it's
-/// one for a window of any size.
-fn ground(at: f32, size: [f32; 2], pictures: &Pictures) -> El {
+/// one for a window of any size. `kept`: its shader is ready ([`Ui::shaders_ready`]).
+fn ground(at: f32, size: [f32; 2], pictures: &Pictures, kept: bool) -> El {
     let all = ShaderUniforms::new().f32(at).f32(COARSE).vec2(FULL);
     let all = clouds(at).into_iter().flatten().fold(all, ShaderUniforms::f32);
     let under = under(at, pictures).map(|(picture, [x, y, w, h])| {
@@ -170,7 +171,8 @@ fn ground(at: f32, size: [f32; 2], pictures: &Pictures) -> El {
         el().absolute(0.0, 0.0).w_full().h_full().pixels_wrap(&picture, place, PixelsWrap::Repeat)
     });
     let (larger, left) = shown(size);
-    enlarged(soft(el().clip_rounded(0.0).children(under), ElementShader::new(&*GROUND).uniforms(all), FULL).cache(), larger, left)
+    let ground = soft(el().clip_rounded(0.0).children(under), ElementShader::new(&*GROUND).uniforms(all), FULL);
+    enlarged(if kept { ground.cache() } else { ground }, larger, left)
 }
 
 /// A disc `r` points in radius.

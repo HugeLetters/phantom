@@ -164,7 +164,9 @@ pub(crate) fn with_tilde(path: &Path, home: Option<&Path>) -> String {
     if home.is_empty() {
         return whole;
     }
-    match whole.strip_prefix(home) {
+    // A Windows path's case says nothing.
+    let same = |start: &str| if home.as_bytes().get(1) == Some(&b':') { start.eq_ignore_ascii_case(home) } else { start == home };
+    match whole.split_at_checked(home.len()).filter(|(start, _)| same(start)).map(|(_, rest)| rest) {
         Some("") => "~".into(),
         Some(rest) if rest.starts_with(['/', '\\']) => format!("~{rest}"),
         _ => whole,
@@ -207,7 +209,8 @@ mod tests {
     use super::{Shown, shown, with_tilde};
 
     fn read(text: &str, drive: bool) -> Shown {
-        Shown { text: text.to_owned(), drive }
+        // Under a volume the path is put together anew, as the system writes one.
+        Shown { text: if drive { text.replace('/', std::path::MAIN_SEPARATOR_STR) } else { text.to_owned() }, drive }
     }
 
     /// A volume of the person's reads as its name after a drive glyph (#1250). Another user's mount, or the mount folder itself, is a path as it is.

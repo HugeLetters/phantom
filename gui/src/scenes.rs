@@ -51,7 +51,7 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
     ("jose-statuses", |s| {
         listed(s, all_statuses());
         // One is moved, the next waits for it.
-        model::moving::start(s, vec![7, 8], proto::AbsolutePath::new("/Users/me/Films").expect("absolute"));
+        model::moving::start(s, vec![7, 8], proto::platform::test_path("/Users/me/Films"));
         in_jose(&s.looks);
     }),
     ("jose-many", |s| {
@@ -904,7 +904,7 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
     }),
     // #1267: at a start, a torrent whose drive hasn't answered yet, before the fix (Can't open the folder) and after.
     ("slow-drive-before", |s| {
-        let path = AbsolutePath::new("/Users/me/Downloads").unwrap();
+        let path = proto::platform::test_path("/Users/me/Downloads");
         let reason = Unavailable::CantOpen { path };
         s.service = Box::new(demo_service().at(0.0, DiskChange::DestinationGone { id: 4, reason }));
         s.table.select("4");
@@ -1506,10 +1506,9 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
     // A path inside a notice's sentence, a piece of its own (#1345).
     ("notice-sentence-path", |s| {
         s.service = Box::new(demo_service());
-        let folder = proto::AbsolutePath::new(
+        let folder = proto::platform::test_path(
             "/Users/me/Library/Mobile Documents/Archive of Films/Season One Complete/Extras and Bonus Features/Behind the Scenes",
-        )
-        .expect("absolute");
+        );
         let failure = client::Failure::Refused(proto::Refusal::Destination { reason: proto::Unavailable::FolderMissing { path: folder } });
         let (name, why) = display::torrents::command_failure("Sintel (2010)", &failure);
         let list = notice::Listing::of_entries([(name.as_str(), &why)]);
@@ -1520,8 +1519,8 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
     ("notice-sentence-paths", |s| {
         s.service = Box::new(demo_service());
         let kept = ["Behind the Scenes/Making of the Dragon.mkv", "Interviews/The Director's Commentary.mkv"].map(|file| {
-            let path = std::path::Path::new("/Users/me/Movies/Archive of Films/Sintel (2010)/Extras and Bonus Features").join(file);
-            proto::Kept { path: proto::AbsolutePath::new(path).expect("absolute"), why: proto::KeptWhy::Interrupted }
+            let path = format!("/Users/me/Movies/Archive of Films/Sintel (2010)/Extras and Bonus Features/{file}");
+            proto::Kept { path: proto::platform::test_path(path), why: proto::KeptWhy::Interrupted }
         });
         let refused = proto::TorrentRefusal::NotTrashed { name: "Sintel (2010)".into(), kept: kept.into() };
         let refusal = proto::Refusal::Torrent { id: 1, why: refused };
@@ -1560,7 +1559,7 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
     ("slow-deletes", |s| s.service = Box::new(demo_service().trash_takes(3.0).undo_takes(1.5))),
     ("cant-undo", |s| {
         s.service = Box::new(demo_service());
-        let path = proto::AbsolutePath::new("/Users/me/Downloads/archlinux-2026.11.01-x86_64.iso").expect("absolute");
+        let path = proto::platform::test_path("/Users/me/Downloads/archlinux-2026.11.01-x86_64.iso");
         let undo = proto::Undoable {
             seq: 1,
             action: proto::UndoAction::Delete,
@@ -1581,8 +1580,7 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
         };
         let why = proto::CantUndo::AnotherHasFiles {
             other: proto::Named { id: 10, name: "Big Buck Bunny (2008) [1080p]".into() },
-            path: proto::AbsolutePath::new("/Users/me/Downloads/Big Buck Bunny (2008)/Big_Buck_Bunny_1080p_surround_FrostWire.com.avi")
-                .expect("absolute"),
+            path: proto::platform::test_path("/Users/me/Downloads/Big Buck Bunny (2008)/Big_Buck_Bunny_1080p_surround_FrostWire.com.avi"),
             magnet: Some("magnet:?xt=urn:btih:dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c&dn=Big%20Buck%20Bunny".into()),
         };
         let refused = client::Failure::Refused(proto::Refusal::Undo { undo, why });
@@ -1738,7 +1736,7 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
     }),
     ("notice-move-partial", |s| {
         listed(s, demo_service());
-        let to = proto::AbsolutePath::new("/Users/me/Films").expect("absolute");
+        let to = proto::platform::test_path("/Users/me/Films");
         let list = notice::Listing::of_entries([("Sintel (2010)", &"Cancelled".into())]);
         let actions = model::retry::moving(s, &[1], to);
         s.bar.tell(Notice::warning(display::moving::moved_of(1, 2)).with_listing(list).with_actions(actions));
@@ -1747,7 +1745,7 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
     ("notice-move-checking", |s| {
         let checking = t(9, "Elephants Dream (2006)", Status::Checking, 0, 1100 * MIB, 0, 0, 0);
         listed(s, demo_service().with_torrents(vec![checking]));
-        let to = proto::AbsolutePath::new("/Users/me/Films").expect("absolute");
+        let to = proto::platform::test_path("/Users/me/Films");
         let why = display::torrents::refused_why(&proto::TorrentRefusal::Checking);
         let list = notice::Listing::of_entries([("Elephants Dream (2006)", &why)]);
         let actions = model::retry::moving(s, &[9], to);
@@ -1755,7 +1753,7 @@ pub(crate) const MAIN: &[Scene<Phantom>] = &[
     }),
     ("notice-rename-clash", |s| {
         listed(s, demo_service());
-        let path = proto::AbsolutePath::new("/Users/me/Downloads/Big Buck Bunny (2008) (1)").expect("absolute");
+        let path = proto::platform::test_path("/Users/me/Downloads/Big Buck Bunny (2008) (1)");
         let why = display::torrents::refused_why(&proto::TorrentRefusal::NameOfAnother { path: path.clone(), other: "Sintel".into() });
         let list = notice::Listing::of_entries([("Big Buck Bunny (2008)", &why)]);
         let way = notice::NoticeAction::reveal(std::path::Path::new(&path.display().to_string()));
@@ -1908,14 +1906,14 @@ pub(crate) const SETTINGS: &[Scene<SettingsWindow>] = &[
     // The default folder is on a drive that isn't connected: the row says so.
     ("settings-folder-gone", |s| {
         let settings =
-            Settings { default_destination: Some(AbsolutePath::new("/Volumes/MyDisk/Torrents").unwrap()), ..demo_settings(false) };
+            Settings { default_destination: Some(proto::platform::test_path("/Volumes/MyDisk/Torrents")), ..demo_settings(false) };
         settings_scene(s, Tab::General, settings);
         s.default_unavailable = Some(Unavailable::DriveNotConnected { name: "MyDisk".into() });
     }),
     // The default folder went: the warning names it, cut to the line.
     ("settings-folder-missing", |s| {
         let folder =
-            AbsolutePath::new("/Users/me/Movies/Archive of Films/Season One Complete/Extras and Bonus Features/Behind the Scenes").unwrap();
+            proto::platform::test_path("/Users/me/Movies/Archive of Films/Season One Complete/Extras and Bonus Features/Behind the Scenes");
         settings_scene(s, Tab::General, Settings { default_destination: Some(folder.clone()), ..demo_settings(false) });
         s.default_unavailable = Some(Unavailable::FolderMissing { path: folder });
     }),
@@ -2821,7 +2819,7 @@ pub(crate) fn triggers_example() -> Vec<TorrentInfo> {
 }
 
 fn at(t: TorrentInfo, folder: &str) -> TorrentInfo {
-    let path = AbsolutePath::new(format!("{folder}/{}", t.display_name())).expect("a path");
+    let path = proto::platform::test_path(format!("{folder}/{}", t.display_name()));
     TorrentInfo { location: Some(path), ..t }
 }
 
@@ -2939,7 +2937,7 @@ const ARCHIVE: &str = "/Volumes/Archive";
 
 /// A folder of the drive moves go to.
 fn archive(inside: &str) -> proto::AbsolutePath {
-    proto::AbsolutePath::new(format!("{ARCHIVE}{inside}")).expect("absolute")
+    proto::platform::test_path(format!("{ARCHIVE}{inside}"))
 }
 
 /// A torrent of 18 files, 5, in `service`.
@@ -3077,7 +3075,7 @@ fn failing_adds() -> MemoryService {
 fn demo_settings(taken: bool) -> Settings {
     let port = NonZeroU16::new(51413).unwrap();
     Settings {
-        default_destination: Some(AbsolutePath::new("/Users/me/Downloads").unwrap()),
+        default_destination: Some(proto::platform::test_path("/Users/me/Downloads")),
         default_destination_unavailable: None,
         listen_port: if taken { ListenPort::Pinned(port) } else { ListenPort::Picked(port) },
         listening_on: if taken { NonZeroU16::new(54321).unwrap() } else { port },
@@ -3333,13 +3331,13 @@ fn settings_zoomed(s: &mut SettingsWindow, tab: Tab, settings: Settings) {
 
 /// `inside` the volume Archive, where this system mounts the person's volumes.
 fn on_a_volume(inside: &str) -> std::path::PathBuf {
-    platform::volumes().into_iter().next().unwrap_or_else(|| "/Volumes".into()).join("Archive").join(inside)
+    platform::volumes().into_iter().next().unwrap_or_else(|| proto::platform::native("/Volumes")).join("Archive").join(inside)
 }
 
 /// The demo settings with a default folder far longer than its line.
 fn long_path() -> Settings {
     let folder = "/Volumes/Archive/Torrents/Some very long folder name/Another quite long nested folder/Downloads/Finished";
-    Settings { default_destination: Some(AbsolutePath::new(folder).unwrap()), ..demo_settings(false) }
+    Settings { default_destination: Some(proto::platform::test_path(folder)), ..demo_settings(false) }
 }
 
 /// Settings' Network page, with `cause` why peers on the internet likely can't connect.
@@ -3417,7 +3415,7 @@ fn undone(s: &mut Phantom, stayed: Option<proto::Stayed>) {
         action: proto::UndoAction::Delete,
         torrents: vec![proto::Named { id: 9, name: "Big Buck Bunny (2008)".into() }],
     };
-    let path = proto::AbsolutePath::new("/Users/me/Downloads/Big Buck Bunny (2008)/Big_Buck_Bunny_trailer.mp4").expect("absolute");
+    let path = proto::platform::test_path("/Users/me/Downloads/Big Buck Bunny (2008)/Big_Buck_Bunny_trailer.mp4");
     let has_stayed = stayed.is_some();
     let stayed = stayed.into_iter().map(|why| proto::InTrash { path: path.clone(), why }).collect();
     for notice in model::undo_notices(&Ok(proto::Undone { undo, refused: Vec::new(), stayed }), &s.undos) {

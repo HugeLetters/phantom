@@ -76,6 +76,8 @@ fn each_choice_sets_names_in_its_letters() {
 
 #[test]
 fn a_names_width_and_cut_follow_its_choice() {
+    // In the bundled faces, whatever the system has.
+    crate::tests::app(MemoryService::new()).update(|_, tx| crate::style::add_fonts(tx));
     let name = "Big Buck Bunny (2008)";
     for (role, ground) in [(Role::Name, Ground::Panel), (Role::Title, Ground::Panel)] {
         let [ransom, inverted, plain] = CHOICES.map(|names| ui(names).on(ground).text(role, name).width());

@@ -27,7 +27,7 @@ default = ["headless"]
 # `--script`, with Rune's flags in a release build too (`keys-overlay`, `tooling` with it). On for
 # development, tests and CI; what users install is built without it (`--no-default-features`, in
 # `scripts/package-*.sh` and `install-linux.sh`), where those flags say "not in this build" and exit.
-headless = ["dep:lifecycle", "dep:undo", "dep:settings_changes", "rune/keys-overlay"]
+headless = ["dep:lifecycle", "dep:undo", "dep:settings_changes", "proto/harness", "rune/keys-overlay"]
 
 [dependencies]
 proto.workspace = true
@@ -60,6 +60,14 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 # AppKit for the App icon, the menu bar's standard items and the Settings window's frame, typed; the version
 # Rune already builds (through rfd).
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSAppearance", "NSApplication", "NSBitmapImageRep", "NSEvent", "NSImage", "NSImageRep", "NSMenu", "NSMenuItem", "NSResponder", "NSRunningApplication", "NSScreen", "NSView", "NSWindow", "NSWorkspace"] }
+
+# The shell: opening a file, showing it in Explorer, a file's player; waiting for the Phantom a restart replaces
+# (`platform/explorer.rs`, `player/registry.rs`). The version tokio and the service build.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation", "Win32_System_Com", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_Shell_Common",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 # What `tests/appkit.rs` alone calls: a key event, a picture's color space.
 [target.'cfg(target_os = "macos")'.dev-dependencies]

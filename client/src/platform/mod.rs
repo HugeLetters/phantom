@@ -16,6 +16,7 @@ mod macos;
 mod unix;
 #[cfg(windows)]
 mod windows;
+pub mod words;
 
 #[cfg(target_os = "linux")]
 use linux as system;

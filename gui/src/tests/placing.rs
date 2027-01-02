@@ -77,7 +77,7 @@ pub(super) fn place(to: &[(usize, &str)]) -> TorrentCommand {
 
 /// The paths the Files list shows, in its order.
 fn paths(rt: &Runtime<Phantom>) -> Vec<String> {
-    rt.state.pane.details.as_ref().map(|d| d.files.iter().map(|f| f.path.to_string_lossy().into_owned()).collect()).unwrap_or_default()
+    rt.state.pane.details.as_ref().map(|d| d.files.iter().map(|f| super::slashed(&f.path.to_string_lossy())).collect()).unwrap_or_default()
 }
 
 /// What file row `row`'s path says on hover.

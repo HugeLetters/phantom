@@ -134,6 +134,16 @@ pub(crate) fn reads(path: &str) -> String {
     crate::views::paths::shown(std::path::Path::new(path), crate::platform::tilde_home().as_deref(), &crate::platform::volumes()).text
 }
 
+/// `path`, written as Unix writes one, as the screen shows it: `C:\Films` for `/Films` on Windows.
+pub(crate) fn written(path: &str) -> String {
+    proto::platform::native(path).display().to_string()
+}
+
+/// A path the screen shows, with `/` between its parts on Windows too.
+pub(crate) fn slashed(path: &str) -> String {
+    if cfg!(windows) { path.replace('\\', "/") } else { path.to_owned() }
+}
+
 pub(crate) fn app(service: MemoryService) -> Runtime<Phantom> {
     app_in(service, true)
 }
@@ -1631,7 +1641,7 @@ fn picker(rt: &Runtime<Phantom>) -> Option<(String, Option<std::path::PathBuf>)>
 }
 
 fn choose(rt: &mut Runtime<Phantom>, folder: Option<&str>) {
-    rt.resolve_file_dialog(folder.map(Into::into)).unwrap();
+    rt.resolve_file_dialog(folder.map(proto::platform::native)).unwrap();
     settle(rt);
 }
 
@@ -1650,7 +1660,7 @@ fn without_a_default_destination_an_add_asks_where_first_suggesting_downloads() 
     tap(&mut rt, "rows/1");
     settle(&mut rt);
     let location = &rt.state.pane.details.as_ref().unwrap().location;
-    assert_eq!(location, Path::new("/Volumes/MyDisk/Films/Big Buck Bunny"), "into the chosen folder");
+    assert_eq!(*location, proto::platform::test_path("/Volumes/MyDisk/Films/Big Buck Bunny"), "into the chosen folder");
 }
 
 #[test]
@@ -2488,7 +2498,7 @@ fn a_delete_of_several_reports_its_failures_together() {
         let at = list.iter().position(|l| l == name).unwrap_or_else(|| panic!("{name} named: {entries:?}"));
         assert_eq!(list[at + 1], "It's locked", "its reason, the system's words, under it: {entries:?}");
         assert_eq!(list[at + 2], "Still at:", "{entries:?}");
-        assert!(list[at + 3].starts_with('/'), "the path on a line of its own: {entries:?}");
+        assert!(Path::new(&list[at + 3]).is_absolute(), "the path on a line of its own: {entries:?}");
     }
 }
 
@@ -2523,7 +2533,7 @@ fn the_row_menu_shows_each_items_shortcut() {
     assert_eq!(hint(REVEAL), Some(shortcuts::shown("⇧⌘O")));
     // Remove's and Delete's keys are other ones off macOS: `shortcuts`' tests spell them.
     assert_eq!(hint("Remove (keep files)"), Some(shortcuts::hint(OnTorrents::Remove)));
-    assert_eq!(hint("Delete (files to the Trash)"), Some(shortcuts::hint(OnTorrents::Delete)));
+    assert_eq!(hint(concat!("Delete (files to the ", client::trash!(), ")")), Some(shortcuts::hint(OnTorrents::Delete)));
     assert_eq!(hint("Pause"), Some(shortcuts::shown("Space")));
     assert_eq!(hint("Check"), None);
 }

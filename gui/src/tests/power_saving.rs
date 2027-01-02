@@ -180,7 +180,7 @@ fn a_dialog_opens_and_then_stands_still() {
         settle(&mut rt);
         let mut window = Asleep::new(rt, 1.0, |s| &s.screen.locals);
         assert_eq!(window.pass(1.0), 0, "{setting}: asleep before it opens");
-        window.rt.update(|s, _| crate::model::moving::start(s, vec![0], proto::AbsolutePath::new("/Films").expect("a path")));
+        window.rt.update(|s, _| crate::model::moving::start(s, vec![0], proto::platform::test_path("/Films")));
         window.handle();
         let mut pictures = vec![window.pixels()];
         for _ in 0..10 {

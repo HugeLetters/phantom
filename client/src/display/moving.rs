@@ -113,8 +113,8 @@ pub fn clash_choices() -> [&'static str; 4] {
 /// What each of a clash's choices for a file does, as its tooltip: Use existing, Replace, Rename….
 pub fn clash_choice_help() -> [&'static str; 3] {
     [
-        "Keep the file there; the torrent's own copy goes to the Trash",
-        "The file there goes to the Trash, and the torrent's own takes its place",
+        concat!("Keep the file there; the torrent's own copy goes to the ", crate::trash!()),
+        concat!("The file there goes to the ", crate::trash!(), ", and the torrent's own takes its place"),
         "Keep the file there, and put the torrent's beside it under another name",
     ]
 }
@@ -153,7 +153,7 @@ pub fn clash_skipped() -> &'static str {
 /// What Resume asks at Files don't match about one of the person's files: "Replace your poster.jpg
 /// with the torrent's? Yours goes to the Trash."
 pub fn replace_question_file(name: &str) -> String {
-    format!("Replace your {name} with the torrent's? Yours goes to the Trash.")
+    format!("Replace your {name} with the torrent's? Yours goes to the {TRASH}.")
 }
 
 /// What the unfolded list says of the files of a torrent whose Replace was cancelled.
@@ -168,7 +168,10 @@ pub fn replace_keep() -> &'static str {
 
 /// What Keep yours and Replace do, as their tooltips.
 pub fn replace_help() -> [&'static str; 2] {
-    ["Your file stays where it is, and the torrent doesn't download it", "Your file goes to the Trash, and the torrent's takes its place"]
+    [
+        "Your file stays where it is, and the torrent doesn't download it",
+        concat!("Your file goes to the ", crate::trash!(), ", and the torrent's takes its place"),
+    ]
 }
 /// Why a Move didn't happen, as a sentence's tail: "the new destination's disk is full".
 pub fn not_moved(why: &NotMoved) -> Sentence {

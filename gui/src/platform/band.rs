@@ -6,7 +6,7 @@
 //! |---|---|---|---|
 //! | macOS ([`Mac`]) | a transparent titlebar (`Chrome`) | the traffic lights, at the left | no: the menu bar |
 //! | Linux ([`Linux`]) | `App::titlebar`: Rune's own frame where the compositor draws none (resize edges), else the system's | with Rune's frame, GNOME's, where its `button-layout` puts them; with the system's, its own | yes |
-//! | Windows ([`Windows`]) | not built yet: the one Windows gap here | | |
+//! | Windows ([`Windows`]) | `App::titlebar`: Rune's own frame | minimize, maximize and close, at the right | yes |
 //!
 //! The band's layout ([`crate::views::toolbar::Band`]) is the same on every OS: it reads only the
 //! [`Ends`]. The window buttons keep the OS's order, and on the Mac sit centred in the band
@@ -64,6 +64,25 @@ pub struct Ends {
 impl Ends {
     pub fn of(frame: &dyn WindowFrame, cx: &Cx<Phantom>) -> Ends {
         Ends { buttons: frame.buttons(cx), menu: frame.menu() }
+    }
+}
+
+/// Windows, in Settings: the room its band gives up at the right, for what's centred in it (`key`) to end `gap` before the
+/// window buttons. Nothing where it does anyway. Elsewhere the buttons never reach it.
+pub fn aside<S>(cx: &mut Cx<S>, key: &str, gap: f32) -> f32 {
+    if cfg!(not(target_os = "windows")) {
+        return 0.0;
+    }
+    let wide = cx.layout_size(key).map_or(0.0, |[w, _]| w);
+    let free = cx.window_size().0 - cx.chrome_insets().trailing - gap;
+    (cx.window_size().0 + wide - 2.0 * free).max(0.0)
+}
+
+/// Windows: the window buttons' symbols in the color of the words on `ui`'s window, as a style's light half may be dark.
+/// Elsewhere they're the system's business.
+pub fn symbols<S>(cx: &mut Cx<S>, ui: &crate::ui::Ui) {
+    if cfg!(target_os = "windows") {
+        cx.caption_color(ui.tokens().c.text_base);
     }
 }
 
@@ -153,26 +172,24 @@ impl WindowFrame for Linux {
     }
 }
 
-/// WINDOWS GAP (docs/platform-parity.md, "Windows gaps"): Rune's `App::titlebar` draws Windows'
-/// caption buttons at the band's right and keeps Aero Snap, so the adapter will be [`Linux`]'s
-/// with the buttons always at the right. Not built or tested yet. The GUI's `main` refuses on
-/// Windows before it builds the app, so `install` and `buttons` are never reached.
-#[cfg(target_os = "windows")]
+/// Windows: Rune's own frame, with Windows' minimize, maximize and close at the right, as tall as the band at any zoom, and
+/// Windows' snap layouts over maximize; the band's free room moves the window, maximizes it on a double click and opens its
+/// menu on a right click. None of the three in full screen. There's no menu bar, so the band has the main menu, as [`Linux`]'s.
+#[cfg(any(target_os = "windows", test))]
 pub struct Windows;
 
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", test))]
 impl WindowFrame for Windows {
-    fn install(&self, _: App<Phantom>, _: f32) -> App<Phantom> {
-        unimplemented!("WINDOWS GAP: the band's frame (docs/platform-parity.md)")
+    fn install(&self, app: App<Phantom>, height: f32) -> App<Phantom> {
+        // Alt on its own reaches `on_key`, for the main menu.
+        app.titlebar(rune::Titlebar::new(height)).modifier_keys()
     }
 
-    fn buttons(&self, _: &Cx<Phantom>) -> Buttons {
-        unimplemented!("WINDOWS GAP: the band's window buttons (docs/platform-parity.md)")
+    fn buttons(&self, cx: &Cx<Phantom>) -> Buttons {
+        Buttons { side: Side::Right, width: cx.chrome_insets().trailing }
     }
 
     fn menu(&self) -> bool {
-        // Windows has no menu bar either, so the band has the main menu; it needs no frame, so
-        // `Phantom::new` can ask before one exists.
         true
     }
 }

@@ -89,9 +89,9 @@ fn remove_of_several_skips_one_the_service_refuses() {
 fn the_row_menu_and_the_palette_count_the_torrents_that_go() {
     let (mut rt, _, _) = three_selected();
     let menu = super::row_menu(&mut rt, 0);
-    assert!(menu.iter().any(|l| l == "Delete 2 torrents (files to the Trash)"), "{menu:?}");
+    assert!(menu.iter().any(|l| l == concat!("Delete 2 torrents (files to the ", client::trash!(), ")")), "{menu:?}");
     assert!(menu.iter().any(|l| l == "Remove 3 torrents (keep files)"), "{menu:?}");
     let palette: Vec<String> = crate::model::palette::offered(&rt.state).into_iter().map(|e| e.label).collect();
-    assert!(palette.iter().any(|l| l == "Delete 2 torrents (files to the Trash)"), "{palette:?}");
+    assert!(palette.iter().any(|l| l == concat!("Delete 2 torrents (files to the ", client::trash!(), ")")), "{palette:?}");
     assert!(palette.iter().any(|l| l == "Remove 3 torrents (keep files)"), "{palette:?}");
 }

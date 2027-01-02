@@ -10,6 +10,9 @@
 //! To snapshot a real service instead, opt in and point it at a throwaway data dir:
 //! `PHANTOM_HEADLESS_SERVICE=1 PHANTOM_DATA_DIR=/tmp/x target/debug/phantom-gui --snap out.png`.
 
+// Windows: no console window behind the app. A build that can run headless keeps one, to print to.
+#![cfg_attr(not(feature = "headless"), windows_subsystem = "windows")]
+
 mod bar;
 mod changes;
 mod commands;
@@ -393,7 +396,7 @@ fn isolate_headless() {
 }
 
 fn main() {
-    platform::launch::refuse_unsupported();
+    platform::launch::refuse_unfinished();
     // From Cargo's build folder, only on a data dir it was told (#1088): before a window, the service
     // or a file, the desktop entry below included. A headless run picks temp dirs of its own.
     // (Not asked of Rune first in a build without `headless`: `rune::is_headless` answers `--help` itself.)
@@ -419,7 +422,7 @@ fn main() {
     let reset = if !headless { settings::repair(&proto::files::data_dir().join("gui.json")) } else { Ok(vec![]) };
     // The toolbar is in the band (#33), framed as the OS frames it (`platform::band`).
     let main_app = platform::band::os().install(every_window(App::new(spec())), style::phantom::spacing().toolbar);
-    let mut app = main_app
+    let mut app = platform::launch::follow(main_app)
         .standard_menus()
         .keep_running()
         .on_open_url(platform::open_url)
@@ -512,6 +515,7 @@ fn main() {
             app.desktop = Box::new(platform::SystemDesktop::new(move || wake_for_disk.wake()));
             app.relauncher = Box::new(platform::SystemRelauncher);
             app.recent = recent;
+            platform::launch::open_own(&mut app);
         }
         match &reset {
             Ok(reset) => {

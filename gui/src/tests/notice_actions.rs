@@ -133,7 +133,7 @@ fn partial_move() -> (Runtime<Phantom>, NoticeId) {
     let service = MemoryService::new().with_torrents(vec![torrent(0, "A"), torrent(1, "B")]).holding("/Films");
     let mut rt = app(service);
     wait(&mut rt, 0.5);
-    rt.update(|s, _| crate::model::moving::start(s, vec![0, 1], proto::AbsolutePath::new("/Films").unwrap()));
+    rt.update(|s, _| crate::model::moving::start(s, vec![0, 1], proto::platform::test_path("/Films")));
     settle(&mut rt);
     super::moving::answer(&mut rt, proto::Clash::UseExisting);
     tap(&mut rt, "clash-cancel");
@@ -283,7 +283,7 @@ fn a_long_path_is_cut_in_the_middle_with_its_hover_and_a_long_reason_wraps_whole
 /// ask the clash dialog instead: `tests::renaming`.)
 #[test]
 fn a_rename_that_found_something_there_offers_rename_and_reveal() {
-    let taken = std::path::Path::new(crate::service::DOWNLOADS).join("a");
+    let taken = proto::platform::native(crate::service::DOWNLOADS).join("a");
     let album = proto::File {
         original: None,
         index: 0,
@@ -349,7 +349,7 @@ fn a_restart_that_could_not_start_offers_try_again_which_restarts() {
 fn a_move_whose_target_vanished_still_offers_move_to_but_not_try_again() {
     let (mut rt, id) = partial_move();
     let disk = crate::platform::Shown::default();
-    disk.lose(std::path::Path::new("/Films"));
+    disk.lose(&proto::platform::native("/Films"));
     rt.state.desktop = Box::new(disk);
     settle(&mut rt);
     let list = list_of(&mut rt, id);
@@ -518,7 +518,7 @@ fn notice_is_there(rt: &Runtime<Phantom>, id: NoticeId) -> bool {
 }
 
 fn pick(rt: &mut Runtime<Phantom>, folder: Option<&str>) {
-    rt.resolve_file_dialog(folder.map(Into::into)).unwrap();
+    rt.resolve_file_dialog(folder.map(proto::platform::native)).unwrap();
     settle(rt);
 }
 
@@ -677,7 +677,7 @@ fn every_notice_line() -> Vec<String> {
         for torrents in [1u64, 999] {
             lines.push(d::undo::happened(action, torrents as usize));
             let undo = proto::Undoable { seq: 1, action, torrents: named(torrents) };
-            let taken = proto::InTrash { path: proto::AbsolutePath::new("/d/a").unwrap(), why: proto::Stayed::Taken };
+            let taken = proto::InTrash { path: proto::platform::test_path("/d/a"), why: proto::Stayed::Taken };
             // None stayed, one did, and every one did (#1705).
             for stayed in [0, 1, 999] {
                 lines.push(d::undo::undone_line(&undo, &vec![taken.clone(); stayed]));

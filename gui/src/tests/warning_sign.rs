@@ -19,7 +19,7 @@ fn warn(rt: &mut Runtime<Phantom>, count: u64) {
     rt.update(|s, _| {
         let needs = (0..count).map(|id| proto::Needs { id, bytes: 50 * MIB }).collect();
         s.volumes = vec![proto::Volume {
-            mount: proto::AbsolutePath::new("/Volumes/MyDisk").expect("absolute"),
+            mount: proto::platform::test_path("/Volumes/MyDisk"),
             name: "MyDisk".into(),
             free_bytes: Some(MIB),
             needs,

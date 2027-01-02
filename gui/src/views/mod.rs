@@ -220,6 +220,7 @@ pub fn view(s: &Phantom, cx: &mut Cx<Phantom>) -> El {
     let body = if motion.instant || rows_instant { body.instant_changes() } else { body };
     // The band is as tall as the look's toolbar, where the OS's frame follows the view (Linux).
     cx.set_titlebar(crate::ui::titlebar(sp.toolbar, zoom));
+    crate::platform::band::symbols(cx, ui);
     let ends = crate::platform::band::Ends::of(&*s.frame, cx);
     let inset = cx.titlebar_inset();
     // The band's room; its buttons as last laid out.

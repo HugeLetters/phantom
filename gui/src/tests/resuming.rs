@@ -3,6 +3,7 @@
 //! Replace; each of the person's files gets a dialog in turn, "· 1 of 3", and "Apply to the remaining N";
 //! torrents that aren't there resume at once.
 
+use client::display::TRASH;
 use proto::{File, Priority, Status, TorrentCommand, TorrentId};
 use rune::{Key, KeyEvent, Mods};
 
@@ -10,7 +11,7 @@ use super::*;
 use crate::service::DiskChange;
 
 /// What the refusal says, of the torrent as a whole.
-const QUESTION: &str = "Replace your files with the torrent's? Yours go to the Trash.";
+const QUESTION: &str = concat!("Replace your files with the torrent's? Yours go to the ", client::trash!(), ".");
 
 /// Torrent 0 paused, and 1 to 3, each of one file, the person's own at its path.
 fn mismatched() -> MemoryService {
@@ -61,7 +62,7 @@ fn replaces_with_keep(probe: &crate::service::Probe) -> Vec<(Vec<TorrentId>, Vec
 
 /// The dialog's question about `file`.
 fn question(file: &str) -> String {
-    format!("Replace your {file} with the torrent's? Yours goes to the Trash.")
+    format!("Replace your {file} with the torrent's? Yours goes to the {TRASH}.")
 }
 
 /// Says yes to the file asked about.
@@ -267,9 +268,9 @@ fn asked_files_after(n: usize, secs: f64) -> (Runtime<Phantom>, crate::service::
 fn each_of_the_persons_files_is_asked_about_and_those_kept_are_sent_by_index() {
     let (mut rt, probe) = asked_files(4);
     for (i, key) in ["replace-replace", "replace-keep", "replace-replace", "replace-keep"].into_iter().enumerate() {
-        let asked = format!("Replace your {i}.flac with the torrent's? Yours goes to the Trash · {} of 4", i + 1);
+        let asked = format!("Replace your {i}.flac with the torrent's? Yours goes to the {TRASH} · {} of 4", i + 1);
         assert_eq!(title(&rt).map(|t| t.replace('\u{a0}', " ")), Some(asked));
-        assert_eq!(texts(&rt, "replace-body"), [format!("Album/disc/{i}.flac")]);
+        assert_eq!(texts(&rt, "replace-body").iter().map(|t| super::slashed(t)).collect::<Vec<_>>(), [format!("Album/disc/{i}.flac")]);
         assert!(rt.find("replace-reveal").is_some());
         assert!(replaces_with_keep(&probe).is_empty(), "nothing before the last answer");
         tap(&mut rt, key);
@@ -438,13 +439,16 @@ fn a_long_path_in_the_dialog_is_cut_once() {
         row_pick(&mut rt, 1, "Resume");
         let path = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("replace-path")).expect("the path, by paths::path");
         let text = path.text.clone().unwrap_or_default();
-        assert!(text.contains('…') && text.starts_with("Album/") && text.ends_with("/Track.flac"), "{w}x{h}: cut, its name kept: {text:?}");
+        assert!(
+            text.contains('…') && super::slashed(&text).starts_with("Album/") && text.ends_with("/Track.flac"),
+            "{w}x{h}: cut, its name kept: {text:?}"
+        );
         // Cut once, by paths::path: what it shows fits the line it's drawn in, so the text cuts no more.
         let (needs, _) = rune::text::measure(&text, &[], font, None);
         assert!(needs <= path.rect[2] + 0.5, "{w}x{h}: {text:?} needs {needs} but is drawn {} wide", path.rect[2]);
         let whole = path.help.unwrap_or_default();
         assert!(
-            whole.ends_with(&format!("Album/{long}")) && std::path::Path::new(&whole).is_absolute(),
+            super::slashed(&whole).ends_with(&format!("Album/{long}")) && std::path::Path::new(&whole).is_absolute(),
             "{w}x{h}: whole on hover: {whole:?}"
         );
     }

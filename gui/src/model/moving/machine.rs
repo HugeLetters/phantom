@@ -195,7 +195,7 @@ impl machine::Machine for Moves {
 mod tests {
     use machine::every;
     use machine::{DecideRow, Row, decide_table, sequences};
-    use proto::{AbsolutePath, TorrentId};
+    use proto::TorrentId;
 
     use super::super::Clash;
     use super::*;
@@ -205,14 +205,14 @@ mod tests {
     }
 
     fn mv(id: TorrentId) -> Move {
-        Move::new(AbsolutePath::new("/Films").unwrap(), vec![id])
+        Move::new(proto::platform::test_path("/Films"), vec![id])
     }
 
     fn ask(id: TorrentId) -> Asking {
         let dialog = Clash {
             id,
             name: format!("torrent {id}"),
-            to: AbsolutePath::new("/Films").unwrap(),
+            to: proto::platform::test_path("/Films"),
             files: Vec::new(),
             remaining: 0,
             at: 1,

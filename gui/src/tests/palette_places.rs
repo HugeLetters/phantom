@@ -138,7 +138,7 @@ const TORRENT: [&str; 12] = [
     "Copy info hash",
     "Copy magnet link",
     "Remove (keep files)",
-    "Delete (files to the Trash)",
+    concat!("Delete (files to the ", client::trash!(), ")"),
     REVEAL,
 ];
 
@@ -163,7 +163,7 @@ fn the_main_window_lists() {
     d.main.update(|s, _| s.prefs.set_tab(crate::model::layout::PaneTab::Files));
     d.settle();
     tap(&mut d.main, "files/viewport/rows/0");
-    let files = ["Open", REVEAL, "Rename…", "Move to Folder…", "Copy file name", "Copy file path", "Move to Trash"];
+    let files = ["Open", REVEAL, "Rename…", "Move to Folder…", "Copy file name", "Copy file path", concat!("Move to ", client::trash!())];
     let priorities = ["Priority: High", "Priority: Normal", "Priority: Low", "Priority: Off"];
     d.main.update(|s, _| crate::model::look_at_file(s));
     d.settle();

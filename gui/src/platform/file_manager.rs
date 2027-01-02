@@ -1,10 +1,10 @@
 //! Linux only: the commands that hand a path to the file manager, as data: `xdg-open` and
-//! FreeDesktop's `ShowItems`. (Elsewhere `SystemDesktop` runs `open`.) Building them is a pure function
+//! FreeDesktop's `ShowItems`. (Windows: `explorer`; the Mac: `open`.) Building them is a pure function
 //! ([`commands`]); running them, with the fallback to the next when one fails, is [`run`], over a
 //! [`Launch`] a test can fake.
 
 use std::ffi::OsString;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use super::Show;
@@ -87,6 +87,21 @@ impl Launch for Processes {
         let said = said.trim();
         Err(if said.is_empty() { format!("{} {}", cmd.program, out.status) } else { said.to_owned() })
     }
+}
+
+/// Shows `path` as `how`; `Err` is the last command's reason.
+pub fn show(path: &Path, how: Show) -> Result<(), String> {
+    run(&commands(path, how, path.is_dir()), &mut Processes)
+}
+
+/// Shows `paths` selected, in one `ShowItems` call; the ones that couldn't be, and why.
+pub fn reveal_together(paths: &[PathBuf]) -> Vec<(PathBuf, String)> {
+    let all: Vec<&Path> = paths.iter().map(PathBuf::as_path).collect();
+    if run(&[show_items(&all)], &mut Processes).is_ok() {
+        return Vec::new();
+    }
+    // No `ShowItems`: each on its own, with its folder opened in its place.
+    paths.iter().filter_map(|path| Some((path.clone(), show(path, Show::Reveal).err()?))).collect()
 }
 
 /// Tries `commands` in order and stops at the first that works; `Err` is the last one's reason.

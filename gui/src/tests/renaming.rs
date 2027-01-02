@@ -536,7 +536,7 @@ fn a_renames_clash_dialog_renames_to_another_name() {
 /// Rename's notice stays, its Undo off, saying why (as any refused undo's).
 #[test]
 fn an_undo_with_something_at_the_old_name_is_refused() {
-    let old = std::path::Path::new(crate::service::DOWNLOADS).join("Album");
+    let old = proto::platform::native(crate::service::DOWNLOADS).join("Album");
     let mut rt = app(with_a_movie().taken_on_disk(&old));
     open_field(&mut rt, 1);
     rt.paste("Live");

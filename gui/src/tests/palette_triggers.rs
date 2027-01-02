@@ -87,7 +87,7 @@ fn a_torrents_commands_are_listed_once_a_word_is_in_its_name() {
     assert_eq!((triggered(&rt), ordinary(&rt)), (vec![(4, vec![Pause])], 0));
     assert_eq!(drawn_groups(&rt), [("Debian".to_owned(), vec!["Pause, Debian".to_owned()])], "read with its torrent");
     assert!(listed(&rt.state)[0].hint.is_none(), "a key would act on the selection");
-    keys(&mut rt, "⎋⌘deb");
+    keys(&mut rt, "⎋⌘debian");
     let [(4, commands)] = &triggered(&rt)[..] else { panic!("{:?}", triggered(&rt)) };
     let menu: Vec<OnTorrents> = {
         let mut rt = window(triggers_example(), Some(4));
@@ -153,7 +153,8 @@ fn a_command_of_another_torrent_leaves_the_selection_alone() {
     assert!(!rt.state.palette.is_open());
     assert_eq!((status(&rt, 4), selected_torrents(&rt.state.table)), (Some(Status::Paused), vec![1]));
     assert_ne!(status(&rt, 1), Some(Status::Paused));
-    keys(&mut rt, "⌘del deb⏎");
+    // Not "deb", which "Delete (files to the Recycle Bin)" has the letters of.
+    keys(&mut rt, "⌘del debian⏎");
     assert_eq!((status(&rt, 4), selected_torrents(&rt.state.table)), (None, vec![1]));
     assert!(super::notice(&rt).is_some_and(|n| n.starts_with("Deleted")), "{:?}", super::notice(&rt));
 
@@ -181,14 +182,14 @@ fn a_command_of_another_torrent_leaves_the_selection_alone() {
 #[test]
 fn move_to_of_another_torrent_names_it_over_its_folders() {
     let mut rt = window(triggers_example(), Some(1));
-    rt.state.recent.record(proto::AbsolutePath::new("/Volumes/Archive").unwrap());
+    rt.state.recent.record(proto::platform::test_path("/Volumes/Archive"));
     keys(&mut rt, "⌘move to deb⏎");
     assert_eq!(headings(&rt), ["Move Debian to"]);
     keys(&mut rt, "arch⏎");
     wait(&mut rt, 1.0);
     let place = |id| find_torrent(&rt, id).location.as_ref().map(|l| l.display().to_string());
-    assert_eq!(place(4).as_deref(), Some("/Volumes/Archive/Debian"));
-    assert!(place(1).is_none_or(|p| !p.starts_with("/Volumes")), "{:?}", place(1));
+    assert_eq!(place(4).as_deref(), Some(&*super::written("/Volumes/Archive/Debian")));
+    assert!(place(1).is_none_or(|p| !p.starts_with(&super::written("/Volumes"))), "{:?}", place(1));
     assert_eq!(selected_torrents(&rt.state.table), [1]);
 }
 

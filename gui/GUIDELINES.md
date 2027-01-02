@@ -315,14 +315,15 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
 
 ## Platforms
 
-Off macOS the app says what that platform says (`shortcuts.rs`, `client::display::app::reveal`):
+Off macOS the app says what that platform says (`shortcuts.rs`, `client/src/platform/words.rs`):
 
-| macOS | elsewhere |
-|-------|-----------|
-| ⌘ | Ctrl |
-| Remove: ⌫ | Remove: Delete |
-| Delete: ⌘⌫ | Delete: Ctrl+Delete (Backspace is only text's) |
-| Reveal in Finder | Show in Files |
+| macOS | Linux | Windows |
+|-------|-------|---------|
+| ⌘ | Ctrl | Ctrl |
+| Remove: ⌫ | Remove: Delete | as Linux |
+| Delete: ⌘⌫ | Delete: Ctrl+Delete (Backspace is only text's) | as Linux |
+| Reveal in Finder | Show in Files | Show in Explorer |
+| the Trash, Move to Trash | the same | the Recycle Bin, Move to Recycle Bin |
 
 - **The window buttons (the traffic lights) are centred vertically in their window's title band, 7 pt from the left edge, in the OS's order, in every theme; a theme restyles them, never moves them.** The top is (band − 14) / 2: 20 pt to their middle in the main window (40 pt band), 24 pt in Settings (48 pt). The band scales with the zoom and the lights don't, so they stay centred at every zoom (`ui::titlebar`, `gui/src/tests/lights.rs`). The band's ends swap with their side, the main menu (☰) at the
   other end (the field, Add and Add file… keep their order), nothing cut at the 640 pt minimum but the link field's placeholder, which ends in "…" (`gui/src/tests/band.rs`,

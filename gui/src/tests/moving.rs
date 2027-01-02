@@ -11,7 +11,7 @@ use crate::model::Phantom;
 use crate::service::MemoryService;
 
 fn to(folder: &str) -> AbsolutePath {
-    AbsolutePath::new(folder).unwrap()
+    proto::platform::test_path(folder)
 }
 
 /// Three torrents, A, B and C, in the list's order, whose moves take 2 s each.
@@ -161,9 +161,9 @@ fn a_second_move_waits_for_the_first_ones_dialogs() {
     settle(&mut rt);
     let dialog = |rt: &Runtime<Phantom>| rt.state.moving.dialog().map(|c| (c.id, c.to.to_path_buf()));
 
-    assert_eq!(dialog(&rt), Some((0, "/Films".into())), "the first Move's dialog first");
+    assert_eq!(dialog(&rt), Some((0, proto::platform::native("/Films"))), "the first Move's dialog first");
     answer(&mut rt, Clash::Replace);
-    assert_eq!(dialog(&rt), Some((1, "/Isos".into())), "then the second's");
+    assert_eq!(dialog(&rt), Some((1, proto::platform::native("/Isos"))), "then the second's");
     answer(&mut rt, Clash::UseExisting);
     assert_eq!(dialog(&rt), None);
     wait(&mut rt, 0.2);
@@ -189,10 +189,10 @@ fn a_move_to_a_recent_folder_picked_while_another_is_checked_waits_its_turn() {
     assert_eq!(dialog(&rt), None, "both checked, no answer yet");
 
     wait(&mut rt, 1.2);
-    assert_eq!(dialog(&rt), Some((0, "/Films".into())), "the first Move's dialog first");
+    assert_eq!(dialog(&rt), Some((0, proto::platform::native("/Films"))), "the first Move's dialog first");
     press(&mut rt, "clash-cancel");
     wait(&mut rt, 1.2);
-    assert_eq!(dialog(&rt), Some((1, "/Isos".into())), "then the second's");
+    assert_eq!(dialog(&rt), Some((1, proto::platform::native("/Isos"))), "then the second's");
     answer(&mut rt, Clash::Replace);
     wait(&mut rt, 0.2);
     assert_eq!(moves_sent(&probe), [(1, Some(Clash::Replace))], "the first cancelled, the second sent");
@@ -345,9 +345,9 @@ fn moves_run_in_the_lists_order_each_waiting_to_move_and_cancel_move_takes_one_o
     wait(&mut rt, 1.6);
     assert!(matches!(status(&rt, 1), Status::Moving { .. }), "B's turn: {:?}", status(&rt, 1));
     wait(&mut rt, 2.5);
-    assert_eq!(find_torrent(&rt, 0).location.as_ref().map(|l| l.starts_with("/Films")), Some(true), "A moved");
-    assert_eq!(find_torrent(&rt, 1).location.as_ref().map(|l| l.starts_with("/Films")), Some(true), "B moved");
-    assert!(find_torrent(&rt, 2).location.as_ref().is_none_or(|l| !l.starts_with("/Films")), "C stayed");
+    assert_eq!(find_torrent(&rt, 0).location.as_ref().map(|l| l.starts_with(to("/Films"))), Some(true), "A moved");
+    assert_eq!(find_torrent(&rt, 1).location.as_ref().map(|l| l.starts_with(to("/Films"))), Some(true), "B moved");
+    assert!(find_torrent(&rt, 2).location.as_ref().is_none_or(|l| !l.starts_with(to("/Films"))), "C stayed");
     assert_eq!(super::notice(&rt), Some("Moved 2 of 3"));
 }
 
@@ -501,7 +501,7 @@ fn a_clash_with_another_torrents_files_offers_only_show_in_list_cancel_and_renam
     assert_eq!(rt.state.moving.dialog().and_then(|c| c.other), Some(1));
     assert_eq!(super::texts(&rt, "clash-title"), ["A can't go into Films"]);
     let body = super::texts(&rt, "clash-body");
-    assert_eq!(body[..2], ["Another torrent in the list keeps its files there:", "/Films/A"], "{body:?}");
+    assert_eq!(body[..2], ["Another torrent in the list keeps its files there:", &super::written("/Films/A")], "{body:?}");
     press(&mut rt, "clash-cancel");
     wait(&mut rt, 0.2);
     assert!(moved_ids(&probe).is_empty(), "Cancel: nothing moves");
@@ -520,7 +520,7 @@ fn two_torrents_of_one_selection_with_the_same_paths_are_asked_about_up_front() 
     assert_eq!(buttons(&rt), ["clash-show-in-list", "clash-cancel", "clash-rename"]);
     let clash = rt.state.moving.dialog().expect("the dialog");
     assert_eq!((clash.id, clash.other, clash.remaining), (1, Some(0), 0), "only the second is asked about, the first's files");
-    assert_eq!(super::texts(&rt, "clash-body")[..2], ["Another torrent in the list keeps its files there:", "/Films/A"]);
+    assert_eq!(super::texts(&rt, "clash-body")[..2], ["Another torrent in the list keeps its files there:", &super::written("/Films/A")]);
 }
 
 /// Show in list, in a clash with another listed torrent's files: this torrent's question ends as
@@ -672,7 +672,8 @@ fn same_named_recent_folders_show_their_parents_and_the_default_is_besides_the_f
     assert_eq!(names, ["Downloads", "d", "c", "b", "a", "Films", "Other…"], "{names:?}");
     let (a, b) = (to("/Volumes/Archive/Films"), to("/home/me/Films"));
     let offered = |f: &AbsolutePath| crate::model::recent::Offered { folder: f.clone(), default: false };
-    assert_eq!(crate::model::recent::names(&[offered(&a), offered(&b)]), ["Films — Volumes/Archive", "Films — home/me"]);
+    let under = |folder: &str| format!("Films — {}", super::written(folder).trim_start_matches('/'));
+    assert_eq!(crate::model::recent::names(&[offered(&a), offered(&b)]), [under("/Volumes/Archive"), under("/home/me")]);
 }
 
 /// What the tooltip says after the pointer rests on the element keyed `key` (nothing for a pass
@@ -707,8 +708,14 @@ fn the_title_asks_with_a_counter_and_each_choice_says_what_it_does_on_hover() {
     select_all_three(&mut rt);
     start(&mut rt, "/Films");
     assert_eq!(super::texts(&rt, "clash-title"), ["A is already in Films\u{a0}·\u{a0}1\u{a0}of\u{a0}3"]);
-    assert_eq!(tooltip_on(&mut rt, "clash-use-existing"), ["Keep the file there; the torrent's own copy goes to the Trash"]);
-    assert_eq!(tooltip_on(&mut rt, "clash-replace"), ["The file there goes to the Trash, and the torrent's own takes its place"]);
+    assert_eq!(
+        tooltip_on(&mut rt, "clash-use-existing"),
+        [concat!("Keep the file there; the torrent's own copy goes to the ", client::trash!())]
+    );
+    assert_eq!(
+        tooltip_on(&mut rt, "clash-replace"),
+        [concat!("The file there goes to the ", client::trash!(), ", and the torrent's own takes its place")]
+    );
     assert_eq!(tooltip_on(&mut rt, "clash-rename"), ["Keep the file there, and put the torrent's beside it under another name"]);
     assert_eq!(tooltip_on(&mut rt, "clash-title"), Vec::<String>::new(), "gone once the pointer leaves");
     answer(&mut rt, Clash::Replace);
@@ -925,10 +932,16 @@ fn a_clashing_path_too_long_for_a_line_is_cut_in_the_middle() {
         let path = elements.iter().filter(|e| e.key.as_deref() == Some("clash-path-0")).find(|e| !e.exiting).expect("the path");
         let shown = path.text.as_deref().unwrap();
         assert!(
-            shown.contains('…') && shown.starts_with(&super::reads(folder)[..7]) && shown.ends_with("/Season 01/A"),
+            shown.contains('…')
+                && shown.starts_with(&super::reads(&super::written(folder))[..7])
+                && super::slashed(shown).ends_with("/Season 01/A"),
             "{size:?}: cut, its end kept: {shown}"
         );
-        assert!(path.help.as_deref().is_some_and(|h| h.starts_with(folder)), "{size:?}: the whole path on hover: {:?}", path.help);
+        assert!(
+            path.help.as_deref().is_some_and(|h| h.starts_with(&super::written(folder))),
+            "{size:?}: the whole path on hover: {:?}",
+            path.help
+        );
         assert!(path.rect[3] < 20.0, "{size:?}: one line: {:?}", path.rect);
         let dialog = elements.iter().find(|e| e.key.as_deref() == Some("clash-dialog")).expect("the dialog");
         assert!(dialog.rect[0] >= 0.0 && dialog.rect[0] + dialog.rect[2] <= size.0, "{size:?}: within the window: {:?}", dialog.rect);
@@ -970,7 +983,7 @@ fn the_path_has_a_reveal_button_naming_its_file() {
     assert!(inside(&rt).focused, "Tab reaches it");
     key(&mut rt, Key::Enter);
     key(&mut rt, Key::Text(" ".into()));
-    let one = || ("/Films/Album/01 Song.flac".into(), crate::platform::Show::Reveal);
+    let one = || (proto::platform::native("/Films/Album/01 Song.flac"), crate::platform::Show::Reveal);
     assert_eq!(shown.all(), [one(), one(), one()], "pressed, Return, Space");
     assert!(rt.state.moving.dialog().is_some(), "the dialog stays open");
 }
@@ -1129,7 +1142,7 @@ fn asked_album(n: usize) -> (Runtime<Phantom>, crate::service::Probe) {
 fn each_file_is_asked_about_in_turn_and_the_answers_are_sent_together() {
     let (mut rt, probe) = asked_album(4);
     assert_eq!(title(&rt), "00 Song.flac of Album is already in Films · 1 of 4");
-    assert_eq!(super::texts(&rt, "clash-body"), ["/Films/Album/00 Song.flac"], "the one file, with its Reveal");
+    assert_eq!(super::texts(&rt, "clash-body"), [super::written("/Films/Album/00 Song.flac")], "the one file, with its Reveal");
     assert!(rt.find("clash-reveal-0").is_some());
     answer(&mut rt, Clash::Replace);
     assert_eq!(title(&rt), "01 Song.flac of Album is already in Films · 2 of 4");
@@ -1283,7 +1296,7 @@ fn a_name_taken_by_then_asks_again_about_that_file_alone() {
     wait_until(&mut rt, "asked again", |rt| rt.state.moving.dialog().is_some());
     assert_eq!(title(&rt), "01 Song.flac of Album is already in Films", "the one file");
     assert!(rt.find("clash-apply-to-rest").is_none());
-    assert!(find_torrent(&rt, 0).location.as_ref().is_none_or(|l| !l.starts_with("/Films")), "not moved");
+    assert!(find_torrent(&rt, 0).location.as_ref().is_none_or(|l| !l.starts_with(to("/Films"))), "not moved");
     press(&mut rt, "clash-rename");
     assert_eq!(naming(&rt).as_deref(), Some("01 Song (3).flac"), "past the one taken");
     enter(&mut rt);
@@ -1310,7 +1323,7 @@ fn a_one_file_torrents_name_is_never_another_torrents_folder() {
     type_name(&mut rt, "Taken");
     enter(&mut rt);
     wait_until(&mut rt, "asked again", |rt| rt.state.moving.dialog().is_some());
-    assert!(find_torrent(&rt, 0).location.as_ref().is_none_or(|l| !l.starts_with("/Films")), "not moved");
+    assert!(find_torrent(&rt, 0).location.as_ref().is_none_or(|l| !l.starts_with(to("/Films"))), "not moved");
 }
 
 /// In a selection, a torrent asked about again isn't counted as moved: it's a Move of its own then.
@@ -1389,9 +1402,10 @@ fn show_all_unfolds_every_file_with_its_answer_and_follows_the_one_asked_about()
     assert_eq!(super::texts(&rt, "clash-show-all"), ["Hide list"]);
     let listed = rt.state.moving.dialog().map(|c| c.all.clone()).unwrap();
     assert_eq!((listed.len(), listed.iter().position(|l| l.current)), (18, Some(2)));
-    assert_eq!(super::texts(&rt, "clash-all-0"), ["Album/00 Song.flac", "Replace"]);
-    assert_eq!(super::texts(&rt, "clash-all-1-"), ["Album/01 Song.flac", "Use existing"]);
-    assert_eq!(super::texts(&rt, "clash-all-2"), ["Album/02 Song.flac"], "not answered yet");
+    let song = |n: &str| super::written(&format!("Album/{n} Song.flac"));
+    assert_eq!(super::texts(&rt, "clash-all-0"), [&*song("00"), "Replace"]);
+    assert_eq!(super::texts(&rt, "clash-all-1-"), [&*song("01"), "Use existing"]);
+    assert_eq!(super::texts(&rt, "clash-all-2"), [song("02")], "not answered yet");
     let fill = |rt: &Runtime<Phantom>, i: usize| {
         rt.elements().into_iter().find(|e| !e.exiting && e.key.as_deref() == Some(&format!("clash-all-{i}"))).expect("a line").fill.a
     };

@@ -129,6 +129,7 @@ pub struct Ui {
     power_saving: PowerSaving,
     pane_motion: PaneMotion,
     row_motion: Option<RowMotion>,
+    shaders: Rc<[&'static style::Shader]>,
     /// The local state of the window it draws in ([`Ui::in_window`]); the look's own until then.
     locals: Locals,
 }
@@ -145,13 +146,14 @@ pub fn icon_radius(side: f32) -> f32 {
 impl Ui {
     /// The look `built` is, to draw with. [`Built::resolved`] is the settings screen's, and dropped.
     pub fn of(built: Built) -> Self {
-        Ui::new(
+        let ui = Ui::new(
             Tokens { kit: built.tokens, colors: built.colors },
             built.grounds,
             built.spacing,
             built.blocks,
             (built.motion, built.power_saving, built.pane_motion, built.row_motion),
-        )
+        );
+        Ui { shaders: built.shaders.into(), ..ui }
     }
 
     /// The look of `main`, its tokens on the window, and `grounds`, those elsewhere, with `blocks`, as a
@@ -178,6 +180,7 @@ impl Ui {
             power_saving,
             pane_motion,
             row_motion,
+            shaders: Rc::new([]),
             locals: Locals::default(),
         }
     }
@@ -197,8 +200,8 @@ impl Ui {
         &self.spacing
     }
 
-    /// Tells Rune, once a view, whether this look's window reduces motion
-    /// (`ui.motion(cx)`): Follow leaves Rune's reading of the Mac's Reduce Motion alone. Blocks
+    /// Tells Rune, once a view, whether this look's window reduces motion, and asks it whether the look's shaders are
+    /// compiled, to be built again once they are (`ui.motion(cx)`): Follow leaves Rune's reading of the Mac's Reduce Motion alone. Blocks
     /// read it back ([`Ui::reduced_motion`]).
     pub fn motion<S: 'static>(&self, cx: &mut rune::Cx<S>) {
         if self.motion != Motion::Follow {
@@ -209,6 +212,7 @@ impl Ui {
         self.locals.set_saving(self.power_saving);
         self.locals.built_as_it_runs();
         self.locals.set_apart::<S>();
+        self.locals.set_shaders_ready(self.shaders.iter().all(|shader| cx.is_shader_ready(shader)));
     }
 
     #[cfg(feature = "harness")]

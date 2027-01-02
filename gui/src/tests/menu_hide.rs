@@ -107,8 +107,8 @@ fn a_modal_greys_what_applies_and_does_not_make_it_vanish() {
     rt.state.moving = crate::model::moving::Moving::showing(crate::model::moving::Clash {
         id: 1,
         name: "Album".into(),
-        to: proto::AbsolutePath::new("/Films").unwrap(),
-        files: vec![proto::AbsolutePath::new("/Films/Album/a").unwrap()],
+        to: proto::platform::test_path("/Films"),
+        files: vec![proto::platform::test_path("/Films/Album/a")],
         remaining: 0,
         at: 1,
         of: 1,

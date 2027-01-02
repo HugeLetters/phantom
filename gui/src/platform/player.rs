@@ -6,7 +6,7 @@
 //! |---|---|---|---|
 //! | macOS ([`appkit`]) | NSWorkspace | IINA, or its Info.plist declares `http` | AppKit, never on a command line |
 //! | Linux ([`freedesktop`]) | `mimeapps.list` and the `.desktop` files | a URL in its `Exec`, and `http` declared | its `Exec` run by argv |
-//! | Windows | none | none | none: Open is a plain Open |
+//! | Windows ([`registry`]) | the shell's association | VLC, mpv, or `App Paths` says it takes a URL | on its command line |
 
 use std::path::{Path, PathBuf};
 
@@ -18,6 +18,9 @@ pub mod appkit;
 #[cfg(target_os = "linux")]
 #[path = "player/freedesktop.rs"]
 pub mod freedesktop;
+#[cfg(windows)]
+#[path = "player/registry.rs"]
+pub mod registry;
 
 /// What the system alone does for Open of an unfinished file. Everything else is the same everywhere.
 pub trait Native {
@@ -38,23 +41,8 @@ pub type System = appkit::AppKit;
 #[cfg(target_os = "linux")]
 pub type System = freedesktop::FreeDesktop;
 /// This system's [`Native`].
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
-pub type System = Windows;
-
-/// Windows has no player yet (a gap in docs/platform-parity.md): no file has one, so Open is a plain Open.
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
-pub struct Windows;
-
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
-impl Native for Windows {
-    fn default_for(_: &Path) -> Option<Player> {
-        None
-    }
-
-    fn start(_: &Player, _: &StreamUrl) -> Result<(), String> {
-        Err("no player on this system".to_owned())
-    }
-}
+#[cfg(windows)]
+pub type System = registry::Registry;
 
 /// How an app is given a URL to play.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -91,9 +79,9 @@ impl Kind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Player {
     pub kind: Kind,
-    /// The app: its bundle on the Mac, its `.desktop` file on Linux.
+    /// The app: its bundle on the Mac, its `.desktop` file on Linux, its program on Windows.
     pub app: PathBuf,
-    /// Linux: what to run, as an argv with `%u` where the URL goes (`%%` is a percent sign); empty on the Mac.
+    /// Linux: what to run, as an argv with `%u` where the URL goes (`%%` is a percent sign); empty elsewhere.
     pub command: Vec<String>,
 }
 

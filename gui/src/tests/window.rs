@@ -1177,7 +1177,7 @@ fn a_rename_or_a_move_keeps_the_panes_height_in_every_frame() {
     assert_eq!(status_of(&rt, 1), Status::Done { reached: Some(proto::Reached::Ratio(ratio)) });
     assert_eq!(rt.state.torrents.iter().find(|t| t.id == 1).unwrap().display_name(), "Film.mkv", "renamed");
 
-    rt.update(|s, _| crate::model::moving::start(s, vec![1], proto::AbsolutePath::new("/Films").unwrap()));
+    rt.update(|s, _| crate::model::moving::start(s, vec![1], proto::platform::test_path("/Films")));
     let mut moving = false;
     for _ in 0..120 {
         frames(&mut rt, 1, &mut heights);
@@ -1187,7 +1187,7 @@ fn a_rename_or_a_move_keeps_the_panes_height_in_every_frame() {
     assert!(matches!(status_of(&rt, 1), Status::Done { .. }), "{:?}", status_of(&rt, 1));
 
     // Moved again behind another torrent's Move: it waits its turn, then moves.
-    rt.update(|s, _| crate::model::moving::start(s, vec![0, 1], proto::AbsolutePath::new("/Elsewhere").unwrap()));
+    rt.update(|s, _| crate::model::moving::start(s, vec![0, 1], proto::platform::test_path("/Elsewhere")));
     let mut waited = false;
     for _ in 0..240 {
         frames(&mut rt, 1, &mut heights);
