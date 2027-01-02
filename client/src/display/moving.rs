@@ -173,6 +173,7 @@ pub fn replace_help() -> [&'static str; 2] {
         concat!("Your file goes to the ", crate::trash!(), ", and the torrent's takes its place"),
     ]
 }
+
 /// What a Move's Replace would send to the Recycle Bin, one file or several.
 const REPLACED: &str = "What it would replace is";
 

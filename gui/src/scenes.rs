@@ -3447,6 +3447,7 @@ fn over_limit_notice(s: &mut Phantom) {
     let title = display::torrents::command_failed_of(proto::Action::Delete, name);
     let actions = model::retry::or_bin_properties(Vec::new(), 1, 1);
     s.bar.tell(Notice::error(title).with_listing(notice::Listing::reason(&why)).with_actions(actions));
+    s.bar.press();
 }
 
 /// An undo whose connection failed, with Try again or without. The entry is the app's own, listed.

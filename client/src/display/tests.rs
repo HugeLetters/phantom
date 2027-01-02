@@ -232,7 +232,7 @@ fn what_is_over_the_recycle_bins_limit_is_told_with_where_to_raise_it() {
     let other = Refusal::Torrent { id: 3, why: TorrentRefusal::NotTrashed { name: name(), kept: locked } };
     assert!(!super::torrents::is_over_limit(&Failure::Refused(other)));
     let stayed = proto::InTrash { path: at("/d/pack/a"), why: proto::Stayed::OverLimit };
-    let in_the_way = format!("Stayed in the {TRASH}: the new files in the way are larger than the {TRASH}'s limit:");
+    let in_the_way = format!("Stayed in the {TRASH}: what's in the way is larger than the {TRASH}'s limit:");
     assert_eq!(super::undo::stayed_lines(&[stayed])[0].text(), in_the_way);
 }
 

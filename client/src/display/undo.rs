@@ -155,9 +155,9 @@ pub fn stayed(item: &proto::InTrash) -> Sentence {
     }
 }
 
-/// Why an item stayed, where Phantom's own new files are at the paths and too large for the Recycle Bin. It says nothing of
-/// raising the limit: the undo is over, and a larger bin brings nothing back.
-const OVER_LIMIT: &str = concat!("the new files in the way are larger than the ", crate::trash!(), "'s limit");
+/// Why an item stayed, where Phantom's own new files, one or several, are in the way and too large for the Recycle Bin. It
+/// says nothing of raising the limit: the undo is over, and a larger bin brings nothing back.
+const OVER_LIMIT: &str = concat!("what's in the way is larger than the ", crate::trash!(), "'s limit");
 
 /// Why an item stayed in the Trash, as a sentence goes on after a colon.
 fn stayed_why(why: &proto::Stayed) -> String {
