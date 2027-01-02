@@ -255,3 +255,65 @@ fn a_reload_window_too_large_has_its_scenery_in_two() {
         }
     }
 }
+
+/// The moving backgrounds a frame draws that Rune has no picture of yet: how much of the window the chip shades for them, and
+/// what it's kept by. Anything in a kept picture is drawn from it while its key is one of `kept`, the last frame's.
+fn background(rt: &Runtime<Phantom>, kept: &mut Vec<[u32; 8]>) -> f32 {
+    const CACHED: f32 = 1.0;
+    let (mut open, mut now, mut shades) = (Vec::new(), Vec::new(), 0.0);
+    let shaders = rt.element_shaders();
+    for (n, i) in rt.instances.iter().enumerate() {
+        if i.params[1] == KIND_LAYER {
+            let key: [u32; 8] = std::array::from_fn(|k| if k < 4 { i.radii[k] } else { i.uv[k - 4] }.to_bits());
+            open.push((i.params[3] == CACHED).then_some(key));
+            // A background's own, not its helper's or a row's.
+            let to_the_right = i.quad_bounds().is_some_and(|[_, _, right, _]| right >= rt.viewport().0 * 2.0);
+            if to_the_right && shaders.iter().any(|s| s.layer_instance as usize == n) {
+                let key = open.iter().flatten().next().copied();
+                if key.is_none_or(|key| !kept.contains(&key)) {
+                    shades += area(i, rt.viewport()).unwrap_or_default();
+                }
+                now.extend(key);
+            }
+        } else if i.params[1] == KIND_LAYER_END {
+            open.pop();
+        }
+    }
+    *kept = now;
+    shades
+}
+
+/// A moving background's picture is kept until its next, a few times a second: a frame that the list scrolls in, or a dialog
+/// opens in, draws the last one. Shaded for each, Persona 3's take 8 ms of the chip's 16.7, at 1728 by 1080 points.
+#[test]
+fn a_moving_background_is_shaded_only_for_its_own_pictures() {
+    const SIZE: (f32, f32) = (1728.0, 1080.0);
+    const FRAMES: usize = 60;
+    let mut over = Vec::new();
+    for style in [&THIEVES as &dyn AppStyle, reload::BOTH[0], reload::BOTH[1]] {
+        let scrolls = |rt: &mut Runtime<Phantom>, n: usize| rt.wheel(600.0, 400.0, if n % 20 < 10 { -6.0 } else { 6.0 });
+        let opens = |rt: &mut Runtime<Phantom>, n: usize| {
+            if n == 0 {
+                open_dialog(rt)
+            }
+        };
+        for (what, each) in [("the list scrolls", &scrolls as &dyn Fn(&mut Runtime<Phantom>, usize)), ("a dialog opens", &opens)] {
+            let mut rt = window_in("thieves", style, SIZE);
+            let (mut kept, mut shaded, mut times) = (Vec::new(), 0, 0.0);
+            background(&rt, &mut kept);
+            for n in 0..FRAMES {
+                each(&mut rt, n);
+                rt.frame(FRAME);
+                let shades = background(&rt, &mut kept);
+                shaded += usize::from(shades > 0.0);
+                times += shades;
+            }
+            println!("{}, {what}: shaded in {shaded} of {FRAMES} frames, {times:.1} windows", style.name());
+            // 15 pictures a second at most, and a few more as what covers Phantom Thieves' stars sets off.
+            if !(4..=20).contains(&shaded) {
+                over.push(format!("{}, {what}: {shaded} of {FRAMES} frames, {times:.1} windows", style.name()));
+            }
+        }
+    }
+    assert!(over.is_empty(), "{over:#?}");
+}

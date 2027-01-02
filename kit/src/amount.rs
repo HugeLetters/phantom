@@ -66,7 +66,8 @@ impl Amount {
         !self.source.goes
     }
 
-    /// `of` it, at every step, for an element or a shader to be bound to.
+    /// `of` it, at every step, for an element or a shader to be bound to. Not for a shader in a picture that's kept
+    /// ([`rune::El::cache`]): Rune keeps none with a bound value in it, and shades it again on every frame.
     pub fn live(&self, of: impl Fn(f32) -> f32 + 'static) -> Live<f32> {
         let live = Live::new(of(self.value(self.source.at.get(), self.source.now.get())));
         let bound = live.clone();

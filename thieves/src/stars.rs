@@ -1,8 +1,7 @@
 //! The stars on the poster's black shard ([SPEC: Ground and window](../../design/persona5/SPEC.md#ground-and-window)),
 //! after the game's menu. `stars.wgsl` draws them on the graphics chip from one number, how far through its
 //! cycle each star's outlines have travelled, out from its middle or in to it. That number is the window's
-//! ([`Ui::turning`]): the shader is bound to it, so a picture of
-//! theirs builds nothing once the panes stand where they are, and none is drawn while Phantom isn't the app in front. They're drawn only
+//! ([`Ui::turning`]): a frame of theirs builds no view, and none is drawn while Phantom isn't the app in front. They're drawn only
 //! in the [`strips`] the panes leave, and Rune keeps each as a picture until that number changes.
 //!
 //! Where nothing can run a shader (a machine without a graphics chip), the shard is plain black.
@@ -11,7 +10,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::LazyLock;
 
-use rune::{El, ElementShader, Live, ShaderSpec, ShaderUniforms, el};
+use rune::{El, ElementShader, ShaderSpec, ShaderUniforms, el};
 
 use super::backdrop::behind;
 use super::palette::Palette;
@@ -64,16 +63,11 @@ impl Cover {
         }
     }
 
-    /// Whether it has stood where it is for long enough.
-    fn stood(&self, now: f64) -> bool {
-        self.rect.is_some_and(|(_, since)| now - since >= SETTLES)
-    }
-
     /// What it hides all of, `[left, top, right, foot]`, once it has settled.
     fn hides(&self, now: f64) -> Option<[f32; 4]> {
-        let ([x, y, w, h], _) = self.rect?;
+        let ([x, y, w, h], since) = self.rect?;
         let [top, foot] = [y + self.torn[0], y + h - self.torn[1]];
-        (self.stood(now) && foot > top).then_some([x, top, x + w, foot])
+        (now - since >= SETTLES && foot > top).then_some([x, top, x + w, foot])
     }
 }
 
@@ -94,10 +88,10 @@ pub(super) fn covers(ui: &Ui, key: &str, torn: [f32; 2]) -> El {
     let again = ui.turning_again(STARS);
     behind(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).on_layout_any_exact(move |rect, tx| {
         let now = tx.clock();
-        let stood = cover.borrow().stood(now);
+        let hid = cover.borrow().hides(now).is_some();
         cover.borrow_mut().rect = Some((rect, now));
-        // Until it has stood for as long again, the strips are worked out for each picture; if it hadn't, they already are.
-        if stood { tx.retained_only(again.clone()) } else { tx.live_only() }
+        // The stars it hid are drawn again until it settles; those it didn't already are.
+        if hid { tx.retained_only(again.clone()) } else { tx.live_only() }
     }))
 }
 
@@ -144,21 +138,17 @@ pub(super) fn stars(pal: Palette, ui: &Ui, edge: [f32; 2]) -> El {
         if changed.take() {
             covers.iter().for_each(|c| c.borrow_mut().moved(now));
         }
-        let at = at.map(move |at, _| if still { -1.0 } else { at });
-        // What covers them is on its way, and will have settled by one of the next pictures: the strips are others then.
-        if !covers.iter().all(|c| c.borrow().stood(now)) {
-            at.get();
-        }
-        let at = at.live(|at| at);
         let hidden = covers.iter().filter_map(|c| c.borrow().hides(now)).collect();
-        let strip = |strip| field(pal, strip, [w, h], edge, &at);
+        // Read, not bound to: Rune keeps no picture of what a shader with a bound value draws.
+        let at = if still { -1.0 } else { at.get() };
+        let strip = |strip| field(pal, strip, [w, h], edge, at);
         el().w_full().h_full().children(strips([w, h], edge, hidden).into_iter().map(strip))
     }))
 }
 
 /// The stars in `[left, top, right, foot]` of a `w` × `h` window, `at` in their cycle; below 0, the still picture.
-fn field(pal: Palette, [left, top, right, foot]: [f32; 4], [w, h]: [f32; 2], edge: [f32; 2], at: &Live<f32>) -> El {
-    let mut all = ShaderUniforms::new().live_f32(at).vec2(edge.map(|x| (1.0 - x) * w));
+fn field(pal: Palette, [left, top, right, foot]: [f32; 4], [w, h]: [f32; 2], edge: [f32; 2], at: f32) -> El {
+    let mut all = ShaderUniforms::new().f32(at).vec2(edge.map(|x| (1.0 - x) * w));
     for c in pal.star_lines.into_iter().flatten() {
         all = all.f32(f32::from(c) / 255.0);
     }
