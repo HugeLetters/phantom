@@ -2995,8 +2995,7 @@ impl Model {
     }
 
     fn restart(&mut self) {
-        // Torrents fetching info don't survive it.
-        self.torrents.retain(|_, t| matches!(t, Torrent::Pack(_)));
+        // One fetching info goes on, as it was.
         for t in self.torrents.values_mut() {
             let Torrent::Pack(p) = t else { continue };
             p.uncounted.clear();

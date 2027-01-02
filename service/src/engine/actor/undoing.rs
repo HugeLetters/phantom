@@ -12,7 +12,7 @@
 use std::path::PathBuf;
 
 use anyhow::{Context, anyhow};
-use librqbit::TorrentStatsState;
+use librqbit::{AddTorrent, TorrentStatsState};
 use proto::{AbsolutePath, CantUndo, Kept, Priority, TorrentId, UndoAction, Undoable};
 use tracing::warn;
 
@@ -21,7 +21,7 @@ use ::undo::{StepPhase, What};
 use super::super::notes::{Identity, Note};
 use super::super::store::{Info, Record, RecordPhase, Saved};
 use super::super::undo::{self, Back, Doing, Entry, Source, Stash};
-use super::super::{Failure, Fetched, bitv, files, notes, prepare};
+use super::super::{Failure, bitv, files, notes};
 use super::steps::{Ended, Over};
 use super::work::TaskEnd;
 use super::{Actor, Event, Observation, Phase, Polled, PutBack, Torrent, Trashed, lib, trash};
@@ -171,7 +171,7 @@ impl Actor {
         let source = match (record.phase.stash(), record.info.is_some()) {
             (Some(stash), _) => Source::Stash(stash.clone()),
             (None, true) => Source::Stash(self.stash_of(id)?),
-            (None, false) => Source::Magnet(proto::magnet(&record.info_hash, torrent.name().as_deref(), &record.trackers)),
+            (None, false) => Source::Magnet(record.link()),
         };
         let back = Back::Gone { saved: torrent.kept(), source };
         Some(Entry {
@@ -452,10 +452,9 @@ impl Actor {
         let (clash, other) = super::super::moving::anothers(&record.destination, &files, self.others_files(entry.id))?;
         let name = self.torrents.get(&other).map(name_of).or_else(|| self.places.name(other))?;
         // Kept in the refusal: the step is dropped, and this is all that's left of a torrent off the
-        // list to add again. Its info's own name, as the app's Copy magnet link has it, not one a
-        // Rename gave it.
+        // list to add again.
         let off = matches!(entry.back, Back::Gone { .. }) && self.by_hash(&entry.info_hash).is_none();
-        let magnet = off.then(|| proto::magnet(&entry.info_hash, record.name.as_deref(), &record.trackers));
+        let magnet = off.then(|| record.link());
         Some(CantUndo::AnotherHasFiles { other: proto::Named { id: other, name }, path: absolute(clash), magnet })
     }
 
@@ -712,9 +711,7 @@ impl Actor {
         self.store.ids_above(id);
         let stash = match source {
             Source::Magnet(link) => {
-                let prepared = prepare(Fetched::Magnet(link), saved.destination.clone())?;
-                let record = Record::parse(hash, saved, None);
-                self.fetch(record, prepared.add);
+                self.fetch(Record::parse(hash, saved, None), AddTorrent::from_url(link));
                 self.save();
                 return Ok(());
             }
