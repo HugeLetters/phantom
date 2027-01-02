@@ -53,6 +53,20 @@ fn long() -> (String, String) {
     (format!("{}.txt", "long ".repeat(60)), format!("{}l.txt", "long ".repeat(50)))
 }
 
+/// A `.` that starts a path names no folder: `./dot` and `dot` are one file on disk, so the second is numbered, and each
+/// is found in its own.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_path_starting_with_a_dot_and_the_same_without_it_are_two_files() {
+    let dir = temp();
+    let downloads = dir.path().join("downloads");
+    std::fs::create_dir_all(downloads.join("pack")).unwrap();
+    std::fs::write(downloads.join("pack/dot"), bytes(0)).unwrap();
+    std::fs::write(downloads.join("pack/dot (2)"), bytes(1)).unwrap();
+    let engine = engine(dir.path()).await;
+    let id = add(&engine, &downloads, pack(&["./dot", "dot"]), false).await.unwrap().id;
+    wait_for(&engine, id, Status::Seeding).await;
+    assert_eq!(paths(&engine, id).await, ["dot", "dot (2)"]);
+}
 /// The files are at names the drive has room for as they're added, and after a restart; added over a copy saved so
 /// before, they're found. It's told once, with both names.
 #[tokio::test(flavor = "multi_thread")]

@@ -562,14 +562,13 @@ impl Info {
         let files = info
             .iter_file_details_ext()
             .map(|f| FileOf {
-                // A `.` but the first, and an empty one, name no folder.
+                // A `.`, and an empty one, name no folder.
                 names: f
                     .details
                     .filename
                     .iter_components()
-                    .enumerate()
-                    .filter(|(n, name)| !name.is_empty() && (*n == 0 || name != "."))
-                    .map(|(_, name)| name.into_owned())
+                    .filter(|name| !matches!(&**name, "" | "."))
+                    .map(|name| name.into_owned())
                     .collect(),
                 len: f.details.len,
                 padding: f.details.attrs().padding,
