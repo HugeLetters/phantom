@@ -119,7 +119,16 @@ pub struct Item {
     /// Its original as its copy began and the copy as it was left, if nothing wrote the original meanwhile: what tells an
     /// edit of either since. Never in the record.
     #[serde(skip)]
-    pub copied: Option<(Seen, Seen)>,
+    pub copied: Option<Copied>,
+}
+
+/// A file [`copy`] copied, and its copy: what tells an edit of either since.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Copied {
+    /// As its copy began.
+    original: Seen,
+    /// As it was left.
+    copy: Seen,
 }
 
 /// How [`stage`] ended short of having every file staged.
@@ -169,7 +178,7 @@ impl Plan {
     }
 
     /// Records what [`stage`] staged of each file.
-    pub fn staged_as(&mut self, staged: &[(usize, Identity, Option<(Seen, Seen)>)]) {
+    pub fn staged_as(&mut self, staged: &[(usize, Identity, Option<Copied>)]) {
         for item in &mut self.items {
             let of = staged.iter().find(|(i, ..)| *i == item.index);
             item.staged = of.map(|(_, ino, _)| *ino);
@@ -518,7 +527,7 @@ pub fn stage(
     mut copied: impl FnMut(u64, u64),
     stop: &AtomicBool,
     between: &dyn Fn() -> bool,
-) -> Result<Vec<(usize, Identity, Option<(Seen, Seen)>)>, Stop> {
+) -> Result<Vec<(usize, Identity, Option<Copied>)>, Stop> {
     let fail = |e: &std::io::Error, at: &Path| Stop::Failed(not_moved(e, &plan.to, at));
     match meta(&plan.staging) {
         Some(m) if m.file_type().is_dir() => {}
@@ -628,7 +637,7 @@ fn copy(
     copied: &mut dyn FnMut(u64),
     stop: &AtomicBool,
     between: &dyn Fn() -> bool,
-) -> Result<Option<(Seen, Seen)>, Copy> {
+) -> Result<Option<Copied>, Copy> {
     let src = match std::fs::OpenOptions::new().read(true).open_no_follow(from) {
         Ok(src) => src,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(Copy::Gone),
@@ -688,7 +697,7 @@ fn copy(
     }
     // As the drive keeps its time, which may be less fine than the original's.
     let left = crate::platform::sync(&dst).and_then(|()| fs::opened(&dst)).map_err(Copy::Write)?;
-    Ok(unwritten.then(|| (seen, Seen::of(&left))))
+    Ok(unwritten.then(|| Copied { original: seen, copy: Seen::of(&left) }))
 }
 
 /// Whether `item`'s files at `original` and `copy` are as [`copy`](self::copy) left them: neither written since. Where a
@@ -697,7 +706,7 @@ fn as_copied(item: &Item, original: &Path, copy: &Path) -> bool {
     let file = |p: &Path| meta(p).filter(|m| m.file_type().is_file());
     let (Some(o), Some(c)) = (file(original), file(copy)) else { return false };
     match item.copied {
-        Some((was, left)) => was.is(&o) && left.is(&c),
+        Some(copied) => copied.original.is(&o) && copied.copy.is(&c),
         None => (o.len(), o.mtime(), o.mtime_nsec()) == (c.len(), c.mtime(), c.mtime_nsec()),
     }
 }
@@ -902,7 +911,8 @@ pub fn remove_old(plan: &Plan, left: &trash::Folders, trash: &Trash, progress: &
         // Copied: it goes, unless it or its copy isn't as it was then.
         } else if ours
             && item.staged.is_some()
-            && let copied = (item.copied.is_some_and(|(o, _)| o.is(&m) && meta(&new).is_some()) || as_copied(item, &old, &new))
+            && let copied =
+                (item.copied.is_some_and(|copied| copied.original.is(&m) && meta(&new).is_some()) || as_copied(item, &old, &new))
             && let Err(e) = erase(&old, Identity::of(&m), copied, trash)
         {
             warnings.push(format!("{}: {e}", old.display()));
@@ -998,7 +1008,7 @@ fn take_place(from: &Path, file: Identity, to: &Path, trash: &Trash) -> Result<(
     }
     match copy(from, to, &mut |_| {}, &AtomicBool::new(false), &|| true) {
         Ok(copied) => {
-            let copied = meta(from).is_some_and(|m| copied.is_some_and(|(o, _)| o.is(&m)));
+            let copied = meta(from).is_some_and(|m| copied.is_some_and(|copied| copied.original.is(&m)));
             erase(from, file, copied, trash)
         }
         Err(Copy::Create(e)) => Err(e.to_string()),
