@@ -1756,7 +1756,7 @@ async fn ids_survive_a_restart() {
     let engine = engine(dir.path()).await;
     let listing = engine.listing().await;
     let ids: Vec<_> = listing.iter().map(|t| (t.id, t.name.clone())).collect();
-    assert_eq!(ids, [(b.id, b.name.clone())], "b keeps its id; the magnet fetching info is gone");
+    assert_eq!(ids, [(0, Some("Big Buck Bunny".into())), (b.id, b.name.clone())], "each keeps its id, the magnet fetching info too");
     let next = add(&engine, &dir.path().join("downloads"), torrent_file("a.bin"), false).await.unwrap();
     assert!(next.id > b.id && next.id != a.id, "ids aren't reused");
     engine.stop().await;
@@ -6694,6 +6694,7 @@ mod deny;
 pub(super) mod disk_image;
 mod drive_news;
 mod edited;
+mod fetching;
 mod file_order;
 mod folder_of_one;
 mod folders;

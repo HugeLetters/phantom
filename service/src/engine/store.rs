@@ -1,8 +1,9 @@
 //! Phantom's record of each torrent (#45): the source of truth, from which the engine adds it to
 //! librqbit itself, at a start too. Kept in a database in the data dir (`records.db`, #243): a row
 //! per torrent, by info hash, with its record (id, name, destination, trackers, the files it gets,
-//! whether it's wanted running, and what's under way on it) and its .torrent, once its info arrived;
-//! and the next id to give.
+//! whether it's wanted running, and what's under way on it) and its .torrent; and the next id to give.
+//! A torrent added by a magnet link has no .torrent until its info arrives: till then its record is the
+//! link ([`Record::link`]), and a start goes on fetching from it (#1979).
 //!
 //! [`Saved`] is a record as its row and `undo.json` keep it; [`Record`] one parsed from it, with its
 //! info, which the engine works with.
@@ -219,7 +220,8 @@ pub struct Record {
     /// The name a Rename gave it on disk (#331), when it isn't its info's.
     pub on_disk: Option<String>,
     pub destination: AbsolutePath,
-    /// Its info, once it arrived.
+    /// Its info. None while the record is a link still ([`Record::link`]), or its .torrent can't be read
+    /// ([`Loaded::unreadable`]).
     pub info: Option<Info>,
     pub trackers: Vec<String>,
     /// The files it gets (every one not Off), by index.
@@ -685,6 +687,12 @@ impl Record {
         }
     }
 
+    /// The magnet link of its torrent, all there is of it until its info arrives: its info hash, name (never
+    /// one a Rename gave it) and trackers.
+    pub fn link(&self) -> String {
+        proto::magnet(&self.info_hash, self.name.as_deref(), &self.trackers)
+    }
+
     /// As it's kept.
     pub fn saved(&self) -> Saved {
         Saved {
@@ -978,10 +986,9 @@ fn damaged(code: i32) -> bool {
 impl Store {
     /// Loads the records in `dir`. A record without its .torrent takes librqbit's copy in its
     /// `session` folder: librqbit had the torrent, and the engine hadn't heard yet when it
-    /// stopped. Others whose info never arrived go: they were fetching info, and librqbit never
-    /// had them. A copy of librqbit's no row names is dropped: a crash left it behind as its
-    /// torrent left the list. A database that can't be read is kept aside as it was, and the store
-    /// starts with none; one that can't be reached fails.
+    /// stopped. With none there either, its info is still to come: the record is a link. A copy of
+    /// librqbit's no row names is dropped: a crash left it behind as its torrent left the list. A database
+    /// that can't be read is kept aside as it was, and the store starts with none; one that can't be reached fails.
     pub fn load(dir: &Path, session: &Path) -> Result<Loaded> {
         let path = dir.join(FILE);
         let loaded = match Self::open(&path, session) {
@@ -1070,13 +1077,10 @@ impl Store {
                 }
             };
             written.rows.insert(hash.clone(), Row { record: json, torrent: torrent.is_some() });
-            let info = match torrent.map(Ok).or_else(|| librqbits(session, &hash)) {
-                Some(torrent) => info_of(torrent, |info| info.placed(saved.on_disk.as_deref(), saved.name.as_deref())),
-                // Fetching info when the service stopped: librqbit never had it.
-                None => continue,
-            };
-            let info = match info {
-                Ok(info) => Some(info),
+            let torrent = torrent.map(Ok).or_else(|| librqbits(session, &hash));
+            let info = torrent.map(|torrent| info_of(torrent, |info| info.placed(saved.on_disk.as_deref(), saved.name.as_deref())));
+            let info = match info.transpose() {
+                Ok(info) => info,
                 Err(why) => {
                     warn!(hash, why, "the torrent's .torrent can't be used: listed as an error, until a check reads it");
                     unreadable.insert(hash.clone(), why);
@@ -1884,26 +1888,29 @@ mod tests {
         }
     }
 
-    /// A record without its .torrent goes at a start (it was fetching info), but for one librqbit
-    /// has a copy of: it had the torrent, and the engine hadn't heard when it stopped. That one
-    /// has its info, kept in its row from then on.
+    /// A record without its .torrent is a link, and stays one from start to start; but one librqbit has a copy of: it had
+    /// the torrent, and the engine hadn't heard when it stopped. That one has its info, kept in its row from then on.
     #[test]
-    fn a_record_without_info_goes_at_start_unless_librqbit_had_it() {
+    fn a_record_without_info_is_a_link_unless_librqbit_had_it() {
         let dir = tempfile::tempdir().unwrap();
         let Loaded { mut store, .. } = load(dir.path());
         let destination = proto::platform::test_path("/tmp/x");
-        let fetching = Record::new("aa".into(), store.next_id(), None, destination.clone(), Vec::new(), Wants::Run);
+        let trackers = vec!["http://t/a b".to_owned()];
+        let fetching = Record::new("aa".repeat(20), store.next_id(), Some("A & b".into()), destination.clone(), trackers, Wants::Stop);
         let bytes = torrent();
         let heard = Record::new(hash_of(&bytes), store.next_id(), Some("pack".into()), destination, Vec::new(), Wants::Run);
         store.save([&fetching, &heard]).unwrap();
-        assert_eq!(saved_in(dir.path()).len(), 2, "kept while they run");
         let session = dir.path().join("session");
         std::fs::create_dir_all(&session).unwrap();
         std::fs::write(session.join(format!("{}.torrent", heard.info_hash)), &bytes).unwrap();
-        let records = load(dir.path()).records;
-        assert_eq!(records.iter().map(|r| r.info_hash.as_str()).collect::<Vec<_>>(), [heard.info_hash.as_str()]);
-        assert_eq!(records[0].info, Some(Info::parse(&bytes).unwrap()));
-        assert_eq!(saved_in(dir.path()).len(), 1, "the other gone from the database");
+        let Loaded { records, unreadable, .. } = load(dir.path());
+        assert_eq!(unreadable, BTreeMap::new());
+        let of = |hash: &str| records.iter().find(|r| r.info_hash == hash).unwrap();
+        assert_eq!(of(&fetching.info_hash), &fetching, "as it was");
+        let link = librqbit::Magnet::parse(&fetching.link()).unwrap();
+        assert_eq!(link.as_id20().unwrap().as_string(), fetching.info_hash);
+        assert_eq!((link.name, link.trackers), (fetching.name.clone(), fetching.trackers.clone()));
+        assert_eq!(of(&heard.info_hash).info, Some(Info::parse(&bytes).unwrap()));
         std::fs::remove_dir_all(&session).unwrap();
         assert_eq!(saved_torrent(dir.path(), &heard.info_hash), Some(bytes), "kept as Phantom's own");
         assert_eq!(load(dir.path()).records, records);
@@ -1924,7 +1931,7 @@ mod tests {
         let destination = proto::platform::test_path("/tmp/x");
         let again = Record::new(hash_of(&bytes), store.next_id(), None, destination, Vec::new(), Wants::Run);
         store.save([&again]).unwrap();
-        assert_eq!(load(dir.path()).records, Vec::new(), "fetching info, it doesn't survive a restart");
+        assert_eq!(load(dir.path()).records, [again], "a link still");
     }
 
     #[test]

@@ -152,9 +152,8 @@ async fn an_undo_is_refused_while_another_torrent_is_moving_to_its_place() {
 }
 
 /// Another torrent comes while an undo's files are going back, with one of their paths: its add waits
-/// for the place (#371), and the undo brings its torrent back whole. Across a crash the add, which
-/// waited without its info, is forgotten as any is, having touched nothing, and the undo is dropped
-/// (rule 9): nothing is listed or on the stack.
+/// for the place (#371), and the undo brings its torrent back whole. A crash drops the undo (rule 9), and
+/// the add goes on at the next start (#1979): what went back is the person's to it, and stays as it is.
 #[tokio::test(flavor = "multi_thread")]
 async fn another_torrent_added_while_the_files_go_back_waits_for_the_undo() {
     for crash in [false, true] {
@@ -179,10 +178,13 @@ async fn another_torrent_added_while_the_files_go_back_waits_for_the_undo() {
             engine.kill().await;
             super::super::trash::abandon(&gate);
             let _ = undoing.await;
+            let back = pack_bytes(dir.path());
             let engine = engine_with(dir.path(), SIZE_CHECK_EVERY, Default::default(), Default::default()).await;
+            until(&engine, b, |s| matches!(s, Status::FilesDontMatch)).await;
             settled(&engine).await;
             assert_eq!(top(&engine).await, None, "dropped");
-            assert!(engine.listing().await.is_empty(), "neither A nor the add that waited");
+            assert_eq!(engine.listing().await.iter().map(|t| t.id).collect::<Vec<_>>(), [b], "the add that waited, without A");
+            assert_eq!(pack_bytes(dir.path()), back, "nothing of what went back is written");
             engine.stop().await;
             continue;
         }
