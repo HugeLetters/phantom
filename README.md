@@ -95,9 +95,10 @@ If you left the command line's box ticked, `phantom` works in any terminal opene
 
 **Update:** run the new version's setup. It closes Phantom, and your torrents carry on where they were.
 
-**Remove:** in Windows' **Settings → Apps → Installed apps**, find Phantom and choose **Uninstall**. Downloaded files stay where they are, and so
-do your list of torrents, settings and log, in `%LOCALAPPDATA%\Phantom`: delete that folder too to forget them. Two firewall
-rules for Phantom stay too.
+**Remove:** in Windows' **Settings → Apps → Installed apps**, find Phantom and choose **Uninstall**. Downloaded
+files stay where they are, half-finished ones too. So do your list of torrents and your settings, in case you install Phantom again:
+tick **Also remove my list of torrents and my settings** to remove them too, with the log, from `%LOCALAPPDATA%\Phantom`. Anything
+there that isn't Phantom's stays. Two firewall rules for Phantom stay either way.
 
 ## Build from source
 
