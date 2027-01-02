@@ -21,6 +21,17 @@ pub enum Shaders {
 impl Shaders {
     /// What the window of `cx` can do with `all`, its look's. Its view is built again once that changes.
     pub(crate) fn of<S>(cx: &Cx<S>, all: &[&'static crate::style::Shader]) -> Self {
+        SEEN.with_borrow_mut(|seen| {
+            if !std::mem::replace(&mut seen.1, true) {
+                eprintln!("VIEW {}", now());
+            }
+            for (spec, ready) in &mut seen.0 {
+                if !*ready && cx.is_shader_ready(spec) {
+                    *ready = true;
+                    eprintln!("READY {} {}", now(), spec.source().len());
+                }
+            }
+        });
         if cx.renderer_kind().is_cpu() {
             Shaders::Off
         } else if all.iter().all(|shader| cx.is_shader_ready(shader)) {
@@ -32,6 +43,12 @@ impl Shaders {
 
     /// `el` with `shader` on it, or as it is where none runs.
     pub fn on(self, el: El, shader: ElementShader) -> El {
+        SEEN.with_borrow_mut(|seen| {
+            if self != Shaders::Off && !seen.0.iter().any(|(s, _)| s.content_hash() == shader.spec.content_hash()) {
+                eprintln!("SEEN {} {}", now(), shader.spec.source().len());
+                seen.0.push((shader.spec.clone(), false));
+            }
+        });
         if self == Shaders::Off { el } else { el.shader(shader) }
     }
 
@@ -40,4 +57,9 @@ impl Shaders {
     pub fn keep(self, el: El) -> El {
         if self == Shaders::Ready { el.cache() } else { el }
     }
+}
+
+thread_local!(static SEEN: std::cell::RefCell<(Vec<(rune::ShaderSpec, bool)>, bool)> = const { std::cell::RefCell::new((Vec::new(), false)) });
+fn now() -> u128 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis()
 }

@@ -1,0 +1,42 @@
+name: Measure shaders
+on:
+  push:
+    branches: [shipped-shaders-measure]
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+  PHANTOM_UNFINISHED_WINDOWS: 1
+jobs:
+  measure:
+    runs-on: windows-latest
+    timeout-minutes: 150
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/rust-toolchain
+      - name: Shaders
+        run: |
+          time cargo test -p gui --bin phantom-gui --no-run
+          time PHANTOM_WRITE_SHADERS="$(cygpath -m "$PWD")/target/shaders" cargo test -p gui --bin phantom-gui -- --exact tests::shipped::compiled::rune_finds_the_compiled_shaders_and_compiles_none --nocapture
+          ls -l target/shaders; cat target/shaders/shaders.txt
+      - name: Pictures
+        continue-on-error: true
+        run: time cargo test -p gui --bin phantom-gui -- tests::shipped --nocapture
+      - name: Builds
+        run: |
+          mkdir -p out/before out/after
+          time cargo build --release --no-default-features --bin phantom-gui --bin phantom-service --bin phantom
+          cp target/release/{phantom-gui,phantom-service,phantom}.exe out/before
+          time PHANTOM_SHADERS="$(cygpath -m "$PWD")/target/shaders" cargo build --release --no-default-features --bin phantom-gui --bin phantom-service --bin phantom
+          cp target/release/{phantom-gui,phantom-service,phantom}.exe out/after
+          ls -l out/*
+      - uses: actions/upload-artifact@v4
+        with: { name: builds, path: out }
+      - name: Measure
+        shell: pwsh
+        run: ./measure.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: shots, path: shots }
