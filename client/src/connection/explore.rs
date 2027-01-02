@@ -221,7 +221,7 @@ impl Link {
                 }
             }
             // Said hello to first: ours or the build installed since answers so, untold.
-            Do::Terminate => match service {
+            Do::Signal { force: false } => match service {
                 None => vec![gone],
                 Some(Service { phase: Phase::Starting, .. }) => vec![(Observed::Going { progress: None }, service, false)],
                 Some(s @ Service { phase: Phase::Up, build: Build::Ours | Build::Updated, .. }) => {
@@ -233,8 +233,8 @@ impl Link {
                     vec![(Observed::Signalled, Some(Service { phase, told: true, ..s }), false)]
                 }
             },
-            // Said hello to first, as for Terminate.
-            Do::End => match service {
+            // Said hello to first, as when it's told to quit.
+            Do::Signal { force: true } => match service {
                 None => vec![gone],
                 Some(s @ Service { phase: Phase::Up, build: Build::Ours | Build::Updated, .. }) => {
                     vec![(Observed::Hello { build: s.build }, service, false)]
@@ -431,7 +431,7 @@ impl Model for Link {
                     Some(Do::Shutdown) if !matches!(run.service, Some(Service { build: Build::Other, phase: Phase::Up, .. })) => {
                         broke = broke.or(Some(SHUTDOWN_AFTER_HELLO));
                     }
-                    Some(Do::Terminate) if what == Observed::Signalled && run.service.is_some_and(|s| s.asked == 0) => {
+                    Some(Do::Signal { force: false }) if what == Observed::Signalled && run.service.is_some_and(|s| s.asked == 0) => {
                         broke = broke.or(Some(TOLD_ONLY_IF_ASKED));
                     }
                     Some(Do::Spawn) => {
@@ -513,7 +513,7 @@ impl Model for Link {
             Property::always("stuck only once a service was asked, then told or found it can't be told or ended", |_, r: &Run| {
                 match &r.link {
                     State::Stuck { refused, cant_end } => {
-                        r.service.is_some_and(|s| s.asked > 0 && (s.told || refused.is_some() || *cant_end))
+                        r.service.is_some_and(|s| s.asked > 0 && (s.told || refused.is_some() || cant_end.is_some()))
                     }
                     _ => true,
                 }
@@ -551,11 +551,11 @@ impl Model for Link {
                         .all(|command| decide(&r.link, &Event::Command(command)) == Ok(r.link.clone()))
             }),
             Property::sometimes("connected", |_, r: &Run| matches!(r.link, State::Connected { .. })),
-            Property::sometimes("stuck, told", |_, r: &Run| matches!(r.link, State::Stuck { refused: None, cant_end: false })),
-            Property::sometimes("stuck, can't be told", |_, r: &Run| matches!(r.link, State::Stuck { refused: Some(_), cant_end: false })),
-            Property::sometimes("stuck, can't be ended", |_, r: &Run| matches!(r.link, State::Stuck { cant_end: true, .. })),
-            Property::sometimes("silent", |_, r: &Run| matches!(r.link, State::Silent { cant_end: false, .. })),
-            Property::sometimes("silent, can't be ended", |_, r: &Run| matches!(r.link, State::Silent { cant_end: true, .. })),
+            Property::sometimes("stuck, told", |_, r: &Run| matches!(r.link, State::Stuck { refused: None, cant_end: None })),
+            Property::sometimes("stuck, can't be told", |_, r: &Run| matches!(r.link, State::Stuck { refused: Some(_), cant_end: None })),
+            Property::sometimes("stuck, can't be ended", |_, r: &Run| matches!(r.link, State::Stuck { cant_end: Some(_), .. })),
+            Property::sometimes("silent", |_, r: &Run| matches!(r.link, State::Silent { cant_end: None, .. })),
+            Property::sometimes("silent, can't be ended", |_, r: &Run| matches!(r.link, State::Silent { cant_end: Some(_), .. })),
             Property::sometimes("ended, looked at", |_, r: &Run| matches!(r.link, State::Ending { step: Step::LookAt(_), .. })),
             Property::sometimes("outdated", |_, r: &Run| r.link == State::Outdated),
             Property::sometimes("terminating", |_, r: &Run| matches!(r.link, State::Terminating { .. })),

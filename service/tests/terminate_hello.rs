@@ -111,7 +111,7 @@ fn a_hello_refused_or_unanswered_is_told_to_quit_and_an_updated_build_is_not() {
     for mode in ["refuse", "silent"] {
         let mut socket = Socket::new(&exe);
         let child = start(&copy, mode, "");
-        assert_eq!(socket.run(&Do::Terminate), Observed::Signalled, "{mode}");
+        assert_eq!(socket.run(&Do::Signal { force: false }), Observed::Signalled, "{mode}");
         assert!(was_told(wait_for(child)), "{mode}: told to quit");
     }
 
@@ -119,7 +119,7 @@ fn a_hello_refused_or_unanswered_is_told_to_quit_and_an_updated_build_is_not() {
     let updated = proto::files::exe_id(&exe).unwrap();
     let mut child = start(&copy, "build", &updated);
     let mut socket = Socket::new(&exe);
-    assert_eq!(socket.run(&Do::Terminate), Observed::Hello { build: Build::Updated });
+    assert_eq!(socket.run(&Do::Signal { force: false }), Observed::Hello { build: Build::Updated });
     assert!(socket.take().is_some(), "its connection is kept");
     assert!(child.try_wait().unwrap().is_none(), "it's still running: not signalled");
     child.kill().unwrap();

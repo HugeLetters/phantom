@@ -9,6 +9,7 @@ use proto::platform::testing::Listener;
 use proto::{Request, Response};
 
 use super::*;
+use crate::connection::TellRefusal;
 
 /// Answers every hello on the socket with whatever `build` holds (`None`: closes unanswered).
 fn serve(build: &Arc<Mutex<Option<String>>>) {
@@ -51,26 +52,26 @@ fn a_target_that_cant_be_named_waits_for_the_hello() {
     let refused = || Err::<Target, _>(PeerError::Refused(TellRefusal::UnsupportedHere));
 
     // Ours: kept, never told, whatever couldn't be named.
-    assert_eq!(socket.signal_target(|_| refused(), Target::terminate), Observed::Hello { build: Build::Ours });
+    assert_eq!(socket.signal_target(false, |_| refused()), Observed::Hello { build: Build::Ours });
     assert!(socket.take().is_some(), "its connection is kept");
 
     // Another build: told, so the failure counts.
     *build.lock().unwrap() = Some("another".into());
-    assert_eq!(socket.signal_target(|_| refused(), Target::terminate), Observed::Failed(Cant::Tell(TellRefusal::UnsupportedHere)));
+    assert_eq!(socket.signal_target(false, |_| refused()), Observed::Failed(Cant::Tell(TellRefusal::UnsupportedHere)));
     // Gone since: as a hello finds it (no lock held).
-    assert_eq!(socket.signal_target(|_| Err(PeerError::Gone), Target::terminate), Observed::Gone);
+    assert_eq!(socket.signal_target(false, |_| Err(PeerError::Gone)), Observed::Gone);
 
     // The build installed since: kept, never told.
     let updated = write("updated");
     *build.lock().unwrap() = Some(updated);
-    assert_eq!(socket.signal_target(|_| refused(), Target::terminate), Observed::Hello { build: Build::Updated });
+    assert_eq!(socket.signal_target(false, |_| refused()), Observed::Hello { build: Build::Updated });
     assert!(socket.take().is_some(), "its connection is kept");
 
     // A build being installed (neither ours nor the one answering): looked at again, not stuck;
     // the look fails the same, so the connection is Lost, which retries.
     write("changing");
     *build.lock().unwrap() = Some("another".into());
-    assert_eq!(socket.signal_target(|_| refused(), Target::terminate), Observed::Going { progress: None });
+    assert_eq!(socket.signal_target(false, |_| refused()), Observed::Going { progress: None });
     let at = Instant::now();
     let state = State::Terminating { deadline: at + connection::TERMINATE_WITHIN, step: connection::Step::Act };
     assert!(matches!(connection::settle(state, &mut socket), State::Lost { why: connection::Lost::Failed(_), .. }));

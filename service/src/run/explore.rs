@@ -482,7 +482,7 @@ impl Lifecycle {
                 let (seen, _) = self.hello(w, c);
                 self.norm(hear(&client.link, seen, self.now)) != client.link
             }
-            Some(Act::Hello | Act::Shutdown | Act::Terminate | Act::End | Act::Spawn) => true,
+            Some(Act::Hello | Act::Shutdown | Act::Signal { .. } | Act::Spawn) => true,
         }
     }
 
@@ -702,7 +702,7 @@ impl Lifecycle {
                 }
                 w.clients[c].call = Some(now + link::REPLACE_WITHIN);
             }
-            Some(Act::Terminate) => {
+            Some(Act::Signal { force: false }) => {
                 // Said hello to first: one that answers as ours or the build installed since is left.
                 let (seen, on) = self.hello(w, c);
                 match (seen, w.socket) {
@@ -722,7 +722,7 @@ impl Lifecycle {
                 w.spawns += 1;
                 self.client_hears(w, c, Seen::Spawned, None);
             }
-            Some(Act::End) => unreachable!("nobody presses Restart service here"),
+            Some(Act::Signal { force: true }) => unreachable!("nobody presses Restart service here"),
             Some(Act::Wait(_)) | None => unreachable!("not due"),
         }
     }

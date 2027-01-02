@@ -268,9 +268,13 @@ fn main() -> Result<()> {
 
     // Only looks: it starts no service.
     if let Command::Service { ask: ServiceAsk::Status } = cli.command {
-        if Client::open().is_err() {
-            println!("service is not running");
-            return Ok(());
+        match Client::open() {
+            Ok(_) => {}
+            Err(e) if silent(&e) => return Err(way_out(e)),
+            Err(_) => {
+                println!("service is not running");
+                return Ok(());
+            }
         }
         let mut client = Client::connect().map_err(way_out)?;
         let (reach, settings, torrents) = (client.reach()?, client.settings()?, client.list()?.len());

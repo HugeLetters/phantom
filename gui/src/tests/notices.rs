@@ -1029,8 +1029,8 @@ fn a_wrong_connection_offers_its_button_in_the_list() {
     let silent = |cant_end| Connection::Silent { look_at: std::time::Instant::now(), cant_end };
     let stuck = |cant_end| Connection::Stuck { refused: None, cant_end };
     for (n, (said, before, after)) in [
-        ("The Phantom service isn't answering", silent(false), silent(true)),
-        ("An older Phantom service won't stop", stuck(false), stuck(true)),
+        ("The Phantom service isn't answering", silent(None), silent(Some(client::connection::Cant::End))),
+        ("An older Phantom service won't stop", stuck(None), stuck(Some(client::connection::Cant::End))),
     ]
     .into_iter()
     .enumerate()
@@ -1453,8 +1453,8 @@ fn the_connections_words_are_red_when_its_dot_is() {
     };
     for (state, said) in [
         (Connection::Lost { why: Lost::DidNotStart, retry_at: std::time::Instant::now() }, "Disconnected"),
-        (Connection::Stuck { refused: None, cant_end: false }, "An older Phantom service won't stop"),
-        (Connection::Silent { look_at: std::time::Instant::now(), cant_end: false }, "The Phantom service isn't answering"),
+        (Connection::Stuck { refused: None, cant_end: None }, "An older Phantom service won't stop"),
+        (Connection::Silent { look_at: std::time::Instant::now(), cant_end: None }, "The Phantom service isn't answering"),
     ] {
         rt.update(|s, _| s.connection = state);
         settle(&mut rt);

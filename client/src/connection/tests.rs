@@ -185,7 +185,7 @@ impl World for Fake {
             }
             // The process on the socket, said hello to first: one of ours, or of the build
             // installed since, is answered as such, untold.
-            Do::Terminate => match self.service() {
+            Do::Signal { force: false } => match self.service() {
                 Some(s) if s.silent_until.is_some_and(|until| now < until) => {
                     let id = s.id;
                     self.signalled.push(id);
@@ -208,7 +208,7 @@ impl World for Fake {
                 None => Observed::Gone,
                 Some(_) => Observed::Going { progress: None },
             },
-            Do::End => match self.service() {
+            Do::Signal { force: true } => match self.service() {
                 Some(s) if s.silent_until.is_none_or(|until| now >= until) && now >= s.up_at && s.build != Is::Older => {
                     Observed::Hello { build: s.build.seen() }
                 }
@@ -478,24 +478,24 @@ proptest! {
         let trace = run(&mut world, 10 * TURNS);
         let acts = |act: Do| trace.iter().filter(|t| t.act.as_ref() == Some(&act)).count();
         prop_assert_eq!(acts(Do::Shutdown), 1);
-        prop_assert_eq!(acts(Do::Terminate), 1);
-        let told = trace.iter().find(|t| t.act == Some(Do::Terminate)).unwrap();
+        prop_assert_eq!(acts(Do::Signal { force: false }), 1);
+        let told = trace.iter().find(|t| t.act == Some(Do::Signal { force: false })).unwrap();
         prop_assert!(told.at >= start + REPLACE_WITHIN, "told to quit {:?} after asked", told.at - start);
         let never_lost = trace.iter().all(|t| !matches!(t.after, State::Lost { .. }));
         prop_assert!(never_lost, "lost on the way");
-        prop_assert_eq!(trace.last().map(|t| &t.after), Some(&State::Stuck { refused: None, cant_end: false }));
-        prop_assert_eq!(next(&State::Stuck { refused: None, cant_end: false }, world.now()), None);
+        prop_assert_eq!(trace.last().map(|t| &t.after), Some(&State::Stuck { refused: None, cant_end: None }));
+        prop_assert_eq!(next(&State::Stuck { refused: None, cant_end: None }, world.now()), None);
         prop_assert!(trace.len() < TURNS, "stuck within the turns");
     }
 
     /// Only a service asked to stop, as another build, is ever told to quit: one seen stopping,
     /// ours finishing a long Delete too, is only waited for. Half the worlds have a service of
-    /// another build that won't go, which is what reaches a Terminate at all.
+    /// another build that won't go, which is what gets one told to quit at all.
     #[test]
     fn only_a_service_asked_to_stop_is_told_to_quit(mut world in prop_oneof![fake(), fake().prop_map(older_that_stays)]) {
         let trace = run(&mut world, 10 * TURNS);
         for Turn { act, service, .. } in &trace {
-            if *act == Some(Do::Terminate) && let Some(service) = service {
+            if *act == Some(Do::Signal { force: false }) && let Some(service) = service {
                 prop_assert!(world.asked.contains(service), "told service {} to quit, never asked", service);
             }
         }
@@ -517,11 +517,11 @@ proptest! {
         let reports = world.service.as_ref().unwrap().reports;
         let trace = run(&mut world, 10 * TURNS);
         let asked = trace.iter().find(|t| t.act == Some(Do::Shutdown)).expect("asked").at;
-        let told = trace.iter().find(|t| t.act == Some(Do::Terminate)).expect("told to quit").at;
+        let told = trace.iter().find(|t| t.act == Some(Do::Signal { force: false })).expect("told to quit").at;
         let still_from = asked + reports.unwrap_or_default();
         prop_assert!(told >= still_from + REPLACE_WITHIN, "told to quit {:?} after its stop stood still", told.saturating_duration_since(still_from));
         prop_assert!(told <= still_from + REPLACE_WITHIN + 2 * TICK, "told to quit {:?} after its stop stood still", told - still_from);
-        prop_assert_eq!(trace.last().map(|t| &t.after), Some(&State::Stuck { refused: None, cant_end: false }));
+        prop_assert_eq!(trace.last().map(|t| &t.after), Some(&State::Stuck { refused: None, cant_end: None }));
     }
 
     /// Ours, stopping for longer than the deadline (a Delete's trashing that takes minutes): never
@@ -548,7 +548,7 @@ proptest! {
     })) {
         let trace = run(&mut world, 10 * TURNS);
         for Turn { act, after, .. } in &trace {
-            prop_assert_ne!(act.as_ref(), Some(&Do::Terminate));
+            prop_assert_ne!(act.as_ref(), Some(&Do::Signal { force: false }));
             prop_assert!(!matches!(after, State::Stuck { .. }), "stuck");
         }
         let lost = trace.iter().any(|t| matches!(t.after, State::Lost { why: Lost::OldDidNotStop, .. }));
@@ -563,7 +563,7 @@ proptest! {
         let start = world.now();
         let trace = run(&mut world, 10 * TURNS);
         prop_assert!(trace.iter().all(|t| matches!(t.act, Some(Do::Hello | Do::Wait(_)))), "only looked at");
-        let waits = trace.iter().all(|t| matches!(t.after, State::Silent { cant_end: false, .. } | State::Connected { .. }));
+        let waits = trace.iter().all(|t| matches!(t.after, State::Silent { cant_end: None, .. } | State::Connected { .. }));
         prop_assert!(waits, "silent, then connected");
         prop_assert!(trace.last().is_some_and(|t| connected(&t.after)));
         prop_assert!(world.now() <= start + silent + SILENT_LOOK);
@@ -577,11 +577,11 @@ proptest! {
         world.ends = ends;
         let now = world.now();
         let state = turn(&State::Connecting, &mut world, &Event::Observed { what: Observed::Tick, at: now });
-        prop_assert!(matches!(state, State::Silent { cant_end: false, .. }), "{:?}", state);
+        prop_assert!(matches!(state, State::Silent { cant_end: None, .. }), "{:?}", state);
         let mut state = turn(&state, &mut world, &Event::Command(Command::Restart { at: now }));
         let mut said = false;
         for _ in 0..TURNS {
-            said |= matches!(state, State::Silent { cant_end: true, .. });
+            said |= matches!(state, State::Silent { cant_end: Some(Cant::End), .. });
             let Some(next) = step(&state, &mut world) else { break };
             state = next;
         }
@@ -650,6 +650,11 @@ fn losses() -> Vec<Lost> {
     ]
 }
 
+/// Not tried to end by force, and each way that can fail.
+fn cant_ends() -> [Option<Cant>; 3] {
+    [None, Some(cant()), Some(Cant::End)]
+}
+
 every!(State {
     State::Connecting => [State::Connecting],
     State::Replacing { .. } => [(Step::Act, true), (Step::LookAt(base()), true), (Step::LookAt(base()), false)]
@@ -658,8 +663,8 @@ every!(State {
     State::Terminating { .. } => [Step::Act, Step::LookAt(base())].map(|step| State::Terminating { deadline: base(), step }),
     State::Stuck { .. } => [None, Some(cant())]
         .into_iter()
-        .flat_map(|refused| [true, false].map(|cant_end| State::Stuck { refused: refused.clone(), cant_end })),
-    State::Silent { .. } => [true, false].map(|cant_end| State::Silent { look_at: base(), cant_end }),
+        .flat_map(|refused| cant_ends().map(|cant_end| State::Stuck { refused: refused.clone(), cant_end })),
+    State::Silent { .. } => cant_ends().map(|cant_end| State::Silent { look_at: base(), cant_end }),
     State::Ending { .. } => [Step::Act, Step::LookAt(base())]
         .into_iter()
         .flat_map(|step| [true, false].map(|asked| State::Ending { deadline: base(), step, asked })),
@@ -798,13 +803,13 @@ fn wont_go() -> Vec<DecideRow<Connection>> {
         }),
         Row::always("a tick past the telling's deadline: stuck", |s, e, out| match (s, tick_at(e)) {
             (State::Terminating { deadline, .. }, Some(at)) if at >= *deadline => {
-                *out == Ok(State::Stuck { refused: None, cant_end: false })
+                *out == Ok(State::Stuck { refused: None, cant_end: None })
             }
             _ => true,
         }),
         Row::always("it can't be told: stuck, with why", |s, e, out| match (s, e) {
             (State::Terminating { step: Step::Act, .. }, Event::Observed { what: Observed::Failed(why), .. }) => {
-                *out == Ok(State::Stuck { refused: Some(why.clone()), cant_end: false })
+                *out == Ok(State::Stuck { refused: Some(why.clone()), cant_end: None })
             }
             _ => true,
         }),
@@ -853,7 +858,7 @@ fn silent() -> Vec<DecideRow<Connection>> {
         }),
         Row::always("silent is looked at SILENT_LOOK after it was last silent, and stays as it was", |s, e, out| match (s, seen(e)) {
             (State::Silent { cant_end, .. }, Some((Observed::Silent, at))) => {
-                *out == Ok(State::Silent { look_at: at + SILENT_LOOK, cant_end: *cant_end })
+                *out == Ok(State::Silent { look_at: at + SILENT_LOOK, cant_end: cant_end.clone() })
             }
             _ => true,
         }),
@@ -865,19 +870,19 @@ fn silent() -> Vec<DecideRow<Connection>> {
         }),
         Row::always("one that couldn't be ended, or didn't go, is where it was, saying so", |s, e, out| {
             let (why, at) = match (s, seen(e)) {
-                (State::Ending { step: Step::Act, .. }, Some((Observed::Failed(why), at))) => (Some(why.clone()), at),
-                (State::Ending { deadline, .. }, Some((Observed::Tick, at))) if at >= *deadline => (None, at),
+                (State::Ending { step: Step::Act, .. }, Some((Observed::Failed(why), at))) => (why.clone(), at),
+                (State::Ending { deadline, .. }, Some((Observed::Tick, at))) if at >= *deadline => (Cant::End, at),
                 _ => return true,
             };
             let State::Ending { asked, .. } = s else { unreachable!() };
             *out == Ok(match asked {
-                true => State::Stuck { refused: why, cant_end: true },
-                false => State::Silent { look_at: at + SILENT_LOOK, cant_end: true },
+                true => State::Stuck { refused: None, cant_end: Some(why) },
+                false => State::Silent { look_at: at + SILENT_LOOK, cant_end: Some(why) },
             })
         }),
         Row::always("nothing else says it couldn't be ended", |s, _, out| {
-            !matches!(out, Ok(State::Stuck { cant_end: true, .. } | State::Silent { cant_end: true, .. }))
-                || matches!(s, State::Ending { .. } | State::Stuck { cant_end: true, .. } | State::Silent { cant_end: true, .. })
+            !matches!(out, Ok(State::Stuck { cant_end: Some(_), .. } | State::Silent { cant_end: Some(_), .. }))
+                || matches!(s, State::Ending { .. } | State::Stuck { cant_end: Some(_), .. } | State::Silent { cant_end: Some(_), .. })
         }),
     ]
 }

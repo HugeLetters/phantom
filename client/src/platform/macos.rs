@@ -37,8 +37,8 @@ pub struct Held(
 
 impl Held {
     pub fn open(pid: libc::pid_t) -> Result<Self> {
-        match started(pid) {
-            Ok(started) => Ok(Self(Some(started))),
+        match info(pid) {
+            Ok(info) => Ok(Self(Some(started(&info)))),
             Err(e) if gone(&e) => Err(Error::Gone),
             Err(e) => Err(TellRefusal::CantHold { pid, error: e.into() }.into()),
         }
@@ -47,7 +47,7 @@ impl Held {
     /// `signal` to `pid`, unless it's another process by now.
     pub fn signal(&self, pid: libc::pid_t, signal: libc::c_int) -> std::io::Result<()> {
         if let Some(held) = self.0
-            && started(pid)? != held
+            && started(&info(pid)?) != held
         {
             return Err(std::io::Error::from_raw_os_error(libc::ESRCH));
         }
@@ -60,8 +60,8 @@ impl Held {
     }
 }
 
-/// When `pid` started.
-fn started(pid: libc::pid_t) -> std::io::Result<(u64, u64)> {
+/// What the system keeps of `pid`.
+fn info(pid: libc::pid_t) -> std::io::Result<libc::proc_bsdinfo> {
     let mut info = std::mem::MaybeUninit::<libc::proc_bsdinfo>::uninit();
     let size = size_of::<libc::proc_bsdinfo>() as libc::c_int;
     // SAFETY: `info` is valid for writing `size` bytes.
@@ -70,8 +70,11 @@ fn started(pid: libc::pid_t) -> std::io::Result<(u64, u64)> {
         return Err(std::io::Error::last_os_error());
     }
     // SAFETY: written whole.
-    let info = unsafe { info.assume_init() };
-    Ok((info.pbi_start_tvsec, info.pbi_start_tvusec))
+    Ok(unsafe { info.assume_init() })
+}
+
+fn started(info: &libc::proc_bsdinfo) -> (u64, u64) {
+    (info.pbi_start_tvsec, info.pbi_start_tvusec)
 }
 
 /// The peer's pid and user.
@@ -89,16 +92,21 @@ pub fn of(stream: &Stream) -> Result<(libc::pid_t, libc::uid_t)> {
     Ok((pid, uid))
 }
 
-/// The executable `pid` runs.
+/// The executable `pid` runs: only its name, kept from its start, once the file was deleted or replaced, as an update does.
 pub fn exe(pid: libc::pid_t) -> std::io::Result<PathBuf> {
     use std::os::unix::ffi::OsStrExt;
     let mut buf = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
     // SAFETY: `buf` is valid for writing its whole length.
     let len = unsafe { libc::proc_pidpath(pid, buf.as_mut_ptr().cast(), buf.len() as u32) };
     if len <= 0 {
-        return Err(std::io::Error::last_os_error());
+        let e = std::io::Error::last_os_error();
+        if e.kind() != std::io::ErrorKind::NotFound {
+            return Err(e);
+        }
+        buf = info(pid)?.pbi_name.iter().take_while(|&&c| c != 0).map(|&c| c as u8).collect();
+    } else {
+        buf.truncate(len as usize);
     }
-    buf.truncate(len as usize);
     Ok(PathBuf::from(std::ffi::OsStr::from_bytes(&buf)))
 }
 

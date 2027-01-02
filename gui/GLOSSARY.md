@@ -263,8 +263,8 @@ error notice's line is ("Phantom was updated" is a warning: amber dot, normal wo
 "No torrents": the app doesn't know what the service holds), with why and a button (Show log; **Restart
 service**, for a service that doesn't answer as the app starts or an older one that wouldn't go, which ends that
 process by force and starts a new one: never done without it, and a service that answers again connects by itself;
-Try again, which connects anew, once the system couldn't end it ("Couldn't stop it. Restart your Mac, then press Try
-again"); Restart, which
+Try again, which connects anew, once it couldn't be ended ("Couldn't stop it. Restart your Mac, then press Try
+again" where the system can't, else "Couldn't stop it: " and why); Restart, which
 starts the app again once this one has quit); the toolbar is off and the totals empty. The totals
 are the speeds alone (↓ and ↑), none with no torrents.
 _Avoid_: alert, message (the thing is a notice; its button says Dismiss all), live notice

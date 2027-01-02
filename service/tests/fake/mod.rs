@@ -98,18 +98,39 @@ pub fn serving() -> bool {
 /// How the service's log says it was told to quit as a client tells one of another build.
 pub const TOLD: &str = if cfg!(windows) { "WM_CLOSE" } else { "SIGTERM" };
 
-/// Sends `signal`, `-STOP` or `-CONT`, to process `pid`, and waits until it's suspended, or isn't any more.
+/// Suspends process `pid`, or has it run again, and waits until that's so.
 #[cfg(unix)]
-pub fn suspend(pid: u32, signal: &str) {
+pub fn suspend(pid: u32, suspended: bool) {
     use std::process::Command;
     let pid = pid.to_string();
+    let signal = if suspended { "-STOP" } else { "-CONT" };
     assert!(Command::new("kill").args([signal, &pid]).status().unwrap().success());
     let until = std::time::Instant::now() + Duration::from_secs(10);
-    let suspended = || Command::new("ps").args(["-o", "state=", "-p", &pid]).output().unwrap().stdout.trim_ascii().starts_with(b"T");
-    while suspended() != (signal == "-STOP") {
+    let is = || Command::new("ps").args(["-o", "state=", "-p", &pid]).output().unwrap().stdout.trim_ascii().starts_with(b"T");
+    while is() != suspended {
         assert!(std::time::Instant::now() < until, "{signal} never took");
         thread::sleep(Duration::from_millis(5));
     }
+}
+
+/// Suspends process `pid`, as Resource Monitor does, or has it run again.
+#[cfg(windows)]
+pub fn suspend(pid: u32, suspended: bool) {
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
+    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_SUSPEND_RESUME};
+    #[link(name = "ntdll")]
+    unsafe extern "system" {
+        fn NtSuspendProcess(process: RawHandle) -> i32;
+        fn NtResumeProcess(process: RawHandle) -> i32;
+    }
+    // SAFETY: takes no pointer.
+    let process = unsafe { OpenProcess(PROCESS_SUSPEND_RESUME, 0, pid) };
+    assert!(!process.is_null(), "{}", std::io::Error::last_os_error());
+    // SAFETY: just opened, and nobody else's.
+    let process = unsafe { OwnedHandle::from_raw_handle(process) };
+    // SAFETY: an open process.
+    let status = unsafe { if suspended { NtSuspendProcess(process.as_raw_handle()) } else { NtResumeProcess(process.as_raw_handle()) } };
+    assert_eq!(status, 0);
 }
 
 /// What the fake does with a request.

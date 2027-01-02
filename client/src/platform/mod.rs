@@ -5,8 +5,9 @@
 //! |---|---|---|---|
 //! | [`Stream`]: the connection to the service | a Unix socket | a Unix socket | a named pipe, only if it's this user's |
 //! | [`Target::of`]: who's at the other end | `LOCAL_PEERPID`, `getpeereid` | `SO_PEERCRED` | `GetNamedPipeServerProcessId` |
-//! | [`Target::terminate`]: ending it, once its executable is `phantom-service` | `kill(pid)` | a pidfd, `kill(pid)` without | `WM_CLOSE` to its hidden window |
-//! | [`Target::end`]: ending it by force, as sure of it | `SIGKILL` | the same, `SIGKILL` | `TerminateProcess` |
+//! | [`Target::holding`]: who has the data folder, where the connection can't say | not needed | not needed | Restart Manager |
+//! | [`Target::signal`]: telling it to quit, once its executable is `phantom-service` | `SIGTERM` by `kill(pid)` | the same by a pidfd, `kill(pid)` without | `WM_CLOSE` to its hidden window |
+//! | the same by force | `SIGKILL` | `SIGKILL` | `TerminateProcess` |
 //! | what keeps the process told from another that got its pid since | its start time, looked at again | its pidfd | its handle |
 //! | [`service`]: starting the service | own process group; an installed app's service is its own responsible process (Local Network, #818) | own process group | no console, and none of the client's handles |
 
@@ -28,9 +29,9 @@ use macos as system;
 #[cfg(unix)]
 pub use system::service;
 #[cfg(unix)]
-pub use unix::{Stream, Target, busy};
+pub use unix::{Stream, Target};
 #[cfg(windows)]
-pub use windows::{Stream, Target, busy, service};
+pub use windows::{Stream, Target, service};
 
 use crate::connection::TellRefusal;
 

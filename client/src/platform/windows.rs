@@ -11,17 +11,17 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use proto::platform::own::owns;
-use proto::platform::{QUIT_WINDOW, SERVICE_EXE, succeeded, window_of};
+use proto::platform::{QUIT_WINDOW, SERVICE_EXE, succeeded, users_of, window_of};
 use windows_sys::Win32::Foundation::{
     ERROR_BROKEN_PIPE, ERROR_INVALID_PARAMETER, ERROR_INVALID_WINDOW_HANDLE, ERROR_IO_PENDING, ERROR_PIPE_BUSY, ERROR_PIPE_NOT_CONNECTED,
-    HANDLE_FLAG_INHERIT, SetHandleInformation, WAIT_OBJECT_0, WAIT_TIMEOUT,
+    FILETIME, HANDLE_FLAG_INHERIT, SetHandleInformation, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_OVERLAPPED, ReadFile, SECURITY_IDENTIFICATION, WriteFile};
 use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 use windows_sys::Win32::System::Pipes::{GetNamedPipeServerProcessId, PeekNamedPipe, WaitNamedPipeW};
 use windows_sys::Win32::System::Threading::{
     CREATE_NEW_PROCESS_GROUP, CreateEventW, CreateProcessW, DETACHED_PROCESS, DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT,
-    INFINITE, InitializeProcThreadAttributeList, OpenProcess, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROCESS_INFORMATION,
+    GetProcessTimes, INFINITE, InitializeProcThreadAttributeList, OpenProcess, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROCESS_INFORMATION,
     PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, QueryFullProcessImageNameW, STARTF_USESTDHANDLES,
     STARTUPINFOEXW, SetEvent, TerminateProcess, UpdateProcThreadAttribute, WaitForMultipleObjects, WaitForSingleObject,
 };
@@ -32,11 +32,6 @@ use crate::connection::TellRefusal;
 
 fn is(e: &io::Error, code: u32) -> bool {
     e.raw_os_error() == Some(code as i32)
-}
-
-/// Whether `e` says somebody has the pipe, but nobody took the clients before this one.
-pub fn busy(e: &io::Error) -> bool {
-    is(e, ERROR_PIPE_BUSY)
 }
 
 /// How long a connection waits for the service to take it while others are being taken.
@@ -55,7 +50,8 @@ struct Pipe {
 }
 
 impl Stream {
-    /// Fails unless this user's service has the pipe: another program that took its name is told nothing.
+    /// Fails unless this user's service has the pipe: another program that took its name is told nothing. Timed out: somebody has
+    /// the pipe, but nobody took the clients before this one.
     pub fn connect(path: impl AsRef<Path>) -> io::Result<Self> {
         let path = path.as_ref();
         let name: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
@@ -74,7 +70,7 @@ impl Stream {
                 Err(e) if is(&e, ERROR_PIPE_BUSY) => {
                     let left = until.saturating_duration_since(Instant::now());
                     if left.is_zero() {
-                        return Err(e);
+                        return Err(io::ErrorKind::TimedOut.into());
                     }
                     // SAFETY: a name that ends in a zero. Whatever comes of it, opening tells.
                     unsafe { WaitNamedPipeW(name.as_ptr(), left.as_millis().max(1) as u32) };
@@ -238,8 +234,8 @@ pub fn service(exe: &Path, log: File) -> io::Result<()> {
     Ok(())
 }
 
-/// Whom a Terminate tells, or an End ends: the process on a connection, held so that its pid can't become another's. It's this user's, as the
-/// pipe is ([`Stream::connect`]).
+/// Whom a Signal tells to quit, or ends: the service's process, held so that its pid can't become another's. It's this user's, as
+/// the pipe ([`Stream::connect`]) and the data folder are.
 pub struct Target {
     pid: u32,
     process: OwnedHandle,
@@ -252,8 +248,38 @@ impl Target {
         // SAFETY: an open pipe, and a place for the answer.
         succeeded(unsafe { GetNamedPipeServerProcessId(stream.0.handle.as_raw_handle(), &mut pid) })
             .map_err(|e| TellRefusal::CantName(e.into()))?;
+        let target = Self::hold(pid)?;
+        let (pipe, none) = (stream.0.handle.as_raw_handle(), std::ptr::null_mut());
+        // Its end still open now that it's held: what's held is that process, not one that got its pid in between.
+        // SAFETY: an open pipe, and nothing asked to be written.
+        if unsafe { PeekNamedPipe(pipe, none, 0, none.cast(), none.cast(), none.cast()) } == 0 {
+            return Err(Error::Gone);
+        }
+        Ok(target)
+    }
+
+    /// The service that has `lock` open, for one whose pipe is full, so that it can't be asked who it is.
+    pub fn holding(lock: &Path) -> Result<Self, Error> {
+        let time = |t: FILETIME| u64::from(t.dwHighDateTime) << 32 | u64::from(t.dwLowDateTime);
+        let mut users = users_of(&[lock.to_owned()]).map_err(|e| TellRefusal::CantName(e.into()))?;
+        users.sort_by_key(|user| time(user.Process.ProcessStartTime));
+        let mut targets: Vec<_> = users
+            .iter()
+            .map(|user| {
+                let target = Self::hold(user.Process.dwProcessId)?;
+                // Another that got its pid in between started later.
+                if target.started().map(time).ok() == Some(time(user.Process.ProcessStartTime)) { Ok(target) } else { Err(Error::Gone) }
+            })
+            .collect();
+        // The service that started first: one that finds the lock taken has the file open for a moment too, as a scanner may.
+        targets.sort_by_key(|target| !matches!(target, Ok(target) if target.sure().is_ok()));
+        targets.into_iter().next().unwrap_or(Err(Error::Gone))
+    }
+
+    fn hold(pid: u32) -> Result<Self, Error> {
+        let rights = PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE | PROCESS_TERMINATE;
         // SAFETY: takes no pointer.
-        let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE, 0, pid) };
+        let process = unsafe { OpenProcess(rights, 0, pid) };
         if process.is_null() {
             let e = io::Error::last_os_error();
             // What Windows says of a pid nobody has.
@@ -264,33 +290,33 @@ impl Target {
             });
         }
         // SAFETY: just opened, and nobody else's.
-        let process = unsafe { OwnedHandle::from_raw_handle(process) };
-        let (pipe, none) = (stream.0.handle.as_raw_handle(), std::ptr::null_mut());
-        // Its end still open now that it's held: what's held is that process, not one that got its pid in between.
-        // SAFETY: an open pipe, and nothing asked to be written.
-        if unsafe { PeekNamedPipe(pipe, none, 0, none.cast(), none.cast(), none.cast()) } == 0 {
-            return Err(Error::Gone);
-        }
-        Ok(Self { pid, process })
+        Ok(Self { pid, process: unsafe { OwnedHandle::from_raw_handle(process) } })
     }
 
-    /// Tells it to quit, once its executable is `phantom-service.exe`.
-    pub fn terminate(self) -> Result<(), Error> {
-        self.once_sure(Self::close)
+    fn started(&self) -> io::Result<FILETIME> {
+        let (mut started, mut other) = (FILETIME::default(), [FILETIME::default(); 3]);
+        let [exit, kernel, user] = &mut other;
+        // SAFETY: an open process, and a place for each time.
+        succeeded(unsafe { GetProcessTimes(self.process.as_raw_handle(), &mut started, exit, kernel, user) })?;
+        Ok(started)
     }
 
-    /// Ends it by force, once its executable is `phantom-service.exe`: one that's suspended too.
-    pub fn end(self) -> Result<(), Error> {
-        self.once_sure(Self::kill)
+    /// Tells it to quit, or ends it by `force`, one that's suspended too, once its executable is `phantom-service.exe`.
+    pub fn signal(self, force: bool) -> Result<(), Error> {
+        self.sure()?;
+        // SAFETY: an open process.
+        let done = if force { succeeded(unsafe { TerminateProcess(self.process.as_raw_handle(), 1) }) } else { self.close() };
+        done.map_err(|e| self.gone_or(TellRefusal::CantSignal { pid: self.pid as i32, error: e.into() }))
     }
 
-    fn once_sure(self, act: impl FnOnce(&Self) -> io::Result<()>) -> Result<(), Error> {
+    /// Fails unless its executable is `phantom-service.exe`.
+    fn sure(&self) -> Result<(), Error> {
         let pid = self.pid as i32;
         let exe = self.exe().map_err(|e| self.gone_or(TellRefusal::CantSee { pid, error: e.into() }))?;
         if !exe.file_name().is_some_and(|name| name.eq_ignore_ascii_case(SERVICE_EXE)) {
             return Err(TellRefusal::NotPhantomService { pid, exe }.into());
         }
-        act(&self).map_err(|e| self.gone_or(TellRefusal::CantSignal { pid, error: e.into() }))
+        Ok(())
     }
 
     /// That it's gone, if it is by now, else `refusal`.
@@ -306,19 +332,6 @@ impl Target {
         // SAFETY: a buffer of the length told.
         succeeded(unsafe { QueryFullProcessImageNameW(self.process.as_raw_handle(), 0, path.as_mut_ptr(), &mut len) })?;
         Ok(std::ffi::OsString::from_wide(&path[..len as usize]).into())
-    }
-
-    fn kill(&self) -> io::Result<()> {
-        // Its pid is nobody else's while `process` is held.
-        // SAFETY: takes no pointer.
-        let process = unsafe { OpenProcess(PROCESS_TERMINATE, 0, self.pid) };
-        if process.is_null() {
-            return Err(io::Error::last_os_error());
-        }
-        // SAFETY: just opened, and nobody else's.
-        let process = unsafe { OwnedHandle::from_raw_handle(process) };
-        // SAFETY: an open process.
-        succeeded(unsafe { TerminateProcess(process.as_raw_handle(), 1) })
     }
 
     /// Asks through its window. It has one from before it's on the pipe; none is found where it runs in another session (one

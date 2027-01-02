@@ -1833,10 +1833,10 @@ fn a_service_that_isnt_connected_replaces_the_list_with_its_state() {
     let states = [
         (Connection::Connecting, None),
         (Connection::Lost { why: Lost::DidNotStart, retry_at: Instant::now() }, Some("show-log")),
-        (Connection::Stuck { refused: None, cant_end: false }, Some("restart-service")),
-        (Connection::Stuck { refused: None, cant_end: true }, Some("try-again")),
-        (Connection::Silent { look_at: Instant::now(), cant_end: false }, Some("restart-service")),
-        (Connection::Silent { look_at: Instant::now(), cant_end: true }, Some("try-again")),
+        (Connection::Stuck { refused: None, cant_end: None }, Some("restart-service")),
+        (Connection::Stuck { refused: None, cant_end: Some(client::connection::Cant::End) }, Some("try-again")),
+        (Connection::Silent { look_at: Instant::now(), cant_end: None }, Some("restart-service")),
+        (Connection::Silent { look_at: Instant::now(), cant_end: Some(client::connection::Cant::End) }, Some("try-again")),
         (Connection::Outdated, Some("restart")),
     ];
     for (connection, button) in states {

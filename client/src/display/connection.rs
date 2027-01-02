@@ -23,10 +23,10 @@ pub fn connection(state: &State) -> &'static str {
 pub fn connection_why(state: &State) -> Option<Sentence> {
     match state {
         State::Lost { why, .. } => Some(lost(why).capital()),
-        State::Stuck { cant_end: true, .. } | State::Silent { cant_end: true, .. } => Some(cant_end().into()),
+        State::Stuck { cant_end: Some(why), .. } | State::Silent { cant_end: Some(why), .. } => Some(cant_end(why)),
         State::Outdated => Some(lost(&Lost::Outdated).capital()),
-        State::Stuck { cant_end: false, .. }
-        | State::Silent { cant_end: false, .. }
+        State::Stuck { cant_end: None, .. }
+        | State::Silent { cant_end: None, .. }
         | State::Connecting
         | State::Replacing { .. }
         | State::Terminating { .. }
@@ -37,8 +37,11 @@ pub fn connection_why(state: &State) -> Option<Sentence> {
 }
 
 /// Restart service was pressed, and the service didn't end, or couldn't be ended.
-pub fn cant_end() -> String {
-    format!("Couldn't stop it. Restart your {COMPUTER}, then press Try again")
+fn cant_end(why: &Cant) -> Sentence {
+    match why {
+        Cant::End => cant(why).capital(),
+        why => said!["Couldn't stop it: ", cant(why)],
+    }
 }
 
 /// The button that ends a service that doesn't answer or won't stop by force, and starts a new one.
@@ -109,6 +112,7 @@ pub(crate) fn cant(cant: &Cant) -> Sentence {
         Cant::Spawn { exe, error } => said!["failed to start ", exe, ": ", os_error(error)],
         Cant::DataDir(error) => os_error(error).into(),
         Cant::Tell(refusal) => tell_refusal(refusal),
+        Cant::End => format!("couldn't stop it. Restart your {COMPUTER}, then press Try again").into(),
     }
 }
 

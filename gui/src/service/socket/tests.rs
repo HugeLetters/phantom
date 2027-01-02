@@ -7,6 +7,7 @@ use std::os::unix::net::UnixListener;
 use std::sync::mpsc;
 use std::time::Duration;
 
+use client::connection::{Cant, TellRefusal};
 use proto::files::socket_path;
 use proto::{Request, Response};
 
@@ -79,7 +80,7 @@ fn the_link_asks_a_service_of_another_build_to_stop() {
 fn try_again_takes_the_link_out_of_stuck() {
     let dir = tempfile::tempdir().unwrap();
     let ours = isolate(dir.path());
-    let stuck = State::Stuck { refused: None, cant_end: true };
+    let stuck = State::Stuck { refused: None, cant_end: Some(client::connection::Cant::End) };
     let mut service = SocketService::spawn(|| {}, |_| ConnectionThread::new(stuck.clone(), Socket::new(&ours)));
     let states = |service: &mut SocketService| -> Vec<State> {
         service
@@ -121,12 +122,16 @@ fn a_silent_service_is_told_of_and_a_command_to_it_fails() {
             thread::sleep(Duration::from_millis(10));
         }
     };
-    let silent = |tried: bool| move |incoming: &Incoming| matches!(incoming, Incoming::Live(Live::Connection(State::Silent { cant_end, .. })) if *cant_end == tried);
-    wait(&mut service, &silent(false));
+    wait(&mut service, &|incoming| matches!(incoming, Incoming::Live(Live::Connection(State::Silent { cant_end: None, .. }))));
     service.command(&[1], TorrentCommand::Pause, Box::new(|_, _, _| ()));
     wait(&mut service, &|incoming| matches!(incoming, Incoming::Answer(_)));
     service.restart();
-    wait(&mut service, &silent(true));
+    wait(&mut service, &|incoming| {
+        matches!(
+            incoming,
+            Incoming::Live(Live::Connection(State::Silent { cant_end: Some(Cant::Tell(TellRefusal::NotPhantomService { .. })), .. }))
+        )
+    });
 }
 
 /// A request refused while the connection is lost says why, as the app's notices show it

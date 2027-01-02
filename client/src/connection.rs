@@ -82,16 +82,16 @@ pub enum State {
     /// [`Lost::StillRunning`].
     Stuck {
         refused: Option<Cant>,
-        /// Ending it by force didn't do either.
-        cant_end: bool,
+        /// Why ending it by force didn't do either, once the person tried.
+        cant_end: Option<Cant>,
     },
     /// The service took the connection, but doesn't answer a hello. It's looked at again at `look_at`, and the
     /// connection goes on by itself once it answers or goes; requests are refused meanwhile, with
     /// [`Lost::NotAnswering`].
     Silent {
         look_at: Instant,
-        /// Ending it by force didn't do.
-        cant_end: bool,
+        /// Why ending it by force didn't do, once the person tried.
+        cant_end: Option<Cant>,
     },
     /// The person restarts the service: its process is ended by force, and has until `deadline` to go.
     Ending {
@@ -159,6 +159,8 @@ pub enum Cant {
     DataDir(OsError),
     /// The service couldn't be told to quit, or ended.
     Tell(TellRefusal),
+    /// Ended by force, it's still there: the system itself can't end it, as while it waits for a broken drive.
+    End,
 }
 
 /// Words the error as the OS does, through [`crate::display::connection::cant`].
@@ -274,15 +276,13 @@ pub enum Do {
     Hello,
     /// Ask the service that answered hello to stop: answered with Closed.
     Shutdown,
-    /// Tell the service on the socket to quit (SIGTERM), once it's certain it's a
+    /// Tell the service on the socket to quit (SIGTERM), or end its process by `force`, once it's certain it's a
     /// `phantom-service` of this user that isn't ours: it's said hello to first, and one that
-    /// answers as ours or as the build installed since is answered with that Hello, untold.
+    /// answers as ours or as the build installed since is answered with that Hello, untold. So is a silent one to be
+    /// ended that has said anything since.
     /// Otherwise answered with Signalled; Going or Gone, as a hello is, when nothing is on the
     /// socket to tell; Failed when what is there can't be told.
-    Terminate,
-    /// End the process of the service on the socket by force, once it's certain it's that one: as for
-    /// Terminate, and answered as it is. A silent one that has answered since isn't ended: what it said is the answer.
-    End,
+    Signal { force: bool },
     /// Start `phantom-service`: answered with Spawned or Failed.
     Spawn,
     /// Wait until then: answered with Tick, the time it is.
@@ -421,9 +421,9 @@ fn observe(state: &State, what: &Observed, at: Instant) -> State {
     let lost = |why| State::Lost { why, retry_at: at + RETRY_AFTER };
     let replacing = |step, asked| Replacing { deadline: at + REPLACE_WITHIN, step, asked, progress: None };
     let spawning = Spawning { deadline: at + START_WITHIN, step: Step::Act };
-    let silent = |cant_end| State::Silent { look_at: at + SILENT_LOOK, cant_end };
+    let silent = |cant_end: Option<Cant>| State::Silent { look_at: at + SILENT_LOOK, cant_end };
     // Asked before, it's Stuck again, which asks nothing of it by itself; only silent, it's looked at on.
-    let cant_end = |asked, refused| if asked { Stuck { refused, cant_end: true } } else { silent(true) };
+    let cant_end = |asked, why| if asked { Stuck { refused: None, cant_end: Some(why) } } else { silent(Some(why)) };
     match (state, what) {
         (
             Connecting | Replacing { .. } | Terminating { .. } | State::Silent { .. } | Ending { .. } | Spawning { .. },
@@ -440,8 +440,8 @@ fn observe(state: &State, what: &Observed, at: Instant) -> State {
         (Connecting, Closed | Spawned | Signalled | Tick) => Connecting,
 
         // It may only be slow: nothing is done to it, and it's looked at until it answers or goes.
-        (Connecting | Replacing { asked: false, .. }, Silent) => silent(false),
-        (State::Silent { cant_end, .. }, Silent) => silent(*cant_end),
+        (Connecting | Replacing { asked: false, .. }, Silent) => silent(None),
+        (State::Silent { cant_end, .. }, Silent) => silent(cant_end.clone()),
         (State::Silent { .. }, Closed | Spawned | Signalled | Tick) => state.clone(),
 
         // Still answering: ask again.
@@ -468,10 +468,10 @@ fn observe(state: &State, what: &Observed, at: Instant) -> State {
             Terminating { deadline: *deadline, step: look }
         }
         // Nothing more to try: the person decides when to try again.
-        (Terminating { step: Step::Act, .. }, Failed(why)) => Stuck { refused: Some(why.clone()), cant_end: false },
+        (Terminating { step: Step::Act, .. }, Failed(why)) => Stuck { refused: Some(why.clone()), cant_end: None },
         // A hello that failed, as anywhere else.
         (Terminating { step: Step::LookAt(_), .. }, Failed(e)) => lost(Lost::Failed(e.clone())),
-        (Terminating { deadline, .. }, Tick) if at >= *deadline => Stuck { refused: None, cant_end: false },
+        (Terminating { deadline, .. }, Tick) if at >= *deadline => Stuck { refused: None, cant_end: None },
         (Terminating { .. }, Spawned | Tick) => state.clone(),
 
         // It went, or woke, just before it was ended: nobody was. Looked at anew.
@@ -480,9 +480,9 @@ fn observe(state: &State, what: &Observed, at: Instant) -> State {
         (Ending { deadline, asked, .. }, Hello { build: Build::Other } | Going { .. } | Silent | Closed | Signalled) => {
             Ending { deadline: *deadline, step: look, asked: *asked }
         }
-        (Ending { step: Step::Act, asked, .. }, Failed(why)) => cant_end(*asked, Some(why.clone())),
+        (Ending { step: Step::Act, asked, .. }, Failed(why)) => cant_end(*asked, why.clone()),
         (Ending { step: Step::LookAt(_), .. }, Failed(e)) => lost(Lost::Failed(e.clone())),
-        (Ending { deadline, asked, .. }, Tick) if at >= *deadline => cant_end(*asked, None),
+        (Ending { deadline, asked, .. }, Tick) if at >= *deadline => cant_end(*asked, Cant::End),
         (Ending { .. }, Spawned | Tick) => state.clone(),
         (Stuck { .. }, Hello { .. } | Going { .. } | Silent | Gone | Closed | Spawned | Signalled | Failed(_) | Tick) => state.clone(),
 
@@ -543,8 +543,8 @@ pub fn next(state: &State, now: Instant) -> Option<Do> {
     match state {
         State::Connecting => Some(Do::Hello),
         State::Replacing { step: Step::Act, .. } => Some(Do::Shutdown),
-        State::Terminating { step: Step::Act, .. } => Some(Do::Terminate),
-        State::Ending { step: Step::Act, .. } => Some(Do::End),
+        State::Terminating { step: Step::Act, .. } => Some(Do::Signal { force: false }),
+        State::Ending { step: Step::Act, .. } => Some(Do::Signal { force: true }),
         State::Spawning { step: Step::Act, .. } => Some(Do::Spawn),
         State::Replacing { step: Step::LookAt(at), .. }
         | State::Terminating { step: Step::LookAt(at), .. }

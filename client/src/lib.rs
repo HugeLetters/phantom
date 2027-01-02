@@ -14,7 +14,7 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
-use connection::{Build, Cant, Do, Lost, Observed, State, TellRefusal, World};
+use connection::{Build, Cant, Do, Lost, Observed, State, World};
 use proto::files::{data_dir, socket_path};
 use proto::{
     AbsolutePath, AddSource, Added, Details, Reach, Refusal, Request, Response, Setting, Settings, Snapshot, TorrentCommand, TorrentId,
@@ -179,8 +179,12 @@ impl Client {
         Ok(Self::connect_raw()?)
     }
 
-    fn connect_raw() -> std::io::Result<Self> {
-        let stream = Stream::connect(socket_path())?;
+    fn connect_raw() -> Result<Self, Failure> {
+        let stream = Stream::connect(socket_path()).map_err(|e| match e.kind() {
+            // It took none of the clients before. Or it died, and only they still have its pipe (Windows).
+            std::io::ErrorKind::TimedOut if data_dir_held().unwrap_or(true) => Failure::Lost(Lost::NotAnswering),
+            _ => e.into(),
+        })?;
         Ok(Self { reader: BufReader::new(stream.try_clone()?), writer: stream, greeted: false, service_version: String::new() })
     }
 
@@ -504,10 +508,14 @@ impl Socket {
             Ok(ours) => ours,
             Err(cant) => return Observed::Failed(cant),
         };
-        let (mut client, within) = match self.reach() {
-            Ok(reached) => reached,
-            Err(seen) => return seen,
-        };
+        match self.reach() {
+            Ok((client, within)) => self.greet(client, within, ours),
+            Err(seen) => seen,
+        }
+    }
+
+    /// What the service on `client` answers a hello, if it does `within`. The connection is kept.
+    fn greet(&mut self, mut client: Client, within: Duration, ours: &str) -> Observed {
         match client.greet(within) {
             Ok(None) => {
                 self.unanswered = Some(client);
@@ -531,74 +539,48 @@ impl Socket {
         }
         match Client::connect_raw() {
             Ok(client) => Ok((client, HELLO_WITHIN)),
-            Err(e) if platform::busy(&e) => Err(Observed::Silent),
+            Err(Failure::Lost(_)) => Err(Observed::Silent),
             Err(_) => Err(held()),
         }
     }
 }
 
 impl Socket {
-    /// Ends the service on the socket by force. One that was silent and has said something since, or went, isn't the one the
-    /// person meant: what it says is what comes of it, and nothing is ended.
-    fn end(&mut self) -> Observed {
-        if self.unanswered.is_some() {
-            match self.hello() {
-                Observed::Silent => {}
-                seen => return seen,
-            }
-        }
-        self.signal(Target::end)
-    }
-
-    /// Has `act` tell the service on the socket to quit, or end it, unless it answers as ours or as the
+    /// Has the service on the socket told to quit, or ended by `force`, unless it answers as ours or as the
     /// build installed since: one of ours may have started since the last look. Done when it
-    /// answers as another build, refuses (stopping) or doesn't answer in time.
-    fn signal(&mut self, act: impl FnOnce(Target) -> Result<(), PeerError>) -> Observed {
-        self.signal_target(Target::of, act)
+    /// answers as another build, refuses (stopping) or doesn't answer in time. One that was silent and has said something
+    /// since, or went, isn't the one the person meant to end: what it says is what comes of it.
+    fn signal(&mut self, force: bool) -> Observed {
+        self.signal_target(force, Target::of)
     }
 
     /// [`signal`](Self::signal), whom to signal found by `target_of`.
-    fn signal_target(
-        &mut self,
-        target_of: impl FnOnce(&Stream) -> Result<Target, PeerError>,
-        act: impl FnOnce(Target) -> Result<(), PeerError>,
-    ) -> Observed {
+    fn signal_target(&mut self, force: bool, target_of: impl FnOnce(&Stream) -> Result<Target, PeerError>) -> Observed {
         self.client = None;
         let ours = match our_build_id(&self.service_exe) {
             Ok(ours) => ours,
             Err(cant) => return Observed::Failed(cant),
         };
-        let (mut client, within) = match self.reach() {
-            Ok(reached) => reached,
-            // Its pipe is full (Windows): which process has it can't be asked.
-            Err(Observed::Silent) => {
-                return Observed::Failed(Cant::Tell(TellRefusal::CantName(std::io::Error::from(std::io::ErrorKind::ResourceBusy).into())));
-            }
+        let was_silent = self.unanswered.is_some();
+        // Whom to tell, fixed before anything is said on the connection. A failure waits: the
+        // hello may show there's nobody to tell (one of ours, or the build installed since).
+        let (target, seen) = match self.reach() {
+            Ok((client, within)) => (target_of(&client.writer), self.greet(client, within, ours)),
+            Err(Observed::Silent) => (Target::holding(&proto::files::lock_path()), Observed::Silent),
             // Nothing on the socket to tell: as a hello finds it.
             Err(seen) => return seen,
         };
-        // Whom to tell, fixed before anything is said on the connection. A failure waits: the
-        // hello may show there's nobody to tell (one of ours, or the build installed since).
-        let target = target_of(&client.writer);
-        let hello = client.greet(within);
-        if let Ok(Some(Greeting::Build(build_id))) = hello {
-            if build_id == ours {
-                self.client = Some(client);
-                return Observed::Hello { build: Build::Ours };
-            }
-            match self.which(&build_id, ours) {
-                Observed::Hello { build: Build::Other } => {}
-                // A build being installed: looked at again, which finds it settled or Lost.
-                Observed::Failed(_) => return Observed::Going { progress: None },
-                seen => {
-                    self.client = Some(client);
-                    return seen;
-                }
-            }
-        } else if let Ok(None) = hello {
-            self.unanswered = Some(client);
+        match seen {
+            Observed::Silent => {}
+            // A build being installed: looked at again, which finds it settled or Lost.
+            Observed::Failed(_) => return Observed::Going { progress: None },
+            Observed::Hello { build: Build::Ours | Build::Updated } => return seen,
+            _ if force && was_silent => return seen,
+            _ => {}
         }
-        match target.and_then(act) {
+        // Nothing more is said on it.
+        self.client = None;
+        match target.and_then(|target| target.signal(force)) {
             Ok(()) => Observed::Signalled,
             // Gone since: as a hello finds it.
             Err(PeerError::Gone) => held(),
@@ -635,8 +617,7 @@ impl World for Socket {
                 }
                 Observed::Closed
             }
-            Do::Terminate => self.signal(Target::terminate),
-            Do::End => self.end(),
+            Do::Signal { force } => self.signal(*force),
             Do::Spawn => match spawn_service(&self.service_exe) {
                 Ok(()) => Observed::Spawned,
                 Err(cant) => Observed::Failed(cant),

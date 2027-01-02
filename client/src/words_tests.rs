@@ -11,7 +11,7 @@ use proto::platform::testing::Listener;
 use proto::{Request, Response};
 
 use super::*;
-use crate::connection::{Event, Lost, Step, decide};
+use crate::connection::{Event, Lost, Step, TellRefusal, decide};
 use crate::display::connection_why;
 
 /// The hover once the system couldn't end the service.
@@ -73,14 +73,23 @@ fn each_way_a_connection_fails_says_why() {
     .into_iter()
     .chain([
         (State::Outdated, "Phantom was updated: restart the app"),
-        (State::Stuck { refused: None, cant_end: true }, CANT_END),
-        (State::Silent { look_at: Instant::now(), cant_end: true }, CANT_END),
+        (State::Stuck { refused: None, cant_end: Some(Cant::End) }, CANT_END),
+        (State::Silent { look_at: Instant::now(), cant_end: Some(Cant::End) }, CANT_END),
+        // Restarting the computer is only for what the system can't end: anything else says what it is.
+        (
+            State::Silent { look_at: Instant::now(), cant_end: Some(Cant::Tell(TellRefusal::AnotherUser { pid: 7 })) },
+            "Couldn't stop it: the service's socket belongs to another user's process (7)",
+        ),
+        (
+            State::Stuck { refused: None, cant_end: Some(Cant::Changing("/A/phantom-service".into())) },
+            "Couldn't stop it: /A/phantom-service is changing",
+        ),
     ]) {
         assert_eq!(connection_why(&state).as_ref().map(crate::display::Sentence::as_str), Some(said), "{state:?}");
     }
     // Their own words and the button beside them say it all.
-    assert_eq!(connection_why(&State::Stuck { refused: None, cant_end: false }), None);
-    assert_eq!(connection_why(&State::Silent { look_at: Instant::now(), cant_end: false }), None);
+    assert_eq!(connection_why(&State::Stuck { refused: None, cant_end: None }), None);
+    assert_eq!(connection_why(&State::Silent { look_at: Instant::now(), cant_end: None }), None);
 }
 
 /// One test: the environment and our build's id are the process's, so the causes come in turn, the
@@ -138,7 +147,7 @@ fn each_cause_on_the_socket_says_why() {
     // Told to quit, the process on the socket isn't a phantom-service: this test is.
     let at = Instant::now();
     let telling = State::Terminating { deadline: at + connection::TERMINATE_WITHIN, step: Step::Act };
-    let what = socket.run(&Do::Terminate);
+    let what = socket.run(&Do::Signal { force: false });
     let stuck = decide(&telling, &Event::Observed { what, at }).unwrap();
     assert!(matches!(stuck, State::Stuck { .. }), "{stuck:?}");
     // The window has a button for it; the technical reason is the CLI's.

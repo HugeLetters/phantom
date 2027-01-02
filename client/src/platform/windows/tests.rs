@@ -123,8 +123,9 @@ fn only_a_phantom_service_is_told_to_quit_or_ended() {
     let (ours, theirs) = pair("target");
     let target = || Target::of(&ours);
     assert_eq!(target().unwrap().pid, std::process::id());
-    assert!(matches!(target().unwrap().terminate(), Err(Error::Refused(TellRefusal::NotPhantomService { .. }))));
-    assert!(matches!(target().unwrap().end(), Err(Error::Refused(TellRefusal::NotPhantomService { .. }))));
+    for force in [false, true] {
+        assert!(matches!(target().unwrap().signal(force), Err(Error::Refused(TellRefusal::NotPhantomService { .. }))));
+    }
     // Its end closed: whoever has that pid now isn't known to be it.
     drop(theirs);
     assert!(matches!(target(), Err(Error::Gone)));
