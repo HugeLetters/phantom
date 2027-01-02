@@ -239,8 +239,8 @@ const KNOWN_OPEN: &[Open] = &[
     ),
     known(
         &[CutEdit],
-        &[Route::Check, Route::NormalAgain, Route::Add],
-        "rule 2: the person's Check, a file set Normal again and an add read a piece past the file's end as not downloaded yet",
+        &[Route::NormalAgain, Route::Add],
+        "rule 2: a file set Normal again and an add read a piece past the file's end as not downloaded yet",
     ),
 ];
 
@@ -2927,6 +2927,8 @@ closed! {
         [put(CutEdit), Step::Settle, Step::Do(Do::Rename), Step::Settle, Step::Do(Do::Rename), Step::Settle, Step::PeerOpens, Step::Settle];
     a_cut_then_an_undone_remove_leaves_the_file: "#1599", Whole, true,
         [put(CutEdit), Step::Settle, Step::Do(Do::Remove), Step::Do(Do::Undo), Step::Settle, Step::PeerOpens, Step::Settle];
+    a_cut_then_a_check_and_a_resume_leaves_the_file: "#1992", Whole, true,
+        [put(CutEdit), Step::Settle, Step::Do(Do::Check), Step::Settle, Step::Do(Do::Resume), Step::Settle, Step::PeerOpens, Step::Settle];
     a_cut_then_a_move_a_crash_and_a_move_leaves_the_file: "#1599", Whole, true,
         [put(CutEdit), Step::Do(Do::Move(USE)), Step::Crash, Step::Settle, Step::Do(Do::Move(USE)), Step::Settle, Step::PeerOpens, Step::Settle];
     an_edit_while_a_move_copies_it_is_kept: "rule 8: the Move erased the original", Whole, true,
