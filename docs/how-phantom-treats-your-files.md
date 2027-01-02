@@ -32,8 +32,8 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
    writes over those bytes, with no copy in the Trash. If Phantom restarts first, it finds the edit, and Replace
    names the file.
 
-   **One kind of cut-short file can be written over** (#1532): one Phantom has no note of that starts with the
-   torrent's bytes and ends, where you cut it, in bytes of your own. A Check reads the piece the new end cuts
+   **One kind of cut-short file can be written over** (#1532): one that starts with the torrent's
+   bytes and ends, where you cut it, in bytes of your own. A Check reads the piece the new end cuts
    through as not downloaded yet, so Phantom downloads into the file: your bytes in that piece are written over,
    and no copy goes to the Trash. Nothing asks first. It happens when you set the file Normal again after
    Off, yourself or with ⌘Z, when you add the torrent again over it, and at any check of a file that wasn't the

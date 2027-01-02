@@ -84,7 +84,7 @@ async fn files_that_may_only_be_read_are_checked_and_seeded() {
 
     engine.command(id, TorrentCommand::Pause).await.unwrap();
     mode(0o755);
-    std::fs::write(pack.join("b.bin"), &b[..PIECE]).unwrap();
+    std::fs::write(pack.join("b.bin"), [&b[..PIECE], &vec![0; b.len() - PIECE]].concat()).unwrap();
     mode(0o555);
     let before = was();
     engine.command(id, TorrentCommand::Check).await.unwrap();

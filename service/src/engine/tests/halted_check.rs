@@ -1,5 +1,5 @@
 //! A Check, or a Resume that checks, stays the person's when something halts it and it goes again: a file it finds gone
-//! is got from nothing (ADR 0014), and one cut short is filled again (rule 2).
+//! is got from nothing (ADR 0014).
 
 use super::*;
 
@@ -15,10 +15,9 @@ enum Halts {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_check_halted_and_begun_again_is_still_the_persons() {
     use Halts::*;
-    let gone = [Nothing, RefusedDelete, SetNormal].map(|halts| (TorrentCommand::Check, false, halts));
-    let others = [(TorrentCommand::Resume, false, RefusedDelete), (TorrentCommand::Check, true, RefusedDelete)];
-    side_by_side(3, gone.into_iter().chain(others), |(asks, cut, halts)| async move {
-        let case = format!("{asks:?}, cut short: {cut}, {halts:?}");
+    let checks = [Nothing, RefusedDelete, SetNormal].map(|halts| (TorrentCommand::Check, halts));
+    side_by_side(3, checks.into_iter().chain([(TorrentCommand::Resume, RefusedDelete)]), |(asks, halts)| async move {
+        let case = format!("{asks:?}, {halts:?}");
         let temp = temp();
         let dir = temp.path();
         let downloads = dir.join("downloads");
@@ -38,12 +37,8 @@ async fn a_check_halted_and_begun_again_is_still_the_persons() {
             settled(&engine).await;
         }
         let b = file(dir, "b.bin");
-        if cut {
-            std::fs::OpenOptions::new().write(true).open(&b).unwrap().set_len(PIECE as u64).unwrap();
-        } else {
-            std::fs::remove_file(&b).unwrap();
-        }
-        wait_for(&engine, id, if cut { Status::FilesDontMatch } else { Status::MissingFiles }).await;
+        std::fs::remove_file(&b).unwrap();
+        wait_for(&engine, id, Status::MissingFiles).await;
 
         reads.0.hold(true);
         engine.command(id, asks).await.unwrap();

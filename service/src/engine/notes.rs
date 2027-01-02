@@ -162,11 +162,13 @@ pub fn refresh(
         let kept = Some(seen(&read.unwrap_or(stamp), now, tick));
         // Phantom never cuts a file (#374): one shorter than it was is as someone else left it. Until it's read its note
         // keeps how long it was, or nothing would tell it was cut (rule 2, #1888).
-        if read.is_none() && matches!((note.kept, kept), (Some(was), Some(now)) if now.len < was.len) {
+        let cut = matches!((note.kept, kept), (Some(was), Some(now)) if now.len < was.len);
+        if cut && read.is_none() {
             continue;
         }
-        changed |= note.kept != kept;
-        note.kept = kept;
+        let why = if cut { Why::Matched } else { note.why };
+        changed |= (note.kept, note.why) != (kept, why);
+        (note.kept, note.why) = (kept, why);
     }
     changed
 }
@@ -276,11 +278,12 @@ pub fn made(notes: &mut BTreeMap<usize, Note>, made: BTreeMap<usize, Made>) {
 
 /// How long the file at a path, `now`, must be at least (rule 2). Phantom never cuts a file, so one shorter than its `note`
 /// keeps it is a person's: cut, or another put there. But an empty one is no one's: it must hold what Phantom `had`, as one
-/// of no known length must. The file noted, no shorter, holds that but for what's kept aside.
+/// of no known length must. The file as Phantom left it, no shorter, holds that but for what's kept aside: not one cut and
+/// read since (Matched), as one set Off is.
 pub fn must_hold(note: Option<&Note>, noted: Noted, now: &Stamp, had: u64) -> u64 {
-    match note.and_then(|n| n.kept) {
-        Some(left) if now.len > 0 && now.len < left.len => left.len,
-        Some(left) if noted == Noted::Same && now.len >= left.len => had.min(now.len),
+    match note.and_then(|n| Some((n.kept?.len, n.why))) {
+        Some((left, _)) if now.len > 0 && now.len < left => left,
+        Some((left, Why::Made | Why::Chosen)) if noted == Noted::Same && now.len >= left => had.min(now.len),
         Some(_) | None => had,
     }
 }
@@ -429,8 +432,9 @@ mod tests {
         }
         assert_eq!(must(Some(&note), Noted::Same, 0), 60, "emptied: by what was had");
         assert_eq!(must(Some(&note), Noted::Differs, 0), 60, "an empty one put there");
-        let short = Note { kept: Some(Kept { len: 40, modified: None }), ..note };
-        assert_eq!(must(Some(&short), Noted::Same, 40), 40, "as Phantom left it: the rest is kept aside");
+        let short = |why| Note { kept: Some(Kept { len: 40, modified: None }), why, ..note };
+        assert_eq!(must(Some(&short(Why::Made)), Noted::Same, 40), 40, "as Phantom left it: the rest is kept aside");
+        assert_eq!(must(Some(&short(Why::Matched)), Noted::Same, 40), 60, "cut, then read");
         assert_eq!(must(None, Noted::None, 40), 60, "no note: what was had");
         assert_eq!(must(Some(&Note { kept: None, ..note }), Noted::Same, 40), 60, "of no known length");
     }
