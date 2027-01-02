@@ -105,6 +105,21 @@ fn closed_as_it_opens_nothing_of_it_stays() {
     }
 }
 
+/// The circles that eat it follow how far gone it is: the view is built as it sets off and once it's gone, never between.
+#[test]
+fn no_view_is_built_while_a_modal_closes() {
+    for look in BOTH {
+        let mut rt = asked(look, false);
+        wait(&mut rt, OPENS);
+        escape(&mut rt);
+        frames(&mut rt, 2);
+        let views = rt.state.screen.locals.views();
+        frames(&mut rt, 10);
+        assert!(panel(&mut rt).is_some(), "{look}: it's still closing");
+        assert_eq!(rt.state.screen.locals.views(), views, "{look}");
+    }
+}
+
 /// Once it's over, it's the dialog that Reduce Motion shows from its first frame.
 #[test]
 fn at_its_end_and_with_reduce_motion_there_is_only_the_dialog() {

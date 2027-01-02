@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use rune::{BlendMode, Color, El, LineCap, Path, Shape, canvas_with, col};
 
-use super::circles::{eaten, rims};
+use super::circles::{Eaten, eaten};
 use super::motion::FIRST;
 use super::palette::Palette;
 use kit::{BackdropData, Ui};
@@ -69,8 +69,6 @@ struct Leaving {
     /// When the edge set off.
     since: Option<f64>,
     uncovered: bool,
-    /// How large it was laid out.
-    size: [f32; 2],
     /// How large it was first laid out ([`Held::Top`]).
     first: Option<[f32; 2]>,
 }
@@ -140,36 +138,45 @@ fn edge(state: &RefCell<Leaving>, held: Held, size: [f32; 2], x: f32) -> Edge {
 pub fn wiped(ui: &Ui, d: &BackdropData, el: El, form: Form, pal: &Rc<Palette>) -> El {
     let Form { outline, under, held, frame } = form;
     let state = ui.local::<Leaving>(d.key);
-    let (opens, eaten_by, size) = {
+    let eaten_by = {
+        let state = state.clone();
+        d.gone.map(move |gone, _| {
+            let mut s = state.borrow_mut();
+            s.told(gone);
+            s.eaten
+        })
+    };
+    // Told how far gone it is, first of all.
+    let eats = Eaten::new(ui, &eaten_by, |[w, h], gone| eaten([w, h], [-12.0, -14.0], [w + 24.0, h + 34.0], gone));
+    let opens = {
         let mut s = state.borrow_mut();
-        // The circles' places are cut into the element, so it's built for each frame.
-        s.told(d.gone.get());
+        if s.eaten >= 1.0 {
+            // None of it is left: opened again it comes anew, which takes a view.
+            d.gone.get();
+        }
         s.uncovered |= ui.reduced_motion();
         let opens = (!s.uncovered).then(|| {
             let now = ui.clock();
             (now - *s.since.get_or_insert(now) + FIRST) as f32 / OPENS
         });
         s.uncovered |= opens.is_some_and(|x| x >= 1.0);
-        (opens.filter(|x| *x < 1.0), if ui.reduced_motion() { 0.0 } else { s.eaten }, s.size)
+        opens.filter(|x| *x < 1.0)
     };
     let laid = state.clone();
     // In a box of its own: what cuts it goes over its border too.
     let whole = frame().child(el).on_layout_any(move |[_, _, w, h], tx| {
         let mut s = laid.borrow_mut();
-        s.size = [w, h];
         s.first.get_or_insert([w, h]);
         tx.live_only();
     });
-    // What's drawn over it, cut to its outline.
-    let over = |draw: Box<dyn Fn([f32; 2]) -> Shape>| {
-        let layer = |shape: Box<dyn Fn([f32; 2]) -> Shape>| {
-            canvas_with(move |[w, h], _| shape([w, h - under])).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        };
+    // What's drawn over it, as large as it, cut to its outline.
+    let over = |drawn: El| {
         let outline = outline.clone();
-        let mask = layer(Box::new(move |size| filled(&outline(size), Color::WHITE, Color::WHITE, |shape| shape)));
+        let mask = canvas_with(move |[w, h], _| filled(&outline([w, h - under]), Color::WHITE, Color::WHITE, |shape| shape));
+        let mask = mask.pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
         // The mask takes away only what's in its own box, so what's past that is clipped.
         let cut = rune::el().pin(Some(0.0), Some(0.0), Some(0.0), Some(-under)).clip_rounded(0.0).layer_isolated(true);
-        cut.child(layer(draw)).child(mask.blend_mode(BlendMode::DstIn)).inert().a11y_hidden()
+        cut.child(drawn.pin(Some(0.0), Some(0.0), Some(0.0), Some(under))).child(mask.blend_mode(BlendMode::DstIn)).inert().a11y_hidden()
     };
     let whole = match opens {
         None => whole,
@@ -183,7 +190,7 @@ pub fn wiped(ui: &Ui, d: &BackdropData, el: El, form: Form, pal: &Rc<Palette>) -
             let out = Some(-PAST);
             let hides = hides.pin(out, out, out, out).blend_mode(BlendMode::DstOut).inert().a11y_hidden();
             let (ink, of) = (pal.plunge.strip, state.clone());
-            let strip = over(Box::new(move |size| {
+            let strip = over(canvas_with(move |size, _| {
                 let edge = edge(&of, held, size, x);
                 Shape::new().fill(edge.band(-edge.wide, size[1]), ink)
             }));
@@ -193,22 +200,12 @@ pub fn wiped(ui: &Ui, d: &BackdropData, el: El, form: Form, pal: &Rc<Palette>) -
     // The same elements however it's drawn, so the focus in it stays.
     let mut place = frame().mount_whole();
     // As it leaves or comes back, what's drawn of it lands as it's said: an opacity Rune glided to would show it again once it's gone.
-    if !d.gone.rests() {
-        place = place.instant_changes();
-    }
-    if eaten_by <= 0.0 {
+    if d.gone.rests() {
         return place.child(whole);
     }
-    if eaten_by >= 1.0 {
-        return place.child(whole.opacity(0.0));
-    }
-    let [w, h] = size;
-    let holes = eaten(size, [-12.0, -14.0], [w + 24.0, h + 34.0], eaten_by);
-    let fades = 1.0 - ((eaten_by - 0.8) / 0.2).max(0.0);
-    let inks = pal.clone();
-    let rims = over(Box::new(move |_| rims(holes, &inks)));
-    let cut = whole.cutout_circles(holes.map(|(at, r)| (at, r, r + 0.7)));
-    place.child(cut).child(rims).layer_opacity(fades)
+    place = place.instant_changes();
+    let shows = eaten_by.live(|eaten| 1.0 - ((eaten - 0.8) / 0.2).max(0.0));
+    place.child(eats.cut(whole, [PAST; 4], |_| 1.0)).child(over(eats.rims(pal))).live_opacity(&shows)
 }
 
 #[cfg(test)]
