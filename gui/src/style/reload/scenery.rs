@@ -104,8 +104,8 @@ impl Pace {
 }
 
 /// [`Ui::turning`] for a scenery that starts at `start` of its loop, and stands there while motion is reduced, its pictures
-/// further apart while something else in the window moves. `draw` binds what it draws to how far through the loop that is: it's
-/// run once for a view, not for a picture.
+/// further apart while something else in the window moves. `draw` reads how far through the loop that is ([`Amount::get`]): bound
+/// to it, the shaders would run again on every frame that anything moves ([`Amount::live`]).
 pub(super) fn turning(ui: &Ui, key: &str, times: [f64; 2], start: f32, draw: impl Fn(&Amount) -> El + 'static) -> El {
     let (pace, reduced) = (Pace::of(ui), ui.reduced_motion());
     pace.built(ui.clocks()[0]);

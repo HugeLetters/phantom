@@ -3,10 +3,7 @@
 
 use std::f32::consts::TAU;
 
-use rune::Live;
-
 use super::super::scenery::unit;
-use kit::Amount;
 
 /// How far each shape bobs where it is.
 const BOB: f32 = 5.0;
@@ -37,21 +34,9 @@ pub fn places(before: usize) -> String {
     format!("const RISEN: u32 = {risen}u;\nconst SWAYS: u32 = {sways}u;\nconst HANGS: u32 = {hangs}u;\n")
 }
 
-/// [`at`] at every step of `turn`, for the shaders to be bound to.
-pub fn live(turn: &Amount, size: [f32; 2]) -> [Live<f32>; COUNT] {
-    let values = std::array::from_fn(|_| Live::new(0.0));
-    let bound: [Live<f32>; COUNT] = values.clone();
-    turn.follow(move |turn| {
-        for (live, value) in bound.iter().zip(at(turn, size)) {
-            live.set(value);
-        }
-    });
-    values
-}
-
 /// How far down each bubble is, how far each layer sways, and how far down each shard hangs, `turn` through the loop in a window
 /// of `size` points.
-fn at(turn: f32, size: [f32; 2]) -> impl Iterator<Item = f32> {
+pub fn at(turn: f32, size: [f32; 2]) -> impl Iterator<Item = f32> {
     let high = size[1] / unit(size);
     let round_trip = TAU * turn;
     let bob = move |times: usize, from: f32| BOB * (round_trip * times as f32 + from).sin();
