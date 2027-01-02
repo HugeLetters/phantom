@@ -24,6 +24,7 @@
 //!
 //! | What | How |
 //! |---|---|
+//! | [`room`]: whether items may all go to the Trash at once (`engine/trash.rs`) | yes: only Windows' bin erases what's too much |
 //! | [`socket`]: the service's socket (`run.rs`) | a Unix socket, tokio's |
 //! | [`leave_start_folder`]: letting go of the folder it was started in (`main.rs`) | nothing to do |
 //! | [`Quit`]: the process asked to quit (`run.rs`) | SIGTERM, SIGINT |
@@ -46,7 +47,7 @@
 //! | [`fs`]: opening one never through a link | `FILE_FLAG_OPEN_REPARSE_POINT`, then the reparse tag; shared to read, write and delete |
 //! | [`rename_excl`], [`put`] | `MoveFileExW`, to replace and copy nothing, written through; tried again while something is in use, 2 s for a whole operation |
 //! | [`rename_at_once`]: [`rename_excl`] where a copy follows if it fails (`engine/moving.rs`) | not tried again; on Unix nothing is |
-//! | [`trash`], [`untrashed`] | a rename into the drive's `$Recycle.Bin`, with the entry Explorer lists it by; never the shell's own way, which may erase |
+//! | [`trash`], [`untrashed`] | a rename into the drive's `$Recycle.Bin`, with the entry Explorer lists it by; never the shell's own way, which may erase. What's larger than the bin may hold is refused whole first (`room`) |
 //! | [`sync_dir`], [`sync_name`] | `FlushFileBuffers` on the folder, which no share takes; on the file renamed, which Unix has no need of |
 //! | [`disk`], [`drive_at`], [`drive`] | the volume the folder's files are on; the drive's letter or share in the path |
 //! | [`rename_reaches`]: whether a rename goes from one folder of a volume to another (`engine/moving.rs`) | not between two shares of one drive, nor a share and the drive itself; on Unix always |

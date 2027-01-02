@@ -63,6 +63,18 @@ pub fn remove(s: &Phantom, ids: &[TorrentId]) -> NoticeAction {
     .shown_while(move |s| !applicable(s, &listed, Action::Remove).is_empty())
 }
 
+/// `actions`, for `failed` torrents, `over_limit` of which were refused for the Recycle Bin's limit: for those the button is
+/// Recycle Bin Properties, Windows' own window, where the limit is set per drive. Until then no other would do more.
+pub fn or_bin_properties(mut actions: Vec<NoticeAction>, over_limit: usize, failed: usize) -> Vec<NoticeAction> {
+    if over_limit == failed {
+        actions.clear();
+    }
+    if over_limit > 0 {
+        actions.push(NoticeAction::new(client::display::app::bin_properties(), |s: &mut Phantom| s.desktop.open_bin_properties()));
+    }
+    actions
+}
+
 /// Try again for an undo the connection failed: the same entry of the undo stack, taken again as its
 /// Undo or ⌘Z takes it. Offered while the app still lists it untaken.
 pub fn undo(seq: u64) -> NoticeAction {

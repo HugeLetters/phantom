@@ -7,7 +7,7 @@ use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
-use proto::{AbsolutePath, Unavailable};
+use proto::{AbsolutePath, KeptWhy, Unavailable};
 use tokio::signal::unix::{Signal, SignalKind, signal};
 
 use super::Interface;
@@ -44,6 +44,11 @@ pub(super) fn fsync(file: &fs::File) -> io::Result<()> {
         0 => Ok(()),
         _ => Err(io::Error::last_os_error()),
     }
+}
+
+/// Only Windows' Recycle Bin erases what's too much for it.
+pub fn room(_items: &[PathBuf]) -> Result<(), KeptWhy> {
+    Ok(())
 }
 
 /// Flushes `dir`'s entries to the drive itself ([`sync`](super::sync)), so what was renamed or made in it is there before

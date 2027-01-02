@@ -281,6 +281,8 @@ pub trait Desktop {
     /// Opens the system's privacy settings at Local Network, where an app is allowed to reach the network of
     /// its own home: only macOS has it.
     fn open_privacy_settings(&mut self) {}
+    /// Opens the Recycle Bin's Properties window, where the person sets its limit: only Windows has it.
+    fn open_bin_properties(&mut self) {}
     /// The Shows that failed after `show` returned `Ok` (Linux runs its commands on a thread),
     /// each once; the app tells them as `show` does its own failures ([`tell_failed`]).
     fn failed(&mut self) -> Vec<Failed> {
@@ -356,6 +358,11 @@ impl Desktop for SystemDesktop {
     fn open_privacy_settings(&mut self) {
         // `open` is always there; where it opens nothing, the popup says in words where to go.
         let _ = Command::new("open").arg(LOCAL_NETWORK).spawn();
+    }
+
+    #[cfg(windows)]
+    fn open_bin_properties(&mut self) {
+        std::thread::spawn(file_manager::bin_properties);
     }
 
     fn show(&mut self, path: &Path, how: Show) -> Result<(), ShowError> {
@@ -511,6 +518,10 @@ impl Shown {
 impl Desktop for Shown {
     fn open_privacy_settings(&mut self) {
         self.0.lock().unwrap().push((LOCAL_NETWORK.into(), Show::Open));
+    }
+
+    fn open_bin_properties(&mut self) {
+        self.0.lock().unwrap().push(("Recycle Bin".into(), Show::Open));
     }
 
     fn show(&mut self, path: &Path, how: Show) -> Result<(), ShowError> {

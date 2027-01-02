@@ -61,6 +61,9 @@ pub struct InTrash {
 pub enum Stayed {
     /// Something else is at its path: it stays in the Trash.
     Taken,
+    /// So is Phantom's own new file, which would make room, but those are larger than the Recycle Bin may hold
+    /// ([`KeptWhy::OverLimit`](crate::KeptWhy::OverLimit)): it stays in the Trash.
+    OverLimit,
     /// It's gone from the Trash (emptied, or taken out by hand) and isn't at its path: it stays gone.
     Emptied,
     /// A folder on its way back is a symbolic link or a file: it stays in the Trash.

@@ -182,6 +182,60 @@ fn a_reason_keeps_its_path_out_of_its_words() {
     );
 }
 
+/// What's larger than the Recycle Bin's limit, as the notice says it over its button, and the CLI in one sentence. It names the
+/// torrent's files where there are several, as none alone may be over.
+#[test]
+fn what_is_over_the_recycle_bins_limit_is_told_with_where_to_raise_it() {
+    let kept = |n: usize| (0..n).map(|i| Kept { path: at(&format!("/d/pack/{i}")), why: KeptWhy::OverLimit }).collect::<Vec<_>>();
+    let name = || "Pack".to_owned();
+    let replaced = || NotMoved::OverLimit;
+    let whys = [
+        (TorrentRefusal::NotTrashed { name: name(), kept: kept(2) }, "It's", "Couldn't delete Pack: it's".to_owned()),
+        (
+            TorrentRefusal::FilesNotTrashed { name: name(), kept: kept(1) },
+            "The file is",
+            format!("Couldn't move files of Pack to the {TRASH}: the file is"),
+        ),
+        (
+            TorrentRefusal::FilesNotTrashed { name: name(), kept: kept(2) },
+            "Together the files are",
+            format!("Couldn't move files of Pack to the {TRASH}: together the files are"),
+        ),
+        (
+            TorrentRefusal::NotMoved { name: name(), why: replaced() },
+            "What it would replace is",
+            "Couldn't move Pack: what it would replace is".to_owned(),
+        ),
+        (
+            TorrentRefusal::NotRenamed { name: name(), why: replaced() },
+            "What it would replace is",
+            "Couldn't rename Pack: what it would replace is".to_owned(),
+        ),
+        (
+            TorrentRefusal::NotPlaced { files: vec!["a".into()], why: NotPlaced::Failed { why: replaced() } },
+            "What it would replace is",
+            "Couldn't move a in torrent 3: not moved: what it would replace is".to_owned(),
+        ),
+    ];
+    for (why, what, cli) in whys {
+        let reason = refused_why(&why);
+        let notice = format!("{what} larger than the {TRASH}'s limit. You can raise the limit in the bin's properties");
+        assert_eq!((reason.text.as_str(), reason.paths.len()), (notice.as_str(), 0));
+        let refusal = Refusal::Torrent { id: 3, why };
+        assert_eq!(
+            super::torrents::refusal(&refusal),
+            *format!("{cli} larger than the {TRASH}'s limit, which you can raise in the bin's properties")
+        );
+        assert!(super::torrents::is_over_limit(&Failure::Refused(refusal)));
+    }
+    let locked = vec![Kept { path: at("/d/pack/a"), why: KeptWhy::Failed { detail: "locked".into() } }];
+    let other = Refusal::Torrent { id: 3, why: TorrentRefusal::NotTrashed { name: name(), kept: locked } };
+    assert!(!super::torrents::is_over_limit(&Failure::Refused(other)));
+    let stayed = proto::InTrash { path: at("/d/pack/a"), why: proto::Stayed::OverLimit };
+    let in_the_way = format!("Stayed in the {TRASH}: what's in the way is larger than the {TRASH}'s limit:");
+    assert_eq!(super::undo::stayed_lines(&[stayed])[0].text(), in_the_way);
+}
+
 #[test]
 fn a_refused_undo_names_both_torrents_and_the_path_where_their_files_clash() {
     let undo = Undoable { seq: 1, action: UndoAction::Remove, torrents: vec![proto::Named { id: 1, name: "Album".into() }] };

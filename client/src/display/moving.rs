@@ -173,6 +173,10 @@ pub fn replace_help() -> [&'static str; 2] {
         concat!("Your file goes to the ", crate::trash!(), ", and the torrent's takes its place"),
     ]
 }
+
+/// What a Move's Replace would send to the Recycle Bin, one file or several.
+const REPLACED: &str = "What it would replace is";
+
 /// Why a Move didn't happen, as a sentence's tail: "the new destination's disk is full".
 pub fn not_moved(why: &NotMoved) -> Sentence {
     match why {
@@ -182,6 +186,7 @@ pub fn not_moved(why: &NotMoved) -> Sentence {
         NotMoved::NotAFolder { path } => said!["Something at ", path, " is in the way"],
         NotMoved::Taken { path } => said!["Something was put at ", path, " while it moved"],
         NotMoved::Cancelled => "Cancelled".into(),
+        NotMoved::OverLimit => super::torrents::over_limit_sentence(REPLACED).into(),
         NotMoved::Interrupted => "Phantom stopped while it moved".into(),
         NotMoved::TooBig { path, largest } => {
             said![path, ": the new destination's drive can't hold files over ", super::app::size_limit(*largest)]
@@ -195,6 +200,7 @@ pub fn not_moved(why: &NotMoved) -> Sentence {
 pub(crate) fn not_moved_reason(why: &NotMoved) -> Reason {
     match why {
         NotMoved::Unavailable { reason } => unavailable_reason(reason),
+        NotMoved::OverLimit => super::torrents::over_limit_reason(REPLACED).into(),
         NotMoved::CopyGone { path } => Reason::at("Gone from the new destination while it was copied", path),
         NotMoved::NotAFolder { path } => Reason::at("Something is in the way at", path),
         NotMoved::TooBig { path, largest } => {

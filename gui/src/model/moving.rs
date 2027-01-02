@@ -993,7 +993,7 @@ fn send(s: &mut Phantom, move_: Move, mut chosen: BTreeMap<TorrentId, (Choice, V
     if moves.is_empty() {
         // The only torrent, its Move cancelled in its dialog: as asked, nothing to tell.
         if selected != 1 {
-            tell_selection(s, selected, 0, skipped, &to);
+            tell_selection(s, selected, 0, skipped, 0, &to);
         }
         return;
     }
@@ -1035,7 +1035,8 @@ fn send(s: &mut Phantom, move_: Move, mut chosen: BTreeMap<TorrentId, (Choice, V
                     let moved = sent.iter().filter(|id| others.iter().all(|(f, _)| f != *id)).count();
                     let mut unmoved = skipped;
                     unmoved.extend(others.iter().map(|(id, failure)| unmoved_by(s, *id, failure)));
-                    tell_selection(s, selected, moved, unmoved, &to);
+                    let over_limit = others.iter().filter(|(_, e)| display::torrents::is_over_limit(e)).count();
+                    tell_selection(s, selected, moved, unmoved, over_limit, &to);
                 }
             }
         }),
@@ -1051,7 +1052,9 @@ fn one(s: &mut Phantom, id: TorrentId, failed: Vec<(TorrentId, Failure)>, to: &A
     }
     let name = name(s, id);
     let (what, why) = display::torrents::command_failure(&name, &failure);
-    told(s, AddFailure { what, why, request: None }, retry::moving(s, &[id], to.clone()));
+    let over_limit = usize::from(display::torrents::is_over_limit(&failure));
+    let actions = retry::or_bin_properties(retry::moving(s, &[id], to.clone()), over_limit, 1);
+    told(s, AddFailure { what, why, request: None }, actions);
 }
 
 /// A Move that failed, as a line of the notice's list: the torrent and why, which names it no
@@ -1074,13 +1077,13 @@ fn cancelled(failure: &Failure) -> bool {
 
 /// A selection's Move once it ended: "Moved 2 of 3", with those that didn't, and why, in the list.
 /// Nothing is told when every torrent moved.
-fn tell_selection(s: &mut Phantom, selected: usize, moved: usize, unmoved: Vec<Unmoved>, to: &AbsolutePath) {
+fn tell_selection(s: &mut Phantom, selected: usize, moved: usize, unmoved: Vec<Unmoved>, over_limit: usize, to: &AbsolutePath) {
     if unmoved.is_empty() {
         return;
     }
     let list = Listing::of_entries(unmoved.iter().map(|u| (u.name.as_str(), &u.why)));
     let left: Vec<TorrentId> = unmoved.iter().map(|u| u.id).collect();
-    let actions = retry::moving(s, &left, to.clone());
+    let actions = retry::or_bin_properties(retry::moving(s, &left, to.clone()), over_limit, left.len());
     s.bar.tell(Notice { more: Some(list), ..Notice::warning(display::moving::moved_of(moved, selected)) }.with_actions(actions));
 }
 

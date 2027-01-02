@@ -14,8 +14,7 @@
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::SystemTime;
 
 use proto::KeptWhy;
 use windows_sys::Win32::Foundation::{CloseHandle, LocalFree};
@@ -32,65 +31,36 @@ use super::volume::{open, plain, real, root, space, text};
 
 /// Moves `path` to the Recycle Bin of the drive it's really on; where it went. A drive with no bin says so
 /// ([`KeptWhy::NoTrash`]): one that isn't a fixed disk (a stick, a network drive), or whose bin the person turned off. An
-/// item the bin has no room for is kept, as is any while how much it may hold isn't known: Windows clears a bin that's
-/// too full, older items first.
+/// item larger than the bin may hold is kept, as is any while how much that is isn't known. What's in the bin doesn't count:
+/// a rename has Windows clear nothing, but soon after the next deletion through the shell it erases the bin's oldest items,
+/// Phantom's too, until it's within its limit.
 pub fn trash(path: &Path) -> Result<Option<PathBuf>, KeptWhy> {
     let failed = |e: io::Error| KeptWhy::Failed { detail: e.to_string() };
-    let kept = |why: &str| Err(KeptWhy::Failed { detail: why.into() });
     let bin = Bin::of(path).map_err(failed)?.ok_or(KeptWhy::NoTrash)?;
     let size = size(path).map_err(failed)?;
-    let Some(most) = bin.holds else { return kept("how much its drive's Recycle Bin may hold can't be told") };
-    if size > most {
-        return kept("it's larger than its drive's Recycle Bin may hold");
-    }
-    // Held till the item is in, so no other goes into the same room.
-    let mut contents = CONTENTS.lock().unwrap_or_else(PoisonError::into_inner);
-    if size > most.saturating_sub(contents.of(&bin.drive).map_err(failed)?) {
-        return kept("its drive's Recycle Bin has too little room left: empty it and try again");
-    }
-    let went = bin.take(path, size).map_err(failed)?;
-    contents.size += size;
-    Ok(Some(went))
+    bin.fits(size)?;
+    bin.take(path, size).map(Some).map_err(failed)
+}
+
+/// Whether the bin may hold all of `items` at once: else Windows would erase the first of them for the last. One
+/// whose size can't be told isn't counted, as it can't go; where there's no bin, each is told so as it's tried.
+pub fn room(items: &[PathBuf]) -> Result<(), KeptWhy> {
+    let Some(bin) = items.first().and_then(|first| Bin::of(first).ok().flatten()) else { return Ok(()) };
+    bin.fits(items.iter().filter_map(|item| size(item).ok()).sum())
 }
 
 /// An item at `in_trash` was put back out of the bin: its `$I` goes.
 pub fn untrashed(in_trash: &Path) {
     if let Some(info) = info_of(in_trash) {
         let _ = std::fs::remove_file(info);
-        *CONTENTS.lock().unwrap_or_else(PoisonError::into_inner) = Contents::NONE;
     }
 }
 
-/// The bin last asked about, how much is in it, and when it was asked. Windows adds up a bin's items one by one, so a
-/// Delete of many files asks once a second at most and counts what it puts in itself.
-struct Contents {
-    asked: Option<(PathBuf, Instant)>,
-    size: u64,
-}
-
-static CONTENTS: Mutex<Contents> = Mutex::new(Contents::NONE);
-
-impl Contents {
-    const NONE: Self = Self { asked: None, size: 0 };
-
-    /// The bytes in this user's bin on `drive`.
-    fn of(&mut self, drive: &Path) -> io::Result<u64> {
-        if !self.asked.as_ref().is_some_and(|(of, at)| of == drive && at.elapsed() < Duration::from_secs(1)) {
-            self.size = ask(drive)?;
-            self.asked = Some((drive.to_owned(), Instant::now()));
-        }
-        Ok(self.size)
-    }
-}
-
-/// Asks Windows how many bytes are in this user's bin on `drive`. It makes the bin if there's none.
-fn ask(drive: &Path) -> io::Result<u64> {
+/// Makes this user's bin on `drive`, if there's none: Windows does as it's asked about it.
+fn make(drive: &Path) {
     let mut told = SHQUERYRBINFO { cbSize: size_of::<SHQUERYRBINFO>() as u32, ..Default::default() };
     // SAFETY: a path that ends in a zero, and a place for the answer that says its size.
-    match unsafe { SHQueryRecycleBinW(zero_ended(drive).as_ptr(), &mut told) } {
-        failed if failed < 0 => Err(io::Error::from_raw_os_error(failed)),
-        _ => Ok(told.i64Size as u64),
-    }
+    unsafe { SHQueryRecycleBinW(zero_ended(drive).as_ptr(), &mut told) };
 }
 
 /// The most a bin may hold, in bytes, on a volume of which this user may use `whole` in all: what's set for it, in MB,
@@ -115,7 +85,6 @@ pub(super) fn info_of(item: &Path) -> Option<PathBuf> {
 
 /// This user's bin on a drive.
 struct Bin {
-    drive: PathBuf,
     at: PathBuf,
     /// The most it may hold, in bytes ([`limit`]).
     holds: Option<u64>,
@@ -134,7 +103,7 @@ impl Bin {
         let at = drive.join("$Recycle.Bin").join(user()?);
         let there = || std::fs::symlink_metadata(&at).is_ok_and(|m| m.is_dir());
         if !there() {
-            let _ = ask(&drive);
+            make(&drive);
         }
         let own = |name| Ok::<_, io::Error>(setting(HKEY_CURRENT_USER, &volume(&drive)?, name));
         let policy = |name| [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE].into_iter().filter_map(move |of| setting(of, POLICIES, name));
@@ -142,7 +111,16 @@ impl Bin {
             return Ok(None);
         }
         let holds = limit(own("MaxCapacity")?, policy("RecycleBinSize").min(), space(&drive).map(|space| space.whole));
-        Ok(Some(Self { drive, at, holds }))
+        Ok(Some(Self { at, holds }))
+    }
+
+    /// Whether it may hold `size` bytes, else why not.
+    fn fits(&self, size: u64) -> Result<(), KeptWhy> {
+        match self.holds {
+            None => Err(KeptWhy::Failed { detail: "how much its drive's Recycle Bin may hold can't be told".into() }),
+            Some(most) if size > most => Err(KeptWhy::OverLimit),
+            Some(_) => Ok(()),
+        }
     }
 
     /// Moves `path`, of `size` bytes, in.
