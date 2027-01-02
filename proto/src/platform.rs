@@ -15,7 +15,7 @@ pub mod testing;
 mod windows;
 
 #[cfg(windows)]
-pub use windows::{QUIT_WINDOW, own, succeeded, wide};
+pub use windows::{QUIT_WINDOW, own, succeeded, wide, window_of};
 
 /// The user's home folder: `$HOME`, on Windows the profile folder.
 pub fn home() -> Option<PathBuf> {

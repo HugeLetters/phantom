@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use proto::platform::own::owns;
-use proto::platform::{QUIT_WINDOW, SERVICE_EXE, succeeded, wide};
+use proto::platform::{QUIT_WINDOW, SERVICE_EXE, succeeded, window_of};
 use windows_sys::Win32::Foundation::{
     ERROR_BROKEN_PIPE, ERROR_INVALID_PARAMETER, ERROR_INVALID_WINDOW_HANDLE, ERROR_IO_PENDING, ERROR_PIPE_BUSY, ERROR_PIPE_NOT_CONNECTED,
     HANDLE_FLAG_INHERIT, SetHandleInformation, WAIT_OBJECT_0, WAIT_TIMEOUT,
@@ -25,7 +25,7 @@ use windows_sys::Win32::System::Threading::{
     PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, QueryFullProcessImageNameW, STARTF_USESTDHANDLES, STARTUPINFOEXW, SetEvent,
     UpdateProcThreadAttribute, WaitForMultipleObjects, WaitForSingleObject,
 };
-use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowExW, GetWindowThreadProcessId, PostMessageW, WM_CLOSE};
+use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
 
 use super::Error;
 use crate::connection::TellRefusal;
@@ -290,22 +290,9 @@ impl Target {
     /// Asks through its window. It has one from before it's on the pipe; none is found where it runs in another session (one
     /// started over ssh, say).
     fn close(&self) -> io::Result<()> {
-        let class = wide(QUIT_WINDOW);
-        let (none, mut window) = (std::ptr::null_mut(), std::ptr::null_mut());
-        loop {
-            // SAFETY: a class name that ends in a zero, and the window found before, or none.
-            window = unsafe { FindWindowExW(none, window, class.as_ptr(), std::ptr::null()) };
-            if window.is_null() {
-                return Err(io::Error::from_raw_os_error(ERROR_INVALID_WINDOW_HANDLE as i32));
-            }
-            let mut pid = 0;
-            // SAFETY: a window, or one gone since, and a place for its process.
-            unsafe { GetWindowThreadProcessId(window, &mut pid) };
-            if pid == self.pid {
-                // SAFETY: a message that carries no pointer.
-                return succeeded(unsafe { PostMessageW(window, WM_CLOSE, 0, 0) });
-            }
-        }
+        let window = window_of(self.pid, QUIT_WINDOW).ok_or_else(|| io::Error::from_raw_os_error(ERROR_INVALID_WINDOW_HANDLE as i32))?;
+        // SAFETY: a message that carries no pointer.
+        succeeded(unsafe { PostMessageW(window, WM_CLOSE, 0, 0) })
     }
 }
 

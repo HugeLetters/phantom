@@ -629,21 +629,7 @@ async fn the_process_is_asked_to_quit_through_its_window() {
 
 /// The window this process is asked to quit through.
 fn quit_window() -> windows_sys::Win32::Foundation::HWND {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowExW, GetWindowThreadProcessId};
-    let class = proto::platform::wide(proto::platform::QUIT_WINDOW);
-    let none = std::ptr::null_mut();
-    let mut window = none;
-    loop {
-        // SAFETY: a class name that ends in a zero, and the window found before.
-        window = unsafe { FindWindowExW(none, window, class.as_ptr(), std::ptr::null()) };
-        assert!(!window.is_null(), "it has none");
-        let mut pid = 0;
-        // SAFETY: a window, and a place for its process.
-        unsafe { GetWindowThreadProcessId(window, &mut pid) };
-        if pid == std::process::id() {
-            return window;
-        }
-    }
+    proto::platform::window_of(std::process::id(), proto::platform::QUIT_WINDOW).expect("it has none")
 }
 
 fn pipe_name(of: &str) -> std::path::PathBuf {

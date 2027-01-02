@@ -12,21 +12,19 @@ use std::io;
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::{Path, PathBuf};
-use std::ptr::{null, null_mut};
+use std::ptr::null;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
-use proto::platform::{QUIT_WINDOW, SERVICE_EXE, succeeded, wide};
-use windows_sys::Win32::Foundation::{ERROR_INVALID_WINDOW_HANDLE, ERROR_MORE_DATA};
+use proto::platform::{QUIT_WINDOW, SERVICE_EXE, succeeded, window_of};
+use windows_sys::Win32::Foundation::{ERROR_INVALID_WINDOW_HANDLE, ERROR_MORE_DATA, HWND};
 use windows_sys::Win32::System::RestartManager::{
     CCH_RM_SESSION_KEY, RM_PROCESS_INFO, RmEndSession, RmGetList, RmRegisterResources, RmStartSession,
 };
 use windows_sys::Win32::System::Threading::{
     OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, QueryFullProcessImageNameW, WaitForSingleObject,
 };
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-    ENDSESSION_CLOSEAPP, FindWindowExW, GetWindowThreadProcessId, PostMessageW, SendNotifyMessageW, WM_CLOSE, WM_ENDSESSION,
-};
+use windows_sys::Win32::UI::WindowsAndMessaging::{ENDSESSION_CLOSEAPP, PostMessageW, SendNotifyMessageW, WM_CLOSE, WM_ENDSESSION};
 
 const APP_EXE: &str = "phantom-gui.exe";
 const CLI_EXE: &str = "phantom.exe";
@@ -113,21 +111,8 @@ impl User {
         }
     }
 
-    fn window(&self, class: &str) -> io::Result<windows_sys::Win32::Foundation::HWND> {
-        let (class, mut window) = (wide(class), null_mut());
-        loop {
-            // SAFETY: a class name that ends in a zero, and the window found before, or none.
-            window = unsafe { FindWindowExW(null_mut(), window, class.as_ptr(), null()) };
-            if window.is_null() {
-                return Err(io::Error::from_raw_os_error(ERROR_INVALID_WINDOW_HANDLE as i32));
-            }
-            let mut pid = 0;
-            // SAFETY: a window, or one gone since, and a place for its process.
-            unsafe { GetWindowThreadProcessId(window, &mut pid) };
-            if pid == self.pid {
-                return Ok(window);
-            }
-        }
+    fn window(&self, class: &str) -> io::Result<HWND> {
+        window_of(self.pid, class).ok_or_else(|| io::Error::from_raw_os_error(ERROR_INVALID_WINDOW_HANDLE as i32))
     }
 
     /// Until it has ended, for `within` at most.
