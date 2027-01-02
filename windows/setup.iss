@@ -6,7 +6,8 @@
 ;   HKEY_CURRENT_USER\Software         Phantom among the apps for magnet links and .torrent files, the default of neither
 ;   the user's PATH                    that folder, if its box is ticked
 ;
-; The torrents, settings and log, in %LOCALAPPDATA%\Phantom, are never touched.
+; The list of torrents, settings and log, in %LOCALAPPDATA%\Phantom, stay when it's removed, unless the person ticks the box that removes them
+; too. Downloaded files always stay.
 ;
 ; Silent: /VERYSILENT /SUPPRESSMSGBOXES. Exit code 7: Phantom couldn't be closed, and nothing was replaced. It isn't opened after.
 
@@ -29,6 +30,7 @@ ArchitecturesInstallIn64BitMode=x64compatible
 DefaultDirName={autopf}\Phantom
 DisableDirPage=yes
 DisableProgramGroupPage=yes
+DisableReadyPage=yes
 ; `phantom quit` closes it instead (below): this would close the app alone, and the service by force.
 CloseApplications=no
 ; Two at once would mix their files.
@@ -46,11 +48,12 @@ WizardImageFile=setup.png
 WizardImageFileDynamicDark=setup.png
 
 [Messages]
+; Only when unins000.exe is opened by hand: from Windows' Settings it asks with its own window (Ask, below).
 ConfirmUninstall=Remove %1?%n%nYour downloads, your list of torrents and your settings stay.
 ; In place of Inno's "Setup is currently running", which doesn't say whose. It shows for a second setup.
 SetupAppRunningError=Phantom's setup is already running.%n%nClose it, then click OK to continue, or Cancel to exit.
 ; Under why Phantom couldn't be closed.
-CannotContinue=To try again, click Back, then Install. If that doesn't help, click Cancel and restart the computer.
+CannotContinue=To try again, click Back, then Next. If that doesn't help, click Cancel and restart the computer.
 
 [Tasks]
 Name: path; Description: "Add the phantom command to the terminal (your PATH)"; GroupDescription: "Command line:"
@@ -110,16 +113,23 @@ begin
     ((AssocQueryString(0, 20, 'magnet', 'open', Id, Size) = 0) and (CompareText(Copy(Id, 1, Size - 1), 'magnet') <> 0));
 end;
 
-// Adds `Name` of the installed Phantom to `List` if it's in use: Windows lets nobody write into a running program's file.
+// Whether the file at `Path` can't be opened to write, sharing it as `Share` says: a running program's never can.
+function InUse(Path: String; Share: Word): Boolean;
+begin
+  Result := False;
+  if FileExists(Path) then
+    try
+      TFileStream.Create(Path, fmOpenReadWrite or Share).Free;
+    except
+      Result := True;
+    end;
+end;
+
+// Adds `Name` of the installed Phantom to `List` if it's in use.
 procedure AddIfInUse(Name: String; var List: String);
 begin
-  if not FileExists(ExpandConstant('{app}\') + Name) then
-    exit;
-  try
-    TFileStream.Create(ExpandConstant('{app}\') + Name, fmOpenReadWrite or fmShareDenyNone).Free;
-  except
+  if InUse(ExpandConstant('{app}\') + Name, fmShareDenyNone) then
     List := List + #13#10 + Name;
-  end;
 end;
 
 // Has the installed Phantom quit, the app and then the service. Empty once its files can be replaced; otherwise what to tell.
@@ -195,14 +205,207 @@ end;
 
 procedure CurStepChanged(Step: TSetupStep);
 begin
-  if Step = ssPostInstall then
-    SetInPath(WizardIsTaskSelected('path'));
+  if Step <> ssPostInstall then
+    exit;
+  SetInPath(WizardIsTaskSelected('path'));
+  // What Windows' Settings start to remove it: see InitializeUninstall.
+  RegWriteStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#SetupSetting("AppId")}_is1', 'UninstallString',
+    '"' + ExpandConstant('{uninstallexe}') + '" /SILENT /ASK');
+end;
+
+// What Phantom writes in its data folder, for RemoveOurs: folders end in \. * is an info hash, : a number, ? six letters or digits, which no
+// file's name has. A new file of the service's or the app's is to be added here.
+const
+  Ours = '|\|\settings.json|\settings.invalid.json|\gui.json|\gui.invalid.json|\gui.json.tmp|\undo.json|\undo.invalid.json|\.tmp?' +
+    '|\records.db|\records.db-wal|\records.db-shm|\records.db-journal' +
+    '|\records.invalid.db|\records.invalid.db-wal|\records.invalid.db-shm|\records.invalid-:.db|\records.invalid-:.db-wal|\records.invalid-:.db-shm' +
+    '|\records.unreadable.json|\records.unreadable-:.json|\records.unreadable.tmp' +
+    '|\dht.json|\dht.json.tmp.:|\service.log|\service.log.1|\service.log.new|\service.lock' +
+    '|\session\|\session\session.json|\session\session.json.tmp|\session\*.torrent|\session\*.torrent.tmp|\session\*.bitv|\session\*.bitv.tmp' +
+    '|\undo\|\undo\*-:\|\undo\*-:\torrent|\undo\*-:\bitv|\undo\*-:\bitv.bitv.tmp|\parts\|\parts\*\|\parts\*\:|';
+
+var
+  // Started from Windows' Settings, so it asks with its own window.
+  Asked: Boolean;
+  // That window's box is ticked.
+  AlsoOurs: Boolean;
+
+function DataFolder: String;
+begin
+  Result := GetEnv('PHANTOM_DATA_DIR');
+  if Result = '' then
+    Result := ExpandConstant('{localappdata}\Phantom');
+end;
+
+// `Inside` with each part that differs from one file to the next as `Ours` has it.
+function Shape(Inside: String): String;
+var
+  At, Hex, Digits, Any: Integer;
+begin
+  Result := '';
+  At := 1;
+  while At <= Length(Inside) do begin
+    Hex := At;
+    while (Hex <= Length(Inside)) and (Pos(Inside[Hex], '0123456789abcdef') > 0) do
+      Hex := Hex + 1;
+    Digits := At;
+    while (Digits <= Length(Inside)) and (Pos(Inside[Digits], '0123456789') > 0) do
+      Digits := Digits + 1;
+    Any := At;
+    while (Result = '\.tmp') and (Any <= Length(Inside)) and (Pos(Lowercase(Inside[Any]), '0123456789abcdefghijklmnopqrstuvwxyz') > 0) do
+      Any := Any + 1;
+    if Any - At = 6 then begin
+      Result := Result + '?';
+      At := Any;
+    end else if Hex - At = 40 then begin
+      Result := Result + '*';
+      At := Hex;
+    end else if Digits > At then begin
+      Result := Result + ':';
+      At := Digits;
+    end else begin
+      Result := Result + Inside[At];
+      At := At + 1;
+    end;
+  end;
+end;
+
+// Deletes what's at `Path`, which is `Inside` the data folder, if it's Phantom's: of a folder only what's Phantom's in it, and the folder
+// once it's empty. A link is left alone, and so is what it leads to.
+procedure RemoveOurs(Path, Inside: String);
+var
+  Found: TFindRec;
+  Folder: Boolean;
+begin
+  if not FindFirst(Path, Found) then
+    exit;
+  FindClose(Found);
+  Folder := Found.Attributes and FILE_ATTRIBUTE_DIRECTORY <> 0;
+  if Folder then
+    Inside := Inside + '\';
+  if (Found.Attributes and FILE_ATTRIBUTE_REPARSE_POINT <> 0) or
+    (Pos('|' + Inside + '|', Ours) = 0) and (Pos('|' + Shape(Inside) + '|', Ours) = 0) then
+    exit;
+  if not Folder then begin
+    DeleteFile(Path);
+    exit;
+  end;
+  if FindFirst(Path + '\*', Found) then
+    try
+      repeat
+        if (Found.Name <> '.') and (Found.Name <> '..') then
+          RemoveOurs(Path + '\' + Found.Name, Inside + Found.Name);
+      until not FindNext(Found);
+    finally
+      FindClose(Found);
+    end;
+  RemoveDir(Path);
+end;
+
+// Asks whether to remove Phantom, and whether what it keeps of the person's goes too. In place of Inno's own question, which takes no box.
+function Ask: Boolean;
+var
+  Form: TSetupForm;
+  Main: TPanel;
+  Icon: TBitmapImage;
+  Question, Stays: TNewStaticText;
+  Also: TNewCheckBox;
+  Remove, Cancel: TNewButton;
+begin
+  Form := CreateCustomForm(ScaleX(400), ScaleY(161), True, True);
+  try
+    // The first thing a screen reader says.
+    Form.Caption := 'Remove Phantom';
+
+    Main := TPanel.Create(Form);
+    Main.BevelOuter := bvNone;
+    // As Inno's own windows: white above the buttons, and all one in the dark.
+    if not IsDarkInstallMode then begin
+      Main.StyleElements := [];
+      Main.ParentBackground := False;
+      Main.Color := clWindow;
+    end;
+    Main.Parent := Form;
+    Main.SetBounds(0, 0, Form.ClientWidth, Form.ClientHeight - ScaleY(47));
+
+    Icon := TBitmapImage.Create(Form);
+    Icon.Parent := Main;
+    Icon.SetBounds(ScaleX(20), ScaleY(20), ScaleX(32), ScaleY(32));
+    InitializeBitmapImageFromStockIcon(Icon, SIID_HELP, clNone, [32, 48, 64]);
+
+    Question := TNewStaticText.Create(Form);
+    Question.Parent := Main;
+    Question.Caption := 'Remove Phantom?';
+    Question.Left := ScaleX(64);
+    Question.Top := ScaleY(18);
+    Question.Font.Height := Question.Font.Height * 4 div 3;
+
+    Also := TNewCheckBox.Create(Form);
+    Also.Parent := Main;
+    Also.Caption := '&Also remove my list of torrents and my settings';
+    Also.SetBounds(ScaleX(64), ScaleY(50), Main.Width - ScaleX(64 + 8), ScaleY(17));
+
+    Stays := TNewStaticText.Create(Form);
+    Stays.Parent := Main;
+    Stays.Caption := 'Your downloaded files stay either way.';
+    Stays.Left := ScaleX(64);
+    Stays.Top := ScaleY(78);
+
+    Remove := TNewButton.Create(Form);
+    Remove.Parent := Form;
+    Remove.Caption := '&Remove';
+    Remove.ModalResult := mrOk;
+    Cancel := TNewButton.Create(Form);
+    Cancel.Parent := Form;
+    Cancel.Caption := SetupMessage(msgButtonCancel);
+    Cancel.ModalResult := mrCancel;
+    Cancel.Cancel := True;
+    Cancel.Default := True;
+    Cancel.Width := Form.CalculateButtonWidth([Remove.Caption, Cancel.Caption]);
+    Cancel.SetBounds(Form.ClientWidth - ScaleX(12) - Cancel.Width, Main.Height + ScaleY(12), Cancel.Width, ScaleY(23));
+    Remove.SetBounds(Cancel.Left - ScaleX(10) - Cancel.Width, Cancel.Top, Cancel.Width, Cancel.Height);
+
+    Form.ActiveControl := Also;
+    Result := Form.ShowModal = mrOk;
+    AlsoOurs := Result and Also.Checked;
+  finally
+    Form.Free;
+  end;
+end;
+
+// Windows' Settings start it with /SILENT, for Inno to ask nothing, and /ASK. Silent in any other way, it asks nothing and keeps everything.
+function InitializeUninstall: Boolean;
+var
+  I: Integer;
+begin
+  for I := 1 to ParamCount do
+    Asked := Asked or (CompareText(ParamStr(I), '/ASK') = 0);
+  for I := 1 to ParamCount do
+    Asked := Asked and (CompareText(ParamStr(I), '/VERYSILENT') <> 0) and (CompareText(ParamStr(I), '/SUPPRESSMSGBOXES') <> 0);
+  Result := not Asked or Ask;
+end;
+
+// Once the programs are gone: whether all of them are, and no other copy's service keeps its data there.
+function MayRemoveOurs: Boolean;
+begin
+  Result := not FileExists(ExpandConstant('{app}\phantom-gui.exe')) and not FileExists(ExpandConstant('{app}\phantom-service.exe')) and
+    not FileExists(ExpandConstant('{app}\phantom.exe')) and not InUse(DataFolder + '\service.lock', fmShareExclusive);
 end;
 
 procedure CurUninstallStepChanged(Step: TUninstallStep);
 var
   Why: String;
+  Told: TSetupMessageID;
 begin
+  if (Step = usPostUninstall) and AlsoOurs and MayRemoveOurs then
+    RemoveOurs(DataFolder, '');
+  // As Inno says it when it asked.
+  if (Step = usDone) and Asked then begin
+    Told := msgUninstalledAll;
+    if DirExists(ExpandConstant('{app}')) then
+      Told := msgUninstalledMost;
+    MsgBox(FmtMessage(SetupMessage(Told), ['Phantom']), mbInformation, MB_OK);
+  end;
   if Step <> usUninstall then
     exit;
   Why := Quit;
