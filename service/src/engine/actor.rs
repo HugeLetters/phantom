@@ -3270,9 +3270,10 @@ impl AtPath {
 /// Notes the files a check of `torrent` just read, as it ends, from its storage in `storage`, as
 /// [`gate::judged`] decides, finding `found` of each (ADR 0015): each the torrent's is noted
 /// ([`notes::checked`]); one found not its own, or found none at (by the person's check), has no note,
-/// set Off too. Those it gets that aren't its own are returned, by index: they stop it. So are those that are, but
-/// shorter than what was had of them as the torrent was `added`, each with that (rule 2, #1599), whatever bytes it
-/// found in them: one with no note left would be a half-downloaded file to the next check (#1958).
+/// set Off too. Those it gets that aren't its own are returned, by index: they stop it. So are those shorter than what
+/// was had of them as the torrent was `added`, each with that (rule 2, #1599): those found its own, and those that are
+/// still the very file noted, whatever bytes it found in them. With nothing kept of how long the latter were, what's left
+/// would be a half-downloaded file to the next check (#1958).
 fn note_checked(
     torrent: &mut Torrent,
     storage: &super::storage::Storage,
@@ -3318,7 +3319,7 @@ fn note_checked(
             (i, read)
         })
         .collect();
-    let mut judged = gate::judged(&facts);
+    let judged = gate::judged(&facts);
     // Short as Phantom left it, a grant stopped midway: what's kept aside needn't be in it, as in `Look::disk`.
     let parts = storage.torrent(&record.info_hash).slots.clone();
     let shared = record.info.as_ref().map(|info| info.shared_bytes()).unwrap_or_default();
@@ -3341,7 +3342,6 @@ fn note_checked(
     };
     let had = added.had.iter().filter(|(i, _)| normal.contains(i) && (!judged.dont_match.contains(i) || same(**i)));
     let cut: BTreeMap<usize, u64> = had.filter_map(|(&i, &had)| cut(i, had)).collect();
-    judged.own.extend(judged.dont_match.extract_if(.., |i| cut.contains_key(i)));
     let read = |gets: bool| -> BTreeMap<usize, notes::Identity> {
         identities.iter().filter(|(i, _)| normal.contains(i) == gets).filter_map(|(&i, at)| Some((i, (*at)?))).collect()
     };

@@ -426,6 +426,31 @@ ended_as_its_checked! {
     a_file_cut_in_the_check_of_a_drive_back_isnt_filled_after_a_quit: false, DriveBack, false;
 }
 
+/// #1958: a.bin, noted, is overwritten in place by something shorter, whole pieces of other bytes, and then read by a
+/// check nobody asked for (the undo of a Delete). It's the person's: the next Delete leaves it where it is.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cut_file_of_other_bytes_isnt_deleted_after_a_check_nobody_asked_for() {
+    let dir = temp_taken_out();
+    let dir = dir.path();
+    let reads = Opens(Arc::default());
+    let (_seeder, engine, id, _) = seeding(dir, &reads).await;
+    let at = a_bin(&engine, id).await;
+    let theirs = vec![MINE; 2 * PIECE];
+    // Before that check begins, so the length it's read at is the one its note would keep.
+    leave(&at, &theirs);
+    wait_for(&engine, id, Status::FilesDontMatch).await;
+    settled(&engine).await;
+    engine.command(id, TorrentCommand::Delete).await.unwrap();
+    reads.0.hold(true);
+    engine.undo().await.unwrap();
+    assert!(eventually(15, || reads.0.waiting()).await, "never checked");
+    reads.0.hold(false);
+    stays(&engine, id, &theirs, "checked").await;
+    engine.command(id, TorrentCommand::Delete).await.unwrap();
+    assert!(std::fs::read(&at).is_ok_and(|now| now == theirs), "the person's a.bin isn't where it was");
+    engine.stop().await;
+}
+
 /// #1673: a file deleted by hand, its torrent's Check cut short by a crash or a quit: still missing at the next start,
 /// and nothing makes it. Only a Check that ends gets it from nothing (ADR 0014).
 #[tokio::test(flavor = "multi_thread")]

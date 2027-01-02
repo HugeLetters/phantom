@@ -384,7 +384,8 @@ impl Slots {
 
     /// One step of lengthening a granted file `index`, open as `file` at `path`, to its size, if it was found `short` of
     /// it, then of writing what was kept of it into it: whether nothing is left. One found as long as it gets, and
-    /// shorter by now, was cut by a person since: it's left so (rule 2, #1958), for the look at the grant's end to find.
+    /// shorter by now, was cut by a person since: it isn't lengthened to its size (rule 2, #1958), and the look at the grant's
+    /// end finds it. Bytes kept aside for it are still written into it, which can lengthen it.
     /// Given up meanwhile, bytes written into it still are kept no more, if it's the one at its path: a drive too slow for
     /// its grant would be given them again at each.
     fn step(&self, index: usize, file: &std::fs::File, path: &Path, want: &Want, short: bool) -> std::io::Result<bool> {
