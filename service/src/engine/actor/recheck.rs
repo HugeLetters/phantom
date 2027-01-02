@@ -132,18 +132,11 @@ impl Actor {
     fn read_edited(&mut self, id: TorrentId, asked: Rechecked) -> Result<()> {
         let torrent = self.torrents.get_mut(&id).context("not in the list")?;
         let record = &torrent.record;
-        // Rule 2 (#1599): shorter than what was had of it, one it gets isn't read: read, it would be the torrent's, less of it
-        // had, and filled again. It stops the torrent, out of librqbit, with what was had as it was.
+        // Rule 2 (#1599): shorter than Phantom left it, one it gets isn't read: read, it would be the torrent's, less of it
+        // had, and filled again. It stops the torrent, out of librqbit, its note as it was.
         let info = record.info.as_ref().context("added back without its info")?;
-        let shared = info.shared_bytes();
-        // Edited in place: the file noted. What's kept aside of it isn't asked: with coarse file times that
-        // can stop it for nothing, which is kept (#1767, ARCHITECTURE.md).
-        let short = |f: &lifecycle::disk::Expected| {
-            let (note, shared) = (record.notes.get(&f.index), shared.get(f.index).copied().unwrap_or(0));
-            let must = |b: &lifecycle::disk::Stamp| notes::must_hold(note, Noted::Same, b, f.progress_bytes, shared, || 0);
-            asked.edited.contains(&f.index) && asked.before.get(&f.index).is_some_and(|b| b.len < must(b))
-        };
-        let cut: BTreeSet<usize> = super::expected(torrent).iter().filter(|f| record.gets(f.index) && short(f)).map(|f| f.index).collect();
+        let short = |i: &usize| asked.before.get(i).is_some_and(|b| b.len < notes::must_hold(record.notes.get(i), Noted::Same, b, 0));
+        let cut: BTreeSet<usize> = asked.edited.iter().copied().filter(|i| record.gets(*i) && short(i)).collect();
         if !cut.is_empty() {
             torrent.observed(lifecycle::Observation::DontMatch { files: cut });
             torrent.keep_had();

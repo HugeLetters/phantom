@@ -365,7 +365,7 @@ impl Slots {
 
     /// What the gate reads of file `index`, there before, as it's found (`meta`), its note saying `noted` of it.
     fn facts(&self, index: usize, meta: &fs::Metadata, want: &Want, noted: Noted) -> gate::Opened {
-        let must = notes::must_hold(want.noted.as_ref(), noted, &stamp(meta), want.had, want.shared, || self.parts.bytes(index));
+        let must = notes::must_hold(want.noted.as_ref(), noted, &stamp(meta), want.had);
         gate::Opened {
             len: meta.len(),
             size: want.size,
@@ -535,8 +535,6 @@ pub(super) struct Want {
     pub gone: bool,
     /// How much Phantom had of it (`disk::Expected`): one shorter was cut.
     pub had: u64,
-    /// Its bytes in pieces it shares with other files.
-    pub shared: u64,
     /// How coarse its file system's times are, if that's known.
     pub tick: Option<Duration>,
     /// Whether its grant is still wanted.
@@ -637,7 +635,6 @@ impl Granting {
             noted: self.noted.get(&index).copied(),
             gone,
             had: self.had.get(&index).copied().filter(|_| !stub).unwrap_or(0),
-            shared: if stub { 0 } else { self.shared[index] },
             tick: self.tick,
             asked: self.asked.clone(),
         })
@@ -1434,7 +1431,6 @@ mod tests {
             noted: Identity::at(&dir.path("a")).map(note),
             gone: false,
             had: 0,
-            shared: 0,
             tick: None,
             asked: Arc::default(),
         }
