@@ -1017,6 +1017,66 @@ fn in_phantom_the_pointer_over_the_rows_builds_no_view() {
     assert_eq!(rt.state.screen.locals.views(), views, "views built");
 }
 
+/// In Phantom Thieves and Jose's Shop a row steps in under the pointer, in the list and in Files, the chosen row's list
+/// too, and the view isn't built: the pointer moves the row itself (#1768).
+#[test]
+fn in_styles_whose_rows_step_the_pointer_over_the_rows_builds_no_view() {
+    use crate::style::{AppStyle, jose::JOSE, thieves::THIEVES};
+    for style in [&THIEVES as &'static dyn AppStyle, &JOSE] {
+        let album = super::files::album([false; 3], [false; 3], None);
+        let mut rt = app(album.with_torrents(vec![torrent(2, "Two"), torrent(3, "Three")]).paused());
+        super::progress::in_style(&mut rt, style);
+        resize(&mut rt, 960.0, 600.0);
+        rt.check_live_only(false);
+        tap(&mut rt, "rows/1");
+        super::wait(&mut rt, 1.5);
+        let at = |rt: &Runtime<Phantom>, cell: &str| rt.find(cell).unwrap_or_else(|| panic!("no {cell}"));
+        let views = rt.state.screen.locals.views();
+        for (list, rows, column) in [("rows", [2, 3], "name"), ("files/viewport/rows", [0, 1], "path")] {
+            let cells = rows.map(|row| format!("{list}/{row}/{row}/{column}"));
+            let rest = cells.each_ref().map(|cell| at(&rt, cell).0);
+            for on in [0, 1, 0] {
+                let (x, y) = at(&rt, &cells[on]);
+                rt.pointer_move(x, y);
+                super::wait(&mut rt, 0.6);
+                let stepped = [0, 1].map(|i| (at(&rt, &cells[i]).0 - rest[i]).round());
+                assert_eq!(stepped, [0, 1].map(|i| if i == on { 8.0 } else { 0.0 }), "{}, {list}: row {on} alone steps in", style.id());
+            }
+        }
+        assert_eq!(rt.state.screen.locals.views(), views, "{}: views built", style.id());
+    }
+}
+
+/// With motion reduced a row is there and gone at once, painted again though nothing moves and no view is built (#1768).
+#[test]
+fn with_motion_reduced_the_pointer_over_the_rows_shows_at_once() {
+    use crate::style::{AppStyle, jose::JOSE, thieves::THIEVES};
+    for style in [&THIEVES as &'static dyn AppStyle, &JOSE] {
+        let mut rt = app(MemoryService::new().with_torrents((1..4).map(|id| torrent(id, "One")).collect()).paused());
+        super::progress::in_style(&mut rt, style);
+        resize(&mut rt, 960.0, 600.0);
+        rt.set_system_reduced_motion(true);
+        rt.state.screen.locals.hold_turning(true);
+        rt.check_live_only(false);
+        super::wait(&mut rt, 1.5);
+        let shot = |rt: &mut Runtime<Phantom>| rt.capture_subtree_pixels("list").expect("drawn on the CPU").rgba().to_vec();
+        let mut last = shot(&mut rt);
+        for row in [Some(1), Some(2), Some(3), Some(2), None] {
+            match row.map(|row| rt.find(&format!("rows/{row}/{row}/name")).expect("a row")) {
+                Some((x, y)) => rt.pointer_move(x, y),
+                None => rt.pointer_leave(),
+            }
+            rt.frame(FRAME);
+            let moved = shot(&mut rt);
+            assert!(moved != last, "{}: {row:?} shows", style.id());
+            rt.update(|_, _| ());
+            rt.frame(FRAME);
+            assert!(shot(&mut rt) == moved, "{}: {row:?} looks as a view built for it has it", style.id());
+            last = moved;
+        }
+    }
+}
+
 /// The toggle looks like a button: a small rounded fill at rest (in the light look as in the dark),
 /// a hover and a press state, inside its row's height, so the row doesn't grow.
 #[test]

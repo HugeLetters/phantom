@@ -402,7 +402,7 @@ impl Locals {
     /// The pointer came over something, or left it: the view is built for it once what's on its way has landed
     /// ([`Moves::LANDS`]), if anything is, else now.
     pub(super) fn hovers(&self, tx: &mut Tx) {
-        if self.0.passing.get() {
+        if self.passing() {
             tx.live_only();
         }
     }
@@ -512,6 +512,46 @@ impl Locals {
     #[allow(clippy::len_without_is_empty)]
     pub fn len(&self) -> usize {
         self.0.entries.borrow().len()
+    }
+
+    /// Something is on its way that the view is built for once it lands ([`Locals::hovers`]).
+    pub(super) fn passing(&self) -> bool {
+        self.0.passing.get()
+    }
+
+    /// Changes where `moving` goes, from what it was before this frame ([`Ui::moves`]).
+    pub(super) fn turns<T: Moves>(&self, moving: &Rc<RefCell<Moving<T>>>, change: impl FnOnce(&mut T)) {
+        let store = &self.0;
+        let further = {
+            let (mut m, now) = (moving.borrow_mut(), store.now.get());
+            if m.at == now {
+                m.now = m.before.clone();
+            } else {
+                (m.before, m.at) = (m.now.clone(), now);
+            }
+            change(&mut m.now);
+            m.further = m.now.step(now);
+            m.further
+        };
+        if T::LANDS {
+            store.passing.set(further);
+        }
+        if further {
+            let mover: Weak<dyn Mover> = Rc::downgrade(&(moving.clone() as Rc<dyn Mover>));
+            let mut movers = store.movers.borrow_mut();
+            if !movers.iter().any(|m| m.ptr_eq(&mover)) {
+                movers.push(mover);
+            }
+            store.wake();
+        }
+    }
+
+    /// [`Locals::turns`] from a handler, with no view built. What's there at once is painted now: no poll moves it.
+    pub(super) fn points<T: Moves>(&self, moving: &Rc<RefCell<Moving<T>>>, change: impl FnOnce(&mut T)) {
+        self.turns(moving, change);
+        if !moving.borrow().on_its_way() {
+            self.0.painted.rev.bump();
+        }
     }
 
     fn get<T: Default + 'static>(&self, key: &str) -> Rc<RefCell<T>> {
@@ -785,30 +825,8 @@ impl Ui {
     /// of a frame goes that frame again, from before it: it turns on the frame that asked for it, for a
     /// key as for a click.
     pub fn moves<T: Moves>(&self, key: &str, change: impl FnOnce(&mut T)) -> Rc<RefCell<Moving<T>>> {
-        let store = &self.locals.0;
         let moving = self.locals.get::<Moving<T>>(key);
-        let further = {
-            let (mut m, now) = (moving.borrow_mut(), store.now.get());
-            if m.at == now {
-                m.now = m.before.clone();
-            } else {
-                (m.before, m.at) = (m.now.clone(), now);
-            }
-            change(&mut m.now);
-            m.further = m.now.step(now);
-            m.further
-        };
-        if T::LANDS {
-            store.passing.set(further);
-        }
-        if further {
-            let mover: Weak<dyn Mover> = Rc::downgrade(&(moving.clone() as Rc<dyn Mover>));
-            let mut movers = store.movers.borrow_mut();
-            if !movers.iter().any(|m| m.ptr_eq(&mover)) {
-                movers.push(mover);
-            }
-            store.wake();
-        }
+        self.locals.turns(&moving, change);
         moving
     }
 
