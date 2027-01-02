@@ -1199,7 +1199,7 @@ fn remove_empty(dir: &Path) {
     if !meta(dir).is_some_and(|m| m.file_type().is_dir()) {
         return;
     }
-    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten().collect::<Vec<_>>() {
         if e.file_type().is_ok_and(|t| t.is_dir()) {
             remove_empty(&e.path());
         }

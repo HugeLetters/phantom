@@ -334,7 +334,7 @@ impl Storage {
             self.torrent(hash).slots.parts().forget_all();
         }
         let Some(dir) = &self.parts else { return };
-        for torrent in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        for torrent in std::fs::read_dir(dir).into_iter().flatten().flatten().collect::<Vec<_>>() {
             if !kept.contains(&*torrent.file_name().to_string_lossy()) {
                 let _ = std::fs::remove_dir_all(torrent.path());
             }

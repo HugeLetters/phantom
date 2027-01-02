@@ -401,7 +401,7 @@ pub fn tidy<'a>(
         let moving = saved.phase.moving().and_then(|m| m.stash.as_ref());
         named.extend(saved.phase.stash().into_iter().chain(moving).map(|s| s.dir.as_path()));
     }
-    for entry in std::fs::read_dir(dir.join(STASHES)).into_iter().flatten().flatten() {
+    for entry in std::fs::read_dir(dir.join(STASHES)).into_iter().flatten().flatten().collect::<Vec<_>>() {
         if !named.contains(entry.path().as_path())
             && let Err(e) = std::fs::remove_dir_all(entry.path())
         {

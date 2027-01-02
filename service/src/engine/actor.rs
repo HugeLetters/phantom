@@ -4105,7 +4105,7 @@ fn tidy_stubs(folder: &Path) {
 pub(super) fn drop_unrecorded_stubs(record: &Record) {
     // Listed, not looked for one by one: nearly always there are none.
     let stubs = record.phantom_folder().and_then(|folder| std::fs::read_dir(folder.join(super::store::STUBS)).ok());
-    for stub in stubs.into_iter().flatten().flatten() {
+    for stub in stubs.into_iter().flatten().flatten().collect::<Vec<_>>() {
         let index = stub.file_name().to_str().and_then(|name| name.parse().ok());
         if index.and_then(|i| record.stub_path(i)).is_some_and(|path| path == stub.path())
             && index.is_some_and(|i| !record.stubs.contains(&i))

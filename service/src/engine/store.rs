@@ -1041,7 +1041,7 @@ impl Store {
         // librqbit's .torrent of a hash no row names is one a crash left behind as the torrent left
         // the list (#334): taken for librqbit's, it would bring a torrent added since back with info.
         let named: BTreeSet<&str> = rows.iter().map(|(hash, ..)| hash.as_str()).collect();
-        for entry in std::fs::read_dir(session).into_iter().flatten().flatten() {
+        for entry in std::fs::read_dir(session).into_iter().flatten().flatten().collect::<Vec<_>>() {
             let name = entry.file_name();
             let Some(hash) = name.to_str().and_then(|n| n.strip_suffix(".torrent")) else { continue };
             if !named.contains(hash) {

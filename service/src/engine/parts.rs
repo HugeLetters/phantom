@@ -362,9 +362,9 @@ fn read(path: &Path) -> std::io::Result<Option<Log>> {
 /// the caller clears them.
 pub fn damaged(root: &Path) -> Vec<(String, usize)> {
     let mut damaged = Vec::new();
-    for torrent in std::fs::read_dir(root).into_iter().flatten().flatten() {
+    for torrent in std::fs::read_dir(root).into_iter().flatten().flatten().collect::<Vec<_>>() {
         let hash = torrent.file_name().to_string_lossy().into_owned();
-        for entry in std::fs::read_dir(torrent.path()).into_iter().flatten().flatten() {
+        for entry in std::fs::read_dir(torrent.path()).into_iter().flatten().flatten().collect::<Vec<_>>() {
             let index = entry.file_name().to_str().and_then(|n| n.parse::<usize>().ok());
             let readable = index.is_some() && matches!(read(&entry.path()), Ok(Some(_)));
             if !readable {
