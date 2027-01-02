@@ -550,6 +550,11 @@ impl Info {
     pub fn parse(bytes: &[u8]) -> Result<Self> {
         let torrent = librqbit::torrent_from_bytes(bytes)?;
         let info = torrent.info.data.validate()?;
+        // Each part of a file's path is one name: none leads out of the torrent's folder.
+        let leads_out = |part: &str| part == ".." || part.contains(std::path::is_separator);
+        if info.iter_file_details().any(|f| f.filename.iter_components().any(|part| leads_out(&part))) {
+            anyhow::bail!("a file's path leads out of its folder");
+        }
         // As librqbit decodes it (it guesses the encoding), for it names the folder it adds the files to (#1157).
         let name = info.name().map(|n| n.into_owned());
         let files = info
