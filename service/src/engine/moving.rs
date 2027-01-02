@@ -317,6 +317,7 @@ fn renames_excl(staging: &Path) -> bool {
     }
     !renamed.is_err_and(|e| excl_unsupported(&e))
 }
+
 /// The files at `files`' paths in `to` (each with its path inside the destination), as a clash
 /// tells them.
 pub fn found_at(to: &Path, files: &[(usize, PathBuf)]) -> Vec<Found> {

@@ -1615,7 +1615,7 @@ fn what_a_rename_cant_reach_needs_room() {
     for from in [&a, &a_share.path()] {
         let to = b_share.path();
         let plan = plan(from, &to, None, "hash", &files, &BTreeSet::new(), None, same_volume(from, &to)).unwrap();
-        assert!(!room(&plan), "256 KiB doesn't fit 4 KiB, from {}", from.display());
+        assert!(matches!(room(&plan), Ok(false)), "256 KiB doesn't fit 4 KiB, from {}", from.display());
     }
 }
 
