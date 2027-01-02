@@ -94,6 +94,13 @@ fn set(names: Names, ui: &Ui, d: &TextData) -> Set {
 /// How large the title of an area that fills the list is at most, and the room left at each side of it.
 const AREA: f32 = 36.0;
 const CLEAR: f32 = 56.0;
+/// What it keeps free under it: its boxed letter reaches to its line's foot, and the small line under it is close.
+const UNDER: f32 = 8.0;
+
+/// The room under a text's line.
+fn under(d: &TextData) -> f32 {
+    if d.role == Role::Message && d.size == TextSize::Large { UNDER } else { 0.0 }
+}
 
 /// The one face of a text that has one: the plain one, or the face a ransom text's letters are mostly in.
 fn face(s: &Set) -> TextStyle {
@@ -176,7 +183,7 @@ fn measure(names: Names, ui: &Ui, d: &TextData, shown: &str, wrap: Option<f32>) 
     }
     let pad = plate(ui, d).map_or([0.0; 2], |(pad, _)| pad);
     let (w, h) = measure_words(names, ui, d, shown, wrap.map(|w| w - 2.0 * pad[0]));
-    (w + 2.0 * pad[0], h + 2.0 * pad[1])
+    (w + 2.0 * pad[0], h + 2.0 * pad[1] + under(d))
 }
 
 fn measure_words(names: Names, ui: &Ui, d: &TextData, shown: &str, wrap: Option<f32>) -> (f32, f32) {
@@ -257,7 +264,7 @@ fn draw(pal: Palette, names: Names, ui: &Ui, d: &TextData, shown: &str) -> El {
     }
     let (ink, behind) = (ink(pal, ui, d), behind(pal, ui, d));
     match plate(ui, d) {
-        None => words(names, ui, d, shown, ink, behind),
+        None => words(names, ui, d, shown, ink, behind).pb(under(d)),
         Some(([x, y], draws)) => {
             // By its words, as a text has no key.
             let kept = backdrop::kept(pal, ui, &format!("{}\u{0}{:?}", d.text, d.role), move |w, h| draws(pal, w, h));

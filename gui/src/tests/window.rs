@@ -1971,9 +1971,8 @@ fn a_check_changes_no_columns_width() {
     }
 }
 
-/// The empty list's hint is one sentence that names two shortcuts. A look that sets a key apart draws each in the
-/// sentence with no brackets, the others keep it as written, and a screen reader hears it once, brackets and all. In a
-/// narrow window it wraps, and stays inside.
+/// The empty list's hint is one sentence that names two shortcuts. Each is drawn as a key in the sentence, with no
+/// brackets, and a screen reader hears it once, brackets and all. In a narrow window it wraps, and stays inside.
 #[test]
 fn in_every_style_the_empty_list_s_shortcuts_are_keys_in_one_sentence() {
     use crate::shortcuts::shown;
@@ -1990,8 +1989,7 @@ fn in_every_style_the_empty_list_s_shortcuts_are_keys_in_one_sentence() {
         };
         let wide = hint(&rt);
         let drawn = wide.text.clone().unwrap_or_default();
-        let apart = crate::style::Look::build(&crate::style::ThemeHalf::defaults(style)).ui.blocks().text.keys_apart;
-        assert_eq!(drawn.contains('('), !apart, "{id}: {drawn:?}");
+        assert!(!drawn.is_empty() && !drawn.contains('('), "{id}: {drawn:?}");
         rt.set_viewport((360.0, 400.0), 2.0);
         settle(&mut rt);
         let [x, _, w, h] = hint(&rt).rect;

@@ -331,8 +331,8 @@ whatever the primary (the user, #1690): a green Delete warns of nothing.
   inverted in a box. The rest is Nunito Bold in names and Jost Heavy in titles and headings. The
   letters are picked from the whole text, so a name looks the same cut or whole, on every launch.
   Besley has no Cyrillic, so Jost stands in; Japanese takes only the box; right-to-left text is plain.
-  The message of an area that fills the list is 56 points, smaller where one line of it has no room, 56 points in from
-  each side of the window.
+  The message of an area that fills the list is 36 points, so that the longest (*An older Phantom service won't stop*) is as large
+  as the others in a usual window; smaller where one line of it has no room, 56 points in from each side of the window.
 - **A heading's plate:** straight on the window, a dialog or a sheet a heading is black on a slanted off-white plate over a
   black shadow (Settings' Themes, the App icon sheet's Pairs and Icons). On a panel it's off-white with no plate.
 - **Plain** (Nunito Bold): paths, tabs, files, folders, setting names, checkbox lines, and any text
@@ -761,6 +761,9 @@ column headings are hand-set capitals, each letter a little up or down and turne
 
 Text over the night has a dark edge, so it reads where a bright moon is behind it. Text on the flag, the lemon strip and tape
 has none.
+
+**The title of an area that fills the list** (no torrents, no service) is the [details title](#details-title-1) larger: black on the same two
+sheets of cut paper, 29 points as a dialog's question is, smaller where one line of it has no room, 80 points in from each side of the window.
 
 ### Toolbar
 
