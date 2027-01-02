@@ -668,6 +668,10 @@ impl Actor {
                 }
             }
         }
+        let waits: Vec<TorrentId> = self.work.held().filter(|(seq, id, _)| self.removes_too_soon(*seq, *id)).map(|(_, id, _)| id).collect();
+        for id in waits {
+            self.look_to_write_in(id).await;
+        }
         any
     }
 
@@ -804,7 +808,7 @@ impl Actor {
     /// Whether what runs on torrent `id`'s lane is held: librqbit samples its pieces, or its files are read or
     /// opened before librqbit is given it, what librqbit wrote is being noted, or a move a
     /// start finishes moves it (one asked for is a step of the lane itself).
-    fn holds(&self, id: TorrentId) -> bool {
+    pub(super) fn holds(&self, id: TorrentId) -> bool {
         self.torrents.get(&id).is_some_and(|t| {
             matches!(t.lib, lib::Lib::Resuming(_) | lib::Lib::Rechecking(_))
                 // A drive that doesn't answer may never: what needs its files is refused, and the rest goes on.

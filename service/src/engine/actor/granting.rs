@@ -428,7 +428,17 @@ impl Actor {
         }
         match &torrent.granting {
             Some(grant) => !matches!(grant.stage, Stage::Held),
-            None => (torrent.looking.is_some() && torrent.looked().is_none()) || !self.to_write_in(id).is_empty(),
+            // Whether they are is told by a look once librqbit has it: [`Actor::look_to_write_in`] has one come.
+            None => torrent.looked().is_none() || self.holds(id) || !self.to_write_in(id).is_empty(),
+        }
+    }
+
+    /// Has torrent `id` looked at, for a Remove that waits for the bytes kept aside of it, if none tells yet whether they
+    /// can be written in. The one a start makes doesn't, if it came while librqbit took the torrent back.
+    pub(super) async fn look_to_write_in(&mut self, id: TorrentId) {
+        let untold = self.torrents.get(&id).is_some_and(|t| t.looked().is_none() && t.granting.is_none());
+        if untold && !self.holds(id) {
+            self.look_again(id, false).await;
         }
     }
 

@@ -320,6 +320,95 @@ async fn a_remove_the_bytes_kept_aside_are_too_slow_for_isnt_done_as_the_service
     })
     .await;
 }
+/// What's of a stopped torrent with bytes kept aside of a.bin, set Normal, as the service starts with them still to be
+/// written in, and a Remove comes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Finds {
+    /// Sent with the start, librqbit still taking the torrent back.
+    AtOnce,
+    /// Sent once librqbit has it, stopped.
+    Taken,
+    /// Resumed right before.
+    Runs,
+    /// Nothing can be written into a.bin: it may not be, the person changed it, it has another name, it's gone, its
+    /// destination is, or its drive stops answering.
+    ReadOnly,
+    Edited,
+    Linked,
+    Gone,
+    Away,
+    Silent,
+}
+
+/// A start's first look at a torrent's files says nothing of them if librqbit was taking it back meanwhile: a Remove has
+/// another come, and waits for it, but not for the next size check, which is a minute away here. Whatever that finds, or
+/// with none to come, the Remove is over.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_remove_after_a_start_has_the_bytes_kept_aside_written_in_and_never_waits_for_good() {
+    use Finds::*;
+    let cases = [AtOnce, Taken, Runs, ReadOnly, Edited, Linked, Gone, Away, Silent];
+    let each = cases.into_iter().flat_map(|finds| [(finds, false), (finds, true)]);
+    side_by_side(4, each, |(finds, quits)| async move {
+        let says = format!("{finds:?}, quits {quits}");
+        let dir = temp();
+        let mut t = stopped(dir.path()).await;
+        // Another name keeps them out of it till the start.
+        let another = dir.path().join("another");
+        std::fs::hard_link(&t.path, &another).unwrap();
+        t.normal().await;
+        t.engine.stop().await;
+        if finds != Linked {
+            std::fs::remove_file(&another).unwrap();
+        }
+        let hole = t.on_disk();
+        assert!(hole != t.whole, "{says}: nothing is left to write in");
+        match finds {
+            AtOnce | Taken | Runs | Linked | Silent => {}
+            ReadOnly => crate::platform::set_mode(&t.path, 0o444).unwrap(),
+            Edited => edit_in_place(&t.path, &vec![7; hole.len()]),
+            Gone => std::fs::remove_file(&t.path).unwrap(),
+            Away => std::fs::rename(dir.path().join("downloads"), dir.path().join("elsewhere")).unwrap(),
+        }
+        let start = || {
+            let factory = super::super::files::Factory::default();
+            let trash = super::super::trash::into(dir.path().join("trash"), Default::default(), Default::default());
+            engine_checking_sizes(dir.path(), factory, trash, Duration::from_secs(60))
+        };
+        t.engine = start().await;
+        let id = t.id;
+        if finds == Taken {
+            until_actor(&t.engine, "librqbit has it", move |x| x.torrents[&id].stopped() && !x.torrents[&id].looks()).await;
+        }
+        let silence = (finds == Silent).then(|| {
+            let patience = drives::Patience { wait: Duration::from_millis(100), unavailable_after: Duration::from_secs(60) };
+            drives::silence(&dir.path().join("downloads"), patience)
+        });
+        if finds == Runs {
+            drop(t.engine.sent(id, TorrentCommand::Resume).await);
+        }
+        let removed = t.engine.sent(id, TorrentCommand::Remove).await;
+        if quits {
+            t.engine.stop().await;
+        }
+        let removed = tokio::time::timeout(Duration::from_secs(20), removed).await;
+        let removed = removed.unwrap_or_else(|_| panic!("{says}: the Remove waits for good"));
+        if matches!(finds, AtOnce | Taken | Runs) && removed.is_ok() {
+            assert!(t.on_disk() == t.whole, "{says}: a Remove leaves a hole");
+        }
+        if !quits {
+            assert!(removed.is_ok(), "{says}: {removed:?}");
+            t.engine.stop().await;
+            return;
+        }
+        drop(silence);
+        t.engine = start().await;
+        let listed = t.engine.listing().await.len();
+        assert_eq!(listed, usize::from(removed.is_err()), "{says}: {removed:?}");
+        t.engine.stop().await;
+    })
+    .await;
+}
+
 /// What keeps the bytes out of a stopped torrent's file: it never says Done, and the file stays as it is.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Keeps {
