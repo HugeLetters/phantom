@@ -1279,7 +1279,7 @@ impl World {
             Some((
                 known(&t.lifecycle.phase),
                 super::super::actor::progress(t).iter().map(|b| *b as usize).eq(SIZES.into_iter().take(count)),
-                t.had().into_iter().enumerate().map(|(f, had)| (t.record.notes.get(&f).map(|n| n.file.ino), had)).collect::<Vec<_>>(),
+                super::super::actor::progress(t).into_iter().enumerate().map(|(f, had)| (t.record.notes.get(&f).map(|n| n.file.ino), had)).collect::<Vec<_>>(),
             ))
         });
         let had;
