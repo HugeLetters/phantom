@@ -112,7 +112,7 @@ LINK = [
         "a silent service that can't be ended is Stuck, though never asked to stop",
         C,
         "if asked { Stuck { refused, cant_end: true } } else { silent(true) };",
-        "if asked || refused.is_some() { Stuck { refused, cant_end: true } } else { silent(true) };",
+        "if asked || true { Stuck { refused, cant_end: true } } else { silent(true) };",
     ),
     (
         "stable-boundary",

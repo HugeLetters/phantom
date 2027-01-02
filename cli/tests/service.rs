@@ -170,6 +170,8 @@ fn a_silent_service_is_said_so() {
             .args(args)
             .env("PHANTOM_DATA_DIR", place.path("data"))
             .env("PHANTOM_DOWNLOAD_DIR", place.path("downloads"))
+            // CI sets it, and the error would end in a stack trace.
+            .env("RUST_BACKTRACE", "0")
             .output()
             .unwrap();
         assert!(!out.status.success(), "{args:?}");
