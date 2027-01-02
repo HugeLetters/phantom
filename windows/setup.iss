@@ -48,6 +48,9 @@ WizardImageFile=setup.png
 WizardImageFileDynamicDark=setup.png
 
 [Messages]
+WizardSelectTasks=Install Phantom
+SelectTasksDesc=Version {#Version}
+SelectTasksLabel2=Choose what else to set up, then click Install.
 ; Only when unins000.exe is opened by hand: from Windows' Settings it asks with its own window (Ask, below).
 ConfirmUninstall=Remove %1?%n%nYour downloads, your list of torrents and your settings stay.
 ; In place of Inno's "Setup is currently running", which doesn't say whose. It shows for a second setup.
