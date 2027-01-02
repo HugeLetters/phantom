@@ -9,7 +9,7 @@ use super::dark_hour::dark_hour;
 use super::full_moon::{Water, full_moon};
 use super::palette::{Look, Palette};
 use kit::style::Shader;
-use kit::{Amount, Shaders, Ui};
+use kit::{Shaders, Ui};
 
 /// What's before each scenery's own shaders.
 pub(super) const SHADING: &str = include_str!("shading.wgsl");
@@ -52,10 +52,9 @@ pub fn scenery(ui: &Ui, key: &str, pal: &Rc<Palette>, list: bool, water: Water) 
     }
 }
 
-/// How far through its loop a scenery is that starts at `start`, and stands there while motion is `reduced`; `turned` is how far
-/// it has gone since.
-fn moment_at(start: f32, reduced: bool, turned: f32) -> f32 {
-    if reduced { start } else { (start + turned).fract() }
+/// How far through its loop a scenery is that starts at `start` and has `turned` so far since.
+fn moment_at(start: f32, turned: f32) -> f32 {
+    (start + turned).fract()
 }
 
 /// While something else in the window moves, the scenery's pictures are at least so far apart, in seconds: Slow water's pace,
@@ -66,6 +65,8 @@ const APART: f64 = 2.0 / 15.0;
 const HOLDS: f64 = 0.3;
 /// Views built closer together than this are the steps of something, and not the service's news, which comes twice a second.
 const STEPS: f64 = 0.1;
+/// Times this close are one: a frame may come a hair before it's due.
+const SAME: f64 = 1e-3;
 
 /// When something in the window last moved, where the scenery's loop is, and which picture of it shows since when.
 #[derive(Default)]
@@ -94,16 +95,23 @@ impl Pace {
         }
     }
 
+    /// Whether something in the window moves at `now`.
+    fn moving(&self, now: f64) -> bool {
+        self.moved.get().is_some_and(|moved| now - moved < HOLDS)
+    }
+
+    /// Whether the picture that shows gives way at `now` to one that's made while something moves.
+    fn spreads(&self, now: f64) -> bool {
+        self.moving(now) && self.shown.get().is_none_or(|(since, _)| now - since + SAME >= APART)
+    }
+
     /// The moment of the loop to draw at `now`, when it's at `at`: that, or the one that shows while something moves and it
     /// hasn't for long enough. The loop goes on meanwhile, so what comes next is where it would have been.
     fn picture(&self, at: f32, now: f64) -> f32 {
-        /// A frame may come a hair before it's due.
-        const EARLY: f64 = 1e-3;
         // Asked again before the next one is due, by a view being built, it's late for the one it's at.
         let due = self.at.replace(Some(at)) != Some(at);
-        let moving = self.moved.get().is_some_and(|moved| now - moved < HOLDS);
         if let Some((since, shows)) = self.shown.get()
-            && (!due || moving && now - since + EARLY < APART)
+            && (!due || self.moving(now) && now - since + SAME < APART)
         {
             return shows;
         }
@@ -112,15 +120,80 @@ impl Pace {
     }
 }
 
+/// A large window's scenery is shaded in pieces, one above another, and while something else in the window moves a picture of it
+/// takes a frame for each: one that shades all of it comes late. Until the last frame a piece is under the one that shows, which
+/// hides it. The last piece has no such double, which Rune has no room for: in its frame the whole picture shows. So no two
+/// moments of it are ever side by side, and only the picture that's there shows until then.
+#[derive(Default)]
+struct Pieces {
+    /// The moment of the loop that shows; none before the first picture.
+    shows: Cell<Option<f32>>,
+    /// The one that's being made.
+    comes: Cell<Option<Coming>>,
+    /// Which of the two pictures Rune keeps of each piece shows, and how large the window was as it was last drawn: in another
+    /// all of a picture is shaded at once.
+    side: Cell<usize>,
+    size: Cell<[f32; 2]>,
+}
+
+/// A picture that's being made: its moment of the loop, how many of its pieces are there, and when the last came.
+#[derive(Clone, Copy)]
+struct Coming {
+    at: f32,
+    pieces: usize,
+    since: f64,
+}
+
+/// What to draw of a scenery now: the moment of the loop that shows, which of each piece's pictures that is, and the moment of
+/// the picture that's being made, with how many of its pieces.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Moments {
+    shows: f32,
+    side: usize,
+    comes: Option<(f32, usize)>,
+}
+
+impl Pieces {
+    /// What to draw at `now`, when it's the turn of the moment `at`, in a window of `size` points shaded in `of` pieces. `spread`:
+    /// a picture begun now takes a frame for each.
+    fn step(&self, at: f32, now: f64, size: [f32; 2], of: usize, spread: bool) -> Moments {
+        let same = self.size.replace(size) == size;
+        let (shows, comes) = match (self.shows.get(), self.comes.get()) {
+            (Some(shows), None) if same && spread && of > 1 && shows != at => (shows, Some(Coming { at, pieces: 1, since: now })),
+            // Drawn again in the same frame, by a view being built.
+            (Some(shows), Some(comes)) if same && now - comes.since < SAME => (shows, Some(comes)),
+            (Some(shows), Some(comes)) if same && comes.pieces + 1 < of => {
+                (shows, Some(Coming { pieces: comes.pieces + 1, since: now, ..comes }))
+            }
+            (Some(_), Some(comes)) if same => {
+                self.side.set(1 - self.side.get());
+                (comes.at, None)
+            }
+            _ => (at, None),
+        };
+        self.shows.set(Some(shows));
+        self.comes.set(comes);
+        Moments { shows, side: self.side.get(), comes: comes.map(|c| (c.at, c.pieces)) }
+    }
+}
+
 /// [`Ui::turning`] for a scenery that starts at `start` of its loop, and stands there while motion is reduced, its pictures
-/// further apart while something else in the window moves. `draw` reads how far through the loop that is ([`Amount::get`]): bound
-/// to it, the shaders would run again on every frame that anything moves ([`Amount::live`]).
-pub(super) fn turning(ui: &Ui, key: &str, times: [f64; 2], start: f32, draw: impl Fn(&Amount) -> El + 'static) -> El {
-    let (pace, reduced) = (Pace::of(ui), ui.reduced_motion());
+/// further apart while something else in the window moves, and made in [`Pieces`]. `draw` is given the moments of the loop as
+/// numbers: bound to them, the shaders would run again on every frame that anything moves ([`kit::Amount::live`]).
+pub(super) fn turning(ui: &Ui, key: &str, times: [f64; 2], start: f32, draw: impl Fn(Moments) -> El + 'static) -> El {
+    let (pace, size) = (Pace::of(ui), size(ui));
     pace.built(ui.clocks()[0]);
-    ui.turning(key, el(), times, move |at, _| {
-        let pace = pace.clone();
-        draw(&at.map(move |at, now| moment_at(start, reduced, pace.picture(at, now))))
+    if ui.reduced_motion() {
+        let still = Moments { shows: start, side: 0, comes: None };
+        return ui.turning(key, el(), times, move |_, _| draw(still));
+    }
+    let (pieces, of) = (ui.local::<Rc<Pieces>>(key).borrow().clone(), strips(size).len());
+    let spreads = pace.clone();
+    let frames = move |now| if spreads.spreads(now) { of } else { 1 };
+    ui.turning_over(key, el(), times, frames, move |at, now| {
+        let picture = pace.clone();
+        let moment = at.map(move |at, now| moment_at(start, picture.picture(at, now))).get();
+        draw(pieces.step(moment, now, size, of, pace.moving(now)))
     })
 }
 
@@ -129,43 +202,66 @@ pub(super) fn size(ui: &Ui) -> [f32; 2] {
     ui.window_size().map_or([960.0, 600.0], Into::into)
 }
 
+/// How many points of a window one piece of its scenery is for ([`Pieces`]). A smaller window's is shaded at once: that takes the
+/// graphics chip less than a frame's time, even while its clock is low.
+const PIECE: f32 = 650_000.0;
+
 /// The strips a window `size` points large is shaded in, from its top: where each begins and how high it is, if it isn't the
-/// rest. It's one if Rune can keep a picture of it. Of a larger window it would keep none, and shade all of it again on every
-/// frame that anything moves: so there's one as high as can be kept, and one more, shaded each time or kept too where a point
-/// is one pixel.
+/// rest. It's one in a small window. In a larger one Rune keeps two pictures of each but the last ([`Pieces`]), so they're as low
+/// as there's room for. Of a window larger than it can keep a picture of, it would keep none, and shade all of it again on
+/// every frame that anything moves: so there's one as high as can be kept, and one more, shaded each time or kept too where a
+/// point is one pixel.
 fn strips([w, h]: [f32; 2]) -> Vec<(f32, Option<f32>)> {
     let blocks = |points: f32| (points / BLOCK).ceil() * BLOCK;
-    if blocks(w) * blocks(h) <= KEPT {
-        return vec![(0.0, None)];
+    let keeps = KEPT / blocks(w);
+    if blocks(h) > keeps {
+        let first = (keeps / BLOCK).floor() * BLOCK;
+        return vec![(0.0, Some(first)), (first, None)];
     }
-    let first = (KEPT / blocks(w) / BLOCK).floor() * BLOCK;
-    vec![(0.0, Some(first)), (first, None)]
+    let most = ((w * h / PIECE).ceil() as usize).max(1);
+    // How high each strip is but the last, of so many.
+    let high = |of: usize| {
+        let room = ((keeps - blocks(h)) / (of - 1) as f32 / BLOCK).floor();
+        (h / of as f32 / BLOCK).round().min(room) * BLOCK
+    };
+    let highest = |of: usize| if of == 1 { h } else { high(of).max(h - high(of) * (of - 1) as f32) };
+    let of = (1..=most).min_by(|a, b| highest(*a).total_cmp(&highest(*b))).unwrap_or(1);
+    (0..of).map(|n| if of == 1 { (0.0, None) } else { (n as f32 * high(of), (n + 1 < of).then(|| high(of))) }).collect()
 }
 
-/// What the shader `spec` draws in a window of `size` points, as large as it. `values` is what the shader is given for a strip
-/// of it: where that begins, and how high the window is, or 0 and 0 for the whole window. `helper` is the strip's [`helper`], if
-/// the shader has one: it's told where the strip begins and how large it is. Where no shader runs there's nothing, and the
-/// window's own ground shows. `shaders` is what the window can do with them ([`Ui::shaders`]).
+/// What the shader `spec` draws in a window of `size` points at `moments` of the loop, as large as it. `values` is what the
+/// shader is given for a moment and a strip of the window: where that begins, and how high the window is, or 0 and 0 for the
+/// whole window. `helper` is the strip's [`helper`]: it's told the moment, where the strip begins and how large it is. Where no
+/// shader runs there's nothing, and the window's own ground shows. `shaders` is what the window can do with them
+/// ([`Ui::shaders`]).
 pub(super) fn drawn(
     size: [f32; 2],
+    moments: Moments,
     shaders: Shaders,
     spec: &ShaderSpec,
-    values: impl Fn([f32; 2]) -> ShaderUniforms,
-    helper: impl Fn(f32, [f32; 2]) -> Option<El>,
+    values: impl Fn(f32, [f32; 2]) -> ShaderUniforms,
+    helper: impl Fn(f32, f32, [f32; 2]) -> El,
 ) -> El {
     let strips = strips(size);
     let whole = strips.len() == 1;
-    el().w_full().h_full().children(strips.into_iter().map(|(top, high)| {
+    // Rune keeps a picture of a strip by its key: whichever of its two is under the other, neither is shaded again.
+    let strip = |n: usize, side: usize, at: f32| {
+        let (top, high) = strips[n];
         let part = if whole { [0.0; 2] } else { [top, size[1]] };
-        let shaded = shaders.on(el().w_full().h_full(), ElementShader::new(spec).uniforms(values(part)));
-        let shaded = shaded.children(helper(top, [size[0], high.unwrap_or(size[1] - top)]));
-        let side = Some(0.0);
-        let strip = match high {
-            Some(high) => el().pin(side, Some(top), side, None).h(high),
-            None => el().pin(side, Some(top), side, side),
+        let shaded = shaders.on(el().w_full().h_full(), ElementShader::new(spec).uniforms(values(at, part)));
+        let shaded = shaded.child(helper(at, top, [size[0], high.unwrap_or(size[1] - top)]));
+        let edge = Some(0.0);
+        let (strip, side) = match high {
+            Some(high) => (el().pin(edge, Some(top), edge, None).h(high), side),
+            None => (el().pin(edge, Some(top), edge, edge), 0),
         };
-        shaders.keep(strip.instant_changes().child(shaded))
-    }))
+        shaders.keep(strip.instant_changes().child(shaded)).key(format!("{n}-{side}"))
+    };
+    let (coming, made) = moments.comes.unwrap_or_default();
+    el().w_full()
+        .h_full()
+        .children((0..made).map(|n| strip(n, 1 - moments.side, coming)))
+        .children((0..strips.len()).map(|n| strip(n, moments.side, moments.shows)))
 }
 
 /// Pixels along the side of a square of a scenery's that a helper has one pixel for (`shading.wgsl` has the same).
@@ -216,10 +312,30 @@ pub(super) fn behind(drawing: El) -> El {
 mod tests {
     use super::*;
 
-    /// Whether Rune has room to keep a picture this large, `scale` pixels to a point: it rounds each side up to 64 pixels.
-    fn fits(w: f32, h: f32, scale: f32) -> bool {
+    /// What Rune takes to keep a picture this large, `scale` pixels to a point: it rounds each side up to 64 pixels.
+    fn bytes(w: f32, h: f32, scale: f32) -> f32 {
         let side = |points: f32| (points * scale / 64.0).ceil() * 64.0;
-        side(w) * side(h) * 8.0 <= PICTURES as f32
+        side(w) * side(h) * 8.0
+    }
+
+    /// What shows changes all at once, when the last piece is there.
+    #[test]
+    fn a_picture_shows_once_all_its_pieces_are_there() {
+        let (pieces, size) = (Pieces::default(), [1728.0, 1080.0]);
+        let step = |at, now, spread| {
+            let m = pieces.step(at, now, size, 3, spread);
+            (m.shows, m.side, m.comes)
+        };
+        assert_eq!(step(0.1, 0.0, true), (0.1, 0, None), "the first at once");
+        assert_eq!(step(0.2, 1.0, true), (0.1, 0, Some((0.2, 1))));
+        assert_eq!(step(0.2, 1.0 + 1e-9, true), (0.1, 0, Some((0.2, 1))), "the same frame again");
+        assert_eq!(step(0.2, 1.016, true), (0.1, 0, Some((0.2, 2))));
+        assert_eq!(step(0.2, 1.033, false), (0.2, 1, None), "begun in pieces, it ends so");
+        assert_eq!(step(0.2, 1.05, true), (0.2, 1, None), "nothing to do");
+        assert_eq!(step(0.3, 2.0, false), (0.3, 1, None), "at once while nothing else moves");
+        assert_eq!(step(0.4, 3.0, true), (0.3, 1, Some((0.4, 1))));
+        let other = pieces.step(0.5, 3.016, [1440.0, 900.0], 2, true);
+        assert_eq!(other, Moments { shows: 0.5, side: 1, comes: None }, "at once in a window of another size");
     }
 
     /// Windows side by side show the same moon.
@@ -247,20 +363,30 @@ mod tests {
     /// 1080 points, for a list that scrolls.
     #[test]
     fn rune_keeps_as_much_of_the_scenery_as_it_has_room_for() {
-        for (w, h) in [(1440.0, 900.0), (1728.0, 1117.0), (1800.0, 1169.0), (1920.0, 1243.0)] {
-            assert_eq!(strips([w, h]), [(0.0, None)], "all of a MacBook's screen, {w} by {h}");
-        }
-        for (w, h) in
-            [(480.0, 300.0), (960.0, 600.0), (960.0, 1067.0), (1440.0, 860.0), (1728.0, 1080.0), (2560.0, 1440.0), (1800.0, 2000.0)]
-        {
+        let many = |w, h| strips([w, h]).len();
+        assert_eq!([many(480.0, 300.0), many(960.0, 600.0), many(1728.0, 360.0)], [1; 3], "a small window's at once");
+        for (w, h) in [(1280.0, 800.0), (1440.0, 900.0), (1728.0, 1080.0), (1728.0, 1117.0), (1800.0, 1169.0), (1920.0, 1080.0)] {
             let strips = strips([w, h]);
-            assert_eq!(strips.len(), if fits(w, h, 2.0) { 1 } else { 2 }, "{w} by {h}");
-            let first = strips[0].1.unwrap_or(h);
-            assert!(fits(w, first, 2.0) && first <= h, "{w} by {h}: {first}");
-            if let [_, (top, rest)] = strips[..] {
-                assert_eq!((top, rest), (first, None), "one begins where the other ends");
-                assert!(!fits(w, first + BLOCK, 2.0), "{w} by {h}: {first} is all there's room for");
+            let (last, twice) = strips.split_last().expect("one at least");
+            assert!(!twice.is_empty(), "{w} by {h}: in pieces");
+            let mut top = 0.0;
+            let mut kept = 0.0;
+            for (at, high) in twice {
+                let high = high.expect("only the last is the rest");
+                assert_eq!((*at, high % BLOCK), (top, 0.0), "one begins where the other ends, a whole pixel whatever a point is");
+                kept += 2.0 * bytes(w, high, 2.0);
+                top += high;
             }
+            assert_eq!(*last, (top, None));
+            assert!(kept + bytes(w, h - top, 2.0) <= PICTURES as f32, "{w} by {h}: two pictures of each but the last");
+            let highest = twice.iter().filter_map(|s| s.1).fold(h - top, f32::max);
+            assert!(highest < 0.62 * h, "{w} by {h}: {highest} at once");
+        }
+        for (w, h) in [(2560.0, 1440.0), (1800.0, 2000.0)] {
+            let [(0.0, Some(first)), (top, None)] = strips([w, h])[..] else { panic!("{w} by {h}: two strips") };
+            assert_eq!(top, first, "one begins where the other ends");
+            let fits = |high| bytes(w, high, 2.0) <= PICTURES as f32;
+            assert!(fits(first) && !fits(first + BLOCK), "{w} by {h}: {first} is all there's room for");
         }
     }
 }

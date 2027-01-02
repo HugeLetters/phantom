@@ -213,6 +213,8 @@ fn a_reload_pane_opens_in_as_few_layers_as_it_takes() {
     const SIZE: (f32, f32) = (1200.0, 800.0);
     for style in reload::BOTH {
         let mut rt = window_in("thieves", style, SIZE);
+        // The scenery has layers of its own while a picture of it is made.
+        rt.state.screen.locals.hold_turning(true);
         rt.update(|s, _| s.table.clear_selection());
         wait(&mut rt, 1.0);
         let still = layers(&rt, 0.1, SIZE);
@@ -244,12 +246,12 @@ fn a_dark_hour_dialog_opens_in_as_few_layers_as_it_takes() {
     assert!((1..=3).contains(&most), "{most} layers");
 }
 
-/// A window too large for Rune to keep a picture of its scenery has most of it kept: the rest is shaded on every frame of
-/// what else moves.
+/// A large window's scenery is in pieces, none of which takes the graphics chip a whole frame. One too large for Rune to keep
+/// a picture of its scenery has most of it kept: the rest is shaded on every frame of what else moves.
 #[test]
-fn a_reload_window_too_large_has_its_scenery_in_two() {
+fn a_reload_window_has_its_scenery_in_as_many_pieces_as_it_takes() {
     for style in reload::BOTH {
-        for (size, strips) in [((960.0, 600.0), 1), ((1728.0, 1080.0), 1), ((1728.0, 2000.0), 2)] {
+        for (size, strips) in [((960.0, 600.0), 1), ((1280.0, 800.0), 2), ((1728.0, 1080.0), 3), ((1728.0, 2000.0), 2)] {
             let rt = window_in("thieves", style, size);
             let all: Vec<_> = rt.element_shaders().iter().map(|s| s.logical_size).filter(|[w, _]| *w == size.0).collect();
             assert_eq!((all.len(), all.iter().map(|[_, h]| h).sum::<f32>()), (strips, size.1), "{style}: {all:?}");
@@ -321,8 +323,9 @@ fn a_moving_background_is_shaded_only_for_its_own_pictures() {
                 times += shades;
             }
             println!("{}, {what}: shaded in {shaded} of {FRAMES} frames, {times:.1} windows", style.name());
-            // 15 pictures a second at most, and a few more as what covers Phantom Thieves' stars sets off.
-            if !(4..=20).contains(&shaded) {
+            // 15 pictures a second at most, and a few more as what covers Phantom Thieves' stars sets off. Persona 3 has fewer,
+            // in three frames each: no more of the window is shaded for it.
+            if !(4..=25).contains(&shaded) || times > 10.0 {
                 over.push(format!("{}, {what}: {shaded} of {FRAMES} frames, {times:.1} windows", style.name()));
             }
         }

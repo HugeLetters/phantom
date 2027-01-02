@@ -97,7 +97,7 @@ fn moves_in_the_window_in_front_alone(look: &'static Reload, water: Option<&'sta
 #[test]
 fn each_strip_of_a_scenery_has_its_helper() {
     let squares = |points: f32| (points / 16.0).ceil() + 1.0;
-    for (w, h, strips, columns) in [(960.0, 600.0, 1, 513.0), (1728.0, 1080.0, 1, 650.0), (1728.0, 2000.0, 2, 650.0)] {
+    for (w, h, strips, columns) in [(960.0, 600.0, 1, 513.0), (1728.0, 1080.0, 3, 650.0), (1728.0, 2000.0, 2, 650.0)] {
         for look in [&DARK_HOUR, &FULL_MOON] {
             let mut rt = app_in(MemoryService::new().with_torrents(vec![torrent(0, "a")]).paused(), true);
             in_look(&mut rt, look, None);
@@ -187,6 +187,48 @@ fn it_draws_fewer_pictures_while_something_else_moves() {
             }
             own_pace(&mut main, &format!("after {what}"));
         }
+    }
+}
+
+/// While the list scrolls in a large window, each frame has at most one new piece of the scenery, and what shows is one moment of
+/// it from top to bottom. At rest a picture is one frame's.
+#[test]
+fn a_large_window_makes_its_scenery_piece_by_piece_while_something_else_moves() {
+    const SIZE: (f32, f32) = (1728.0, 1080.0);
+    for look in [&FULL_MOON, &DARK_HOUR] {
+        let paused = MemoryService::new().with_torrents((0..200).map(|i| torrent(i, "a")).collect()).paused();
+        let mut rt = app_in(paused, true);
+        in_look(&mut rt, look, None);
+        rt.set_viewport(SIZE, 2.0);
+        (0..3).for_each(|_| settle(&mut rt));
+        let mut main = Asleep::new(rt, 3.0, |s| &s.screen.locals);
+        main.rt.state.screen.locals.hold_turning(false);
+        front(&mut main, true);
+        // The moments of the strips there are, from the back: first those of the picture that's being made.
+        let moments = |main: &Asleep<Phantom>| -> Vec<f32> {
+            main.rt.element_shaders().iter().filter(|s| s.logical_size[0] == SIZE.0).map(|s| s.params[0][0]).collect()
+        };
+        for _ in 0..60 {
+            main.handle();
+            let all = moments(&main);
+            assert!(all.len() == 3 && all.iter().all(|at| *at == all[0]), "{look}: whole at rest, {all:?}");
+        }
+        let (mut last, mut made) = (vec![], [0_usize; 3]);
+        for frame in 0..90 {
+            main.rt.wheel(400.0, 300.0, -24.0);
+            main.handle();
+            let all = moments(&main);
+            let (coming, shows) = all.split_at(all.len() - 3);
+            assert!(shows.iter().all(|at| *at == shows[0]), "{look}: one moment shows, {all:?}");
+            assert!(coming.len() < 3 && coming.iter().all(|at| *at == coming[0]), "{look}: {all:?}");
+            // The first frames still have the pace of rest.
+            if frame > 20 && all != last {
+                made[coming.len()] += 1;
+            }
+            last = all;
+        }
+        let [shown, one, two] = made;
+        assert!(shown >= 6 && one.abs_diff(shown) <= 1 && two.abs_diff(shown) <= 1, "{look}: a frame for each piece, {made:?}");
     }
 }
 

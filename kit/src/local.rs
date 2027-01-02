@@ -164,7 +164,15 @@ struct Turning {
     /// When it was last drawn, and when it's next due; none while it stands still, so it goes on from where it
     /// stopped.
     going: Option<(f64, f64)>,
+    /// In how many frames the next picture is drawn, as [`Ui::turning_over`] is told; none for one.
+    frames: Option<Frames>,
+    /// How many of them the last one has left, and when it was drawn.
+    left: usize,
+    last: f64,
 }
+
+/// In how many frames a picture is drawn that begins at a time of the window's clock.
+type Frames = Rc<dyn Fn(f64) -> usize>;
 
 /// What [`Ui::turning`] draws, as Rune's one item of a set the kit picks. While a list scrolls each picture is another item,
 /// which Rune puts in in the same pass as new rows: for a region drawn anew beside them it builds the whole view. That pass
@@ -254,6 +262,8 @@ impl Store {
     fn turn(&self, now: f64, tx: &mut Tx) -> Option<f64> {
         /// New rows still come this long after the list last moved.
         const COME: f64 = 0.5;
+        /// Rune may poll a frame again, by a clock that's off by rounding.
+        const SAME: f64 = 1e-3;
         let mut turning = self.turning.borrow_mut();
         turning.retain(|t| t.strong_count() > 0);
         // An item and a region in one frame would have it build the view too.
@@ -267,14 +277,23 @@ impl Store {
                 return None;
             }
             let (wait, fresh) = t.go_on(now);
+            // Asked before the number goes on: what's drawn may choose its next picture by that.
+            let (frames, mut anew) = (if fresh { t.frames.clone().map_or(1, |frames| frames(now)) } else { 1 }, false);
             // What's bound to it follows; only what reads it is built again.
             if fresh && t.drawn.as_ref().is_some_and(|drawn| drawn.goes_to(t.at as f32, now)) {
+                anew = true;
+                (t.left, t.last) = (frames.saturating_sub(1), now);
+            } else if t.left > 0 && now - t.last > SAME {
+                anew = true;
+                (t.left, t.last) = (t.left - 1, now);
+            }
+            if anew {
                 match &mut t.item {
                     Some(item) if as_items => *item += 1,
                     _ => tx.invalidate_region(t.region.token()),
                 }
             }
-            Some(wait)
+            Some(if t.left > 0 { 0.0 } else { wait })
         });
         waits.reduce(f64::min)
     }
@@ -831,11 +850,36 @@ impl Ui {
     /// or covered, and wherever what never stops doesn't run ([`Ui::runs`]); then it goes on from where it stopped,
     /// so the window sleeps. `draw` is also handed the window's clock, in seconds. `host` keeps its size whatever
     /// `draw` makes, and holds nothing else.
-    pub fn turning(&self, key: &str, host: El, [round, picture]: [f64; 2], draw: impl Fn(&Amount, f64) -> El + 'static) -> El {
+    pub fn turning(&self, key: &str, host: El, times: [f64; 2], draw: impl Fn(&Amount, f64) -> El + 'static) -> El {
+        self.turns(key, host, times, None, draw)
+    }
+
+    /// [`Ui::turning`] with pictures that take more than a frame to draw: `draw` is run for each in as many frames as `frames`
+    /// says, one right after another, and does a part of the work in each. `frames` is asked as a picture begins, by the window's
+    /// clock.
+    pub fn turning_over(
+        &self,
+        key: &str,
+        host: El,
+        times: [f64; 2],
+        frames: impl Fn(f64) -> usize + 'static,
+        draw: impl Fn(&Amount, f64) -> El + 'static,
+    ) -> El {
+        self.turns(key, host, times, Some(Rc::new(frames)), draw)
+    }
+
+    fn turns(
+        &self,
+        key: &str,
+        host: El,
+        [round, picture]: [f64; 2],
+        frames: Option<Frames>,
+        draw: impl Fn(&Amount, f64) -> El + 'static,
+    ) -> El {
         let store = &self.locals.0;
         let turning = self.locals.get::<Turning>(key);
         let mut t = turning.borrow_mut();
-        (t.round, t.picture) = (round, picture);
+        (t.round, t.picture, t.frames) = (round, picture, frames);
         let known = store.turning.borrow().iter().any(|k| std::ptr::eq(k.as_ptr(), Rc::as_ptr(&turning)));
         if !known {
             store.turning.borrow_mut().push(Rc::downgrade(&turning));

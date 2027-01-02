@@ -85,7 +85,8 @@ fn fs_main(in: RuneShaderIn) -> @location(0) vec4<f32> {
     if (under > 0.0) {
         if (rune_param(4u) > 0.5) { c = mix(c, raised(c, rune_param(2u), 0.5), under); } else { c = mix(c, held(c, rune_param(2u), 0.8), under); }
     }
-    // Half a step of grain, so the long gradients show no bands.
-    c += (dice(vec2<i32>(in.pos.xy), 97u) - 0.5) / 255.0;
+    // Half a step of grain, so the long gradients show no bands: each pixel of the window has its own, whatever strip it's in.
+    let down = i32(round(rune_param(5u) * u_rune.scale));
+    c += (dice(here + vec2<i32>(0, down), 97u) - 0.5) / 255.0;
     return rune_from_srgb(vec4<f32>(c, 1.0));
 }

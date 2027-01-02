@@ -46,16 +46,15 @@ fn source(last: &str) -> String {
 pub fn dark_hour(ui: &Ui, key: &str, list: bool, pal: &Rc<Palette>) -> El {
     let (pal, size) = (pal.clone(), size(ui));
     let shaders = ui.shaders();
-    behind(turning(ui, &format!("{key}\u{0}dark hour"), [LOOP, PICTURE], START, move |at| {
-        let at = at.get();
+    behind(turning(ui, &format!("{key}\u{0}dark hour"), [LOOP, PICTURE], START, move |moments| {
         let yes = |is| f32::from(u8::from(is));
-        let values = |part| {
+        let values = |at: f32, part| {
             let all = ShaderUniforms::new().f32(at).f32(yes(list)).f32(pal.shares.limit).f32(yes(pal.light)).vec2(part);
             debug_assert_eq!(all.len(), BEFORE);
             pal.given(all)
         };
-        drawn(size, shaders, &SHADER, values, |top, strip| {
-            Some(helper(shaders, strip.map(squares), &HELPER, ShaderUniforms::new().f32(at).f32(top).vec2(size)))
+        drawn(size, moments, shaders, &SHADER, values, |at, top, strip| {
+            helper(shaders, strip.map(squares), &HELPER, ShaderUniforms::new().f32(at).f32(top).vec2(size))
         })
     }))
 }

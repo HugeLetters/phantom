@@ -100,10 +100,9 @@ pub fn full_moon(ui: &Ui, key: &str, list: bool, pal: &Rc<Palette>, water: Water
     let shaders = ui.shaders();
     // The still picture is the same whatever the water does when it moves.
     let quick = water == Water::Fast && !ui.reduced_motion();
-    behind(turning(ui, &format!("{key}\u{0}full moon"), [LOOP, water.picture()], START, move |at| {
-        let at = at.get();
+    behind(turning(ui, &format!("{key}\u{0}full moon"), [LOOP, water.picture()], START, move |moments| {
         let yes = |is| f32::from(u8::from(is));
-        let values = |part| {
+        let values = |at: f32, part| {
             let all = ShaderUniforms::new().f32(at).f32(yes(list)).f32(pal.shares.limit).f32(yes(quick)).f32(yes(pal.light));
             let all = afloat::at(at, size).fold(all.vec2(part), ShaderUniforms::f32);
             debug_assert_eq!(all.len(), BEFORE);
@@ -111,12 +110,13 @@ pub fn full_moon(ui: &Ui, key: &str, list: bool, pal: &Rc<Palette>, water: Water
         };
         drawn(
             size,
+            moments,
             shaders,
             &SHADER,
-            |part| pal.given(values(part)),
-            |top, strip| {
+            |at, part| pal.given(values(at, part)),
+            |at, top, strip| {
                 let columns = [squares(strip[0]) + columns(size), strip[1]];
-                Some(helper(shaders, columns, &HELPER, values([top, size[1]]).vec2(size)))
+                helper(shaders, columns, &HELPER, values(at, [top, size[1]]).vec2(size))
             },
         )
     }))
