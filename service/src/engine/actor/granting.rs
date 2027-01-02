@@ -47,7 +47,7 @@ use super::super::held::Held;
 use super::super::job::{Job, Ticket};
 use super::super::slots::{Asked, Granted, Granting, Refused};
 use super::super::{drives, files};
-use super::{Actor, Message, Phase, State, Torrent, Wants, broke, expected, gate, lib};
+use super::{Actor, Message, State, Torrent, broke, expected};
 
 /// A torrent's grant under way.
 pub(in super::super) struct Grant {
