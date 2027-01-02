@@ -255,7 +255,7 @@ pub fn inside(to: &Path, location: &Path) -> bool {
 
 /// Whether `a` and `b` are on the same volume, so one can be renamed into the other.
 pub fn same_volume(a: &Path, b: &Path) -> bool {
-    matches!((fs::metadata(a), fs::metadata(b)), (Ok(a), Ok(b)) if a.dev() == b.dev())
+    matches!((fs::metadata(a), fs::metadata(b)), (Ok(a), Ok(b)) if a.dev() == b.dev()) && crate::platform::rename_reaches(a, b)
 }
 
 /// Whether the new destination has room for what `plan` copies (the blocks its files take: a

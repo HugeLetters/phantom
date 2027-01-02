@@ -5,8 +5,8 @@
 //! | Drive | The key | Told again once closed |
 //! |---|---|---|
 //! | One whose file numbers last while it's mounted, and that keeps when each file was made | its drive, inode and that time: no other file has all three, a later one at the same inode neither | yes |
-//! | Windows' NTFS, whose file numbers count each reuse of their slot (in 16 bits) | its drive and number: the time a file was made may be another's there | yes |
-//! | Any other (Linux's FAT and exFAT, which number files anew as it loads them, network and unknown ones; one without a time made) | its size and modified time, as a restart compares them (rule 10) | no: another of the same size and time (`cp -p`, or a copy within FAT's 2 s tick) is taken for it |
+//! | Windows' NTFS, whose file numbers count each reuse of their slot (in 16 bits), and a network drive there, which says it's NTFS and is believed (Samba may give a number again) | its drive and number: the time a file was made may be another's there | yes |
+//! | Any other (on Linux FAT and exFAT, which it numbers anew as it loads them, network and unknown ones; one without a time made) | its size and modified time, as a restart compares them (rule 10) | no: another of the same size and time (`cp -p`, or a copy within FAT's 2 s tick) is taken for it |
 
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};

@@ -1,11 +1,13 @@
 //! What the engine does with files that `std::fs` can't say here the way it does on Unix (`fs.rs`): which file
 //! one is, opening one never through a link, and reading and writing at an offset.
 //!
-//! **Which file it is** is asked of an open handle (`FILE_ID_INFO`): the volume's serial number, and a file id of 128
-//! bits, of which NTFS uses the low 64. A drive that gives no such id (FAT, exFAT), or a longer one (ReFS may),
-//! is refused ([`Metadata`] can't be had there): everything that protects a person's files rests on telling them
-//! apart, and a made-up number wouldn't. NTFS counts a file's reuse of its slot in the id, so a new file doesn't
-//! have the id of one just deleted. When it was made tells nothing ([`Metadata::created`]).
+//! **Which file it is** is asked of an open handle (`GetFileInformationByHandle`): the volume's serial number, and a file
+//! number of 64 bits. Only a drive that says it's NTFS is asked, a share too; any other (FAT, exFAT, ReFS) is refused
+//! ([`Metadata`] can't be had there): everything that protects a person's files rests on telling them apart, and FAT's
+//! numbers change while ReFS' are cut short. NTFS counts a file's reuse of its slot in the number, so a new file doesn't
+//! have that of one just deleted. Samba says it's NTFS and gives its own drive's numbers, which may be given again: taken
+//! at its word. The newer question (`FILE_ID_INFO`) isn't asked, as Samba doesn't answer it. When a file was made tells
+//! nothing ([`Metadata::created`]).
 //!
 //! **A link** is any reparse point that stands for another name (`IsReparseTagNameSurrogate`): a symbolic link, a
 //! junction, a volume mounted in a folder. Other reparse points are the file itself, which a filter of the
@@ -15,25 +17,23 @@ use std::fs::{File, OpenOptions};
 use std::io;
 use std::os::windows::fs::{FileExt as _, MetadataExt as _, OpenOptionsExt as _};
 use std::os::windows::io::AsRawHandle;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use proto::{AbsolutePath, Unavailable};
-use windows_sys::Wdk::Storage::FileSystem::{FileFsDeviceInformation, NtQueryVolumeInformationFile};
-use windows_sys::Wdk::System::SystemServices::{FILE_FS_DEVICE_INFORMATION, FILE_REMOTE_DEVICE};
 use windows_sys::Win32::Foundation::{
-    ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, ERROR_CALL_NOT_IMPLEMENTED, ERROR_CANT_RESOLVE_FILENAME, ERROR_DIRECTORY, ERROR_DISK_FULL,
-    ERROR_DISK_QUOTA_EXCEEDED, ERROR_FILE_EXISTS, ERROR_HANDLE_DISK_FULL, ERROR_INVALID_FUNCTION, ERROR_INVALID_PARAMETER,
-    ERROR_NETWORK_ACCESS_DENIED, ERROR_NOT_SAME_DEVICE, ERROR_NOT_SUPPORTED, ERROR_PATH_NOT_FOUND, ERROR_REPARSE_POINT_ENCOUNTERED,
-    ERROR_WRITE_PROTECT, RtlNtStatusToDosError,
+    ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, ERROR_BAD_NET_NAME, ERROR_BAD_NETPATH, ERROR_CALL_NOT_IMPLEMENTED,
+    ERROR_CANT_RESOLVE_FILENAME, ERROR_DIRECTORY, ERROR_DISK_FULL, ERROR_DISK_QUOTA_EXCEEDED, ERROR_FILE_EXISTS, ERROR_HANDLE_DISK_FULL,
+    ERROR_INVALID_FUNCTION, ERROR_NETWORK_ACCESS_DENIED, ERROR_NOT_SAME_DEVICE, ERROR_NOT_SUPPORTED, ERROR_PATH_NOT_FOUND,
+    ERROR_REPARSE_POINT_ENCOUNTERED, ERROR_WRITE_PROTECT,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    FILE_ATTRIBUTE_COMPRESSED, FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_SPARSE_FILE, FILE_ATTRIBUTE_TAG_INFO, FILE_BASIC_INFO,
-    FILE_COMPRESSION_INFO, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_ID_INFO, FILE_INFO_BY_HANDLE_CLASS,
-    FILE_STANDARD_INFO, FileAttributeTagInfo, FileBasicInfo, FileCompressionInfo, FileIdInfo, FileStandardInfo,
-    GetFileInformationByHandleEx,
+    BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_COMPRESSED, FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_SPARSE_FILE,
+    FILE_ATTRIBUTE_TAG_INFO, FILE_BASIC_INFO, FILE_COMPRESSION_INFO, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
+    FILE_INFO_BY_HANDLE_CLASS, FILE_STANDARD_INFO, FileAttributeTagInfo, FileBasicInfo, FileCompressionInfo, FileStandardInfo,
+    GetFileInformationByHandle, GetFileInformationByHandleEx,
 };
 
-use windows_sys::Win32::System::IO::{DeviceIoControl, IO_STATUS_BLOCK};
+use windows_sys::Win32::System::IO::DeviceIoControl;
 use windows_sys::Win32::System::Ioctl::FSCTL_SET_SPARSE;
 
 pub use super::super::Why;
@@ -93,30 +93,23 @@ pub fn symlink_metadata(path: impl AsRef<Path>) -> io::Result<Metadata> {
 
 /// Opened for nothing but its attributes, which another program's exclusive hold of the file doesn't refuse.
 fn look(path: &Path, flags: u32) -> io::Result<Metadata> {
-    opened(&OpenOptions::new().access_mode(0).custom_flags(flags).open(path).map_err(|e| told(e, path))?)
+    OpenOptions::new().access_mode(0).custom_flags(flags).open(path).and_then(|file| opened(&file)).map_err(|e| told(e, path))
 }
 
 /// What's known of the file open as `file`.
 pub fn opened(file: &File) -> io::Result<Metadata> {
-    if refused_as_network(file)? {
-        return Err(refused("this is a network drive, which Phantom can't use on Windows yet: an edit there may show too late to be kept"));
-    }
     let std = file.metadata()?;
-    // SAFETY: each class's own struct, of plain numbers.
-    let (id, standard) = unsafe { (asked::<FILE_ID_INFO>(file, FileIdInfo), asked::<FILE_STANDARD_INFO>(file, FileStandardInfo)?) };
-    let id = id.map_err(|e| match e.raw_os_error().map(|code| code as u32) {
-        // FAT and exFAT say the first.
-        Some(ERROR_INVALID_PARAMETER | ERROR_NOT_SUPPORTED | ERROR_INVALID_FUNCTION | ERROR_CALL_NOT_IMPLEMENTED) => no_id(&e.to_string()),
-        _ => e,
-    })?;
-    let (low, high) = {
-        let id = u128::from_le_bytes(id.FileId.Identifier);
-        (id as u64, (id >> 64) as u64)
-    };
-    // All ones is how a file system says there's no such id.
-    if high != 0 || low == 0 || low == u64::MAX {
-        return Err(no_id("its file numbers are longer than 64 bits"));
+    let mut is = BY_HANDLE_FILE_INFORMATION::default();
+    // SAFETY: an open handle, and a place for the answer.
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut is) } == 0 {
+        return Err(io::Error::last_os_error());
     }
+    if volume::fs_name(file).is_none_or(|name| name != "NTFS") {
+        return Err(io::Error::new(io::ErrorKind::Unsupported, "this drive doesn't tell its files apart for good, as NTFS does"));
+    }
+    let id = (u64::from(is.nFileIndexHigh) << 32) | u64::from(is.nFileIndexLow);
+    // SAFETY: the class's own struct, of plain numbers.
+    let standard = unsafe { asked::<FILE_STANDARD_INFO>(file, FileStandardInfo)? };
     let holes = std.file_attributes() & (FILE_ATTRIBUTE_SPARSE_FILE | FILE_ATTRIBUTE_COMPRESSED) != 0;
     let on_disk = match holes {
         // SAFETY: as above.
@@ -127,50 +120,27 @@ pub fn opened(file: &File) -> io::Result<Metadata> {
     let names = if standard.DeletePending { 0 } else { u64::from(standard.NumberOfLinks) };
     // SAFETY: as above.
     let changed = unsafe { asked::<FILE_BASIC_INFO>(file, FileBasicInfo)? }.ChangeTime as u64;
-    Ok(Metadata { std, volume: id.VolumeSerialNumber, id: low, names, on_disk: u64::try_from(on_disk).unwrap_or(0), changed })
+    let on_disk = u64::try_from(on_disk).unwrap_or(0);
+    Ok(Metadata { std, volume: is.dwVolumeSerialNumber.into(), id, names, on_disk, changed })
 }
 
-fn no_id(why: &str) -> io::Error {
-    refused(&format!("this drive doesn't tell its files apart for good, as NTFS does: {why}"))
-}
-
-/// A drive Phantom takes no file of, and why, as the person is told it.
-fn refused(why: &str) -> io::Error {
-    io::Error::new(io::ErrorKind::Unsupported, why)
-}
-
-/// Why Phantom takes no folder of the drive `folder` is on, through any link: a network drive, or one that isn't NTFS.
+/// Why Phantom takes no folder of the drive `folder` is on, through any link: one that isn't NTFS, or a share that doesn't say it is.
 pub fn refused_drive(folder: &AbsolutePath) -> Option<Unavailable> {
     let there = volume::open(folder).ok()?;
-    if refused_as_network(&there).unwrap_or(false) {
-        return Some(Unavailable::NetworkDrive { path: folder.to_owned() });
-    }
     let file_system = volume::fs_name(&there).filter(|name| name != "NTFS")?;
-    let really = volume::real(&there).map_or_else(|| folder.to_path_buf(), PathBuf::from);
-    let path = AbsolutePath::new(volume::plain(volume::root(&really)?)).ok()?;
+    let path = AbsolutePath::new(volume::plain(volume::real_root(&there, folder)?.into())).ok()?;
     Some(Unavailable::UnsupportedDrive { path, file_system })
 }
 
-/// Whether what's open as `file` is on a network drive, which its handle says whatever its path is. Every one is refused for
-/// now: answering `Ok(false)` here lifts that, once what docs/platform-parity.md lists is tried.
-fn refused_as_network(file: &File) -> io::Result<bool> {
-    let (mut is, mut done) = (FILE_FS_DEVICE_INFORMATION::default(), IO_STATUS_BLOCK::default());
-    let (at, size) = ((&raw mut is).cast(), size_of::<FILE_FS_DEVICE_INFORMATION>() as u32);
-    // SAFETY: an open handle, and two places for the answer, the second of the size told.
-    match unsafe { NtQueryVolumeInformationFile(file.as_raw_handle(), &mut done, at, size, FileFsDeviceInformation) } {
-        0.. => Ok(is.Characteristics & FILE_REMOTE_DEVICE != 0),
-        // SAFETY: takes a number.
-        failed => Err(io::Error::from_raw_os_error(unsafe { RtlNtStatusToDosError(failed) } as i32)),
-    }
-}
-
-/// `e`, from opening `path`, as Unix would say it: Windows doesn't tell a file on the way to `path` from nothing there.
+/// `e`, from opening `path`, as Unix would say it. Windows doesn't tell a file on the way to `path` from nothing there, and std
+/// takes a share that's away for one without the file.
 fn told(e: io::Error, path: &Path) -> io::Error {
-    if e.raw_os_error() != Some(ERROR_PATH_NOT_FOUND as i32) {
-        return e;
-    }
-    match path.ancestors().skip(1).find_map(|at| std::fs::metadata(at).ok()) {
-        Some(at) if !at.is_dir() => io::Error::from_raw_os_error(ERROR_DIRECTORY as i32),
+    match e.raw_os_error().map(|code| code as u32) {
+        Some(ERROR_BAD_NETPATH | ERROR_BAD_NET_NAME) => io::Error::new(io::ErrorKind::NetworkUnreachable, e),
+        Some(ERROR_PATH_NOT_FOUND) => match path.ancestors().skip(1).find_map(|at| std::fs::metadata(at).ok()) {
+            Some(at) if !at.is_dir() => io::Error::from_raw_os_error(ERROR_DIRECTORY as i32),
+            _ => e,
+        },
         _ => e,
     }
 }

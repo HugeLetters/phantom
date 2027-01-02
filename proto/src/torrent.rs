@@ -463,10 +463,6 @@ pub enum Unavailable {
     CantOpen {
         path: AbsolutePath,
     },
-    /// It's on a network drive, which Phantom can't use on Windows yet: an edit there may show too late to be kept.
-    NetworkDrive {
-        path: AbsolutePath,
-    },
     /// It's on a drive that isn't NTFS, which Phantom can't use on Windows: its files can't be told apart for good.
     /// `path` is that drive's root.
     UnsupportedDrive {
@@ -490,7 +486,6 @@ impl Status {
             | Unavailable::NoPermission { .. }
             | Unavailable::NotAFolder { .. }
             | Unavailable::CantOpen { .. }
-            | Unavailable::NetworkDrive { .. }
             | Unavailable::UnsupportedDrive { .. } => Status::DestinationUnavailable { reason },
         }
     }

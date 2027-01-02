@@ -1539,6 +1539,47 @@ fn a_copy_has_room_by_the_figure_the_system_shows() {
     assert!(!room(&full), "256 KiB doesn't fit 4 KiB");
 }
 
+/// Windows: two shares of one drive have its number, as the drive itself has, but no rename goes from one to another: what
+/// can't be renamed is known before the Move starts, and so needs room. By a letter a share is the same.
+#[cfg(windows)]
+#[test]
+fn what_a_rename_cant_reach_needs_room() {
+    use crate::platform::Share;
+    let dir = tempfile::tempdir().unwrap();
+    let [own, a, b] = ["own", "a", "b"].map(|name| dir.path().join(name));
+    for folder in [&own, &a.join("t"), &b] {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    std::fs::write(a.join("t/a.bin"), vec![1u8; 256 * 1024]).unwrap();
+    let (a_share, b_share) = (Share::new(&a, "a"), Share::new(&b, "b"));
+    let net = |args: &[&str]| {
+        let out = std::process::Command::new("net").arg("use").args(args).output().unwrap();
+        assert!(out.status.success(), "{args:?}: {out:?}");
+    };
+    net(&["K:", a_share.path().to_str().unwrap()]);
+    let upper = PathBuf::from(a_share.path().to_str().unwrap().to_uppercase()).join("t");
+    let places = [own.clone(), a.clone(), a_share.path(), upper, PathBuf::from(r"K:\"), b_share.path()];
+    let mut wrong = Vec::new();
+    for (from, to) in places.iter().flat_map(|from| places.iter().map(move |to| (from, to))).filter(|(from, to)| from != to) {
+        std::fs::write(from.join("x"), b"x").unwrap();
+        let renamed = crate::platform::rename_excl(&from.join("x"), &to.join("y"));
+        let _ = (std::fs::remove_file(from.join("x")), std::fs::remove_file(to.join("y")));
+        if same_volume(from, to) != renamed.is_ok() {
+            wrong.push((from, to, renamed));
+        }
+    }
+    net(&["K:", "/delete", "/y"]);
+    assert!(wrong.is_empty(), "{wrong:#?}");
+
+    crate::platform::fake_disk(&b_share.path(), 4096, None);
+    let files = [(0, PathBuf::from("t/a.bin"))];
+    for from in [&a, &a_share.path()] {
+        let to = b_share.path();
+        let plan = plan(from, &to, None, "hash", &files, &BTreeSet::new(), None, same_volume(from, &to)).unwrap();
+        assert!(!room(&plan), "256 KiB doesn't fit 4 KiB, from {}", from.display());
+    }
+}
+
 /// A rename refused across a volume's edge (#1352) names the first folder below the root that's on another
 /// volume. No folder there being one, or another failure, it isn't about a volume.
 #[test]

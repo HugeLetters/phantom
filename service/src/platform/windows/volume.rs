@@ -69,6 +69,11 @@ pub(super) fn root(path: &Path) -> Option<OsString> {
     }
 }
 
+/// Where the volume of `folder`, open as `there`, is mounted ([`root`]), once every link on the way is followed.
+pub(super) fn real_root(there: &File, folder: &Path) -> Option<PathBuf> {
+    root(&real(there).map_or_else(|| folder.to_owned(), PathBuf::from)).map(PathBuf::from)
+}
+
 /// What the volume mounted at `root` calls itself, if it can be asked.
 fn label(root: &Path) -> io::Result<OsString> {
     let (root, mut buffer) = (wide(root)?, [0u16; 261]);
@@ -99,10 +104,17 @@ pub(super) fn space(root: &Path) -> Option<Space> {
 /// Windows shows no other figure for free space.
 pub(in super::super) fn figures(folder: &Path, _fresh: Fresh) -> Option<Figures> {
     let there = open(folder).ok()?;
-    let root = PathBuf::from(root(&real(&there).map_or_else(|| folder.to_owned(), PathBuf::from))?);
+    let root = real_root(&there, folder)?;
     let free = space(&root)?.free;
     let name = label(&root).ok().map(|name| name.to_string_lossy().into_owned());
     Some(Figures { mount: plain(root.into()), statfs_free: free, important_free: None, name })
+}
+
+/// Whether a rename can go from the folder `a` to `b`, on one volume by its number: two shares of one drive both have the
+/// drive's, and Windows renames nothing from one to the other, nor between a share and the drive itself.
+pub fn rename_reaches(a: &Path, b: &Path) -> bool {
+    let root = |folder: &Path| real_root(&open(folder).ok()?, folder).map(|root| root.to_string_lossy().to_lowercase());
+    matches!((root(a), root(b)), (Some(a), Some(b)) if a == b)
 }
 
 /// The kind of file system `path` is on, named as macOS's `statfs` would (`ntfs`, `refs`, `exfat`, and `msdos` for every

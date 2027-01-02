@@ -9,8 +9,8 @@
 //!   read finds nothing, and the size checks find what happened (rules 1, 3).
 //! - **A capped pool per drive** ([`InUse`]), the same on every drive: past the cap, the least recently used
 //!   file of that drive that nothing is using is closed, its key taken as it goes, if its key tells it again
-//!   once closed (`FileKey::tells_again`). One whose key doesn't (its size and modified time: Linux's FAT and
-//!   exFAT, network drives) stays open while its torrent runs, whatever the cap: another of its size and time
+//!   once closed (`FileKey::tells_again`). One whose key doesn't (its size and modified time: Linux's FAT,
+//!   exFAT and network drives) stays open while its torrent runs, whatever the cap: another of its size and time
 //!   put at its path would be taken for it (the user, #1187's review B2). Never another drive's: closing can
 //!   hang on a drive that doesn't answer (#835), and only what's on that drive waits for it.
 //! - **Let go of** ([`File::rest`]) as librqbit lets go of the torrent (a pause, the end of a check, taking it

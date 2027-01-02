@@ -4,8 +4,9 @@ use std::fs::File;
 use std::io;
 use std::mem::ManuallyDrop;
 use std::os::windows::io::{AsRawHandle, FromRawHandle};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Storage::FileSystem::{FILE_TYPE_DISK, GetFileType};
 
@@ -43,6 +44,53 @@ pub fn symlink(to: impl AsRef<Path>, link: impl AsRef<Path>) -> io::Result<()> {
     match to.as_ref().is_dir() {
         true => std::os::windows::fs::symlink_dir(to, link),
         false => std::os::windows::fs::symlink_file(to, link),
+    }
+}
+
+/// The folder at `path`, on a drive of this computer's, by the share Windows has of each for administrators, as CI's user is.
+pub fn shared(path: &Path) -> String {
+    format!(r"\\localhost\{}", path.to_str().unwrap().replacen(':', "$", 1))
+}
+
+/// A folder of this computer's shared under a name of its own, until it's dropped.
+pub struct Share {
+    name: String,
+    of: PathBuf,
+}
+
+impl Share {
+    pub fn new(of: &Path, name: &str) -> Self {
+        let share = Self { name: format!("phantom-{name}-{}", std::process::id()), of: of.to_owned() };
+        share.comes();
+        share
+    }
+
+    pub fn path(&self) -> PathBuf {
+        PathBuf::from(format!(r"\\localhost\{}", self.name))
+    }
+
+    /// Shares it, and waits till it can be read there.
+    pub fn comes(&self) {
+        let what = format!("{}={}", self.name, self.of.display());
+        let out = Command::new("net").args(["share", &what, &format!("/grant:{},FULL", std::env::var("USERNAME").unwrap())]).output();
+        let (out, began) = (out.unwrap(), Instant::now());
+        assert!(out.status.success(), "{out:?}");
+        while let Err(e) = std::fs::read_dir(self.path()) {
+            assert!(began.elapsed() < Duration::from_secs(20), "{e}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// As its server goes away: with what's open in it.
+    pub fn goes(&self) {
+        let out = Command::new("net").args(["share", &self.name, "/delete", "/y"]).output().unwrap();
+        assert!(out.status.success(), "{out:?}");
+    }
+}
+
+impl Drop for Share {
+    fn drop(&mut self) {
+        let _ = Command::new("net").args(["share", &self.name, "/delete", "/y"]).output();
     }
 }
 
