@@ -24,7 +24,8 @@ impl Ui {
             .children((!hint.is_empty()).then(|| self.hint(hint, keys)))
     }
 
-    /// `hint`, wrapped and centred, its `keys` drawn as keys. It's one text, so a line breaks between words, never in a key, and a screen reader hears the sentence as it's written.
+    /// `hint`, wrapped and centred, its `keys` drawn as keys. It's one text, so a line breaks between words, never in a key,
+    /// and a screen reader hears the sentence as it's written.
     fn hint(&self, hint: &str, keys: &[&str]) -> El {
         let text = |words| self.text(Role::Detail, words).cut(Cut::Wrap);
         if keys.is_empty() {
