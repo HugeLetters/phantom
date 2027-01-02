@@ -105,6 +105,7 @@ Check 'the default for .torrent is the other client' ((Get-Item "$classes\.torre
 Check 'Phantom is among the apps for .torrent' ((Get-Item "$classes\.torrent\OpenWithProgids").Property -contains 'Phantom.Torrent')
 $capabilities = "HKCU:\$((Get-ItemProperty 'HKCU:\Software\RegisteredApplications').Phantom)"
 Check "Windows' Settings offer it for .torrent" ((Get-Item "$capabilities\FileAssociations").GetValue('.torrent') -eq 'Phantom.Torrent')
+Check 'Installed apps names the publisher' ((Get-ItemProperty "HKCU:\$($ours[-1])").Publisher -eq 'HugeLetters')
 $released = Hashes
 
 "`nA second setup while one runs"
@@ -114,6 +115,7 @@ $marked = Hashes
 $other = New-Object System.Threading.Mutex($false, 'PhantomSetup')
 try { Check 'an exit code that says so' ((Run 'second' $Setup) -ne 0) } finally { $other.Dispose() }
 Check 'nothing is replaced' (Same $marked (Hashes))
+Check 'it says whose setup is running' ((Get-Content -Raw "$logs\second.txt") -match "Phantom's setup is already running")
 
 "`nAn update over the app and its service"
 Mark

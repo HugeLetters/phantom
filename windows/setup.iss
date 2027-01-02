@@ -17,6 +17,7 @@
 AppId=io.github.hugeletters.phantom
 AppName=Phantom
 AppVersion={#Version}
+AppPublisher=HugeLetters
 VersionInfoVersion={#GetVersionNumbersString(Built + "phantom-gui.exe")}
 OutputDir=..\dist
 OutputBaseFilename=Phantom-{#Version}-windows-x86_64-setup
@@ -46,6 +47,8 @@ WizardImageFileDynamicDark=setup.png
 
 [Messages]
 ConfirmUninstall=Remove %1?%n%nYour downloads, your list of torrents and your settings stay.
+; In place of Inno's "Setup is currently running", which doesn't say whose. It shows for a second setup.
+SetupAppRunningError=Phantom's setup is already running.%n%nClose it, then click OK to continue, or Cancel to exit.
 ; Under why Phantom couldn't be closed.
 CannotContinue=To try again, click Back, then Install. If that doesn't help, click Cancel and restart the computer.
 
@@ -84,8 +87,9 @@ Root: HKCU; Subkey: "Software\Classes\.torrent"; Flags: uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\.torrent\OpenWithProgids"; ValueType: string; ValueName: "Phantom.Torrent"; Flags: uninsdeletevalue uninsdeletekeyifempty
 
 [Run]
+; Settings goes first: see OpenPhantomBehind.
+Filename: "ms-settings:defaultapps?registeredAppUser=Phantom"; Description: "Choose the app for magnet links and .torrent files in Windows' Settings"; BeforeInstall: OpenPhantomBehind; Flags: postinstall shellexec nowait skipifsilent unchecked
 Filename: "{app}\phantom-gui.exe"; Description: "Open Phantom"; Flags: postinstall nowait skipifsilent
-Filename: "ms-settings:defaultapps?registeredAppUser=Phantom"; Description: "Choose the app for magnet links and .torrent files in Windows' Settings"; Flags: postinstall shellexec nowait skipifsilent unchecked
 
 [Code]
 function RegGetValue(Key: Cardinal; Sub, Name: String; Flags, Kind, Data, Size: Cardinal): Integer;
@@ -105,6 +109,29 @@ begin
   // ASSOCSTR_PROGID, the key of what opens them now.
   Result := not RegKeyExists(HKCR, 'magnet\shell\open\command') or
     ((AssocQueryString(0, 20, 'magnet', 'open', Id, Size) = 0) and (CompareText(Copy(Id, 1, Size - 1), 'magnet') <> 0));
+end;
+
+function IsWindowVisible(Window: HWND): Boolean;
+  external 'IsWindowVisible@user32.dll stdcall';
+
+// With both ticked, Settings has to end in front. Phantom takes the front as it opens, unless whoever starts it asks for no such
+// thing, which its own entry, the next, can't. So it's started here, and that entry unticked; Settings opens once its window is up.
+procedure OpenPhantomBehind;
+var
+  I, Code: Integer;
+begin
+  if not WizardForm.RunList.Checked[1] then // "Open Phantom"
+    exit;
+  WizardForm.RunList.Checked[1] := False;
+  // 4: SW_SHOWNOACTIVATE.
+  if not Exec(ExpandConstant('{app}\phantom-gui.exe'), '', '', 4, ewNoWait, Code) then
+    exit;
+  for I := 1 to 100 do begin
+    if IsWindowVisible(FindWindowByClassName('RuneWindow')) then
+      break;
+    Sleep(100);
+  end;
+  Sleep(500); // It's visible a moment before it's drawn.
 end;
 
 // Adds `Name` of the installed Phantom to `List` if it's in use: Windows lets nobody write into a running program's file.
@@ -182,6 +209,11 @@ end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
+  // Closing takes a minute if the service hangs: the page says what it waits for.
+  if FileExists(ExpandConstant('{app}\phantom.exe')) then begin
+    WizardForm.PreparingLabel.Caption := 'Closing Phantom' + #$2026;
+    WizardForm.PreparingLabel.Visible := True;
+  end;
   Result := Quit;
 end;
 

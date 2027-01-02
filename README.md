@@ -78,14 +78,16 @@ For 64-bit Windows 10 or 11 on Intel or AMD. On the releases page, under **Asset
 Phantom isn't signed. Windows 11's Smart App Control, where it's on, blocks unsigned apps and can't make an exception for one:
 Phantom doesn't run there. Otherwise Windows warns about setup the first time, and it can warn again at each update:
 
-1. Open the downloaded file. If the browser holds it back, choose to keep it.
-2. Windows says "Windows protected your PC". Click **More info**, then **Run anyway**.
+1. Open the downloaded file. If Edge holds it back, click **⋯** beside it, **Keep**, the small arrow beside the blue **Delete**,
+   then **Keep anyway**.
+2. Windows may say "Windows protected your PC". If so, click **More info**, then **Run anyway**.
 3. Go through setup. It installs Phantom for you alone, without an administrator's password. Its last page can open Windows'
    Settings, where you choose the app for magnet links and .torrent files. Another client you have keeps them, or Windows asks you
    which to use the next time you open one. Beside an older client that Settings doesn't list, Phantom isn't offered there for magnet
    links.
-4. Phantom's first start brings a question from Windows' firewall. An administrator can click **Allow**, which lets more peers connect. Without
-   it Phantom downloads all the same.
+4. At Phantom's first start, Windows' firewall asks about it, this once only. **Allow** takes an administrator's password. After
+   **Cancel**, Phantom still downloads, but others can't connect to you. To allow it later, open **Windows Security → Firewall &
+   network protection → Allow an app through firewall**, with an administrator's password, and tick **Phantom service**.
 
 Phantom asks where to save each torrent, starting at your Downloads folder. To stop being asked, set a default folder in Settings.
 
@@ -94,7 +96,8 @@ If you left the command line's box ticked, `phantom` works in any terminal opene
 **Update:** run the new version's setup. It closes Phantom, and your torrents carry on where they were.
 
 **Remove:** in Windows' **Settings → Apps → Installed apps**, find Phantom and choose **Uninstall**. Downloaded files stay where they are, and so
-do your list of torrents, settings and log, in `%LOCALAPPDATA%\Phantom`: delete that folder too to forget them.
+do your list of torrents, settings and log, in `%LOCALAPPDATA%\Phantom`: delete that folder too to forget them. Two firewall
+rules for Phantom stay too.
 
 ## Build from source
 
