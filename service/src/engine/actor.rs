@@ -1510,24 +1510,18 @@ impl Actor {
         for _ in 0..4 {
             let Some(torrent) = self.torrents.get(&id) else { return Ok(()) };
             let todo = self.reconcile(id, torrent);
-            // Stopped, with nothing else to do: what's kept aside of its files goes into them (#1640).
-            let write_in = if todo.is_none() { self.to_write_in(id) } else { BTreeSet::new() };
-            // Its grant under way is for a start, for files it's to get as it runs, or for what's kept aside: anything else
-            // ends it.
+            // Its grant under way is for a start, or for files it's to get as it runs: anything else ends it.
             let waits = |why: lib::Why| matches!(why, lib::Why::Start(gate::Status::Waits) | lib::Why::Priorities(gate::Status::Waits));
             let grants = match todo {
                 Some(lib::Do::Start | lib::Do::Priorities | lib::Do::Order) => true,
                 Some(lib::Do::Hold(why)) => waits(why),
-                Some(lib::Do::Resume | lib::Do::Check | lib::Do::TakeOut | lib::Do::Stop) => false,
-                None => !write_in.is_empty(),
+                Some(lib::Do::Resume | lib::Do::Check | lib::Do::TakeOut | lib::Do::Stop) | None => false,
             };
             if !grants || torrent.granting.as_ref().is_some_and(|grant| grant.outdated(&torrent.gets_here())) {
                 self.drop_grant(id);
             }
             let Some(torrent) = self.torrents.get(&id) else { return Ok(()) };
-            let Some(todo) = todo else {
-                return if write_in.is_empty() { Ok(()) } else { self.write_in(id, &write_in).await };
-            };
+            let Some(todo) = todo else { return Ok(()) };
             let handle = torrent.lib.torrent().cloned();
             match (todo, handle) {
                 (lib::Do::Resume, _) => self.add_to_librqbit(id, false).await?,
@@ -2332,7 +2326,7 @@ impl Actor {
 
     /// Whether [`Actor::poll_torrent`] of torrent `id` would change nothing now: librqbit, not checking it nor failing, says
     /// what it said at the last poll, and is as it should be. Whatever is left to do or to find out makes it `None`: what
-    /// waits (a start for the gate, a silent drive, bytes kept aside) is tried again at every poll.
+    /// waits (a start for the gate, a silent drive) is tried again at every poll.
     fn nothing_new(&self, id: TorrentId) -> Option<Quiet> {
         let torrent = self.torrents.get(&id)?;
         let handle = match &torrent.lib {
@@ -2364,7 +2358,6 @@ impl Actor {
         let same = polled == torrent.polled
             && lifecycle::decide(&torrent.lifecycle, &Event::Observed(seen)).is_ok_and(|next| next == torrent.lifecycle)
             && torrent.record.phase.settle(phase) == torrent.record.phase
-            && self.kept_aside(torrent).is_empty()
             && self.reconcile(id, torrent).is_none();
         same.then_some(Quiet::Same { uploaded_bytes: stats.uploaded_bytes })
     }
@@ -2422,13 +2415,7 @@ impl Actor {
         if completed {
             self.probe_space_now();
         }
-        // librqbit is stopped as it should be: that says nothing of why the bytes kept aside can't be written.
-        let followed = if matches!(seen, Observation::Idle) && self.fails_to_write_in(id) {
-            self.carry_out(id).await
-        } else {
-            self.event(id, Event::Observed(seen)).await
-        };
-        if let Err(e) = followed {
+        if let Err(e) = self.event(id, Event::Observed(seen)).await {
             warn!(id, error = ?e, "failed to follow librqbit");
         }
         // Read now, after the event, which may have started it again.

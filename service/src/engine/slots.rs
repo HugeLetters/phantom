@@ -311,11 +311,8 @@ impl Slots {
         let facts = self.facts(index, &meta, want, noted);
         let facts = gate::Opened { made_now, cut: facts.cut && !made_now, ..facts };
         // Whether it was edited in place since it was noted: its note as it was is what the next start finds the edit by
-        // (rule 10). One changed since the look a stopped torrent's grant went by is left to the next look.
+        // (rule 10).
         let edited = noted == Noted::Same && changed_since_noted(noted, want.noted.and_then(|n| n.kept), Some(&stamp(&meta)));
-        if edited && want.at_rest {
-            return Err(Refused::Busy);
-        }
         // Only the torrent's own is written (`lifecycle::gate::grant`), and only now asked for.
         let granted = gate::grant(&facts);
         let to_write = match granted {
@@ -544,8 +541,6 @@ pub(super) struct Want {
     pub tick: Option<Duration>,
     /// Whether its grant is still wanted.
     pub asked: Arc<Asked>,
-    /// Only what's kept aside of it is written, and librqbit isn't to run: not into one changed since it was noted.
-    pub at_rest: bool,
 }
 
 /// What the actor knows of a torrent as it asks for its files to be granted ([`Storage::grant`]):
@@ -569,8 +564,6 @@ pub(super) struct Granting {
     pub tick: Option<Duration>,
     /// Whether the grant is still wanted.
     pub asked: Arc<Asked>,
-    /// Whether the torrent stays stopped after it ([`Want::at_rest`]).
-    pub at_rest: bool,
 }
 
 /// How far the slices of a grant have come.
@@ -628,7 +621,6 @@ impl Granting {
             had: BTreeMap::new(),
             tick: None,
             asked: Arc::default(),
-            at_rest: false,
         }
     }
 
@@ -648,7 +640,6 @@ impl Granting {
             shared: if stub { 0 } else { self.shared[index] },
             tick: self.tick,
             asked: self.asked.clone(),
-            at_rest: self.at_rest,
         })
     }
 
@@ -1446,7 +1437,6 @@ mod tests {
             shared: 0,
             tick: None,
             asked: Arc::default(),
-            at_rest: false,
         }
     }
 
