@@ -302,7 +302,8 @@ written over or erased. Known cases:
 
 - a file on a network drive that was changed on the server itself, while this computer still tells its old
   size and time (#1897)
-- a file changed without a change of its size and modified time
+- a file changed without a change of its size and modified time. A Move to another drive also asks when anything of an
+  original last changed, unless a crash or a restart came in between
 - a file with a second name on an SMB drive, where a Mac doesn't say that it has one
 
 Phantom still does its own part: it asks before it writes, moves or deletes, and it acts on what it's told.

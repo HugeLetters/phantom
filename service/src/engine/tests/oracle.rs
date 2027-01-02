@@ -282,7 +282,7 @@ impl Watched {
     async fn watch(all: Weak<Mutex<Vec<Weak<Watched>>>>) {
         while let Some(all) = all.upgrade() {
             for one in all.lock().unwrap().iter().filter_map(Weak::upgrade) {
-                let changed = crate::platform::fs::changed(&one.handle);
+                let changed = crate::platform::fs::opened(&one.handle).ok().map(|m| crate::platform::fs::changed(&m));
                 if std::mem::replace(&mut *one.looked.lock().unwrap(), changed) != changed {
                     one.damage();
                 }

@@ -89,6 +89,25 @@ impl Seen {
     }
 }
 
+/// A copy's original as the copy began.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Original {
+    seen: Seen,
+    /// When anything of it last changed: what tells an edit by a program that puts the modified time back.
+    changed: (i64, i64),
+}
+
+impl Original {
+    fn of(m: &fs::Metadata) -> Self {
+        Original { seen: Seen::of(m), changed: fs::changed(m) }
+    }
+
+    /// Whether `m` is it, nothing of it changed since.
+    fn is(&self, m: &fs::Metadata) -> bool {
+        self.seen.is(m) && self.changed == fs::changed(m)
+    }
+}
+
 /// One of the torrent's files.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct Item {
@@ -119,7 +138,7 @@ pub struct Item {
     /// Its original as its copy began, if nothing wrote it meanwhile: told from an edited one so also
     /// where a drive doesn't keep its copy's time. Never in the record.
     #[serde(skip)]
-    pub original: Option<Seen>,
+    pub original: Option<Original>,
 }
 
 /// How [`stage`] ended short of having every file staged.
@@ -169,7 +188,7 @@ impl Plan {
     }
 
     /// Records what [`stage`] staged of each file.
-    pub fn staged_as(&mut self, staged: &[(usize, Identity, Option<Seen>)]) {
+    pub fn staged_as(&mut self, staged: &[(usize, Identity, Option<Original>)]) {
         for item in &mut self.items {
             let of = staged.iter().find(|(i, ..)| *i == item.index);
             item.staged = of.map(|(_, ino, _)| *ino);
@@ -513,7 +532,7 @@ pub fn stage(
     mut copied: impl FnMut(u64, u64),
     stop: &AtomicBool,
     between: &dyn Fn() -> bool,
-) -> Result<Vec<(usize, Identity, Option<Seen>)>, Stop> {
+) -> Result<Vec<(usize, Identity, Option<Original>)>, Stop> {
     let fail = |e: &std::io::Error, at: &Path| Stop::Failed(not_moved(e, &plan.to, at));
     match meta(&plan.staging) {
         Some(m) if m.file_type().is_dir() => {}
@@ -617,7 +636,13 @@ enum Copy {
 /// told to `copied`, then `between` (false: stop); a chunk of zeros is left a hole, as librqbit
 /// leaves what it hasn't downloaded. Once `stop` is set it stops after the chunk in flight. The
 /// original as its copy began, none if it was written since.
-fn copy(from: &Path, to: &Path, copied: &mut dyn FnMut(u64), stop: &AtomicBool, between: &dyn Fn() -> bool) -> Result<Option<Seen>, Copy> {
+fn copy(
+    from: &Path,
+    to: &Path,
+    copied: &mut dyn FnMut(u64),
+    stop: &AtomicBool,
+    between: &dyn Fn() -> bool,
+) -> Result<Option<Original>, Copy> {
     copy_noting(from, to, copied, stop, between, &|_| Ok(()))
 }
 
@@ -631,7 +656,7 @@ fn copy_noting(
     stop: &AtomicBool,
     between: &dyn Fn() -> bool,
     made: &dyn Fn(&std::fs::File) -> std::io::Result<()>,
-) -> Result<Option<Seen>, Copy> {
+) -> Result<Option<Original>, Copy> {
     let src = match std::fs::OpenOptions::new().read(true).open_no_follow(from) {
         Ok(src) => src,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(Copy::Gone),
@@ -651,7 +676,7 @@ fn copy_noting(
     // it: wait until no such write can be under way ([`super::files::WRITE_LAG`]), or the stop.
     let tick = crate::platform::tick(from).max(crate::platform::tick(to));
     let lag = 2 * tick + super::files::WRITE_LAG;
-    let now = || fs::opened(&src).and_then(|m| Ok((Seen::of(&m), m.modified()?))).map_err(Copy::Read);
+    let now = || fs::opened(&src).and_then(|m| Ok((Original::of(&m), m.modified()?))).map_err(Copy::Read);
     let young = |at: SystemTime| at.elapsed().map_or(Duration::ZERO, |ago| lag.saturating_sub(ago));
     let until = Instant::now() + lag;
     loop {
@@ -923,7 +948,7 @@ pub fn remove_old(plan: &Plan, left: &trash::Folders, trash: &Trash, progress: &
         // Copied: it goes, unless it or its copy isn't as it was then.
         } else if ours
             && item.staged.is_some()
-            && let copied = (item.original.is_some_and(|o| o.is(&m) && meta(&new).is_some()) || as_copied(&old, &new))
+            && let copied = item.original.map_or_else(|| as_copied(&old, &new), |o| o.is(&m) && meta(&new).is_some())
             && let Err(e) = erase(&old, Identity::of(&m), copied, trash)
         {
             warnings.push(format!("{}: {e}", old.display()));

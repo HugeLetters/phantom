@@ -146,7 +146,7 @@ enum Kind {
 
 /// How a move's task ended.
 pub(super) enum Moved {
-    Staged(Result<Vec<(usize, Identity, Option<moving::Seen>)>, Stop>),
+    Staged(Result<Vec<(usize, Identity, Option<moving::Original>)>, Stop>),
     /// Every staged file took its place, or why not (those that had are staged again).
     Landed(Result<moving::Landed, NotMoved>),
     /// A landing that couldn't be written ahead is taken back, for this reason.
