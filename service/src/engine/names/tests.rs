@@ -185,6 +185,7 @@ fn a_name_windows_forbids_is_changed_as_little_as_it_takes() {
         (vec!["aux ", "s/CON .txt", "con.", &long], vec!["aux_", "s/CON_ .txt", "con_", &cut]),
         (vec!["x. . ", "s/a.txt ", ".. . "], vec!["x", "s/a.txt", ".. .  (2)"]),
         (vec!["CON/a", "CON/b", "s/NUL/c"], vec!["CON_/a", "CON_/b", "s/NUL_/c"]),
+        (vec!["./dot"], vec!["./dot"]),
         (vec!["CONSOLE.txt", "COM10", "x.con", "CON_"], vec!["CONSOLE.txt", "COM10", "x.con", "CON_"]),
         (vec!["a:b.txt", "s/a:b.txt", "Part 1: x.txt", "s/C:"], vec!["a_b.txt", "s/a_b.txt", "Part 1_ x.txt", "s/C_"]),
         (vec!["con.txt", "CON.txt", "con_.txt"], vec!["con_ (2).txt", "CON_ (3).txt", "con_.txt"]),

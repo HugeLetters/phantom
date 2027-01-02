@@ -78,7 +78,8 @@ pub fn fit(record: &mut Record, stay: &BTreeSet<usize>, drive: &impl Drive) -> R
     let stays = staying.len();
     for (n, (i, names)) in staying.into_iter().chain(moving).enumerate() {
         let path = joined(&names);
-        let fits = || names.iter().all(|name| drive.takes(name.as_ref())) && drive.takes(&own.join(&path));
+        // Each name as it is, and one the drive takes there.
+        let fits = || path.as_os_str() == names.join(std::path::MAIN_SEPARATOR_STR).as_str() && drive.takes(&own.join(&path));
         let key = key(&path, drive);
         match n < stays || fits() && !taken.meets(&key) {
             true => taken.take(key),

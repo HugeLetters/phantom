@@ -832,7 +832,7 @@ impl Record {
     /// a file, under the name it has on disk.
     pub fn info_path(&self, f: &FileOf) -> PathBuf {
         match (&self.on_disk, self.info.as_ref().is_some_and(|i| i.is_file)) {
-            (Some(renamed), true) => PathBuf::from(renamed),
+            (Some(renamed), true) => joined(&[renamed]),
             (Some(_) | None, _) => f.path(),
         }
     }
