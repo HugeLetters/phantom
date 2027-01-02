@@ -312,7 +312,8 @@ var
   Also: TNewCheckBox;
   Remove, Cancel: TNewButton;
 begin
-  Form := CreateCustomForm(ScaleX(400), ScaleY(161), True, True);
+  // It scales this size itself; the sizes below it doesn't.
+  Form := CreateCustomForm(400, 161, True, True);
   try
     // The first thing a screen reader says.
     Form.Caption := 'Remove Phantom';
