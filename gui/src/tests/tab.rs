@@ -225,7 +225,7 @@ fn restart_service_is_pressed_by_the_keyboard_in_every_style() {
                 for half in [Appearance::Light, Appearance::Dark] {
                     s.looks.borrow_mut().set(half, ThemeHalf::defaults(style));
                 }
-                s.connection = crate::service::Connection::Silent { look_at: std::time::Instant::now(), cant_end: None };
+                s.connection = crate::service::Connection::Silent { look_at: std::time::Instant::now(), cant_end: false };
             });
             settle(&mut rt);
             let read = |said: &str| {

@@ -43,7 +43,7 @@ type Job = Box<dyn FnOnce(Result<Client, Failure>) + Send>;
 /// What the thread hears.
 enum ToThread {
     Job(Job),
-    /// The person tries again, or restarts the service.
+    /// The person restarts the service.
     Person(Command),
     /// The `n`-th subscription's stream ended, as this says.
     Ended {
@@ -223,12 +223,8 @@ impl Service for SocketService {
         }
     }
 
-    fn retry(&mut self) {
-        // The thread only ends with the app.
-        let _ = self.thread.send(ToThread::Person(Command::Retry));
-    }
-
     fn restart(&mut self) {
+        // The thread only ends with the app.
         let _ = self.thread.send(ToThread::Person(Command::Restart { at: Instant::now() }));
     }
 

@@ -5,7 +5,7 @@
 //! buttons. Only × dismisses (#87). The popover opens over the other overlays ([`crate::overlay`]).
 //!
 //! While the connection is wrong, the bar keeps only its dot and few words; the list says why and
-//! offers Show log, Restart service, Try again or Restart ([`super::unavailable`]). While it's
+//! offers Show log, Restart service or Restart ([`super::unavailable`]). While it's
 //! fine but peers on the internet likely can't connect, "Peers can't connect" takes the place of
 //! "Connected" (#9): a word, not a button, with the cause and what to do on its hover; Settings ▸
 //! Network says the whole ([`super::settings`]).

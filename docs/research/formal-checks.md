@@ -40,7 +40,7 @@ each `Do` in every way it may:
 - **While connected.** The service crashes, goes, or starts stopping by itself, at once or after
   `STABLE_AFTER`.
 - **A silent service** (#1915), there at first or falling silent as it starts: it stays so, answers, or goes.
-- **The person.** Try again or Restart service, when stuck or silent. Ended by force, the service goes, or doesn't, or can't be
+- **The person.** Restart service, when stuck or silent. Ended by force, the service goes, or doesn't, or can't be
   ended, or answers just before.
 
 Times are the machine's own (`TICK`, `REPLACE_WITHIN`...). Each state is shifted to a common "now",
@@ -53,7 +53,8 @@ which keeps the states finite.
   hello as another build.
 - A service is started only when none holds the data dir, at most once on each way to settled,
   and `RETRY_AFTER` apart.
-- Stuck is left only by Try again or Restart service. Neither changes anything anywhere but there and in Silent.
+- Stuck is left only by Restart service, until ending the service has failed: then it goes on by itself, as Silent does.
+  Restart service changes nothing anywhere but in those two.
 - A service is ended by force only as the person presses Restart service, once for each press.
 - Silent looks again by itself within `SILENT_LOOK`.
 - Outdated comes only from the installed-since build's hello, and lasts for good.
@@ -149,7 +150,7 @@ stop asked meanwhile is watched. Two checks, `#[ignore]`d until then, guard it:
 
 **Found on the way, not filed:** a client that told an old service to quit can end Stuck on a
 service another client just started, if that one is slow to bind (`Terminating` reads the lock as
-"still there"). It takes a slow start, a fault here, and the person's Try again recovers.
+"still there"). It takes a slow start, a fault here, and the person's Restart service recovers.
 
 **What it doesn't see:**
 - *No service is silent there* (#1915), so nobody presses Restart service: only the connection's model has both.

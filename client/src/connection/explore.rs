@@ -117,9 +117,7 @@ enum Action {
     Wait(Instant),
     /// Something happened to the service while connected, at once or after `STABLE_AFTER`.
     Trouble { what: Observed, service: Option<Service>, late: bool },
-    /// The person pressed Try again (offered only when stuck or silent: elsewhere it changes nothing, a property).
-    Retry,
-    /// The person pressed Restart service (as above).
+    /// The person pressed Restart service (offered only when stuck or silent: elsewhere it changes nothing, a property).
     Restart,
 }
 
@@ -129,7 +127,7 @@ const SHUTDOWN_AFTER_HELLO: &str = "Shutdown goes only to a service that said he
 const ONE_SERVICE: &str = "a service is started only when none holds the data dir";
 const SPAWNS_APART: &str = "services are started RETRY_AFTER apart";
 const ONE_SPAWN_PER_WAY: &str = "one service started at most on each way to settled";
-const STUCK_ONLY_BY_THE_PERSON: &str = "Stuck is left only by Try again or Restart service";
+const STUCK_ONLY_BY_THE_PERSON: &str = "Stuck is left only by Restart service, until ending it has failed";
 const ENDED_ONLY_BY_THE_PERSON: &str = "a service is ended by force only as the person restarts it, and once for each time";
 const OUTDATED_FOR_GOOD: &str = "Outdated only after a hello of the build installed since, and for good";
 
@@ -321,11 +319,12 @@ impl Link {
             }
             State::Terminating { deadline, step: s } => State::Terminating { deadline: back(deadline, now), step: step(s) },
             State::Silent { look_at, cant_end } => State::Silent { look_at: back(look_at, now), cant_end },
+            State::Stuck { refused, cant_end } => State::Stuck { refused, cant_end: cant_end.map(|at| back(at, now)) },
             State::Ending { deadline, step: s, asked } => State::Ending { deadline: back(deadline, now), step: step(s), asked },
             State::Spawning { deadline, step: s } => State::Spawning { deadline: back(deadline, now), step: step(s) },
             State::Connected { since } => State::Connected { since: back(since, now - STABLE_AFTER) },
             State::Lost { why, retry_at } => State::Lost { why, retry_at: back(retry_at, now) },
-            State::Connecting | State::Stuck { .. } | State::Outdated => state,
+            State::Connecting | State::Outdated => state,
         }
     }
 }
@@ -376,7 +375,7 @@ impl Model for Link {
             return;
         }
         if matches!(run.link, State::Stuck { .. } | State::Silent { .. }) {
-            actions.extend([Action::Retry, Action::Restart]);
+            actions.push(Action::Restart);
         }
         match next(&run.link, self.now) {
             Some(Do::Wait(at)) => actions.push(Action::Wait(at)),
@@ -405,12 +404,6 @@ impl Model for Link {
         let act = next(&run.link, now);
         let heard: Option<Observed>;
         let (link, at) = match action {
-            Action::Retry => {
-                heard = None;
-                // The person tries again: the service may be asked anew.
-                service = service.map(|s| Service { asked: 0, told: false, ..s });
-                (decide(&run.link, &Event::Command(Command::Retry)).expect("a retry is never refused"), now)
-            }
             Action::Restart => {
                 heard = None;
                 (decide(&run.link, &Event::Command(Command::Restart { at: now })).expect("a restart is never refused"), now)
@@ -464,7 +457,7 @@ impl Model for Link {
                 broke = broke.or(Some(ASKED_ONCE));
             }
         }
-        if matches!(run.link, State::Stuck { .. }) && !matches!(link, State::Stuck { .. }) && heard.is_some() {
+        if matches!(run.link, State::Stuck { cant_end: None, .. }) && !matches!(link, State::Stuck { .. }) && heard.is_some() {
             broke = broke.or(Some(STUCK_ONLY_BY_THE_PERSON));
         }
         let acts = |state: &State| matches!(state, State::Ending { step: Step::Act, .. });
@@ -544,18 +537,16 @@ impl Model for Link {
                     State::Outdated => decided == Err(Lost::Outdated),
                 }
             }),
-            Property::always("Try again and Restart service change nothing but Stuck and Silent", |m: &Link, r: &Run| {
+            Property::always("Restart service changes nothing but Stuck and Silent", |m: &Link, r: &Run| {
                 matches!(r.link, State::Stuck { .. } | State::Silent { .. })
-                    || [Command::Retry, Command::Restart { at: m.now }]
-                        .into_iter()
-                        .all(|command| decide(&r.link, &Event::Command(command)) == Ok(r.link.clone()))
+                    || decide(&r.link, &Event::Command(Command::Restart { at: m.now })) == Ok(r.link.clone())
             }),
             Property::sometimes("connected", |_, r: &Run| matches!(r.link, State::Connected { .. })),
             Property::sometimes("stuck, told", |_, r: &Run| matches!(r.link, State::Stuck { refused: None, cant_end: None })),
             Property::sometimes("stuck, can't be told", |_, r: &Run| matches!(r.link, State::Stuck { refused: Some(_), cant_end: None })),
             Property::sometimes("stuck, can't be ended", |_, r: &Run| matches!(r.link, State::Stuck { cant_end: Some(_), .. })),
-            Property::sometimes("silent", |_, r: &Run| matches!(r.link, State::Silent { cant_end: None, .. })),
-            Property::sometimes("silent, can't be ended", |_, r: &Run| matches!(r.link, State::Silent { cant_end: Some(_), .. })),
+            Property::sometimes("silent", |_, r: &Run| matches!(r.link, State::Silent { cant_end: false, .. })),
+            Property::sometimes("silent, can't be ended", |_, r: &Run| matches!(r.link, State::Silent { cant_end: true, .. })),
             Property::sometimes("ended, looked at", |_, r: &Run| matches!(r.link, State::Ending { step: Step::LookAt(_), .. })),
             Property::sometimes("outdated", |_, r: &Run| r.link == State::Outdated),
             Property::sometimes("terminating", |_, r: &Run| matches!(r.link, State::Terminating { .. })),

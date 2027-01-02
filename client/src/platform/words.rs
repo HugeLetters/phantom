@@ -5,7 +5,6 @@
 //! |---|---|---|---|
 //! | [`trash!`](crate::trash) | Trash | Trash | Recycle Bin |
 //! | the file manager | Finder | Files (GNOME's) | Explorer |
-//! | [`COMPUTER`] | Mac | computer | computer |
 
 /// Where Delete puts files, as this system calls it, for `concat!`: "the Trash", "the Recycle Bin".
 #[cfg(not(windows))]
@@ -28,9 +27,6 @@ macro_rules! trash {
 /// [`trash!`](crate::trash), for `format!`.
 pub const TRASH: &str = trash!();
 
-/// The machine, as "your Mac" or "your computer".
-pub(crate) const COMPUTER: &str = System::HERE.computer();
-
 /// A system, by the names it has for things.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum System {
@@ -48,11 +44,4 @@ impl System {
     } else {
         System::Linux
     };
-
-    pub(crate) const fn computer(self) -> &'static str {
-        match self {
-            System::Mac => "Mac",
-            System::Linux | System::Windows => "computer",
-        }
-    }
 }

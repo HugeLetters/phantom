@@ -7,7 +7,6 @@ use std::os::unix::net::UnixListener;
 use std::sync::mpsc;
 use std::time::Duration;
 
-use client::connection::{Cant, TellRefusal};
 use proto::files::socket_path;
 use proto::{Request, Response};
 
@@ -74,39 +73,6 @@ fn the_link_asks_a_service_of_another_build_to_stop() {
     drop(service);
 }
 
-/// Try again reaches the connection thread: a stuck connection connects anew (and, with nothing on the socket,
-/// goes on to start a service).
-#[test]
-fn try_again_takes_the_link_out_of_stuck() {
-    let dir = tempfile::tempdir().unwrap();
-    let ours = isolate(dir.path());
-    let stuck = State::Stuck { refused: None, cant_end: Some(client::connection::Cant::End) };
-    let mut service = SocketService::spawn(|| {}, |_| ConnectionThread::new(stuck.clone(), Socket::new(&ours)));
-    let states = |service: &mut SocketService| -> Vec<State> {
-        service
-            .poll(0.0)
-            .into_iter()
-            .filter_map(|incoming| match incoming {
-                Incoming::Live(Live::Connection(state)) => Some(state),
-                Incoming::Live(Live::Snapshot(_)) | Incoming::Answer(_) => None,
-            })
-            .collect()
-    };
-    let until = Instant::now() + Duration::from_secs(10);
-    let mut seen = Vec::new();
-    while !seen.contains(&stuck) {
-        assert!(Instant::now() < until, "the thread never showed stuck: {seen:?}");
-        seen.extend(states(&mut service));
-        thread::sleep(Duration::from_millis(10));
-    }
-    service.retry();
-    while !seen.iter().skip_while(|s| **s == stuck).any(|s| *s != stuck) {
-        assert!(Instant::now() < until, "still stuck after Try again: {seen:?}");
-        seen.extend(states(&mut service));
-        thread::sleep(Duration::from_millis(10));
-    }
-}
-
 /// A service that says nothing (#1915): the app is told so, and a command meanwhile fails at once, so it never happens once the
 /// service wakes. Restart service reaches the connection thread, which here finds that this test isn't a phantom-service.
 #[test]
@@ -122,16 +88,11 @@ fn a_silent_service_is_told_of_and_a_command_to_it_fails() {
             thread::sleep(Duration::from_millis(10));
         }
     };
-    wait(&mut service, &|incoming| matches!(incoming, Incoming::Live(Live::Connection(State::Silent { cant_end: None, .. }))));
+    wait(&mut service, &|incoming| matches!(incoming, Incoming::Live(Live::Connection(State::Silent { cant_end: false, .. }))));
     service.command(&[1], TorrentCommand::Pause, Box::new(|_, _, _| ()));
     wait(&mut service, &|incoming| matches!(incoming, Incoming::Answer(_)));
     service.restart();
-    wait(&mut service, &|incoming| {
-        matches!(
-            incoming,
-            Incoming::Live(Live::Connection(State::Silent { cant_end: Some(Cant::Tell(TellRefusal::NotPhantomService { .. })), .. }))
-        )
-    });
+    wait(&mut service, &|incoming| matches!(incoming, Incoming::Live(Live::Connection(State::Silent { cant_end: true, .. }))));
 }
 
 /// A request refused while the connection is lost says why, as the app's notices show it

@@ -27,7 +27,7 @@ GUI's wording or behaviour, the PR that applies it adds the rule here.
 - **Words come from `client::display`**, one place for every line the GUI and the CLI share.
 - **A connection state that won't change by itself says so plainly and offers the one action that
   moves it; never a progress word ("Restarting…") with no end.** A service that won't go ends in
-  "An older Phantom service won't stop", and one that says nothing in "The Phantom service isn't answering", each with
+  "An old app version is still running", and one that says nothing in "The Phantom service isn't answering", each with
   Restart service. Enforced:
   `a_wrong_connection_offers_its_button_in_the_list` in `gui/src/tests/notices.rs` (the words
   and their button) and `a_service_that_wont_go_is_told_to_quit_then_stuck` in

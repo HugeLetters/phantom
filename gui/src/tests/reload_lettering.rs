@@ -180,7 +180,7 @@ fn the_apps_state_is_in_capitals_that_stand_still() {
     for style in BOTH {
         for (connection, said, tone) in [
             (None, "Connected", Tone::Normal),
-            (Some(Connection::Stuck { refused: None, cant_end: None }), "An older Phantom service won't stop", Tone::Error),
+            (Some(Connection::Stuck { refused: None, cant_end: None }), "An old app version is still running", Tone::Error),
         ] {
             let mut window = window(style, 0);
             if let Some(connection) = connection {

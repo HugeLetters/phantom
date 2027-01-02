@@ -1,7 +1,6 @@
 //! The connection to the service: the status bar's words for it, why it was lost or is stuck, and what it couldn't do.
 
 use super::*;
-use crate::platform::words::COMPUTER;
 
 /// The connection to the service, as a status bar shows it: short fixed words (#87). Why it was
 /// lost is [`connection_why`]'s.
@@ -12,35 +11,29 @@ pub fn connection(state: &State) -> &'static str {
         State::Spawning { .. } => "Starting the service…",
         State::Connected { .. } => "Connected",
         State::Lost { .. } => "Disconnected",
-        State::Stuck { .. } => "An older Phantom service won't stop",
+        State::Stuck { .. } => "An old app version is still running",
         State::Silent { .. } => "The Phantom service isn't answering",
         State::Outdated => "Phantom was updated",
     }
 }
 
-/// Why the connection is wrong, or what a person can do about it, for the hover over the status bar's words and the list;
+/// What a person can do about a wrong connection, or why it's wrong, for the hover over the status bar's words and the list;
 /// `None` where those words say it all.
 pub fn connection_why(state: &State) -> Option<Sentence> {
     match state {
         State::Lost { why, .. } => Some(lost(why).capital()),
-        State::Stuck { cant_end: Some(why), .. } | State::Silent { cant_end: Some(why), .. } => Some(cant_end(why)),
+        State::Stuck { cant_end: Some(_), .. } | State::Silent { cant_end: true, .. } => {
+            Some("Failed to close it. Please restart your computer".into())
+        }
+        State::Stuck { cant_end: None, .. } => Some("Close it to use the app as normal".into()),
+        State::Silent { cant_end: false, .. } => Some("Restart it to use the app as normal".into()),
         State::Outdated => Some(lost(&Lost::Outdated).capital()),
-        State::Stuck { cant_end: None, .. }
-        | State::Silent { cant_end: None, .. }
-        | State::Connecting
+        State::Connecting
         | State::Replacing { .. }
         | State::Terminating { .. }
         | State::Ending { .. }
         | State::Spawning { .. }
         | State::Connected { .. } => None,
-    }
-}
-
-/// Restart service was pressed, and the service didn't end, or couldn't be ended.
-fn cant_end(why: &Cant) -> Sentence {
-    match why {
-        Cant::End => cant(why).capital(),
-        why => said!["Couldn't stop it: ", cant(why)],
     }
 }
 
@@ -58,7 +51,7 @@ pub(crate) fn stuck(refused: Option<&Cant>) -> Sentence {
             cant(refused),
             "). End phantom-service, then try again"
         ],
-        None => lost(&Lost::StillRunning).capital(),
+        None => "A Phantom service of another build is still running: it didn't stop when asked, nor when told to quit. End phantom-service, then try again".into(),
     }
 }
 
@@ -91,9 +84,7 @@ pub fn cant_restart() -> &'static str {
 pub(crate) fn lost(why: &Lost) -> Sentence {
     match why {
         Lost::OldDidNotStop => "the old service didn't stop".into(),
-        Lost::StillRunning => {
-            "a Phantom service of another build is still running: it didn't stop when asked, nor when told to quit. End phantom-service, then try again".into()
-        }
+        Lost::StillRunning => "an old app version is still running".into(),
         Lost::NotAnswering => "the Phantom service isn't answering".into(),
         Lost::DidNotStart => "the service didn't start; see service.log in the data dir".into(),
         Lost::StoppedEarly => "the service stopped right after it started; see service.log in the data dir".into(),
@@ -112,7 +103,6 @@ pub(crate) fn cant(cant: &Cant) -> Sentence {
         Cant::Spawn { exe, error } => said!["failed to start ", exe, ": ", os_error(error)],
         Cant::DataDir(error) => os_error(error).into(),
         Cant::Tell(refusal) => tell_refusal(refusal),
-        Cant::End => format!("couldn't stop it. Restart your {COMPUTER}, then press Try again").into(),
     }
 }
 

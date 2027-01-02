@@ -44,7 +44,7 @@
 use std::hash::{Hash, Hasher};
 use std::time::{Duration, Instant};
 
-use client::connection::{self as link, Build, Command as LinkCommand, Do as Act, Event as LinkEvent, Observed as Seen, Step};
+use client::connection::{self as link, Build, Do as Act, Event as LinkEvent, Observed as Seen, Step};
 use stateright::{Checker, Model, Property};
 
 use crate::lifetime::{self, Admit, Needs};
@@ -210,14 +210,13 @@ struct Client {
     call: Option<Instant>,
     /// How long it has wanted a service without one (cut past the bound).
     waited: Duration,
-    retried: bool,
     /// The service whose answer to its Shutdown it last had.
     answered: Option<usize>,
 }
 
 impl Client {
     fn new(who: Who, ours: B, link: link::State, on: Option<usize>) -> Self {
-        Client { who, ours, link, on, call: None, waited: Duration::ZERO, retried: false, answered: None }
+        Client { who, ours, link, on, call: None, waited: Duration::ZERO, answered: None }
     }
 
     fn connected(&self) -> bool {
@@ -261,7 +260,6 @@ enum Action {
     Closes(usize),
     /// Connected, its connection closed: the service refuses or went.
     Notices(usize),
-    Retry(usize),
     Quit(usize),
     Launch(usize),
     /// Phantom is updated: the build installed is the new one.
@@ -913,9 +911,6 @@ impl Model for Lifecycle {
             match client.who {
                 Who::Off => actions.push(Action::Launch(c)),
                 Who::On => {
-                    if matches!(client.link, link::State::Stuck { .. }) && !client.retried {
-                        actions.push(Action::Retry(c));
-                    }
                     let settled = matches!(
                         client.link,
                         link::State::Connected { .. } | link::State::Stuck { .. } | link::State::Lost { .. } | link::State::Outdated
@@ -985,11 +980,6 @@ impl Model for Lifecycle {
                 self.client_hears(&mut w, c, Seen::Closed, None);
             }
             Action::Notices(c) => self.client_hears(&mut w, c, Seen::Closed, None),
-            Action::Retry(c) => {
-                let client = &mut w.clients[c];
-                client.retried = true;
-                client.link = link::decide(&client.link, &LinkEvent::Command(LinkCommand::Retry)).expect("a retry is never refused");
-            }
             Action::Quit(c) => {
                 let client = &mut w.clients[c];
                 client.who = Who::Quit;

@@ -73,9 +73,6 @@ pub trait Service {
     /// Have every [`Live::Snapshot`] carry the details of these torrents (those with info), until
     /// told others.
     fn watch_details(&mut self, ids: Vec<TorrentId>);
-    /// The person tries again: a connection on a service that couldn't be ended connects anew
-    /// ([`client::connection::Command::Retry`]).
-    fn retry(&mut self);
     /// The person restarts the service: one that doesn't answer, or won't stop, is ended by force and a new one started
     /// ([`client::connection::Command::Restart`]).
     fn restart(&mut self);

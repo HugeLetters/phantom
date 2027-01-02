@@ -39,11 +39,8 @@ fn action(s: &crate::model::Phantom, ui: &Ui) -> Option<El> {
         Connection::Lost { .. } => ui.button("show-log", connection::show_log()).on_press(|s: &mut Phantom| {
             crate::model::opening::show(s, &proto::files::data_dir().join("service.log"), crate::platform::Show::Reveal);
         }),
-        Connection::Stuck { cant_end: None, .. } | Connection::Silent { cant_end: None, .. } => {
+        Connection::Stuck { cant_end: None, .. } | Connection::Silent { cant_end: false, .. } => {
             ui.button("restart-service", connection::restart_service()).on_press(|s: &mut Phantom| s.service.restart())
-        }
-        Connection::Stuck { cant_end: Some(_), .. } | Connection::Silent { cant_end: Some(_), .. } => {
-            ui.button("try-again", client::display::app::try_again()).on_press(|s: &mut Phantom| s.service.retry())
         }
         Connection::Outdated => ui.button("restart", connection::restart_app()).on_press_tx(crate::platform::restart),
         _ => return None,

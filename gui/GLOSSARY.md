@@ -258,14 +258,14 @@ all) over a hairline, with none for a lone notice; then the notice, its mark (�
 and × on its own line, the names, why, and its buttons, the first the default. The popover is as wide as the widest notice in the list needs, the same
 on every page (it changes when a notice arrives or leaves): a path counts for its real width, and at 480 pt (or 70 % of the window, whichever is less) it is cut in the middle; never under 320 pt (less in a window under 460 pt), which fits the pager and Dismiss all. The bar has no Undo: "Undo ⌘Z" is in the list, and ⌘Z does it anywhere.
 The connection's words beside it are short and fixed too ("Connecting…", "Disconnected",
-"The Phantom service isn't answering", "An older Phantom service won't stop", "Phantom was updated"), with no ›, red while the dot is, as an
+"The Phantom service isn't answering", "An old app version is still running", "Phantom was updated"), with no ›, red while the dot is, as an
 error notice's line is ("Phantom was updated" is a warning: amber dot, normal words). While the connection is wrong the list's area says so in its place (never
-"No torrents": the app doesn't know what the service holds), with why and a button (Show log; **Restart
-service**, for a service that doesn't answer as the app starts or an older one that wouldn't go, which ends that
-process by force and starts a new one: never done without it, and a service that answers again connects by itself;
-Try again, which connects anew, once it couldn't be ended ("Couldn't stop it. Restart your Mac, then press Try
-again" where the system can't, else "Couldn't stop it: " and why); Restart, which
-starts the app again once this one has quit); the toolbar is off and the totals empty. The totals
+"No torrents": the app doesn't know what the service holds), with why or what to do, and a button (Show log; **Restart
+service**, for a service that doesn't answer as the app starts ("Restart it to use the app as normal") or an older one
+that wouldn't go ("Close it to use the app as normal"), which ends that process by force and starts a new one: never
+done without it, and a service that answers again connects by itself; none once ending it failed, for whatever reason
+("Failed to close it. Please restart your computer", the reason in `service.log`), and the app goes on by itself if it
+goes or answers; Restart, which starts the app again once this one has quit); the toolbar is off and the totals empty. The totals
 are the speeds alone (↓ and ↑), none with no torrents.
 _Avoid_: alert, message (the thing is a notice; its button says Dismiss all), live notice
 

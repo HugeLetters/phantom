@@ -563,7 +563,7 @@ proptest! {
         let start = world.now();
         let trace = run(&mut world, 10 * TURNS);
         prop_assert!(trace.iter().all(|t| matches!(t.act, Some(Do::Hello | Do::Wait(_)))), "only looked at");
-        let waits = trace.iter().all(|t| matches!(t.after, State::Silent { cant_end: None, .. } | State::Connected { .. }));
+        let waits = trace.iter().all(|t| matches!(t.after, State::Silent { cant_end: false, .. } | State::Connected { .. }));
         prop_assert!(waits, "silent, then connected");
         prop_assert!(trace.last().is_some_and(|t| connected(&t.after)));
         prop_assert!(world.now() <= start + silent + SILENT_LOOK);
@@ -577,11 +577,11 @@ proptest! {
         world.ends = ends;
         let now = world.now();
         let state = turn(&State::Connecting, &mut world, &Event::Observed { what: Observed::Tick, at: now });
-        prop_assert!(matches!(state, State::Silent { cant_end: None, .. }), "{:?}", state);
+        prop_assert!(matches!(state, State::Silent { cant_end: false, .. }), "{:?}", state);
         let mut state = turn(&state, &mut world, &Event::Command(Command::Restart { at: now }));
         let mut said = false;
         for _ in 0..TURNS {
-            said |= matches!(state, State::Silent { cant_end: Some(Cant::End), .. });
+            said |= matches!(state, State::Silent { cant_end: true, .. });
             let Some(next) = step(&state, &mut world) else { break };
             state = next;
         }
@@ -591,6 +591,36 @@ proptest! {
         prop_assert_eq!(world.service().map(|s| s.id), Some(usize::from(ends)), "the one started, or the one that woke");
     }
 
+    /// An older service that the system can't end: the connection says so, and connects to a new one once it goes after all.
+    #[test]
+    fn one_that_couldnt_be_ended_is_still_looked_at(world in fake().prop_map(older_that_stays)) {
+        let mut world = world;
+        world.ends = false;
+        world.start = Start::Starts { build: Is::Ours, locks_in: Duration::ZERO, up_in: Duration::ZERO };
+        world.troubles.clear();
+        let mut state = State::Connecting;
+        for _ in 0..10 * TURNS {
+            let Some(next) = step(&state, &mut world) else { break };
+            state = next;
+        }
+        prop_assert!(matches!(state, State::Stuck { cant_end: None, .. }), "{:?}", state);
+        let now = world.now();
+        state = decide(&state, &Event::Command(Command::Restart { at: now })).unwrap();
+        for _ in 0..TURNS {
+            if matches!(state, State::Stuck { cant_end: Some(_), .. }) {
+                break;
+            }
+            state = step(&state, &mut world).expect("being ended");
+        }
+        prop_assert!(matches!(state, State::Stuck { cant_end: Some(_), .. }), "{:?}", state);
+        let gone = world.now() + Duration::from_secs(60);
+        world.service.as_mut().unwrap().gone_at = Some(gone);
+        for _ in 0..10 * TURNS {
+            let Some(next) = step(&state, &mut world) else { break };
+            state = next;
+        }
+        prop_assert!(connected(&state), "{:?}", state);
+    }
     /// A start of the build installed since ends it outdated, for good, whatever comes after.
     #[test]
     fn a_start_of_the_updated_build_ends_outdated(mut world in fake().prop_map(|mut w| {
@@ -650,11 +680,6 @@ fn losses() -> Vec<Lost> {
     ]
 }
 
-/// Not tried to end by force, and each way that can fail.
-fn cant_ends() -> [Option<Cant>; 3] {
-    [None, Some(cant()), Some(Cant::End)]
-}
-
 every!(State {
     State::Connecting => [State::Connecting],
     State::Replacing { .. } => [(Step::Act, true), (Step::LookAt(base()), true), (Step::LookAt(base()), false)]
@@ -663,8 +688,8 @@ every!(State {
     State::Terminating { .. } => [Step::Act, Step::LookAt(base())].map(|step| State::Terminating { deadline: base(), step }),
     State::Stuck { .. } => [None, Some(cant())]
         .into_iter()
-        .flat_map(|refused| cant_ends().map(|cant_end| State::Stuck { refused: refused.clone(), cant_end })),
-    State::Silent { .. } => cant_ends().map(|cant_end| State::Silent { look_at: base(), cant_end }),
+        .flat_map(|refused| [None, Some(base())].map(|cant_end| State::Stuck { refused: refused.clone(), cant_end })),
+    State::Silent { .. } => [false, true].map(|cant_end| State::Silent { look_at: base(), cant_end }),
     State::Ending { .. } => [Step::Act, Step::LookAt(base())]
         .into_iter()
         .flat_map(|step| [true, false].map(|asked| State::Ending { deadline: base(), step, asked })),
@@ -677,7 +702,7 @@ every!(State {
     State::Outdated => [State::Outdated],
 });
 
-every!(Command { Command::Request => [Command::Request], Command::Retry => [Command::Retry], Command::Restart { .. } => [Command::Restart { at: base() }] });
+every!(Command { Command::Request => [Command::Request], Command::Restart { .. } => [Command::Restart { at: base() }] });
 
 every!(Observed {
     Observed::Hello { .. } => [Build::Ours, Build::Updated, Build::Other].map(|build| Observed::Hello { build }),
@@ -730,11 +755,6 @@ fn decide_rows() -> Vec<DecideRow<Connection>> {
             then: |s, _, out| out.as_ref() == Err(&why_of(s).unwrap()),
         },
         Row {
-            says: "trying again while stuck or silent connects anew",
-            when: |s, e| matches!(e, Event::Command(Command::Retry)) && matches!(s, State::Stuck { .. } | State::Silent { .. }),
-            then: |_, _, out| out.as_ref() == Ok(&State::Connecting),
-        },
-        Row {
             says: "restarting the service while stuck or silent ends it, by a deadline from then",
             when: |s, e| matches!(e, Event::Command(Command::Restart { .. })) && matches!(s, State::Stuck { .. } | State::Silent { .. }),
             then: |s, _, out| {
@@ -743,11 +763,8 @@ fn decide_rows() -> Vec<DecideRow<Connection>> {
             },
         },
         Row {
-            says: "either anywhere else changes nothing: the connection is on its way already",
-            when: |s, e| {
-                matches!(e, Event::Command(Command::Retry | Command::Restart { .. }))
-                    && !matches!(s, State::Stuck { .. } | State::Silent { .. })
-            },
+            says: "restarting anywhere else changes nothing: the connection is on its way already",
+            when: |s, e| matches!(e, Event::Command(Command::Restart { .. })) && !matches!(s, State::Stuck { .. } | State::Silent { .. }),
             then: |s, _, out| out.as_ref() == Ok(s),
         },
         Row { says: "an observation is never refused", when: |_, e| matches!(e, Event::Observed { .. }), then: |_, _, out| out.is_ok() },
@@ -822,8 +839,8 @@ fn wont_go() -> Vec<DecideRow<Connection>> {
         Row::always("told once: it's only looked at from then on, whatever comes", |s, _, out| {
             !matches!(s, State::Terminating { step: Step::LookAt(_), .. }) || !matches!(out, Ok(State::Terminating { step: Step::Act, .. }))
         }),
-        Row::always("stuck stays stuck on every observation", |s, e, out| {
-            !(matches!(s, State::Stuck { .. }) && matches!(e, Event::Observed { .. })) || *out == Ok(s.clone())
+        Row::always("stuck, and never ended by force, stays stuck on every observation", |s, e, out| {
+            !(matches!(s, State::Stuck { cant_end: None, .. }) && matches!(e, Event::Observed { .. })) || *out == Ok(s.clone())
         }),
         Row::always("one asked, and telling it to quit, are lost only by a failure", |s, e, out| {
             !matches!(s, State::Replacing { asked: true, .. } | State::Terminating { .. })
@@ -858,7 +875,7 @@ fn silent() -> Vec<DecideRow<Connection>> {
         }),
         Row::always("silent is looked at SILENT_LOOK after it was last silent, and stays as it was", |s, e, out| match (s, seen(e)) {
             (State::Silent { cant_end, .. }, Some((Observed::Silent, at))) => {
-                *out == Ok(State::Silent { look_at: at + SILENT_LOOK, cant_end: cant_end.clone() })
+                *out == Ok(State::Silent { look_at: at + SILENT_LOOK, cant_end: *cant_end })
             }
             _ => true,
         }),
@@ -869,20 +886,32 @@ fn silent() -> Vec<DecideRow<Connection>> {
             _ => true,
         }),
         Row::always("one that couldn't be ended, or didn't go, is where it was, saying so", |s, e, out| {
-            let (why, at) = match (s, seen(e)) {
-                (State::Ending { step: Step::Act, .. }, Some((Observed::Failed(why), at))) => (why.clone(), at),
-                (State::Ending { deadline, .. }, Some((Observed::Tick, at))) if at >= *deadline => (Cant::End, at),
+            let at = match (s, seen(e)) {
+                (State::Ending { step: Step::Act, .. }, Some((Observed::Failed(_), at))) => at,
+                (State::Ending { deadline, .. }, Some((Observed::Tick, at))) if at >= *deadline => at,
                 _ => return true,
             };
             let State::Ending { asked, .. } = s else { unreachable!() };
             *out == Ok(match asked {
-                true => State::Stuck { refused: None, cant_end: Some(why) },
-                false => State::Silent { look_at: at + SILENT_LOOK, cant_end: Some(why) },
+                true => State::Stuck { refused: None, cant_end: Some(at + SILENT_LOOK) },
+                false => State::Silent { look_at: at + SILENT_LOOK, cant_end: true },
             })
         }),
         Row::always("nothing else says it couldn't be ended", |s, _, out| {
-            !matches!(out, Ok(State::Stuck { cant_end: Some(_), .. } | State::Silent { cant_end: Some(_), .. }))
-                || matches!(s, State::Ending { .. } | State::Stuck { cant_end: Some(_), .. } | State::Silent { cant_end: Some(_), .. })
+            !matches!(out, Ok(State::Stuck { cant_end: Some(_), .. } | State::Silent { cant_end: true, .. }))
+                || matches!(s, State::Ending { .. } | State::Stuck { cant_end: Some(_), .. } | State::Silent { cant_end: true, .. })
+        }),
+        Row::always("stuck after that, it goes on by itself once the old one goes or one of ours answers", |s, e, out| {
+            let (State::Stuck { cant_end: Some(_), refused }, Some((what, at))) = (s, seen(e)) else { return true };
+            *out == Ok(match what {
+                Observed::Hello { build: Build::Ours } => State::Connected { since: at },
+                Observed::Hello { build: Build::Updated } => State::Outdated,
+                Observed::Gone => State::Spawning { deadline: at + START_WITHIN, step: Step::Act },
+                Observed::Hello { build: Build::Other } | Observed::Going { .. } | Observed::Silent | Observed::Failed(_) => {
+                    State::Stuck { refused: refused.clone(), cant_end: Some(at + SILENT_LOOK) }
+                }
+                Observed::Closed | Observed::Spawned | Observed::Signalled | Observed::Tick => s.clone(),
+            })
         }),
     ]
 }

@@ -474,10 +474,15 @@ fn our_build_id(service_exe: &Path) -> Result<&'static str, Cant> {
     Ok(ID.get_or_init(|| id))
 }
 
+/// `service.log` in the data dir, to add to.
+fn service_log() -> std::io::Result<File> {
+    std::fs::OpenOptions::new().create(true).append(true).open(data_dir().join("service.log"))
+}
+
 fn spawn_service(service_exe: &Path) -> Result<(), Cant> {
     let data_dir_error = |e: std::io::Error| Cant::DataDir(e.into());
     std::fs::create_dir_all(data_dir()).map_err(data_dir_error)?;
-    let log = std::fs::OpenOptions::new().create(true).append(true).open(data_dir().join("service.log")).map_err(data_dir_error)?;
+    let log = service_log().map_err(data_dir_error)?;
     platform::service(service_exe, log).map_err(|e| Cant::Spawn { exe: service_exe.to_owned(), error: e.into() })
 }
 
@@ -636,6 +641,11 @@ impl World for Socket {
         if !matches!(state, State::Connected { .. }) && connection::next(state, Instant::now()) != Some(Do::Shutdown) {
             self.client = None;
         }
+    }
+
+    fn log(&mut self, line: &str) {
+        // Nowhere left to say it if the log can't be written.
+        let _ = service_log().and_then(|mut log| writeln!(log, "phantom: {line}"));
     }
 }
 

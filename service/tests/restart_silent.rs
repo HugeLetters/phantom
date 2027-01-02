@@ -86,7 +86,7 @@ fn a_silent_service_that_answers_again_is_connected_to_and_never_ended() {
     let mut service = suspended(exe);
     let mut socket = Socket::new(exe);
     let silent = connection::settle(State::Connecting, &mut socket);
-    assert!(matches!(silent, State::Silent { cant_end: None, .. }), "{silent:?}");
+    assert!(matches!(silent, State::Silent { cant_end: false, .. }), "{silent:?}");
     fake::suspend(service.id(), false);
     until(silent, &mut socket, connected);
     assert!(service.try_wait().unwrap().is_none(), "nothing was done to it");
@@ -134,7 +134,7 @@ fn a_silent_service_is_ended_only_by_the_person() {
     let mut service = suspended(exe);
     let mut socket = Socket::new(exe);
     let silent = connection::settle(State::Connecting, &mut socket);
-    assert!(matches!(silent, State::Silent { cant_end: None, .. }), "{silent:?}");
+    assert!(matches!(silent, State::Silent { cant_end: false, .. }), "{silent:?}");
     // An update puts a new file in its program's place. Windows lets none while it runs.
     #[cfg(unix)]
     {
