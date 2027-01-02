@@ -590,20 +590,27 @@ impl Actor {
     /// (#1032): a file there that its torrent's note names (a new copy Phantom made since, or one a
     /// Check vouched for) goes to the Trash first, closed as it goes, as a Move to Trash takes it
     /// (`Storage::take`); then the item goes back. Whether it went. Anything else there, the person's,
-    /// stays, and so does the item (rule 1). Any other undo clears nothing.
+    /// stays, and so does the item (rule 1). Without room in the Trash for all of them none goes. Any other undo clears
+    /// nothing.
     fn clearing(&self, entry: &Entry) -> impl Fn(&std::path::Path) -> bool + Send + 'static + use<> {
         let torrent = self.by_hash(&entry.info_hash).filter(|t| t.record.id == entry.id && matches!(entry.back, Back::Files { .. }));
         let ours: Vec<(usize, PathBuf, Identity)> = torrent.map_or_else(Vec::new, |t| {
             let paths = t.record.own_paths();
             let noted = |i: usize, path: &PathBuf| t.record.notes.get(&i).and_then(|n| Identity::at(path).filter(|at| n.file.is(at)));
-            paths.iter().enumerate().filter_map(|(i, path)| Some((i, path.clone(), noted(i, path)?))).collect()
+            let back: std::collections::BTreeSet<&PathBuf> = entry.put_back.iter().map(|item| &item.from).collect();
+            let in_the_way = paths.iter().enumerate().filter(|(_, path)| back.contains(path));
+            in_the_way.filter_map(|(i, path)| Some((i, path.clone(), noted(i, path)?))).collect()
         });
         let location = torrent.and_then(|t| t.record.location()).unwrap_or_default();
         let (hash, storage, trash) = (entry.info_hash.clone(), self.factory.storage().clone(), self.trash.clone());
+        let room = std::cell::OnceCell::new();
         move |path: &std::path::Path| {
             let Some((i, path, seen)) = ours.iter().find(|(_, p, _)| p == path) else { return false };
             // Still the one noted: nothing else is ever taken for it.
             if !Identity::at(path).is_some_and(|now| seen.is(&now)) {
+                return false;
+            }
+            if room.get_or_init(|| trash.room(&ours.iter().map(|(_, path, _)| path.clone()).collect::<Vec<_>>())).is_err() {
                 return false;
             }
             let plan = trash::Plan { location: location.clone(), items: vec![path.clone()] };

@@ -25,6 +25,11 @@ use super::notes::Identity;
 
 /// Where Delete moves files, and Undo takes them back from.
 pub trait Bin: Send + Sync {
+    /// Whether `items` may all go, which whoever sends several asks once before the first does, as the last could
+    /// have the first erased: else why none does.
+    fn room(&self, _items: &[PathBuf]) -> Result<(), String> {
+        Ok(())
+    }
     /// Moves one file or folder to the Trash: where it went there, if the system says.
     fn take(&self, path: &Path) -> Result<Option<PathBuf>, KeptWhy>;
     /// Moves `from`, in the Trash, back to `to`, which must be free: the system's text if it can't.
@@ -81,6 +86,10 @@ pub fn system() -> Trash {
 struct System;
 
 impl Bin for System {
+    fn room(&self, items: &[PathBuf]) -> Result<(), String> {
+        crate::platform::room(items)
+    }
+
     fn take(&self, path: &Path) -> Result<Option<PathBuf>, KeptWhy> {
         crate::platform::trash(path)
     }
@@ -103,6 +112,10 @@ struct Counted {
 }
 
 impl Bin for Counted {
+    fn room(&self, items: &[PathBuf]) -> Result<(), String> {
+        self.trash.room(items)
+    }
+
     fn take(&self, path: &Path) -> Result<Option<PathBuf>, KeptWhy> {
         self.trash.take(path)
     }
@@ -318,15 +331,18 @@ pub fn carry_out_holding(
     around: impl Fn(&mut dyn FnMut() -> Result<Trashed, KeptWhy>) -> Result<Trashed, KeptWhy>,
 ) -> Carried {
     let mut carried = Carried::default();
+    let room = trash.room(&plan.items).map_err(|detail| KeptWhy::Failed { detail });
     for (n, item) in plan.items.iter().enumerate() {
         if stop.load(std::sync::atomic::Ordering::SeqCst) {
             carried.kept.extend(plan.items[n..].iter().map(|item| (item.clone(), KeptWhy::Interrupted)));
             return carried;
         }
-        let taken = around(&mut || {
-            let to = trash.take(item)?;
-            let seen = to.as_deref().and_then(identity);
-            Ok(Trashed { from: item.clone(), to, seen })
+        let taken = room.clone().and_then(|()| {
+            around(&mut || {
+                let to = trash.take(item)?;
+                let seen = to.as_deref().and_then(identity);
+                Ok(Trashed { from: item.clone(), to, seen })
+            })
         });
         match taken {
             Ok(moved) => {
@@ -533,6 +549,32 @@ pub fn into(dir: PathBuf, refusing: Arc<std::sync::Mutex<Vec<PathBuf>>>, gate: G
 pub fn into_noting(dir: PathBuf, refusing: Arc<std::sync::Mutex<Vec<PathBuf>>>, gate: Gate) -> (Trash, std::sync::mpsc::Receiver<()>) {
     let (gone, dropped) = std::sync::mpsc::channel();
     (Arc::new(Folder { dir, refusing, gate, gone: Some(gone) }), dropped)
+}
+
+/// `trash`, with room for `most` items at once: as a Recycle Bin, which counts their bytes.
+#[cfg(test)]
+pub fn small(trash: Trash, most: &Arc<std::sync::atomic::AtomicUsize>) -> Trash {
+    Arc::new(Small(trash, most.clone()))
+}
+
+#[cfg(test)]
+struct Small(Trash, Arc<std::sync::atomic::AtomicUsize>);
+
+#[cfg(test)]
+impl Bin for Small {
+    fn room(&self, items: &[PathBuf]) -> Result<(), String> {
+        let most = self.1.load(std::sync::atomic::Ordering::SeqCst);
+        if items.len() > most { Err("no room".into()) } else { Ok(()) }
+    }
+    fn take(&self, path: &Path) -> Result<Option<PathBuf>, KeptWhy> {
+        self.0.take(path)
+    }
+    fn give_back(&self, from: &Path, to: &Path) -> Result<(), String> {
+        self.0.give_back(from, to)
+    }
+    fn after_each(&self, item: &Path) {
+        self.0.after_each(item)
+    }
 }
 
 #[cfg(test)]
@@ -1037,6 +1079,22 @@ mod tests {
         let done = put_back(&moved, &destination, &trash, &|_| false);
         assert!(done.iter().all(|(_, i)| matches!(i, Item::Stays(Stayed::Failed { .. }))), "{done:?}");
         assert!(!destination.exists());
+    }
+
+    /// A Trash with no room for all of it is asked before the first item goes: nothing does.
+    #[test]
+    fn what_the_trash_has_no_room_for_stays_whole() {
+        let root = tempfile::tempdir().unwrap();
+        let pack = root.path().join("pack");
+        let files = vec![pack.join("a"), pack.join("sub/b")];
+        files.iter().for_each(|f| write(f));
+        write(&pack.join("mine.txt"));
+        let trash = small(into(root.path().join("trash"), Arc::default(), Arc::default()), &Arc::new(1.into()));
+        // As the engine hands it over, counted.
+        let done = delete(&pack, &files, false, &counted(trash, Default::default()), |_| {});
+        assert_eq!(done.moved, []);
+        assert_eq!(done.kept, files.iter().map(|f| (f.clone(), KeptWhy::Failed { detail: "no room".into() })).collect::<Vec<_>>());
+        assert!(files.iter().all(|f| f.exists()));
     }
 
     #[test]

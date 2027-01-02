@@ -36,7 +36,7 @@ use std::time::{Duration, Instant, SystemTime};
 use lifecycle::disk::Noted;
 use lifecycle::gate::{self, Act, May, Status, There};
 use lifecycle::moving::ladder::{File, Kind};
-use proto::{AbsolutePath, Answered, Found, NotMoved, Unavailable};
+use proto::{AbsolutePath, Answered, Found, KeptWhy, NotMoved, Unavailable};
 use serde::{Deserialize, Serialize};
 
 use super::Progress;
@@ -779,6 +779,23 @@ fn erase(path: &Path, file: Identity, copied: bool, trash: &Trash) -> Result<(),
     Ok(())
 }
 
+/// Sends `files` to the Trash, all or, without room there for them together, none ([`trash::Bin::room`]). Anything else at
+/// a path by now is left. What stayed, with why.
+fn send(files: &[(PathBuf, Identity)], trash: &Trash) -> Vec<String> {
+    let paths: Vec<PathBuf> = files.iter().map(|(path, _)| path.clone()).collect();
+    let room = trash.room(&paths).map_err(|detail| KeptWhy::Failed { detail });
+    let there = files.iter().filter(|(path, file)| is_at(path, Some(*file)));
+    there
+        .filter_map(|(path, _)| match room.clone().and_then(|()| trash.take(path)) {
+            Ok(to) => {
+                tracing::info!(path = %path.display(), to = ?to, "a move sent a file to the Trash");
+                None
+            }
+            Err(why) => Some(format!("{}: {why:?}", path.display())),
+        })
+        .collect()
+}
+
 /// What [`land`] did that only it can take back, should its landing not be written ahead: the
 /// files it put in place (by index), what Replace sent to the Trash for them, and the folders it
 /// made. [`unland`] takes it back.
@@ -792,8 +809,8 @@ pub struct Landed {
 /// Puts each staged file in its place in the new destination, each checked just before it moves:
 /// the folders on its way real ones (made where they aren't there), and nothing at its path but
 /// what the plan found there, as it was, and the person chose to Replace, which goes to the Trash
-/// first. It takes its place only if that's free (`RENAME_EXCL`), so nothing put there meanwhile
-/// is ever replaced. One already there (a start landing a move a crash cut short) has landed. Then
+/// first: all of them, or none without room there for them together, and the move goes back. It takes
+/// its place only if that's free (`RENAME_EXCL`), so nothing put there meanwhile is ever replaced. One already there (a start landing a move a crash cut short) has landed. Then
 /// each kept one (Use existing) must still be the file the plan found, as it was. Once every one
 /// has landed, their folders are flushed to the drive. Nothing in the old destination is touched: the
 /// actor writes ahead that they landed (the record's `landed`), and only then does [`remove_old`]
@@ -804,8 +821,18 @@ pub struct Landed {
 pub fn land(plan: &Plan, trash: &Trash, progress: &Progress, between: &dyn Fn(&Path) -> bool) -> Result<Landed, NotMoved> {
     let mut landed = Landed::default();
     let mut blocked = None;
+    let replaced = |i: &&Item| i.replaces.zip(meta(&plan.arrival(i))).is_some_and(|(theirs, m)| theirs.is(&m));
+    let sent: Vec<PathBuf> = plan.items.iter().filter(|i| !i.kept).filter(replaced).map(|i| plan.arrival(i)).collect();
+    let room = trash.room(&sent);
     for item in plan.items.iter().filter(|i| !i.kept && blocked.is_none()) {
         progress.made();
+        // Only now, not before the first: those a run a crash cut short landed are taken back too.
+        if let Err(detail) = &room
+            && sent.contains(&plan.arrival(item))
+        {
+            blocked = Some(NotMoved::Failed { detail: detail.clone() });
+            break;
+        }
         let Some(staged) = item.staged else {
             // Nothing of it carried (rule 7): Replace still sends what was at its new path to the Trash.
             if let Err(why) = clear(plan, item, trash, &mut landed.trashed) {
@@ -859,6 +886,7 @@ pub fn land(plan: &Plan, trash: &Trash, progress: &Progress, between: &dyn Fn(&P
 /// sent there, which stays in the Trash); then the folders it made go. [`restore`] then puts the
 /// move back.
 pub fn unland(plan: &Plan, trash: &Trash, progress: &Progress, landed: &Landed) {
+    let mut edited = Vec::new();
     for item in plan.items.iter().rev().filter(|i| landed.items.contains(&i.index)) {
         progress.made();
         let (at, new) = (plan.staged(item), plan.arrival(item));
@@ -870,14 +898,15 @@ pub fn unland(plan: &Plan, trash: &Trash, progress: &Progress, landed: &Landed) 
         // A copy written at its new path, the person's edit: [`restore`] would erase it.
         let copied = item.staged.zip(item.source).is_some_and(|(staged, (source, _))| !staged.is(&source));
         if copied && is_at(&new, item.staged) && !as_copied(&plan.old(item), &new) {
-            if let Err(why) = trash.take(&new) {
-                tracing::warn!(path = %new.display(), ?why, "a move that couldn't finish left a file in its new destination");
-            }
+            edited.extend(item.staged.map(|copy| (new, copy)));
             continue;
         }
         if !is_at(&new, item.staged) || trash::rename_free(&new, &at).is_err() {
             tracing::warn!(path = %new.display(), "a move that couldn't finish left a file in its new destination");
         }
+    }
+    for warning in send(&edited, trash) {
+        tracing::warn!(warning, "a move that couldn't finish left a file in its new destination");
     }
     for (path, to) in landed.trashed.iter().rev() {
         if let Some(to) = to
@@ -910,7 +939,7 @@ pub fn unland(plan: &Plan, trash: &Trash, progress: &Progress, landed: &Landed) 
 /// are there. What can't be done is told, as warnings. Use existing whose
 /// file at the path is gone by then: the torrent's own copy takes the free path.
 pub fn remove_old(plan: &Plan, left: &trash::Folders, trash: &Trash, progress: &Progress) -> Option<Vec<String>> {
-    let mut warnings = Vec::new();
+    let (mut warnings, mut over) = (Vec::new(), Vec::new());
     for item in &plan.items {
         finish_landing(plan, item);
     }
@@ -926,34 +955,33 @@ pub fn remove_old(plan: &Plan, left: &trash::Folders, trash: &Trash, progress: &
         if ino(&new) == Some(Identity::of(&m)) {
             continue;
         }
-        let ours = item.source.is_some_and(|(source, _)| source.is(&Identity::of(&m)));
+        let file = Identity::of(&m);
+        let ours = item.source.is_some_and(|(source, _)| source.is(&file));
         if item.kept && ours {
             match meta(&new) {
                 // The person's is gone by now: the torrent's own copy takes the free path.
                 None => {
                     let placed = make_folders(&plan.to, item.at_new(), &mut Vec::new())
                         .map_err(|why| format!("{why:?}"))
-                        .and_then(|()| take_place(&old, Identity::of(&m), &new, trash));
+                        .and_then(|()| take_place(&old, file, &new, trash));
                     if let Err(e) = placed {
                         warnings.push(format!("{}, kept where it is: {e}", old.display()));
                     }
                 }
-                Some(m) if m.file_type().is_file() => {
-                    if let Err(why) = trash.take(&old) {
-                        warnings.push(format!("{}: {why:?}", old.display()));
-                    }
-                }
+                Some(m) if m.file_type().is_file() => over.push((old, file)),
                 Some(_) => warnings.push(format!("{}, kept where it is: no file at {}", old.display(), new.display())),
             }
         // Copied: it goes, unless it or its copy isn't as it was then.
-        } else if ours
-            && item.staged.is_some()
-            && let copied = item.original.map_or_else(|| as_copied(&old, &new), |o| o.is(&m) && meta(&new).is_some())
-            && let Err(e) = erase(&old, Identity::of(&m), copied, trash)
-        {
-            warnings.push(format!("{}: {e}", old.display()));
+        } else if ours && item.staged.is_some() {
+            let copied = item.original.map_or_else(|| as_copied(&old, &new), |o| o.is(&m) && meta(&new).is_some());
+            if !copied {
+                over.push((old, file));
+            } else if let Err(e) = erase(&old, file, true, trash) {
+                warnings.push(format!("{}: {e}", old.display()));
+            }
         }
     }
+    warnings.extend(send(&over, trash));
     // A Place leaves a folder with Finder's litter in it (#358).
     left.tidy(!plan.within);
     // Its stubs' folders: only Phantom's own are in there.
@@ -1179,7 +1207,7 @@ fn take_place(from: &Path, file: Identity, to: &Path, trash: &Trash) -> Result<(
 /// start after a crash runs it again: what's back already is. None: a drive of it went (or was away), so
 /// it's to run again once both are there.
 pub fn restore(plan: &Plan, trash: &Trash, progress: &Progress) -> Option<Restored> {
-    let mut restored = Restored::default();
+    let mut astray = Vec::new();
     for item in plan.items.iter().filter(|i| !i.kept) {
         progress.made();
         if plan.away(false) {
@@ -1207,14 +1235,11 @@ pub fn restore(plan: &Plan, trash: &Trash, progress: &Progress) -> Option<Restor
             },
         };
         if let Err(why) = undone {
-            match trash.take(&staged) {
-                Ok(to) => {
-                    tracing::info!(path = %old.display(), to = ?to, why, "a move going back sent the torrent's copy of a file to the Trash")
-                }
-                Err(e) => restored.warnings.push(format!("{}: {why}, and it couldn't go to the Trash: {e:?}", staged.display())),
-            }
+            tracing::info!(path = %old.display(), why, "a move going back sends the torrent's copy of a file to the Trash");
+            astray.push((staged, Identity::of(&at)));
         }
     }
+    let restored = Restored { warnings: send(&astray, trash) };
     remove_empty(&plan.staging);
     (!plan.away(false)).then_some(restored)
 }

@@ -46,6 +46,11 @@ pub(super) fn fsync(file: &fs::File) -> io::Result<()> {
     }
 }
 
+/// Only Windows' Recycle Bin erases what's too much for it.
+pub fn room(_items: &[PathBuf]) -> Result<(), String> {
+    Ok(())
+}
+
 /// Flushes `dir`'s entries to the drive itself ([`sync`](super::sync)), so what was renamed or made in it is there before
 /// anything relies on it. Through a link: a destination, or Phantom's own data folder, may be one, and a flush writes
 /// nothing of Phantom's where it leads.

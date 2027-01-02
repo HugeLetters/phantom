@@ -5705,6 +5705,33 @@ async fn cmd_z_stops_a_running_delete_after_the_item_in_flight_and_waits_for_a_m
     }
 }
 
+/// ⌘Z of a Move to Trash sends the torrent's new copies at the paths to the Trash first: without room there for all of them
+/// none goes, and the old ones stay in the Trash, each told.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_undo_sends_new_copies_to_the_trash_all_or_none() {
+    let dir = temp();
+    let trash_dir = dir.path().join("trash");
+    let most = Arc::new(2.into());
+    let trash = super::trash::small(super::trash::into(trash_dir.clone(), Arc::default(), Default::default()), &most);
+    let engine = engine_with_trash(dir.path(), SIZE_CHECK_EVERY, trash).await;
+    let names = ["a.bin", "b.bin", "c.bin"];
+    let id = add_made(&engine, &dir.path().join("downloads"), multi_file_torrent(&names), false).await.unwrap().id;
+    until(&engine, id, |s| *s != Status::Checking).await;
+    let new = ["a.bin", "b.bin"].map(|name| dir.path().join("downloads/pack").join(name));
+    let in_trash = || std::fs::read_dir(&trash_dir).unwrap().count();
+    engine.command(id, TorrentCommand::TrashFiles { files: vec![0, 1] }).await.unwrap();
+    assert_eq!((in_trash(), new.iter().any(|f| f.exists())), (2, false));
+    engine.command(id, TorrentCommand::SetPriority { files: vec![0, 1], priority: Priority::Normal }).await.unwrap();
+    until_actor(&engine, "both made again", move |a| a.torrents[&id].record.notes.len() == 3).await;
+    assert!(new.iter().all(|f| f.exists()));
+    engine.undo().await.unwrap();
+
+    most.store(1, std::sync::atomic::Ordering::SeqCst);
+    let stayed = engine.undo().await.unwrap().stayed;
+    assert_eq!((stayed.len(), in_trash(), new.iter().all(|f| f.exists())), (2, 2, true), "{stayed:?}");
+    engine.stop().await;
+}
+
 /// S3 of #217's review: a command that waits behind a Move to Trash under way shows done at once (a
 /// Resume: no longer Paused), and runs when its turn comes. One that then fails (a priority for a
 /// file there isn't) is answered with why, and the list never showed anything of it.

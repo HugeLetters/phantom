@@ -180,6 +180,10 @@ fn a_reason_keeps_its_path_out_of_its_words() {
         refused_why(&TorrentRefusal::NotTrashed { name: "Album".into(), kept: no_trash.to_vec() }).text,
         concat!("The drive has no ", crate::trash!())
     );
+    let over = "That's more than the drive's Recycle Bin holds. You can raise its limit in Windows";
+    let kept = vec![Kept { path: at("/d/pack/a"), why: KeptWhy::Failed { detail: over.into() } }];
+    let off = refused_why(&TorrentRefusal::FilesNotTrashed { name: "Pack".into(), kept });
+    assert_eq!((off.text.as_str(), off.label.as_str(), off.paths), (over, "Still at (set to Off):", vec![shown("/d/pack/a")]));
 }
 
 #[test]

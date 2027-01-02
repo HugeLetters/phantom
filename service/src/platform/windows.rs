@@ -29,7 +29,7 @@ mod virtual_disk;
 mod volume;
 mod window;
 
-pub use bin::{trash, untrashed};
+pub use bin::{room, trash, untrashed};
 pub use fs::refused_drive;
 pub use log::rotate_stderr;
 pub use moves::*;

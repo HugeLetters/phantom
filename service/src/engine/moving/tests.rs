@@ -456,6 +456,15 @@ fn set_up(dir: &Path, clash: Option<Clash>, theirs: Option<&[u8]>, renames: bool
     (plan, trash::into(trash_dir.clone(), Arc::default(), Arc::default()), trash_dir)
 }
 
+/// [`set_up`], with a file of the person's at the new path of each of `theirs`.
+fn set_up_with(dir: &Path, clash: Clash, theirs: &[usize], renames: bool) -> (Plan, Trash, PathBuf) {
+    let (Plan { from, to, .. }, trash, trash_dir) = set_up(dir, None, None, renames);
+    std::fs::create_dir_all(to.join("t/sub")).unwrap();
+    theirs.iter().for_each(|&n| std::fs::write(to.join(&files()[n].1), b"theirs").unwrap());
+    let answer = answered(&to, None, clash);
+    (plan(&from, &to, None, "h", &files(), &BTreeSet::new(), Some(&answer), renames).unwrap(), trash, trash_dir)
+}
+
 /// What the actor does once every file is staged: lands them, then (that written ahead) removes
 /// the old.
 fn finish(plan: &Plan, trash: &Trash, between: &dyn Fn(&Path) -> bool) -> Result<Vec<String>, NotMoved> {
@@ -1390,6 +1399,69 @@ fn an_original_only_read_is_erased() {
     assert!(files().iter().all(|(n, path)| holds(&plan.from.join(path), &bytes(*n))));
     assert_eq!(finish(&plan, &trash, &|_| true), Ok(Vec::new()));
     assert!(all_bytes(&trash_dir).is_empty() && !plan.from.join("t").exists());
+}
+
+/// Replace asks once whether all it sends has room in the Trash: Windows erases a bin's oldest for what's over. Without
+/// it nothing goes, and the move goes back with everything as it was; so too where a start goes on with a landing a
+/// crash cut short, its first file in place already.
+#[test]
+fn replace_sends_nothing_to_a_trash_without_room_for_all_of_it() {
+    for (renames, crashed) in [(false, false), (false, true), (true, false), (true, true)] {
+        let case = format!("renames {renames}, crashed {crashed}");
+        let dir = tempfile::tempdir().unwrap();
+        let (mut plan, trash, trash_dir) = set_up_with(dir.path(), Clash::Replace, &[1, 2], renames);
+        staged(&mut plan);
+        if crashed {
+            assert_eq!(finish(&plan, &trash, &|_| false), Err(NotMoved::Interrupted), "{case}");
+            assert!(plan.to.join("t/a.bin").exists(), "{case}: the first in place");
+        }
+        let small = trash::small(trash, &Arc::new(1.into()));
+        assert_eq!(finish(&plan, &small, &|_| true), Err(NotMoved::Failed { detail: "no room".into() }), "{case}");
+        assert_eq!(restore(&plan, &small, &Progress::default()), Some(Restored::default()), "{case}");
+        assert!(all_bytes(&trash_dir).is_empty(), "{case}: nothing went");
+        for (n, path) in files() {
+            assert!(holds(&plan.from.join(&path), &bytes(n)), "{case}: {path:?} where it was");
+        }
+        assert!(all_bytes(&plan.to).iter().all(|b| b == b"theirs") && all_bytes(&plan.to).len() == 2, "{case}: theirs, untouched");
+    }
+}
+
+/// The rest a move sends to the Trash goes there all or none too: the torrent's own copies at Use existing, copies written
+/// since they landed, and copies whose originals were deleted by hand. Without room, they stay where they are.
+#[test]
+fn what_else_a_move_sends_to_the_trash_goes_all_or_none() {
+    for (room, go) in [(1, 0), (2, 2)] {
+        let small = |trash| trash::small(trash, &Arc::new(room.into()));
+        let in_all = |dir: &Path| all_bytes(dir).len();
+
+        let dir = tempfile::tempdir().unwrap();
+        let (mut plan, trash, trash_dir) = set_up_with(dir.path(), Clash::UseExisting, &[1, 2], true);
+        staged(&mut plan);
+        let told = finish(&plan, &small(trash), &|_| true).unwrap();
+        assert_eq!((in_all(&trash_dir), in_all(&plan.from), told.len()), (go, 2 - go, 2 - go), "room {room}: its own copies, {told:?}");
+
+        let dir = tempfile::tempdir().unwrap();
+        let (mut plan, trash, trash_dir) = set_up(dir.path(), None, None, false);
+        written_long_ago(&mut plan);
+        staged(&mut plan);
+        let trash = small(trash);
+        let landed = land(&plan, &trash, &Progress::default(), &|_| true).unwrap();
+        for n in [0, 2] {
+            assert!(edit(&plan.to.join(&files()[n].1), n, How::InPlace));
+        }
+        unland(&plan, &trash, &Progress::default(), &landed);
+        // The staged ones beside them: the file that's back.
+        assert_eq!((in_all(&trash_dir), in_all(&plan.to)), (go, 3 - go), "room {room}: copies written since they landed");
+
+        let dir = tempfile::tempdir().unwrap();
+        let (mut plan, trash, trash_dir) = set_up(dir.path(), None, None, false);
+        staged(&mut plan);
+        for n in [0, 2] {
+            std::fs::remove_file(plan.from.join(&files()[n].1)).unwrap();
+        }
+        let told = restore(&plan, &small(trash), &Progress::default()).unwrap().warnings;
+        assert_eq!((in_all(&trash_dir), in_all(&plan.to), told.len()), (go, 2 - go, 2 - go), "room {room}: of originals deleted, {told:?}");
+    }
 }
 
 /// On a drive that doesn't keep the times a copy is given, originals nobody wrote don't go to the Trash.

@@ -228,10 +228,11 @@ fn a_bins_limit_is_the_smallest_known() {
     assert!(windows.abs_diff(ours) <= 1, "Windows: {windows} MB, by its rule: {ours} MB");
 }
 
-/// On CI's own NTFS drive, new: Windows makes its bin. Kept is an item larger than the bin may hold, which the shell erases;
-/// one there's no room for beside what's in it; one larger than Windows' own limit where none is set; and any while it's off.
+/// On CI's own NTFS drive, new: Windows makes its bin. What's in it doesn't count. Kept is an item larger than the bin may
+/// hold, which the shell erases; a Delete of several that are larger together, all of them; one larger than Windows' own
+/// limit where none is set; and any while it's off.
 #[test]
-fn an_item_the_bin_has_no_room_for_is_kept() {
+fn only_what_is_larger_than_the_bin_may_hold_is_kept() {
     let _alone = alone();
     let Some(drive) = drives().into_iter().find(|root| is_ntfs(root)) else { return };
     let dir = tempfile::tempdir_in(&drive).unwrap();
@@ -244,7 +245,7 @@ fn an_item_the_bin_has_no_room_for_is_kept() {
         put(&item.0, to).unwrap();
         untrashed(&item.0);
     };
-    let [a, b, c] = ["a", "b", "c"].map(|name| file(name, 2));
+    let [a, b, c, d] = ["a", "b", "c", "d"].map(|name| file(name, 2));
     let large = file("large", 40);
     back(take(&a), &a);
 
@@ -255,39 +256,34 @@ fn an_item_the_bin_has_no_room_for_is_kept() {
     };
     let set = |name: &str, to: u32| reg(&["add", "/v", name, "/t", "REG_DWORD", "/d", &to.to_string()]);
     let was = setting(HKEY_CURRENT_USER, &key, "MaxCapacity").expect("set as the bin was asked about");
-    let kept = |file: &Path, says: &str| {
-        let kept = trash(file);
-        assert!(matches!(&kept, Err(KeptWhy::Failed { detail }) if detail.contains(says)), "{kept:?}");
+    let over = "That's more than the drive's Recycle Bin holds. You can raise its limit in Windows";
+    let kept = |file: &Path| {
+        assert_eq!(trash(file), Err(KeptWhy::Failed { detail: over.into() }));
         assert!(file.exists());
     };
     set("MaxCapacity", 1);
-    kept(&a, "larger");
+    kept(&a);
     set("MaxCapacity", 5);
-    let (in_a, in_b) = (take(&a), take(&b));
-    kept(&c, "empty it");
-    // As a person does it, and Windows counts it: what's kept in mind of the bin lasts a second.
-    drop(in_a);
-    let till = Instant::now() + Duration::from_secs(10);
-    let in_c = loop {
-        match trash(&c) {
-            Ok(to) => break InBin(to.unwrap()),
-            Err(why) => assert!(Instant::now() < till, "{why:?}"),
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    };
-    back(in_c, &c);
-    back(in_b, &b);
+    // With 4 of its 5 MB in it, a third goes all the same.
+    let in_bin = [take(&a), take(&b), take(&c)];
+    for (item, to) in in_bin.into_iter().zip([&a, &b, &c]) {
+        back(item, to);
+    }
+    // Three that would each go, and don't together.
+    let all = [a.clone(), b.clone(), c.clone()];
+    assert_eq!(room(&all), Err(over.into()));
+    assert_eq!(room(&all[..2]), Ok(()));
+    assert_eq!(room(&[a.clone(), b.clone(), dir.path().join("gone")]), Ok(()), "what isn't there counts as nothing");
     reg(&["delete", "/v", "MaxCapacity"]);
-    kept(&large, "larger");
-    back(take(&b), &b);
+    kept(&large);
+    back(take(&d), &d);
     set("MaxCapacity", was);
     set("NukeOnDelete", 1);
-    let off = trash(&b);
+    let (off, all_off) = (trash(&b), room(&all));
     set("NukeOnDelete", 0);
-    assert_eq!(off, Err(KeptWhy::NoTrash));
+    assert_eq!((off, all_off), (Err(KeptWhy::NoTrash), Ok(())), "where there's no bin, each item says so");
     assert!(b.exists());
 }
-
 /// On every kind of drive CI has: the file is where it was, or in the bin where it's said to be; on NTFS, there, reached by
 /// a junction from another drive too.
 #[test]
