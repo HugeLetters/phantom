@@ -1055,7 +1055,8 @@ fn a_command_is_found_by_keywords_across_our_words() {
     press(&mut rt, Key::Enter);
     assert_eq!(find_torrent(&rt, 1).status, proto::Status::Paused);
     let found = search(&mut rt, "start");
-    assert_eq!(found.first().map(String::as_str), Some("Resume"), "the keyword over letters scattered in Stop seeding at ratio: {found:?}");
+    let setting = "Start new torrents, On, General";
+    assert_eq!(found, [setting, "Resume"], "the name's word (#1962), then the keyword, over letters scattered in Stop seeding at ratio");
     let found = search(&mut rt, "resmue");
     assert_eq!(found, ["Resume"], "a typo");
 }

@@ -20,6 +20,7 @@ fn settings(port: ListenPort, limits: [Option<u64>; 2], ratio: Option<u64>, minu
         listening_on: port.port(),
         listen_port: port,
         upnp: true,
+        start_new_torrents: true,
         keep_awake: false,
         speed_limits: SpeedLimits { download, upload },
         seeding: SeedingLimits { ratio: ratio.and_then(|r| Ratio::new(r).ok()), time: minutes.and_then(|m| SeedTime::new(m).ok()) },
@@ -57,8 +58,9 @@ fn a_switch_and_a_reset_ask_for_their_own_setting() {
                     let asked = switch.set(on);
                     assert_eq!(asked.name(), setting.name);
                     assert_eq!(switch.asked(&asked), Some(on));
-                    let other = [Switch::KeepAwake, Switch::Upnp].into_iter().find(|s| s != switch).expect("two switches");
-                    assert_eq!(other.asked(&asked), None, "{other:?} doesn't show {:?}'s change", setting.name);
+                    for other in [Switch::StartNewTorrents, Switch::KeepAwake, Switch::Upnp].iter().filter(|s| *s != switch) {
+                        assert_eq!(other.asked(&asked), None, "{other:?} doesn't show {:?}'s change", setting.name);
+                    }
                 }
             }
             Control::Field(field) => {

@@ -3080,6 +3080,7 @@ fn demo_settings(taken: bool) -> Settings {
         listen_port: if taken { ListenPort::Pinned(port) } else { ListenPort::Picked(port) },
         listening_on: if taken { NonZeroU16::new(54321).unwrap() } else { port },
         upnp: true,
+        start_new_torrents: true,
         keep_awake: false,
         speed_limits: proto::SpeedLimits { download: proto::SpeedLimit::new(2 << 20).ok(), upload: None },
         seeding: proto::SeedingLimits { ratio: proto::Ratio::new(200).ok(), time: None },

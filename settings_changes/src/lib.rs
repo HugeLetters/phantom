@@ -35,6 +35,8 @@ pub struct Settings {
     pub upnp: bool,
     /// Where an add that names no destination goes. None: clients ask on every add.
     pub default_destination: Option<AbsolutePath>,
+    /// An added torrent starts at once ([`Settings::starts`]).
+    pub start_new_torrents: bool,
     /// Keep the computer awake while a torrent downloads.
     pub keep_awake: bool,
     /// For all torrents together, set on the running engine.
@@ -49,6 +51,7 @@ impl Default for Settings {
             listen_port: None,
             upnp: true,
             default_destination: None,
+            start_new_torrents: true,
             keep_awake: false,
             speed_limits: SpeedLimits::default(),
             seeding: SeedingLimits::default(),
@@ -57,17 +60,24 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// Whether an add starts its torrent, asked to add it `paused` or not. Off, the setting has every one
+    /// wait for a Resume (#1962); nothing starts one asked for paused.
+    pub fn starts(&self, paused: bool) -> bool {
+        self.start_new_torrents && !paused
+    }
+
     /// The settings as clients see them: what the running engine is `listening` on, and why the
     /// default folder is `unavailable`, if it is. While it's about to restart for another port, the
     /// port is still the one it was started with.
     pub fn for_clients(&self, listening: Listening, unavailable: Option<Unavailable>) -> proto::Settings {
-        let Self { listen_port, upnp, default_destination, keep_awake, speed_limits, seeding } = self.clone();
+        let Self { listen_port, upnp, default_destination, start_new_torrents, keep_awake, speed_limits, seeding } = self.clone();
         proto::Settings {
             default_destination,
             default_destination_unavailable: unavailable,
             listen_port: listen_port.filter(|port| port.port() == listening.on).unwrap_or(listening.port),
             listening_on: listening.on,
             upnp,
+            start_new_torrents,
             keep_awake,
             speed_limits,
             seeding,
@@ -134,6 +144,7 @@ impl Command {
             Setting::DefaultDestination(None)
             | Setting::ListenPort(_)
             | Setting::Upnp(_)
+            | Setting::StartNewTorrents(_)
             | Setting::KeepAwake(_)
             | Setting::SpeedLimit { .. }
             | Setting::SeedRatio(_)
@@ -199,6 +210,7 @@ fn set(settings: &Settings, setting: &Setting, unreachable: Option<&Unavailable>
         Setting::ListenPort(Some(port)) => new.listen_port = Some(ListenPort::Pinned(*port)),
         Setting::ListenPort(None) => new.listen_port = new.listen_port.map(|kept| ListenPort::Picked(kept.port())),
         Setting::Upnp(upnp) => new.upnp = upnp.unwrap_or(Settings::default().upnp),
+        Setting::StartNewTorrents(on) => new.start_new_torrents = on.unwrap_or(Settings::default().start_new_torrents),
         Setting::KeepAwake(on) => new.keep_awake = on.unwrap_or(Settings::default().keep_awake),
         Setting::SeedRatio(ratio) => new.seeding.ratio = *ratio,
         Setting::SeedTime(time) => new.seeding.time = *time,
@@ -214,6 +226,7 @@ pub fn restored(name: SettingName, now: &Settings, was: &Settings) -> Settings {
         SettingName::DefaultDestination => back.default_destination = was.default_destination.clone(),
         SettingName::ListenPort => back.listen_port = was.listen_port,
         SettingName::Upnp => back.upnp = was.upnp,
+        SettingName::StartNewTorrents => back.start_new_torrents = was.start_new_torrents,
         SettingName::KeepAwake => back.keep_awake = was.keep_awake,
         SettingName::DownloadLimit => back.speed_limits.download = was.speed_limits.download,
         SettingName::UploadLimit => back.speed_limits.upload = was.speed_limits.upload,
@@ -226,7 +239,8 @@ pub fn restored(name: SettingName, now: &Settings, was: &Settings) -> Settings {
 /// What makes `world`, the settings the engine and the keeping awake were last told, match the
 /// state, the engine listening `on` a port: keeping awake first, then a restart for UPnP or a new
 /// port the engine doesn't listen on already (it starts with every setting), then what the running
-/// engine is told. Nothing else restarts, even while a pinned port is taken. `None`: the world runs
+/// engine is told. Nothing else restarts, even while a pinned port is taken. Whether new torrents start is
+/// told to neither: each add reads it. `None`: the world runs
 /// with the state's settings, which it has been told from now on.
 pub fn next(state: &State, world: &Settings, on: NonZeroU16) -> Option<Do> {
     let settings = &state.settings;

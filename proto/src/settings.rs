@@ -245,6 +245,7 @@ pub enum SettingName {
     DefaultDestination,
     ListenPort,
     Upnp,
+    StartNewTorrents,
     KeepAwake,
     DownloadLimit,
     UploadLimit,
@@ -254,10 +255,11 @@ pub enum SettingName {
 
 impl SettingName {
     /// Every setting: a new one is a row here (`service/RECIPES.md`).
-    pub const ALL: [SettingName; 8] = [
+    pub const ALL: [SettingName; 9] = [
         SettingName::DefaultDestination,
         SettingName::ListenPort,
         SettingName::Upnp,
+        SettingName::StartNewTorrents,
         SettingName::KeepAwake,
         SettingName::DownloadLimit,
         SettingName::UploadLimit,
@@ -271,6 +273,7 @@ impl SettingName {
             SettingName::DefaultDestination => "default_destination",
             SettingName::ListenPort => "listen_port",
             SettingName::Upnp => "upnp",
+            SettingName::StartNewTorrents => "start_new_torrents",
             SettingName::KeepAwake => "keep_awake",
             SettingName::DownloadLimit => "download_limit",
             SettingName::UploadLimit => "upload_limit",
@@ -287,6 +290,7 @@ impl Setting {
             Setting::DefaultDestination(_) => SettingName::DefaultDestination,
             Setting::ListenPort(_) => SettingName::ListenPort,
             Setting::Upnp(_) => SettingName::Upnp,
+            Setting::StartNewTorrents(_) => SettingName::StartNewTorrents,
             Setting::KeepAwake(_) => SettingName::KeepAwake,
             Setting::SpeedLimit { direction: Direction::Download, .. } => SettingName::DownloadLimit,
             Setting::SpeedLimit { direction: Direction::Upload, .. } => SettingName::UploadLimit,
@@ -311,6 +315,8 @@ pub struct Settings {
     pub listening_on: NonZeroU16,
     /// Ask the router to forward the port (UPnP).
     pub upnp: bool,
+    /// An added torrent starts at once; off, it's added paused (#1962).
+    pub start_new_torrents: bool,
     /// Keep the computer from going to sleep while a torrent downloads, fetches its info or checks; the display still may.
     pub keep_awake: bool,
     /// For all torrents together; applied at once, without restarting them.
@@ -349,6 +355,8 @@ pub enum Setting {
     ListenPort(Option<NonZeroU16>),
     /// `None`: on.
     Upnp(Option<bool>),
+    /// `None`: on.
+    StartNewTorrents(Option<bool>),
     /// `None`: off.
     KeepAwake(Option<bool>),
     /// `None`: unlimited.

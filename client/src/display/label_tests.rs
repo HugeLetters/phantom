@@ -2,10 +2,11 @@ use proptest::prelude::*;
 
 use super::*;
 
-const KEYS: [&str; 10] = [
+const KEYS: [&str; 11] = [
     "listen_port",
     "upnp",
     "default_destination",
+    "start_new_torrents",
     "keep_awake",
     "download_limit",
     "upload_limit",

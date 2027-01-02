@@ -320,7 +320,7 @@ A panel over the window (⌘P) listing **entries**: the commands available for t
 with its icon and key (those for the selected torrents, then for the files selected in the details
 pane, then the app's own: Add file…, Undo named after what it takes back, Sort by…, Torrent list columns… and the
 zoom), and **places** of Settings: Settings…, each tab, the App icon, Themes, the editor of the current
-theme and of each saved one, and the two on/off settings (Keep awake, UPnP), which flip at once. No row
+theme and of each saved one, and the on/off settings (Start new torrents, Keep awake, UPnP), which flip at once. No row
 for a control inside an editor or a typed value: Settings is one jump away. A choice among several
 (Move to… a folder, Sort by… a column) is one row that opens a **second step**, its choices in place of the list;
 Escape, or Backspace with nothing typed, goes back. A folder is never a row of the first step, and no

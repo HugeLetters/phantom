@@ -700,7 +700,17 @@ fn every_notice_line() -> Vec<String> {
         d::undo::undo_failed().into(),
         d::connection::cant_restart().into(),
     ]);
-    let keys = ["listen_port", "default_destination", "upnp", "keep_awake", "download_limit", "upload_limit", "seed_ratio", "seed_time"];
+    let keys = [
+        "listen_port",
+        "default_destination",
+        "upnp",
+        "start_new_torrents",
+        "keep_awake",
+        "download_limit",
+        "upload_limit",
+        "seed_ratio",
+        "seed_time",
+    ];
     let mut shorts: Vec<String> =
         keys.into_iter().chain(["app_icon", "app_icon_settings"]).map(|k| d::settings::setting_short(k).to_owned()).collect();
     shorts.extend(

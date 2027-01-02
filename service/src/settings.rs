@@ -29,6 +29,7 @@ struct File {
     listen_port_pinned: bool,
     upnp: bool,
     default_destination: Option<AbsolutePath>,
+    start_new_torrents: bool,
     keep_awake: bool,
     /// Bytes per second; one that isn't a [`SpeedLimit`] doesn't decode, so it's reset.
     download_limit: Option<SpeedLimit>,
@@ -55,6 +56,7 @@ impl From<File> for Settings {
             listen_port,
             upnp: file.upnp,
             default_destination: file.default_destination,
+            start_new_torrents: file.start_new_torrents,
             keep_awake: file.keep_awake,
             speed_limits: SpeedLimits { download: file.download_limit, upload: file.upload_limit },
             seeding: SeedingLimits { ratio: file.seed_ratio, time: file.seed_time },
@@ -69,6 +71,7 @@ impl From<Settings> for File {
             listen_port_pinned: matches!(settings.listen_port, Some(ListenPort::Pinned(_))),
             upnp: settings.upnp,
             default_destination: settings.default_destination,
+            start_new_torrents: settings.start_new_torrents,
             keep_awake: settings.keep_awake,
             download_limit: settings.speed_limits.download,
             upload_limit: settings.speed_limits.upload,
@@ -156,11 +159,12 @@ mod tests {
         let ratio = proptest::option::of((1..=Ratio::MAX_HUNDREDTHS).prop_map(|h| Ratio::new(h).unwrap()));
         let time = proptest::option::of((1..=SeedTime::MAX_MINUTES).prop_map(|m| SeedTime::new(m).unwrap()));
         let seeding = (ratio, time).prop_map(|(ratio, time)| SeedingLimits { ratio, time });
-        (listen_port(), any::<bool>(), proptest::option::of("/[a-z]{1,8}(/[a-z]{1,8}){0,3}"), any::<bool>(), speed_limits, seeding)
-            .prop_map(|(listen_port, upnp, folder, keep_awake, speed_limits, seeding)| Settings {
+        (listen_port(), any::<bool>(), proptest::option::of("/[a-z]{1,8}(/[a-z]{1,8}){0,3}"), any::<[bool; 2]>(), speed_limits, seeding)
+            .prop_map(|(listen_port, upnp, folder, [start_new_torrents, keep_awake], speed_limits, seeding)| Settings {
                 listen_port,
                 upnp,
                 default_destination: folder.map(proto::platform::test_path),
+                start_new_torrents,
                 keep_awake,
                 speed_limits,
                 seeding,
@@ -203,6 +207,7 @@ mod tests {
   "listen_port_pinned": true,
   "upnp": false,
   "default_destination": "/Volumes/Media",
+  "start_new_torrents": false,
   "keep_awake": true,
   "download_limit": 1048576,
   "upload_limit": null,
@@ -215,6 +220,7 @@ mod tests {
             listen_port: Some(ListenPort::Pinned(NonZeroU16::new(51413).unwrap())),
             upnp: false,
             default_destination: Some(proto::platform::test_path("/Volumes/Media")),
+            start_new_torrents: false,
             keep_awake: true,
             speed_limits: SpeedLimits { download: Some(SpeedLimit::new(1048576).unwrap()), upload: None },
             seeding: SeedingLimits { ratio: Some(Ratio::new(150).unwrap()), time: Some(SeedTime::new(90).unwrap()) },
@@ -316,6 +322,16 @@ mod tests {
             let mut expected = settings.clone();
             expected.speed_limits.set(if upload { proto::Direction::Upload } else { proto::Direction::Download }, None);
             prop_assert_eq!(loaded, Decoded { value: expected, reset: vec![name.to_owned()] });
+        }
+
+        /// A file from before each setting has its default, and reports nothing: new torrents start, as they did.
+        #[test]
+        fn a_file_without_start_new_torrents_has_it_on(settings in settings()) {
+            let dir = tempfile::tempdir().unwrap();
+            let mut file = serde_json::to_value(File::from(settings.clone())).unwrap();
+            file.as_object_mut().unwrap().remove("start_new_torrents");
+            std::fs::write(path(dir.path()), serde_json::to_vec(&file).unwrap()).unwrap();
+            prop_assert_eq!(load(dir.path()).unwrap(), Decoded { value: Settings { start_new_torrents: true, ..settings }, reset: vec![] });
         }
 
         /// A file from before the setting has it off, its default, and reports nothing.

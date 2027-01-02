@@ -350,7 +350,7 @@ impl SettingsSheet {
             SettingName::UploadLimit => Some(self.limit(Direction::Upload)),
             SettingName::SeedRatio => Some(self.seeding(SeedingLimit::Ratio)),
             SettingName::SeedTime => Some(self.seeding(SeedingLimit::Time)),
-            SettingName::DefaultDestination | SettingName::Upnp | SettingName::KeepAwake => None,
+            SettingName::DefaultDestination | SettingName::Upnp | SettingName::StartNewTorrents | SettingName::KeepAwake => None,
         }
     }
 
@@ -361,7 +361,7 @@ impl SettingsSheet {
             SettingName::UploadLimit => Some(self.limit_mut(Direction::Upload)),
             SettingName::SeedRatio => Some(self.seeding_mut(SeedingLimit::Ratio)),
             SettingName::SeedTime => Some(self.seeding_mut(SeedingLimit::Time)),
-            SettingName::DefaultDestination | SettingName::Upnp | SettingName::KeepAwake => None,
+            SettingName::DefaultDestination | SettingName::Upnp | SettingName::StartNewTorrents | SettingName::KeepAwake => None,
         }
     }
 

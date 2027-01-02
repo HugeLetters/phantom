@@ -58,6 +58,8 @@ enum Step {
     /// Text that isn't a port, refused before it's sent.
     BadPort(String),
     Upnp(Option<bool>),
+    /// Torrents added from here on start, or wait for a Resume (#1962).
+    StartNewTorrents(Option<bool>),
     KeepAwake(Option<bool>),
     /// `None`: never.
     SeedRatio(Option<Ratio>),
@@ -93,6 +95,7 @@ fn step() -> impl Strategy<Value = Step> {
         2 => proptest::option::of(0..PINNED).prop_map(Step::Port),
         1 => prop_oneof!["[a-z]{1,5}", "[7-9][0-9]{4}", Just("0".to_owned())].prop_map(Step::BadPort),
         2 => proptest::option::of(any::<bool>()).prop_map(Step::Upnp),
+        2 => proptest::option::of(any::<bool>()).prop_map(Step::StartNewTorrents),
         2 => proptest::option::of(any::<bool>()).prop_map(Step::KeepAwake),
         3 => (
             prop_oneof![Just(Direction::Download), Just(Direction::Upload)],
@@ -115,6 +118,7 @@ struct Stored {
     default_destination: Option<AbsolutePath>,
     listen_port: ListenPort,
     upnp: bool,
+    start_new_torrents: bool,
     keep_awake: bool,
     speed_limits: SpeedLimits,
     seeding: SeedingLimits,
@@ -126,6 +130,7 @@ impl Stored {
             default_destination: settings.default_destination.clone(),
             listen_port: settings.listen_port,
             upnp: settings.upnp,
+            start_new_torrents: settings.start_new_torrents,
             keep_awake: settings.keep_awake,
             speed_limits: settings.speed_limits,
             seeding: settings.seeding,
@@ -390,7 +395,7 @@ impl Case {
                     let destination = AbsolutePath::new(self.root.join("content")).unwrap();
                     let source = AddSource::TorrentFile(self.torrents[pack].clone());
                     let added = self.client.add(source, paused, Some(destination)).unwrap();
-                    self.added.insert(pack, Added { id: added.id, running: !paused, progress: 0 });
+                    self.added.insert(pack, Added { id: added.id, running: self.stored.start_new_torrents && !paused, progress: 0 });
                     self.order.push(pack);
                 }
                 self.client.settings().unwrap()
@@ -439,6 +444,10 @@ impl Case {
             Step::Upnp(upnp) => {
                 self.stored.upnp = upnp.unwrap_or(true);
                 self.client.set_setting(Setting::Upnp(upnp)).unwrap()
+            }
+            Step::StartNewTorrents(on) => {
+                self.stored.start_new_torrents = on.unwrap_or(true);
+                self.client.set_setting(Setting::StartNewTorrents(on)).unwrap()
             }
             Step::KeepAwake(on) => {
                 self.stored.keep_awake = on.unwrap_or(false);
@@ -517,6 +526,7 @@ fn settings_and_torrents_survive_changes_and_restarts() {
             default_destination: None,
             listen_port: case.stored.listen_port,
             upnp: true,
+            start_new_torrents: true,
             keep_awake: false,
             speed_limits: SpeedLimits::default(),
             seeding: SeedingLimits::default(),

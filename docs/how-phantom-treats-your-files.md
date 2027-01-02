@@ -38,7 +38,7 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
    grows back to full size, and no copy goes to the Trash. Nothing asks first. It happens:
    - when you press Check, or Resume checks the torrent
    - when you set the file Normal again after Off, yourself or with ⌘Z
-   - when you add the torrent again over the file
+   - when you add the torrent again over the file (at its Resume, with *Start new torrents* off)
    - at any check, ⌘Z's after a Delete too, if Phantom never had any of the file (it didn't match from the
      start, say)
 
