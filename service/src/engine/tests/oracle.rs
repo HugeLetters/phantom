@@ -2725,8 +2725,9 @@ fn by_hand() -> impl Strategy<Value = Case> {
 }
 
 fn case() -> impl Strategy<Value = Case> {
-    // `sending` twice as often as the rest of its kind: a slow machine reaches fewer of them (#1509).
-    let case = prop_oneof![4 => mixed(), 1 => partly(), 2 => sending(), 1 => asked_first(), 1 => late(), 1 => aside(), 10 => by_hand()];
+    // `sending` often: a slow machine reaches fewer of them (#1509), and `by_hand`'s torrents mostly have all, so take
+    // little from a peer.
+    let case = prop_oneof![4 => mixed(), 1 => partly(), 4 => sending(), 1 => asked_first(), 1 => late(), 1 => aside(), 12 => by_hand()];
     // Its three files fit in one slice: some go one at a time.
     // And on some its drive answers every slice late, or the drive watch lies.
     let quarter = || prop::bool::weighted(0.25);
