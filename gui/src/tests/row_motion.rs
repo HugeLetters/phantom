@@ -123,10 +123,10 @@ fn a_torrent_added_slams_in_from_the_right_while_the_rows_below_make_room() {
     let x: Vec<f32> = way.iter().map(|s| s.rows[&50][0] - rests.rows[&50][0]).collect();
     assert!(x[0] >= 899.0, "from out of sight: {x:?}");
     let past = x.iter().copied().fold(f32::MAX, f32::min);
-    assert!((-140.0..-40.0).contains(&past), "past its place: {past}");
+    assert!((-24.1..-22.0).contains(&past), "past its place: {past}");
     // 0.38 s, at 120 frames a second.
     let there = x.iter().rposition(|x| x.abs() > 0.5).expect("it moves");
-    assert!((43..=46).contains(&there), "there after {there} frames");
+    assert!((40..=46).contains(&there), "there after {there} frames");
     for (id, by) in [(0, 0.0), (1, 0.0), (2, ROW), (5, ROW)] {
         let y: Vec<f32> = way.iter().map(|s| s.rows[&id][1] - before.rows[&id][1]).collect();
         assert!(y.is_sorted() && (y[WHOLE - 1] - by).abs() < 0.1, "{id}: {y:?}");

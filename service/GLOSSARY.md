@@ -7,7 +7,7 @@ the same. Global words are in the [root glossary](../GLOSSARY.md).
 ## How a torrent runs
 
 **Record**:
-What Phantom keeps of a torrent across restarts: its .torrent (once its info arrived), its
+What Phantom keeps of a torrent across restarts: its .torrent, or the magnet link until its info arrived, its
 destination, which files it gets, what's wanted and what's under way on it. It's the torrent: the
 service adds it to librqbit from its record, at every start too, and librqbit only runs it and
 keeps which pieces it has.
