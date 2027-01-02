@@ -2,8 +2,8 @@
 
 0. **Words:** read the root `GLOSSARY.md` and the `GLOSSARY.md` of the domain you touch
    (`gui/`, `service/`). A new term goes to the domain that alone uses it, else to the root.
-   Touching librqbit: read [docs/research/librqbit.md](research/librqbit.md), and update it with
-   whatever you learn.
+   Touching librqbit: read [docs/research/librqbit.md](research/librqbit.md), and add what the
+   next person there has to know.
 1. **Worktree:** `scripts/new-worktree.sh <issue> <slug>` (from any checkout). It fetches, adds
    `../<slug>`, beside the main checkout (`phantom/master`) in `phantom/`, on branch
    `<issue>-<slug>` from `origin/master` (an existing branch is checked out instead). Its `target/` starts empty and mostly stays small:
@@ -12,17 +12,12 @@
    main checkout belongs to the coordinator. `target` is a link to `target.noindex`, which
    Spotlight skips; use `target/...` paths as usual.
 2. **Isolation:** a real service only ever runs with `PHANTOM_DATA_DIR` and
-   `PHANTOM_DOWNLOAD_DIR` in a temp dir. The GUI runs headless (`--snap`, `--tree`, `--script`;
+   `PHANTOM_DOWNLOAD_DIR` in a temp dir: set both for every run, renders and GIFs too
+   (`PHANTOM_DATA_DIR=$(mktemp -d)`). Phantom refuses some slips itself (a program from `target/` without
+   `PHANTOM_DATA_DIR`, #1088; any argument to an installed build, #1085) and a headless GUI picks temp dirs of its own, but never rely on that.
+   The GUI runs headless (`--snap`, `--tree`, `--script`;
    `PHANTOM_HEADLESS_SERVICE=1` to show a real service); never open windows, never run
-   `scripts/install-mac.sh`. A build without the `headless` feature (what users install) refuses
-   every `--` argument, and `phantom-service` every argument, before anything starts (#1085): never
-   rely on that to run a binary without the two variables below. A binary run from Cargo's build
-   folder (`target/`, any `CARGO_TARGET_DIR`, a `.app` assembled there) also refuses to start without
-   `PHANTOM_DATA_DIR`, exit 2 with one line (`proto::build_folder`, #1088): a headless GUI, which picks
-   its own temp dirs, and an installed or unpacked Phantom elsewhere don't meet it. It stops the slip; it's
-   no reason to leave either variable out, and `PHANTOM_DATA_DIR=$(mktemp -d)` is the command. Still set both variables to a temp dir for every render and GIF
-   run: a headless GUI falls back to a fresh temp dir by itself (`isolate_headless` in
-   `gui/src/main.rs`), but the explicit variables are the rule, the fallback a safety net.
+   `scripts/install-mac.sh`.
    Diagnosing a failure in a real install or a test that spawns a service: [docs/service-log.md](service-log.md) reads `service.log`.
 3. **Decisions:** user-visible choices the issue doesn't settle (wording, placement, behaviour)
    go to the user: take the most conservative option and ask on the desk (`desk_ask`, label
@@ -40,8 +35,8 @@
    moving into `lifecycle`), stop and report a short sketch: the signatures, who calls what, and
    a small diagram if it helps. The coordinator takes it to the user, and you build only once they
    agree. Bug fixes, tests and changes inside one module don't need one. A new or changed ADR goes
-   the same way before it's committed. A PR that changes a seam updates
-   [ARCHITECTURE.md](../ARCHITECTURE.md) (the crate map) or the crate's own doc in the same PR.
+   the same way before it's committed. A PR that changes the crates updates
+   [ARCHITECTURE.md](../ARCHITECTURE.md)'s crate map.
 
    **UI wording and layout rules** are in [gui/GUIDELINES.md](../gui/GUIDELINES.md). When the user
    corrects the GUI's wording or behaviour, the PR that applies it also adds the rule there.
@@ -151,31 +146,21 @@
    watchdog can orphan that sleep, which keeps a `| grep` hanging long after the tests finished.
 
    **Every cargo build and test goes through `scripts/heavy.sh <seconds> cargo …`** (`build`,
-   `test`, `nextest`, `clippy`, `run`, `check`): `with-timeout.sh` refuses them otherwise. Anything
-   Linux can run goes to the Linux laptop first, when it answers and has a free slot; macOS-only work (`appkit`, `open_events`, stills, `codesign`, `hdiutil`) goes to the Mac's two slots. They take any
-   other run too, once it has waited `mac_overflow=` seconds for the laptop (`scripts/remote.local`; never if left out), but never a big one. The laptop runs the branch's pushed commit,
-   or a throwaway snapshot of an uncommitted or unpushed tree (sent over ssh, never to origin). A worktree's copy of the script hands over to the main
-   checkout's, so the routing is master's whatever your branch started from. `cargo fmt` and `cargo metadata` need
-   neither, and through `heavy.sh` they run at once. **Command shape:** heavy.sh turns `-p X` on `build`, `check`, `clippy` and
-   `nextest run` into `--workspace` (nextest keeps `-E 'package(X)'`), because cargo unifies a
-   dependency's features over the packages a command selects: `-p gui`, `-p service` and
-   `--workspace` in one target dir rebuilt tokio, objc2, windows and more each (120–374 s). Write
-   `--workspace` yourself; `cargo test -p X` and commands with `--test`/`--bin`/`--features`/`-E` are
-   left as written. **Turns:** landings first, then small runs before big ones, on the laptop. Big is a release or `perf`
-   build, a render, a benchmark, the long profile or a set `PROPTEST_CASES`, the model, race and oracle tests, and a
-   whole suite: no filter, or only the GUI's or the service's package. Once a big run has waited two hours, no later run but a landing passes it. **Slots, on the laptop and the Mac:** a run takes the free slot that last built its commit,
-   else its branch, else the least recently used. Each slot
-   has one worktree and one target dir for all branches, so a run on another branch is an incremental
-   build of what differs (`scripts/remote.sh`'s header says why; `scripts/test-slot-tree.sh` checks
-   it and the slot choice with a throwaway repo). `~/projects/phantom-ci/runs.log` on the laptop, and `~/Library/Caches/phantom-heavy.noindex/runs.log` on the Mac, have each run's times.
-   **On the Mac** a `cargo` run builds your tree as it was when the run joined the queue (uncommitted changes
-   included), and you get back what it leaves: the programs `cargo build` made in `target/debug/`, and changes to files
-   git knows of (a blessed file, a proptest seed, `--fix`). Give `heavy.sh` the `cargo` command itself: inside a script or
-   `bash -c`, as with `cargo run` and `--no-run`, it builds in your worktree's own `target/`, from nothing. To see the
-   app, `cargo build` first and run `target/debug/phantom-gui`. Never build into a slot's folder by hand. A snapshot goes to the laptop over ssh, never to origin. `with-timeout.sh` needs GNU timeout:
-   `brew install coreutils`. `PHANTOM_HEAVY_WHERE=mac|remote` forces a side. Setup and details: the header of
-   `scripts/heavy.sh` and, if present, `coordination/machines.md`. A test failing only on Linux is
-   a real bug unless it's a macOS assumption in the test (then gate the test to macOS).
+   `test`, `nextest`, `clippy`, `run`, `check`): `with-timeout.sh` refuses them otherwise. It sends the run to the
+   Linux laptop or the Mac, where it waits its turn for a slot; which, in what order, and what comes back is in the
+   script's header. `cargo fmt` needs neither. What you have to know:
+   - **Write `--workspace`, not `-p X`:** each package alone has its dependencies built again with other features.
+   - **Give it the `cargo` command itself.** Inside a script or `bash -c`, as with `cargo run` and `--no-run`, it builds in
+     your worktree's own `target/`, from nothing. To see the app, `cargo build` first and run
+     `target/debug/phantom-gui`. Never build into a slot's folder by hand.
+   - macOS-only work (`appkit`, `open_events`, stills, `codesign`, `hdiutil`) goes to the Mac.
+     `PHANTOM_HEAVY_WHERE=mac|remote` forces a side.
+   - An uncommitted or unpushed tree goes along as a snapshot, over ssh and never to origin.
+   - Each run's times: `~/projects/phantom-ci/runs.log` on the laptop, `~/Library/Caches/phantom-heavy.noindex/runs.log` on the Mac.
+   - A test failing only on Linux is a real bug unless it's a macOS assumption in the test (then gate the test to macOS).
+
+   `with-timeout.sh` needs GNU timeout: `brew install coreutils`. Setup: `scripts/remote.local.example` and, if present,
+   `coordination/machines.md`.
 
    **Flake hunts** use heavy load on purpose (parallel runs plus CPU burners), but never while
    another agent has a check run going: that load makes its unrelated timing-sensitive tests
@@ -251,9 +236,15 @@
    an existing screen is built directly and its stills go in the PR.
 
    Publish them with `scripts/pr-artifacts.sh <branch> <files>…`, which prints the Markdown.
-6. **Pull request:** docs change in the same PR: a glossary for a new word, the domain's doc when
-   a module's job changes, an ADR for a choice a later change might undo, `README.md` when the
-   install or the CLI changes. Push the branch and open it as a draft (`gh pr create --draft`). The body
+6. **Pull request:** the same PR deletes or corrects every text it makes out of date, and adds as little as it can:
+   - **An ADR changes only when its decision does** ([what goes in one](adr/README.md)).
+   - **How code works** belongs in that code's comment, and only what the code doesn't say itself.
+   - **Each fact has one home;** other places link to it. A new document is for what no existing one has a place for.
+   - **A plan that's built, or research that's used up, is deleted.** First its decisions, and what was turned down with
+     the reason, move to the nearest ADR or doc: what the user decided must stay findable.
+   - A new word goes to its glossary, a changed install or CLI to `README.md`.
+
+   Push the branch and open it as a draft (`gh pr create --draft`). The body
    shows rather than tells: short, visual, focused on interfaces and architecture. In order:
    1. *Open questions*: one line, "On the desk (N)", or "None"; the questions themselves live
       only on the desk.
