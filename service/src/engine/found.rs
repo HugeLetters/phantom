@@ -6,21 +6,25 @@
 //!
 //! It changes nothing on disk: each file is opened to read only, and closed again at once
 //! ([`Opened::Closed`]). Each is looked at before it's opened, so one edited after that differs from what its
-//! note comes to keep (rule 10).
+//! note comes to keep (rule 10). What it was then is also what a torrent added back with its saved pieces is compared by
+//! (`actor/recheck.rs`): no other question is asked for that.
 //!
 //! [`Factory::for_add`]: super::files::Factory::for_add
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
+use lifecycle::disk::Stamp;
 use proto::{AbsolutePath, Unavailable};
 use tokio::sync::oneshot;
 
 use super::drives;
 use super::files::{self, Folder, InitIn};
-use super::notes;
+use super::look::At;
+use super::notes::{self, Identity};
 use super::slots::{Opened, Slots};
 
 /// How long files are opened before the drive's thread is given up to whatever else waits for it. A file being
@@ -46,8 +50,8 @@ pub struct FoundFiles {
     /// Each file's path, by index; none for padding, which is never opened.
     paths: Vec<Option<PathBuf>>,
     files: Vec<(Option<PathBuf>, Opened)>,
-    /// Each file as it was just before it was opened.
-    pub before: notes::Before,
+    /// Each file there, as it was just before it was opened.
+    at: BTreeMap<usize, (Stamp, Identity)>,
     /// The folder at the destination as the first slice began.
     folder: Option<Folder>,
     /// Why the destination can't be reached, or went as they were opened: the storage touches nothing.
@@ -56,12 +60,22 @@ pub struct FoundFiles {
 
 impl FoundFiles {
     pub(super) fn new(slots: Arc<Slots>, init_in: InitIn, destination: AbsolutePath, paths: Vec<Option<PathBuf>>) -> Self {
-        Self { slots, init_in, destination, paths, files: Vec::new(), before: notes::Before::new(), folder: None, away: None }
+        Self { slots, init_in, destination, paths, files: Vec::new(), at: BTreeMap::new(), folder: None, away: None }
     }
 
     /// Whether its files are looked for at `paths`, padding's aside.
     pub fn is_at(&self, paths: &[PathBuf]) -> bool {
         self.paths.len() == paths.len() && self.paths.iter().zip(paths).all(|(own, path)| own.as_ref().is_none_or(|own| own == path))
+    }
+
+    /// The file at the path of file `index` just before it was opened, if there was one.
+    pub fn at(&self, index: usize) -> Option<(Stamp, Identity)> {
+        self.at.get(&index).copied()
+    }
+
+    /// Each file as it was just before it was opened.
+    pub fn before(&self) -> notes::Before {
+        self.at.iter().map(|(&i, (stamp, _))| (i, *stamp)).collect()
     }
 
     /// The files, for the storage; none if the destination couldn't be reached.
@@ -118,8 +132,8 @@ impl FoundFiles {
             let opened = match path {
                 None => Opened::Closed(None),
                 Some(path) => {
-                    if let Some(stamp) = files::stamp(path) {
-                        self.before.insert(index, stamp);
+                    if let Some(there) = At::of(path).ok().and_then(|at| at.file) {
+                        self.at.insert(index, there);
                     }
                     super::storage::open_closed(&self.slots, path)?
                 }

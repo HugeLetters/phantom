@@ -6,7 +6,7 @@ use rune::{BlendMode, Color, El, Shape, ShapeGradient, canvas_with, el};
 use super::column_title;
 use super::menu;
 use super::palette::{LEMON_GLOW, NIGHT, PALE_LEMON, SMOKE, TAPE};
-use super::shapes::{Outline, glow, jagged, moved, wave};
+use super::shapes::{Outline, flat, glow, jagged, moved, wave};
 use super::sky::sky;
 use super::{finder, floats, popover, tip};
 use kit::backdrop::DrawBackdrop;
@@ -58,7 +58,7 @@ pub fn backdrop(ui: &Ui, d: &BackdropData, el: El, floats: &DrawBackdrop) -> El 
         Backing::Float(Float::Palette) => finder::panel(ui, d, el),
         Backing::Search => finder::search(ui, el),
         // What else floats is the parent's, which has no exit of its own: it fades out here.
-        Backing::Float(_) if d.gone > 0.0 => floats(ui, d, el).opacity(1.0 - d.gone),
+        Backing::Float(_) if !d.gone.rests() => floats(ui, d, el).live_opacity(&d.gone.live(|gone| 1.0 - gone)),
         Backing::Rule | Backing::Float(_) => floats(ui, d, el),
     }
 }
@@ -127,10 +127,11 @@ fn foot(ui: &Ui) -> El {
     const LOOP: f64 = 40.0 * std::f64::consts::TAU / 1.3;
     const PICTURE: f64 = 1.0 / 30.0;
     behind(ui.turning("foot-flag", el(), [LOOP, PICTURE], |at, _| {
-        let t = f64::from(at) * LOOP;
+        // Its outline is another in each picture.
+        let t = f64::from(at.get()) * LOOP;
         let drawn = canvas_with(move |[w, h], _| {
             let flag = moved(&flag(t, w - 2.0 * FLAG_IN), FLAG_IN, (h - FLAG) / 2.0 - 1.0);
-            glow(Shape::new(), &flag, 6.0, Color::srgb(TAPE), 0.2).fill(flag, Color::srgb(TAPE).alpha(0.88))
+            glow(Shape::new(), &flag, 6.0, Color::srgb(TAPE), 0.2).fill_gradient(flag, flat(Color::srgb(TAPE).alpha(0.88)))
         });
         drawn.w_full().h_full()
     }))

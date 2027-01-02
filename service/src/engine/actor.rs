@@ -411,10 +411,8 @@ pub(super) struct Unnoted {
 struct AddAs {
     /// Nothing is saved of its pieces: librqbit checks them all.
     checks: bool,
-    /// That's because a file it gets isn't the one noted, not because a check was due.
-    replaced: bool,
-    /// The files a re-check found not its own (rule 2), by index: they stop it.
-    theirs: BTreeSet<usize>,
+    /// What was read again of its files edited since they were noted, to be kept if they're still as they were read.
+    read: Option<recheck::Rechecked>,
 }
 
 pub(super) struct Torrent {
@@ -464,13 +462,13 @@ pub(super) struct Torrent {
     pub(super) off_read: BTreeMap<usize, letgo::OffRead>,
     /// Its files set Normal again from their stubs, by index, until a check reads them: each counts as
     /// changed since noted (rule 2, #912), its note gone with its stub, and an add-back before that check
-    /// reads its pieces again (`recheck_edited`): what the stub held went with it. Memory only: after a
+    /// reads its pieces again (`compare`): what the stub held went with it. Memory only: after a
     /// restart the strict reading applies.
     pub(super) unstubbed: BTreeSet<usize>,
     /// How many times the actor added it to librqbit, for tests.
     #[cfg(test)]
     pub(super) added: u32,
-    /// How many times a file edited since it was noted had its pieces checked again (`recheck_edited`).
+    /// How many times a file edited since it was noted had its pieces checked again (`keep_rechecked`).
     #[cfg(test)]
     pub(super) rechecked: u32,
     /// How many times it was started in librqbit, for tests.
@@ -558,7 +556,10 @@ impl Actor {
             };
             // librqbit's saved pieces outlast a crash, and say more than the record of one downloading
             // since; they go as it's taken out, the record's doesn't (#370).
-            let had = saved_progress(&super::session_folder(&data_dir), &record).unwrap_or_else(|| record.had.clone());
+            // Not till its files are compared with their notes ([`Actor::first_seen`]): a check that wasn't noted yet may have
+            // saved fewer, of a file cut short (#1649).
+            let had = (phase != Phase::Ready).then(|| saved_progress(&super::session_folder(&data_dir), &record)).flatten();
+            let had = had.unwrap_or_else(|| record.had.clone());
             // Away, or partly in the Trash: nothing is known of what it has until it's checked. A Delete cut
             // short, which the start finishes, keeps what it had: what it was before is judged by its files as
             // any start judges them (`seen_before_its_delete`), so one it had that's gone is Missing files if
@@ -1657,12 +1658,6 @@ impl Actor {
     /// ([`lib::Lib::Resuming`]). Not while its drive doesn't answer. On failure it's an Error, out of librqbit, until Resume or Check adds
     /// it again.
     async fn add_to_librqbit(&mut self, id: TorrentId, checks: bool) -> Result<(), Failure> {
-        self.add_or_recheck(id, checks, false).await
-    }
-
-    /// [`Actor::add_to_librqbit`]; `again`: a file of it changed as its edited files were checked again, so
-    /// they're read a second time, the last ([`Actor::rechecked`]).
-    async fn add_or_recheck(&mut self, id: TorrentId, checks: bool, again: bool) -> Result<(), Failure> {
         // On a drive that doesn't answer it's added once it does, by a size check: a write into its
         // files may be under way still (#1116), and what's read of them now would be none of them.
         if self.away(id) {
@@ -1686,76 +1681,43 @@ impl Actor {
             self.save();
         }
         self.fit_names(id);
-        let record = &self.torrents[&id].record;
-        let saved = bitv::path(&self.session_folder(), &record.info_hash);
-        // Added back with its saved pieces, but a file it gets at its path isn't the one noted
-        // (replaced by hand, or put where none was): checked in full instead, as librqbit's own look
-        // at a few pieces passes it (#393).
-        let paths = record.paths();
-        let (notes, normal) = (record.notes.clone(), record.normal());
-        let differs = move || notes::differs(&notes, normal.into_iter().filter_map(|i| Some((i, paths.get(i)?.clone()))));
-        let replaced = !checks
-            && saved.exists()
-            && match drives::ask(&record.destination, differs) {
-                Ok(replaced) => replaced,
-                // Added once its drive answers, as above.
-                Err(_) => return Ok(()),
-            };
-        let checks = checks || replaced;
         if checks {
-            bitv::forget(&saved);
-            // Nothing saved, a let-go of it cut short before it was added back has nothing left to do.
-            self.torrents.get_mut(&id).expect("just found").record.phase.let_go_ended();
+            self.forget_saved(id);
         }
-        // Added back with them, a file edited in place since it was noted has its pieces checked again
-        // first (rules 5 and 10), and it's added once they are ([`Actor::rechecked`]): what it hands librqbit
-        // holds no piece that doesn't hash.
-        if !checks && saved.exists() {
-            match self.recheck_edited(id, again) {
-                Ok(true) => return Ok(()),
-                Ok(false) => {}
-                Err(e) => {
-                    warn!(id, error = %e, "couldn't check again the pieces of a file edited since it was noted: checked in full");
-                    bitv::forget(&saved);
-                }
-            }
-        }
-        self.add_with(id, AddAs { checks, replaced, theirs: BTreeSet::new() }).await
+        self.add_with(id, AddAs { checks, read: None })
     }
 
-    /// Adds torrent `id` to librqbit as `adding` says, what's saved of its pieces settled
-    /// ([`Actor::add_to_librqbit`]), once its files are opened ([`Actor::open_files`]).
-    async fn add_with(&mut self, id: TorrentId, adding: AddAs) -> Result<(), Failure> {
-        let session = self.session_folder();
-        let torrent = self.torrents.get_mut(&id).context("not in the list")?;
-        // A file edited that its re-check found not its own stops it, as a check's end does: before its files are
-        // opened, which can take a while.
-        if !adding.theirs.is_empty() {
-            torrent.observed(Observation::DontMatch { files: adding.theirs.clone() });
-            torrent.keep_had();
-            self.save();
-        }
-        let torrent = self.torrents.get_mut(&id).expect("just found");
-        // A check the person asked for; not one in full for a file replaced by hand.
-        let asked = adding.checks && !adding.replaced && torrent.asked;
-        // Of one set Normal from its stub, it was the stub's.
-        let had = expected(torrent).into_iter().filter(|f| !asked && !torrent.unstubbed.contains(&f.index));
-        let had = had.map(|f| (f.index, f.progress_bytes)).collect();
-        let record = &torrent.record;
-        let unnoted =
-            Unnoted { saved: bitv::Saved::at(&bitv::path(&session, &record.info_hash)), asked, before: notes::Before::new(), had };
+    /// Adds torrent `id` to librqbit as `adding` says, once its files are opened ([`Actor::open_files`]), and compared
+    /// with their notes if it has saved pieces ([`Actor::compare`]).
+    fn add_with(&mut self, id: TorrentId, adding: AddAs) -> Result<(), Failure> {
+        let record = &self.torrents.get(&id).context("not in the list")?.record;
         let info = record.info.as_ref().context("a torrent without info isn't added")?;
         let found = self.factory.found(&record.info_hash, &record.destination, info, record.paths());
-        self.open_files(id, opening::Opening { adding, unnoted, found });
+        self.open_files(id, opening::Opening { adding, found });
         Ok(())
     }
 
+    /// What librqbit saved of torrent `id`'s pieces goes, so it's checked in full as it's added.
+    fn forget_saved(&mut self, id: TorrentId) {
+        let session = self.session_folder();
+        let Some(torrent) = self.torrents.get_mut(&id) else { return };
+        bitv::forget(&bitv::path(&session, &torrent.record.info_hash));
+        // A let-go of it cut short before it was added back has nothing left to do.
+        torrent.record.phase.let_go_ended();
+    }
+
     /// Adds torrent `id` to librqbit, its files opened ([`Actor::open_files`]).
-    async fn add_opened(&mut self, id: TorrentId, opening: opening::Opening) -> Result<(), Failure> {
-        let opening::Opening { adding: AddAs { checks, theirs: _, replaced }, mut unnoted, mut found } = opening;
-        unnoted.before = std::mem::take(&mut found.before);
-        let record = &self.torrents.get(&id).context("not in the list")?.record;
+    /// `replaced`: its saved pieces went as they were compared, so Phantom has it checked, which nobody asked for.
+    async fn add_opened(&mut self, id: TorrentId, checks: bool, replaced: bool, found: FoundFiles) -> Result<(), Failure> {
+        let torrent = self.torrents.get(&id).context("not in the list")?;
+        let record = &torrent.record;
         let saved = bitv::path(&self.session_folder(), &record.info_hash);
+        // A check the person asked for.
+        let asked = checks && torrent.asked;
+        // Of one set Normal from its stub, it was the stub's.
+        let had = expected(torrent).into_iter().filter(|f| !asked && !torrent.unstubbed.contains(&f.index));
+        let had = had.map(|f| (f.index, f.progress_bytes)).collect();
+        let unnoted = Unnoted { saved: bitv::Saved::at(&saved), asked, before: found.before(), had };
         // A file it gets that isn't there keeps its note: only the end of the person's check drops it
         // (`note_checked`), so one cancelled leaves it missing as it was (rule 5, #1673).
         // Nothing saved, librqbit checks it all: a check like any.
@@ -2140,17 +2102,6 @@ impl Actor {
         let files = made.keys().copied().collect();
         notes::made(&mut torrent.record.notes, made);
         files
-    }
-
-    /// Rule 10's facts for torrent `torrent` added back where its files are now (its destination back, a
-    /// Move's end): whether no file differs from its note but by an edit in place, whose pieces alone are checked again
-    /// as it's added ([`notes::edited`], [`Disk::as_kept`](files::Disk::as_kept)), and
-    /// whether it has its pieces at hand ([`Disk::pieces`](files::Disk::pieces): kept aside, or saved;
-    /// one away at a start isn't added). Reads no bytes.
-    fn as_kept_and_pieces(&self, torrent: &Torrent) -> (bool, bool) {
-        let record = &torrent.record;
-        let as_kept = !notes::back_checks(&record.notes, &record.normal().into_iter().collect(), &record.paths());
-        (as_kept, self.pieces_at_hand(torrent))
     }
 
     /// Whether torrent `torrent` has the pieces librqbit had at hand, in the data dir: kept aside, or saved.
@@ -3237,37 +3188,19 @@ impl Torrent {
     }
 }
 
-/// Rule 10 at a start, before librqbit's session does (so nothing it restores or saves late reads the
-/// pieces first): each torrent with a file at its path that isn't as its note keeps it
-/// ([`notes::start_checks`]) has the pieces librqbit saved forgotten, so it's checked in full as it's
-/// added; every other one resumes from them. Reads no bytes. Not one whose crash-specific step comes
-/// first (a Move rolled back, a Delete), nor one Unchecked or partly deleted (not added till a Check),
-/// nor one away (`unavailable`, by info hash), nor one without its .torrent.
-///
-/// One whose let-go a crash cut short (rule 6, its `letting_go` flag) is checked in full whatever else
-/// holds, and its flag cleared: what librqbit saved may have the pieces of a file that's gone.
-pub(super) fn checks_at_start(records: &mut [Record], session: &Path, unavailable: &BTreeMap<String, Unavailable>) {
+/// Ends, at a start, each let-go a crash cut short (rule 6): the stubs it made go, and a torrent taken out for it
+/// (its `letting_go` flag) is checked in full as it's added, whatever its files are like: what librqbit saved may have
+/// the pieces of a file that's gone. Not the stubs of one away (`unavailable`, by info hash).
+pub(super) fn end_let_gos(records: &mut [Record], session: &Path, unavailable: &BTreeMap<String, Unavailable>) {
     for record in records {
         if !unavailable.contains_key(&record.info_hash) {
-            drop_unrecorded_stubs(record);
+            let of = record.clone();
+            // Unanswered, its drive is silent till they're gone: no look at its files begins before, so no stub is made.
+            // Every later torrent there isn't asked about then, and keeps its own till the next start, or a step that drops them.
+            let _ = drives::ask(&record.destination, move || drop_unrecorded_stubs(&of));
         }
         if record.phase.let_go_ended() {
             bitv::forget(&bitv::path(session, &record.info_hash));
-        }
-        let skips = match &record.phase {
-            RecordPhase::Whole { unchecked, moving, .. } => *unchecked || moving.as_ref().is_some_and(|m| !m.waits()),
-            // Finished, or taken off the list, at this start.
-            RecordPhase::Deleting { .. } | RecordPhase::DeleteFailed { .. } => true,
-        };
-        if record.info.is_none() || skips || unavailable.contains_key(&record.info_hash) {
-            continue;
-        }
-        let (gets, notes, paths): (BTreeSet<usize>, _, _) = (record.normal().into_iter().collect(), record.notes.clone(), record.paths());
-        // On its drive's thread, waited for only so long (#835): one that doesn't answer is checked.
-        let checks = drives::ask(&record.destination, move || notes::start_checks(&notes, &gets, &paths)).unwrap_or(true);
-        let pieces = bitv::path(session, &record.info_hash);
-        if !gate::resumes(!checks, pieces.exists()) {
-            bitv::forget(&pieces);
         }
     }
 }
@@ -3306,8 +3239,7 @@ fn keep_notes_of(
         Notes::Of(files) => files.contains(&i),
         Notes::Unsettled => unsettled.contains(&i),
     };
-    let at = |i: usize| super::look::At::of(paths.get(i)?).ok()?.file;
-    notes::refresh(notes, which, at, std::time::SystemTime::now(), tick, before)
+    notes::refresh(notes, which, notes::at_paths(paths), std::time::SystemTime::now(), tick, before)
 }
 
 /// What's at a file's path as a check ends ([`note_checked`]).
@@ -3585,8 +3517,8 @@ pub(super) async fn add_from(
     // Before librqbit's add, which holds up its whole session, and starts its check: `before` is what the notes
     // of the files it ends up noting keep (rule 10).
     let (hash, info) = (listed.info_hash.as_string(), record.info.as_ref().context("it has its info")?);
-    let mut found = found::all(|| factory.found(&hash, &destination, info, paths.clone())).await?;
-    let before = std::mem::take(&mut found.before);
+    let found = found::all(|| factory.found(&hash, &destination, info, paths.clone())).await?;
+    let before = found.before();
     let all = (0..listed.info.iter_file_lengths().count()).collect();
     factory.storage().gets(&hash, all);
     // Phantom's own storage, which knows its folder, as every add's: it never writes to a file moved
@@ -4171,12 +4103,15 @@ fn tidy_stubs(folder: &Path) {
 /// Phantom's own, so they're deleted, then the folder if it's empty. Before a start, a Delete, a Move or
 /// a Remove, so none is left behind, nor taken for a file of the person's.
 pub(super) fn drop_unrecorded_stubs(record: &Record) {
-    let count = record.info.as_ref().map_or(0, |info| info.files.len());
-    for i in (0..count).filter(|i| !record.stubs.contains(i)) {
-        if let Some(path) = record.stub_path(i)
-            && std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file())
+    // Listed, not looked for one by one: nearly always there are none.
+    let stubs = record.phantom_folder().and_then(|folder| std::fs::read_dir(folder.join(super::store::STUBS)).ok());
+    for stub in stubs.into_iter().flatten().flatten() {
+        let index = stub.file_name().to_str().and_then(|name| name.parse().ok());
+        if index.and_then(|i| record.stub_path(i)).is_some_and(|path| path == stub.path())
+            && index.is_some_and(|i| !record.stubs.contains(&i))
+            && stub.file_type().is_ok_and(|t| t.is_file())
         {
-            let _ = std::fs::remove_file(&path);
+            let _ = std::fs::remove_file(stub.path());
         }
     }
     tidy_phantom_folder(record);

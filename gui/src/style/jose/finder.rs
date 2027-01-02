@@ -14,7 +14,7 @@ use super::floats::{At, Coming, Pose};
 use super::fonts::face;
 use super::menu::{CORNER, crescent, glass, ring_shape, shadow};
 use super::palette::{INK, LEMON, LEMON_GLOW, NAVY, PALE_LEMON, SMOKE, TAPE};
-use super::shapes::{Outline, crescent as sleeper, ease, glow, moved, tape, turned, wave};
+use super::shapes::{Outline, crescent as sleeper, ease, flat, glow, moved, tape, turned, wave};
 use super::stars;
 use super::sway::swaying;
 use super::text::by_hand;
@@ -85,8 +85,7 @@ pub fn panel(ui: &Ui, d: &BackdropData, el: El) -> El {
         .child(rim)
         .child(float.paint_order(1));
     let el = coming.carried(el).origin(0.5, 0.0).scale(0.95 + 0.05 * stars::snap(age / POPS)).pixel_snap(false);
-    // In a box of its own, whose opacity is its leaving's.
-    if d.gone > 0.0 { rune::col().shrink().min_h(0.0).child(el).opacity((1.0 - d.gone).max(0.001)).instant_changes() } else { el }
+    coming.leaves(el, true)
 }
 
 /// The smoke in the glass, thick behind the words and thinner to the right, where the sky shows.
@@ -112,7 +111,7 @@ fn rim([w, h]: [f32; 2], t: f64, at: At, nothing: bool, shape: Shape) -> Shape {
         let middle = [w + 3.0, h - 86.0];
         let turn = 2.5 + 0.05 * wave(t, 0.7, 0.0) - 2.4 * (1.0 - came.min(1.0));
         for out in [5.0, 2.5] {
-            shape = shape.fill_path(&crescent(middle, r, turn, out), Color::srgb(LEMON_GLOW).alpha(0.2));
+            shape = shape.fill_path_gradient(&crescent(middle, r, turn, out), flat(Color::srgb(LEMON_GLOW).alpha(0.2)));
         }
         shape = shape.fill_path(&crescent(middle, r, turn, 0.0), Color::srgb(stars::MOON));
     }
@@ -156,8 +155,8 @@ pub fn search(ui: &Ui, el: El) -> El {
     ui.local::<Opened>(OPENED).borrow_mut().0.get_or_insert_with(|| ui.clocks()[0]);
     el.child(behind(canvas_with(|[w, h], _| {
         let strip = turned(&tape(w, h - 10.0, 57), -0.004, [w / 2.0, h / 2.0]);
-        let shape = Shape::new().fill(moved(&strip, 2.0, 5.0), Color::BLACK.alpha(0.5));
-        let shape = glow(shape, &strip, 7.0, Color::srgb(LEMON_GLOW), 0.4).fill(strip.clone(), Color::srgb(TAPE));
+        let shape = Shape::new().fill_gradient(moved(&strip, 2.0, 5.0), flat(Color::BLACK.alpha(0.5)));
+        let shape = glow(shape, &strip, 7.0, Color::srgb(LEMON_GLOW), 0.4).fill_gradient(strip.clone(), flat(Color::srgb(TAPE)));
         // A lemon line under what's typed.
         shape.line([54.0, h - 17.5], [w - 30.0, h - 19.0], 2.0, LineCap::Round, Color::srgb(0xe0c400))
     })))
@@ -237,10 +236,10 @@ pub fn highlight(ui: &Ui, d: &HighlightData, content: El, wiring: &HighlightWiri
 fn on_glass([w, h]: [f32; 2], t: f64, out: f32, (lit, faint): (bool, bool), shape: Shape) -> Shape {
     let whole = moved(&flag(t, w + 2.0 * PAST, h - 1.0), -PAST, 0.5);
     if !lit {
-        return if faint { shape.fill(whole, Color::srgb(LEMON).alpha(0.2)) } else { shape };
+        return if faint { shape.fill_gradient(whole, flat(Color::srgb(LEMON).alpha(0.2))) } else { shape };
     }
     let whole: Outline = whole.into_iter().map(|[x, y]| [-PAST + (x + PAST) * out, y]).collect();
-    glow(shape, &whole, 7.0, Color::srgb(LEMON_GLOW), 0.45).fill(whole, Color::srgb(LEMON))
+    glow(shape, &whole, 7.0, Color::srgb(LEMON_GLOW), 0.45).fill_gradient(whole, flat(Color::srgb(LEMON)))
 }
 
 /// Whether a highlight is a row of the palette: a menu's are lit by the focus.

@@ -14,7 +14,7 @@ use super::backdrop::behind;
 use super::flag::flag;
 use super::fonts::face;
 use super::palette::{LEMON, LEMON_GLOW, PALE_LEMON, PLATE, SMOKE};
-use super::shapes::{Outline, inflate, moved, noise, rounded, soft, star, wave};
+use super::shapes::{Outline, flat, inflate, moved, noise, rounded, soft, star, wave};
 use super::sway::swaying;
 
 /// The glass, the user's to choose among three (`design-pass-desk/jose-r2`, a here): how dark its tint is over what's behind,
@@ -84,8 +84,9 @@ pub fn pane(ui: &Ui, d: &BackdropData, el: El, sub: bool) -> El {
         .child(behind(glass(ui, seed)))
         .child(behind(canvas_with(|[w, h], _| ring_shape(w, h, 1.5, Color::srgb(LEMON)))));
     // Never quite 0: Rune takes what's at 0 as hidden, and the focus would miss it.
-    let shown = ((age / 0.09).min(1.0) * (1.0 - d.gone)).clamp(0.001, 1.0);
-    let el = el.opacity(shown).instant_changes().transition(Transition::none());
+    let came = (age / 0.09).min(1.0);
+    let shown = d.gone.live(move |gone| (came * (1.0 - gone)).clamp(0.001, 1.0));
+    let el = el.live_opacity(&shown).instant_changes().transition(Transition::none());
     let el = if sub { el } else { el.origin(0.0, 0.0).scale(0.9 + 0.1 * snap(age / COMES)) };
     // In a box of its own, whose scale is what it hangs on's.
     rune::el().child(el)
@@ -107,7 +108,7 @@ pub(super) fn ring_shape(w: f32, h: f32, wide: f32, color: Color) -> Shape {
 pub(super) fn shadow(w: f32, h: f32) -> Shape {
     let card = rounded(w, h, CORNER);
     let path = Path::new().polygon(moved(&inflate(&card, 1.0), 3.0, 6.0)).polygon(inflate(&card, 1.5));
-    Shape::new().fill_path_with(&path, FillRule::EvenOdd, Color::BLACK.alpha(0.6))
+    Shape::new().fill_path_gradient_with(&path, FillRule::EvenOdd, flat(Color::BLACK.alpha(0.6)))
 }
 
 /// A crescent holding the pane's foot corner, behind it, and two stars with it, turning slowly.
@@ -323,7 +324,7 @@ fn flagged([out, held]: [f32; 2], t: f64, [w, h]: [f32; 2], mut shape: Shape) ->
     if out > 0.003 {
         let unfurled: Outline = whole.into_iter().map(|[x, y]| [FROM + (x - FROM) * out, y]).collect();
         shape = super::shapes::glow(shape, &unfurled, 7.0, Color::srgb(LEMON_GLOW), 0.45 * out.min(1.0));
-        shape = shape.fill(unfurled, Color::srgb(LEMON));
+        shape = shape.fill_gradient(unfurled, flat(Color::srgb(LEMON)));
     }
     shape
 }
@@ -383,8 +384,13 @@ pub fn keys_on(shortcut: &str, plate: Color) -> El {
     row().gap(KEY_GAP).center_y().children(keys_of(shortcut).into_iter().map(|key| {
         let w = key_wide(key);
         let face_of = soft(&[[1.0, 0.5], [w, 1.0], [w - 1.0, 17.5], [0.0, 17.0]], 2.5);
-        let shape =
-            Shape::new().fill(face_of, plate).line([4.0, 14.6], [w - 4.0, 14.6], 1.0, LineCap::Round, Color::srgb(LEMON).alpha(0.85));
+        let shape = Shape::new().fill_gradient(face_of, flat(plate)).line(
+            [4.0, 14.6],
+            [w - 4.0, 14.6],
+            1.0,
+            LineCap::Round,
+            Color::srgb(LEMON).alpha(0.85),
+        );
         let drawn = canvas(shape).size(w, KEY_TALL).pin(Some(0.0), Some(0.0), None, None).inert();
         let letters = text(key.to_owned()).font(face(KEY)).color(Color::srgb(0xfffcd0)).mb(2.0);
         el().size(w, KEY_TALL).center().child(drawn).child(letters)

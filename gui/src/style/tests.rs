@@ -103,6 +103,20 @@ pub(crate) fn no_name_is_given_twice(shader: &str) {
     }
     assert!(!seen.is_empty());
 }
+
+/// Rune draws a thing whose shader it doesn't take without it, with no more than a line in the log, and what it takes changes
+/// with its version.
+pub(crate) fn rune_takes(shader: &str) {
+    if let Err(why) = rune_wgsl::parse_and_validate(&format!("{}\n{shader}", rune::ELEMENT_SHADER_PRELUDE_WGSL)) {
+        panic!("{why}");
+    }
+}
+
+#[test]
+fn rune_takes_thieves_shader() {
+    rune_takes(include_str!("../../../thieves/src/stars.wgsl"));
+}
+
 /// Whether `style`'s slot is its own, or its parent's as it was handed in. A style that never asks for its parent
 /// draws every slot itself, the kit's plain drawings it takes being its choice; Phantom is the parent, and draws none
 /// of another's.

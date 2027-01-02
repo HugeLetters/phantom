@@ -33,7 +33,7 @@ pub fn cut(w: f32, h: f32, lean: f32, jitter: f32, seed: u32) -> Vec<[f32; 2]> {
     vec![[lean + r(1), r(2)], [w + r(3), r(4)], [w - lean + r(5), h + r(6)], [r(7), h + r(8)]]
 }
 
-/// The design sketch's loose cut over the `w` × `h` box (its `cut`): every corner moves in or out
+/// A loose cut over the `w` × `h` box: every corner moves in or out
 /// by up to `slant` points, the sides leaning the same way so the slab reads as one cut. Its top
 /// edge always falls to the right and its bottom edge rises to the left, so it looks turned a
 /// few degrees, by how much `seed` says.
@@ -113,7 +113,7 @@ pub fn blade(w: f32, h: f32, reach: f32, seed: u32) -> Vec<[f32; 2]> {
 /// A *living* quad, as the game draws a highlighted choice: a quad around the `w` × `h` box whose
 /// corners never rest, each drifting on its own slow wave at the time `t` (seconds), so the shape
 /// keeps reshaping while it's shown. `reach` is how far the corners go out; `seed` gives it its
-/// rhythm and lean. The design sketch's `living`.
+/// rhythm and lean.
 pub fn living(w: f32, h: f32, reach: f32, t: f32, seed: u32) -> Vec<[f32; 2]> {
     let r = |k: u32| noise(seed.wrapping_mul(29).wrapping_add(k));
     let wave = |k: u32| {

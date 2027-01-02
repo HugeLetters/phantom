@@ -260,7 +260,7 @@ async fn a_whole_file_of_a_downloading_torrent_edited_is_checked_at_the_next_sta
             let wrote = a.torrents[&downloading].written();
             a.refresh_notes(downloading, super::super::actor::Notes::Of(wrote.files));
             let record = &a.torrents[&downloading].record;
-            super::super::notes::start_checks(&record.notes, &record.normal(), &record.paths())
+            super::super::notes::start_checks(&record.notes, &record.normal(), super::super::notes::at_paths(&record.paths()))
         })
         .await;
     assert!(differs, "a.bin's note keeps it as it was before the edit");

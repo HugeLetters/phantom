@@ -14,9 +14,10 @@ use std::cell::Cell;
 use std::ops::Range;
 use std::rc::Rc;
 
-use rune::{BoolHandler, El, KeyEvent, Tx, TxHandler};
+use rune::{BoolHandler, El, KeyEvent, Live, Tx, TxHandler};
 
 use super::Ui;
+use super::amount::Amount;
 use super::ground::Ground;
 use super::layer::Hung;
 use super::wiring::{ButtonWiring, Flags, Parts, Press, Tracked, handler};
@@ -62,7 +63,7 @@ pub struct SurfaceData<'a> {
     /// Where in the title a file's or torrent's name is: what a style cuts when it's too long.
     pub name_in_title: Option<Range<usize>>,
     /// How far gone it is, where its style has an exit ([`Surface::exit`]): 0 while it's open, up to 1.
-    pub gone: f32,
+    pub gone: Amount,
 }
 
 /// What a surface holds, as the screen built it with the surface's own `Ui`.
@@ -93,7 +94,7 @@ pub struct ScrimData<'a> {
     /// The window it covers, when known.
     pub window: Option<(f32, f32)>,
     /// How far gone it is, as [`SurfaceData::gone`].
-    pub gone: f32,
+    pub gone: Amount,
 }
 
 /// Draws the scrim, one per window under all its modals ([`super::layer`]): it comes with the first,
@@ -155,8 +156,14 @@ impl SurfaceWiring {
     /// The surface's content is drawn this opaque now, and so is what's anchored in it: a popup is one
     /// object with its sheet. It scales with it too where the style scales the surface by `El::scale`.
     /// For a style whose surface has an exit.
-    pub fn shows(&self, opacity: f32) {
-        self.hung.opacity.set(opacity);
+    pub fn shows(&self, opacity: &Live<f32>) {
+        self.hung.opacity.replace(opacity.clone());
+    }
+
+    /// Whether something is anchored in the surface as it leaves: that takes its scale from an `El::scale`, and none from a
+    /// scale bound to a value.
+    pub fn holds_popups(&self) -> bool {
+        self.hung.holds()
     }
 
     /// This for the surface as it leaves: it keeps its key, so what's in it stays itself to Rune, and
@@ -264,6 +271,7 @@ impl Ui {
         let open = Cell::new(Some(wiring));
         self.with_exit(&format!("{key}\u{0}surface"), takes, move |gone| {
             let name_in_title = name.clone();
+            let gone = gone.clone();
             let data = SurfaceData { key: &key, level, kind, window, top, width, closes, title: &title, name_in_title, gone };
             let draw = |wiring: &SurfaceWiring| ui.surface_drawn(&data, parts.clone(), wiring);
             match open.take() {

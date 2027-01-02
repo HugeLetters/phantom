@@ -5,7 +5,8 @@
 //! ```text
 //! add_with --> Lib::Opening, a slice asked of the drive
 //!          --its drive doesn't answer--> Lib::Out, added once it does, by a size check
-//! Message::GoOn --the torrent's still to be added so, every file opened--> added: Lib::Resuming, Lib::In
+//! Message::GoOn --the torrent's still to be added so, every file opened--> compared with their notes, if it has saved
+//!                 pieces (`recheck.rs`), and added: Lib::Resuming, Lib::In
 //!               --files left--> the next slice, as above
 //!               --its destination gone--> Lib::Out, as above
 //!               --not any more--> dropped
@@ -22,12 +23,12 @@ use super::super::Failure;
 use super::super::drives;
 use super::super::found::{FoundFiles, SLICE, Slice};
 use super::super::job::{Job, Ticket};
-use super::{Actor, AddAs, Message, Observation, Unnoted, bitv, lib};
+use super::recheck::Compared;
+use super::{Actor, AddAs, Message, Observation, bitv, lib};
 
 /// An add under way whose files are being opened.
 pub(in super::super) struct Opening {
     pub(super) adding: AddAs,
-    pub(super) unnoted: Unnoted,
     pub(super) found: FoundFiles,
 }
 
@@ -40,18 +41,19 @@ impl Actor {
         let (job, ticket) = Job::new();
         let session = self.session_folder();
         let Some(torrent) = self.torrents.get_mut(&id) else { return };
-        torrent.lib = lib::Lib::Opening(job);
+        // Its edited files read, it goes on being checked again till they're compared.
+        torrent.lib = if opening.adding.read.is_some() { lib::Lib::Rechecking(job) } else { lib::Lib::Opening(job) };
         // To be checked in full, it's Checking from now, not only once librqbit has it: a check Phantom decides on
         // itself would leave it shown as it was till then, and let through what a check refuses.
         if opening.adding.checks || !bitv::path(&session, &torrent.record.info_hash).exists() {
             torrent.polled.checked_bytes = 0;
             torrent.observed(Observation::Checking);
         }
-        let destination = torrent.record.destination.clone();
+        let (destination, checked) = (torrent.record.destination.clone(), torrent.polled.checked_bytes);
         let slice = self.slice();
         let (answer, answered) = oneshot::channel();
         let later = opening.found.begun();
-        ticket.went(later.into());
+        ticket.went(if opening.adding.read.is_some() { checked } else { later.into() });
         let slice = move || {
             // A panic still answers: the torrent waits for it.
             let went = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| opening.found.go_on(slice)))
@@ -78,7 +80,14 @@ impl Actor {
                     self.out_of_reach(id, reason).await;
                     return Ok(());
                 }
-                self.add_opened(id, opening).await
+                let Opening { adding: AddAs { checks, read }, found } = opening;
+                let saved = bitv::path(&self.session_folder(), &self.torrents[&id].record.info_hash);
+                let compared = if !checks && saved.exists() { self.compare(id, read, &found) } else { Compared::Resumes };
+                match compared {
+                    Compared::Resumes => self.add_opened(id, checks, false, found).await,
+                    Compared::Checks => self.add_opened(id, false, true, found).await,
+                    Compared::Waits => Ok(()),
+                }
             }
             Ok(Slice::More) => {
                 self.open_files(id, opening);
@@ -155,18 +164,12 @@ impl Actor {
     /// more: gone, or out of reach since.
     pub(super) async fn go_on(&mut self, id: TorrentId, ticket: &Ticket, opening: Opening, went: anyhow::Result<Slice>) {
         let Some(torrent) = self.torrents.get(&id) else { return };
-        if !matches!(&torrent.lib, lib::Lib::Opening(job) if job.is(ticket)) {
+        if !matches!(&torrent.lib, lib::Lib::Opening(job) | lib::Lib::Rechecking(job) if job.is(ticket)) {
             return;
         }
         let same_paths = opening.found.is_at(&torrent.record.paths());
         self.put_off(id);
-        // One whose edited file isn't its own is added all the same, stopped by it (`AddAs::theirs`).
-        let stopped = !opening.adding.theirs.is_empty();
-        let still = |a: &Self| {
-            let torrent = &a.torrents[&id];
-            matches!(a.reconcile(id, torrent), Some(lib::Do::Resume | lib::Do::Check))
-                || (stopped && matches!(torrent.lifecycle.phase, super::Phase::FilesDontMatch { .. }))
-        };
+        let still = |a: &Self| matches!(a.reconcile(id, &a.torrents[&id]), Some(lib::Do::Resume | lib::Do::Check));
         let added = if self.away(id) {
             self.size_check(id).await;
             Ok(())

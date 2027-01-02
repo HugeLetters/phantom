@@ -1,6 +1,6 @@
 //! Full Moon's scenery (#12): the moon seen from under water, drawn on the graphics chip from one number, how far through
-//! its loop it is. That number is the window's ([`Ui::turning`]): a picture builds no view, and a window that isn't in
-//! front draws none.
+//! its loop it is. That number is the window's ([`Ui::turning`]), and the shaders are bound to it: a picture builds
+//! nothing, and a window that isn't in front draws none.
 //!
 //! `scene.wgsl` lays a picture together: the water and the moon (`water.wgsl`), the surface at the top (`surface.wgsl`),
 //! then what floats in it (`afloat.wgsl`), in the colors it's given. Each is worked out whole, and kept until
@@ -28,7 +28,7 @@ use std::sync::LazyLock;
 use rune::{El, ShaderSpec, ShaderUniforms};
 
 use super::palette::{self, Look, Palette};
-use super::scenery::{LOOP, SHADING, behind, drawn, helper, moment_at, size, squares, turning, unit};
+use super::scenery::{LOOP, SHADING, behind, drawn, helper, size, squares, turning, unit};
 use kit::Ui;
 
 /// How far through the loop a window's first picture is, and the still one: the picture that was approved.
@@ -95,15 +95,16 @@ fn source(last: &str) -> String {
 
 /// The scenery of the window keyed `key`, with its dark tones if a list lies on it.
 pub fn full_moon(ui: &Ui, key: &str, list: bool, pal: &Rc<Palette>, water: Water) -> El {
-    let (reduced, pal, size) = (ui.reduced_motion(), pal.clone(), size(ui));
+    let (pal, size) = (pal.clone(), size(ui));
     // The still picture is the same whatever the water does when it moves.
-    let quick = water == Water::Fast && !reduced;
-    behind(turning(ui, &format!("{key}\u{0}full moon"), [LOOP, water.picture()], move |at| {
-        let at = moment_at(START, reduced, at);
+    let quick = water == Water::Fast && !ui.reduced_motion();
+    behind(turning(ui, &format!("{key}\u{0}full moon"), [LOOP, water.picture()], START, move |at| {
+        let floats = afloat::live(at, size);
+        let at = at.live(|at| at);
         let yes = |is| f32::from(u8::from(is));
         let values = |part| {
-            let all = ShaderUniforms::new().f32(at).f32(yes(list)).f32(pal.shares.limit).f32(yes(quick)).f32(yes(pal.light));
-            let all = afloat::at(at, size).fold(all.vec2(part), ShaderUniforms::f32);
+            let all = ShaderUniforms::new().live_f32(&at).f32(yes(list)).f32(pal.shares.limit).f32(yes(quick)).f32(yes(pal.light));
+            let all = floats.iter().fold(all.vec2(part), ShaderUniforms::live_f32);
             debug_assert_eq!(all.len(), BEFORE);
             all
         };
@@ -119,6 +120,13 @@ pub fn full_moon(ui: &Ui, key: &str, list: bool, pal: &Rc<Palette>, water: Water
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rune_takes_the_shaders() {
+        for last in [include_str!("scene.wgsl"), include_str!("helper.wgsl")] {
+            crate::style::tests::rune_takes(&source(last));
+        }
+    }
 
     #[test]
     fn no_name_is_given_twice_in_the_shaders() {

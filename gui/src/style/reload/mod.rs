@@ -39,7 +39,7 @@ mod picker;
 mod plunge;
 mod progress;
 pub(super) mod rule;
-mod scenery;
+pub(crate) mod scenery;
 mod segments;
 mod shades;
 mod shutter;

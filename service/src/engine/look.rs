@@ -12,7 +12,6 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use lifecycle::disk::{Disk, Expected, Found, Noted, Stamp, changed_since_noted};
-use lifecycle::gate;
 use proto::{AbsolutePath, Unavailable};
 
 use super::files;
@@ -171,17 +170,7 @@ impl Look {
             Some((file.index, Found { file, at: at.stamp(), links: at.links, taken: at.taken, noted, shared, changed: false }))
         };
         let files = self.asked.files.iter().filter(|f| gets.contains(&f.index)).filter_map(found).collect();
-        Disk { files, as_kept: self.as_kept(gets), pieces: false }
-    }
-
-    /// Rule 10's compare for a torrent added back, but at a start ([`notes::back_checks`]): whether no file noted or
-    /// got is another than its note names.
-    fn as_kept(&self, gets: &BTreeSet<usize>) -> bool {
-        self.asked.files.iter().map(|f| f.index).filter(|i| gets.contains(i) || self.asked.notes.contains_key(i)).all(|i| {
-            let (noted, now) = (self.noted(i), self.at.get(&i).and_then(At::stamp));
-            let kept = self.asked.notes.get(&i).and_then(|n| n.kept);
-            gate::as_kept_back(noted, kept, now.as_ref(), gets.contains(&i))
-        })
+        Disk { files, as_kept: !notes::back_checks(&self.asked.notes, gets, |i| self.at(i)), pieces: false }
     }
 
     /// Whether the file at the path of `file` isn't the one its note in `record` names: replaced by hand.
@@ -294,8 +283,12 @@ pub mod tests {
         // Its note kept anew after it was cut, as wherever librqbit may have written into it.
         let mut notes = BTreeMap::from([(0, note(Why::Made, 100, None))]);
         let now = SystemTime::now() + Duration::from_secs(1);
-        notes::refresh(&mut notes, |_| true, |_| At::of(&path).unwrap().file, now, Duration::ZERO, &notes::Before::new());
-        assert_eq!((notes[&0].why, notes[&0].kept.unwrap().len), (Why::Matched, 40));
+        let mut refresh = |before| {
+            notes::refresh(&mut notes, |_| true, |_| At::of(&path).unwrap().file, now, Duration::ZERO, &before);
+            (notes[&0].why, notes[&0].kept.unwrap().len)
+        };
+        assert_eq!(refresh(notes::Before::new()), (Why::Made, 100), "nothing read it: its note still tells it was cut (#1888)");
+        assert_eq!(refresh(BTreeMap::from([(0, At::of(&path).unwrap().stamp().unwrap())])), (Why::Matched, 40));
         assert!(refused(Some(notes[&0]), 90), "cut, then noted again");
         // Another put over it, of its length and time.
         let other = dir.path().join("b");

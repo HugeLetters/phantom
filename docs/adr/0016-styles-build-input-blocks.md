@@ -430,8 +430,15 @@ Thieves: tabs are Highlights, on plates on the window; a choice of two is its sw
 painted, through `ui.canvas_on_clock`, so the view isn't built for it: the sliver is. Reading
 `ui.clock()` in a block builds the view on every frame, so it's for motion that ends. A background's loop, which
 answers nobody and tells of no torrent, is drawn by `ui.turning`: a few pictures a second, only in the window
-that's in front, and none while the style saves power (Phantom Thieves' stars). Each picture is drawn alone, with no
-view built, and is kept until the next, so a frame drawn for something else only copies it.
+that's in front, and none while the style saves power (Phantom Thieves' stars). It hands out how far round the loop is as an
+`Amount` (`kit/src/amount.rs`), which a drawing either binds to or reads:
+
+- **Bound** (`at.live(…)`), a shader's number follows it, and a picture builds nothing. The stars and both Persona 3
+  sceneries are bound.
+- **Read** (`at.get()`), what's drawn is built again for each picture, alone, with no view built. That's for a drawing whose
+  shapes or elements are others in each: Jose's sky and the flag at its foot, and Phantom Thieves' warning star.
+
+Each picture is kept until the next, so a frame drawn for something else only copies it.
 
 **Saving power** (#1439). `ui.still()` says when what never stops stands still: under Reduce Motion, and while the
 style saves power (`Built::power_saving`, against what `gui/src/platform/power.rs` hears from the system). A drawing
@@ -512,7 +519,7 @@ is the [Backdrop](#the-backdrop)'s.
 
 The Backdrop is the slot of the Ground part ([design/ui-kit.md](../../design/ui-kit.md) §2, part 1): the
 background of a window, of a panel on it (the list, the details pane, the status bar), of Settings' cards and of each of their
-rows, of the line of a list's column titles, and of every line between two groups (`Backing::Rule`): a menu's, those between a card's rows, the one where a sheet's body or
+rows, of a heading among a theme's editor's rows (`Backing::Heading`), of the line of a list's column titles, and of every line between two groups (`Backing::Rule`): a menu's, those between a card's rows, the one where a sheet's body or
 the notices scroll under what stays, and those across a theme's editor's halves. `Fn(&Ui, &BackdropData, El) -> El`: the slot gets the element as the kit laid it out, with its content,
 and draws behind and around it. It takes no wiring.
 
@@ -553,6 +560,9 @@ is a `ui.joined_card`, not a `ui.card`, so the view says which it is and a style
   and can be drawn as one shape (the toothed field). One with a line between rows (`CardRows::Hairline`) draws it as any
   card.
 - A row's place changes as one comes or goes, so a slot that keeps a row's drawing keeps it by its place too.
+
+A heading in a theme's editor is a background of its own too, the whole line of it, in either half its look's: Phantom,
+Phantom Thieves and Persona 3 have a band of the window's color there, Jose's shop nothing, its sheet's glass being one.
 
 Phantom's own slot fills them as before; a row, a panel at the foot and a list's header have nothing of
 their own there.
@@ -690,7 +700,7 @@ sheet over a sheet.
   hangs on it: it's drawn at the modal's scale and opacity, and leaves with it. A style scales its modal by
   `El::scale`, which an anchored overlay takes from its anchor; a matrix it doesn't take, and the popup
   drifts from its control as the sheet opens. The style says how opaque the content is by
-  `wiring.shows(opacity)`.
+  `wiring.shows(&opacity)`, a `Live` value.
 - **No registration.** A modal is on the layer because it's drawn through `ui.surface`. Popovers and menus
   over the page keep their own places; they can come onto the layer the same way once one needs it.
 
@@ -699,8 +709,14 @@ sheet over a sheet.
 By the time something closes, the model has let go of it: the view no longer draws it, and no style
 is asked to. `ui.with_exit(key, seconds, draw)` (`kit/src/exit.rs`) gives any part drawn over the page
 an exit of its own (the user: "a generic util for exit animations so we can make any custom exit
-animation"). While the view calls it, it draws what `draw(0.0)` returns. Once the view stops, the
+animation"). While the view calls it, it draws what `draw` returns for a `gone` of 0. Once the view stops, the
 window's root draws `draw(gone)`, `gone` running up to 1 on the window's clock, and then drops it.
+
+`gone` is an `Amount`, as a background's loop is. An opacity, an offset, a turn or a scale is bound to it
+(`gone.live(…)`), and a shape painted from the clock reads what's bound. Then the view is built as the part
+sets off and once it's gone, and not on the way. A part that reads it (`gone.get()`) has the view built for each frame: Persona 3's
+circles are cut into its dialogs, its palette, its notice and its details pane (`cutout_circles`), which Rune binds to
+nothing. `gone.rests()` says that it's neither leaving nor coming back.
 
 - **It's a picture.** `draw` holds the elements as they were last built, so nothing shows later data. It's
   inert and hidden from a screen reader, under whatever opens next; keys, clicks and the focus are the

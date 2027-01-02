@@ -23,7 +23,7 @@ use super::palette::{Look, Palette};
 use super::scenery::{AS_ONE, HIDDEN, Pace, filling};
 use super::tris;
 use super::water::{Drawn, Moment, SHADE, Water};
-use kit::{Moves, Ui};
+use kit::{Amount, Moves, Ui};
 
 /// How fast its art goes once it's closed while it opens.
 const GOES: f32 = 1.6;
@@ -76,7 +76,7 @@ pub struct Modal<'a> {
     pub free: [f32; 2],
     /// How high it was last laid out.
     pub h: Rc<Cell<f32>>,
-    pub gone: f32,
+    pub gone: &'a Amount,
 }
 
 /// Where a modal is in its window.
@@ -283,7 +283,7 @@ pub fn of(ui: &Ui, modal: &Modal) -> Option<Opening> {
     if !std::mem::replace(&mut kept.known, true) {
         // One that's there before the window was laid out in this style was opened in another.
         let was_there = !ui.local::<Here>(HERE).borrow().0.get();
-        kept.over.set(was_there || modal.gone > 0.0 || modal.window.is_none() || ui.reduced_motion());
+        kept.over.set(was_there || !modal.gone.rests() || modal.window.is_none() || ui.reduced_motion());
     } else if ui.reduced_motion() {
         kept.over.set(true);
     }
@@ -311,7 +311,7 @@ pub fn of(ui: &Ui, modal: &Modal) -> Option<Opening> {
             Some((t, way.frame()))
         }
     };
-    let stage = Stage { ui, pal, time: Rc::new(time), art: kept.art.clone(), opaque: 1.0 - smooth(f64::from(modal.gone * GOES)) as f32 };
+    let stage = Stage { ui, pal, time: Rc::new(time), art: kept.art.clone(), gone: modal.gone };
     let (behind, front, cover) = match look {
         Look::FullMoon => stage.foam(),
         Look::DarkHour => stage.flock(),
@@ -425,7 +425,7 @@ struct Stage<'a> {
     pal: Rc<Palette>,
     time: Time,
     art: Rc<RefCell<Art>>,
-    opaque: f32,
+    gone: &'a Amount,
 }
 
 type Layers = (Vec<El>, Vec<El>, Option<El>);
@@ -446,7 +446,16 @@ impl Stage<'_> {
     }
 
     fn layer(&self, key: &'static str, opaque: f32) -> El {
-        filling(el()).key(key).layer_opacity(opaque.max(HIDDEN)).inert().a11y_hidden()
+        filling(el()).key(key).layer_opacity(opaque).inert().a11y_hidden()
+    }
+
+    /// The same, which goes with a modal that's closed while it opens.
+    fn going(&self, key: &'static str, opaque: f32) -> El {
+        let layer = self.layer(key, opaque);
+        if self.gone.rests() {
+            return layer;
+        }
+        layer.live_opacity(&self.gone.live(|gone| (1.0 - smooth(f64::from(gone * GOES)) as f32).max(HIDDEN)))
     }
 
     fn foam(&self) -> Layers {
@@ -465,11 +474,11 @@ impl Stage<'_> {
                 let cut = part(|d, s| d.$layer.cut(s)).blend_mode(BlendMode::DstOut);
                 let balls = part(|d, s| d.$layer.balls(s));
                 let light = part(|d, s| d.$layer.light(s));
-                self.layer($key, self.opaque.min(AS_ONE)).child(shadows).child(balls).child(cut).child(light)
+                self.going($key, AS_ONE).child(shadows).child(balls).child(cut).child(light)
             }};
         }
-        let bubbles = self.layer("bubbles", self.opaque).child(part(|d, _| d.bubbles.put()));
-        let glass = self.layer("glass", self.opaque).child(part(|d, _| d.glass.put()));
+        let bubbles = self.going("bubbles", 1.0).child(part(|d, _| d.bubbles.put()));
+        let glass = self.going("glass", 1.0).child(part(|d, _| d.glass.put()));
         let behind = vec![balls!("far foam", behind_far), balls!("foam", behind), bubbles];
         (behind, vec![glass, balls!("far foam in front", front_far), balls!("foam in front", front)], None)
     }
@@ -508,8 +517,8 @@ impl Stage<'_> {
         });
         // Only what's in the hole is left of the panel. The mark hangs out of it, so nothing past its sides is cleared.
         let cover = filling(el()).key("cover").clip_rounded(0.0).blend_mode(BlendMode::DstIn).inert().a11y_hidden().child(hole);
-        let behind = self.layer("feathers behind", self.opaque).child(light).child(feathers(false));
-        (vec![behind], vec![self.layer("feathers", self.opaque).child(feathers(true))], Some(cover))
+        let behind = self.going("feathers behind", 1.0).child(light).child(feathers(false));
+        (vec![behind], vec![self.going("feathers", 1.0).child(feathers(true))], Some(cover))
     }
 }
 

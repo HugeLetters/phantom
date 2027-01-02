@@ -2,7 +2,7 @@
 
 use std::cell::{Cell, RefCell};
 
-use rune::{Cx, El, Env, Runtime, el};
+use rune::{Cx, El, Env, Live, Runtime, el};
 
 use crate::ui::Locals;
 
@@ -31,7 +31,7 @@ fn view(s: &Window, cx: &mut Cx<Window>) -> El {
     let part = |key: &'static str, shows: Option<&'static str>| {
         shows.map(|shows| {
             ui.with_exit(key, 0.2, move |gone| {
-                DRAWN.with_borrow_mut(|d| d.push((shows, gone)));
+                DRAWN.with_borrow_mut(|d| d.push((shows, gone.get())));
                 let press = |s: &mut Window| s.pressed.set(s.pressed.get() + 1);
                 vec![el().key(key).absolute(0.0, 0.0).size(100.0, 50.0).label(shows).focusable(true).on_press(press)]
             })
@@ -112,6 +112,20 @@ fn shown_again_on_its_way_out_it_comes_back_from_where_it_is() {
     assert_eq!(rt.state.pressed.get(), 1, "and it's live");
 }
 
+/// A press that opens it again may come after the view of that frame is built: what that one drew isn't taken back.
+#[test]
+fn shown_again_in_a_frame_that_drew_it_leaving_it_is_as_far_gone() {
+    let mut rt = window();
+    rt.update(|s, _| s.a = None);
+    (0..5).for_each(|_| drop(next(&mut rt)));
+    let last = next(&mut rt)[0].1;
+    rt.update(|s, _| s.a = Some("two"));
+    rt.frame(0.0);
+    assert_eq!(DRAWN.with_borrow(Clone::clone), [("two", last)]);
+    let gone = next(&mut rt)[0].1;
+    assert!(gone < last && last - gone < 0.1, "one step back: from {last} to {gone}");
+}
+
 #[test]
 fn one_leaves_under_the_next() {
     let mut rt = window();
@@ -150,4 +164,54 @@ fn hidden_on_its_way_out_its_gone_once_the_window_shows() {
     rt.set_live_visible(true);
     rt.frame(5.0);
     assert!(rt.find("a").is_none());
+}
+
+/// What's only bound to how far gone it is leaves with a view built as it sets off and one once it's gone, and comes back with
+/// one as it's opened again and one once it's there; what's bound has the value it would have been drawn with.
+#[test]
+fn what_is_bound_to_it_follows_with_no_view_built() {
+    thread_local! {
+        static BOUND: RefCell<Option<Live<f32>>> = const { RefCell::new(None) };
+        static VIEWS: Cell<usize> = const { Cell::new(0) };
+    }
+    fn view(s: &Window, cx: &mut Cx<Window>) -> El {
+        s.locals.begin();
+        s.locals.set_reduced(cx.is_reduced_motion());
+        VIEWS.set(VIEWS.get() + 1);
+        let ui = crate::style::Look::phantom(true).ui.in_window(&s.locals);
+        let part = s.a.map(|_| {
+            ui.with_exit("a", 0.2, |gone| {
+                let shows = gone.live(|gone| 1.0 - gone);
+                BOUND.set(Some(shows.clone()));
+                vec![el().key("a").absolute(0.0, 0.0).size(100.0, 50.0).live_opacity(&shows)]
+            })
+        });
+        ui.root(el().w_full().h_full(), part.unwrap_or_default())
+    }
+    let mut rt = Runtime::new(Window { a: Some("one"), ..Default::default() }, view, (100.0, 50.0), Env { system_dark: true, scale: 1.0 });
+    rt.poll = Some(|s, now, tx| s.locals.poll(now, tx));
+    rt.frame(0.0);
+    rt.frame(FRAME);
+    let next = |rt: &mut Runtime<Window>| {
+        let views = VIEWS.get();
+        rt.frame(FRAME);
+        (BOUND.with_borrow(|b| b.as_ref().expect("drawn").get()), VIEWS.get() - views)
+    };
+    let near = |a: f32, b: f32| (a - b).abs() < 1e-3;
+    rt.update(|s, _| s.a = None);
+    assert_eq!(next(&mut rt), (1.0, 1), "it sets off");
+    for frame in 1..6 {
+        let (shows, views) = next(&mut rt);
+        assert!(near(shows, 1.0 - frame as f32 / 12.0) && views == 0, "{frame}: {shows}, {views} views");
+    }
+    rt.update(|s, _| s.a = Some("two"));
+    for (frame, built) in [(4, 1), (3, 0), (2, 0), (1, 0)] {
+        let (shows, views) = next(&mut rt);
+        assert!(near(shows, 1.0 - frame as f32 / 12.0) && views == built, "back, {frame}: {shows}, {views} views");
+    }
+    let landed: usize = (0..3).map(|_| next(&mut rt).1).sum();
+    assert_eq!((next(&mut rt), landed), ((1.0, 0), 1), "there, and at rest");
+    rt.update(|s, _| s.a = None);
+    let all: usize = (0..16).map(|_| next(&mut rt).1).sum();
+    assert!(rt.find("a").is_none() && all == 2 && rt.next_wake().is_none(), "gone after {all} views");
 }

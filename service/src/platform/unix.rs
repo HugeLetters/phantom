@@ -7,6 +7,7 @@ use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
+use proto::{AbsolutePath, Unavailable};
 use tokio::signal::unix::{Signal, SignalKind, signal};
 
 use super::Interface;
@@ -36,20 +37,21 @@ pub unsafe fn leave_start_folder() -> io::Result<()> {
     Ok(())
 }
 
-/// Flushes `dir`'s entries to the drive itself (`F_FULLFSYNC`; `fsync` where that isn't had), so
-/// what was renamed or made in it is there before anything relies on it.
-pub fn sync_dir(dir: &Path) -> io::Result<()> {
-    use std::os::unix::fs::OpenOptionsExt;
-    let d = OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW).open(dir)?;
-    if super::full_fsync(&d) {
-        return Ok(());
+/// Plain `fsync`.
+pub(super) fn fsync(file: &fs::File) -> io::Result<()> {
+    // SAFETY: a file open through the call.
+    match unsafe { libc::fsync(file.as_raw_fd()) } {
+        0 => Ok(()),
+        _ => Err(io::Error::last_os_error()),
     }
-    d.sync_all()
 }
 
-/// Flushes the entries of `dir`, a folder of Phantom's own data, which the person may have made a link to another: through it.
-pub fn sync_own_dir(dir: &Path) -> io::Result<()> {
-    fs::File::open(dir)?.sync_all()
+/// Flushes `dir`'s entries to the drive itself ([`sync`](super::sync)), so what was renamed or made in it is there before
+/// anything relies on it. Through a link: a destination, or Phantom's own data folder, may be one, and a flush writes
+/// nothing of Phantom's where it leads.
+pub fn sync_dir(dir: &Path) -> io::Result<()> {
+    use std::os::unix::fs::OpenOptionsExt;
+    super::sync(&OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY).open(dir)?)
 }
 
 /// Whether a socket can be at `path`: a Unix socket's address holds about a hundred bytes (104 on a
@@ -135,9 +137,9 @@ pub(super) fn c_path(path: &Path) -> io::Result<CString> {
     CString::new(path.as_os_str().as_bytes()).map_err(io::Error::other)
 }
 
-/// Whether the folder at `path` is on a network drive Phantom can't use: only Windows has any.
-pub fn refuses_network_drive(_path: &Path) -> bool {
-    false
+/// Why Phantom takes no folder of the drive `_folder` is on: only Windows has any such.
+pub fn refused_drive(_folder: &AbsolutePath) -> Option<Unavailable> {
+    None
 }
 
 /// Nothing more to do for a file's new name once its folder is flushed (`sync_dir`).

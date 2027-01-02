@@ -136,7 +136,7 @@ pub fn reachable(destination: &AbsolutePath) -> Option<Unavailable> {
     if let Err(e) = std::fs::read_dir(destination) {
         return Some(why(&e, destination.to_owned()));
     }
-    platform::refuses_network_drive(destination).then(|| Unavailable::NetworkDrive { path: destination.to_owned() })
+    platform::refused_drive(destination)
 }
 
 /// Why the file at `file` couldn't be looked at, as `e` says: its folder can't be opened.

@@ -186,6 +186,8 @@ fn ride(count: u64, rounds: u32) {
             if !leaves_at_once(style) {
                 built_at_the_ends(&format!("{at}, out"), &seen);
             }
+            // One its style draws leaving is there until that's over.
+            frames(&mut rt, "rows/1", 60);
             assert!(rect(&rt, "details").is_none(), "{at}: gone");
         }
     }

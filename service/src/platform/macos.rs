@@ -312,13 +312,6 @@ pub(super) fn rename_noreplace(from: &Path, to: &Path) -> std::io::Result<()> {
 /// How `renamex_np` says a drive can't rename without replacing (exFAT, SMB: #904).
 pub(super) const NO_EXCLUSIVE: &[i32] = &[libc::ENOTSUP];
 
-/// Flushes the open folder `dir` to the drive itself (`F_FULLFSYNC`): whether that worked.
-pub(super) fn full_fsync(dir: &std::fs::File) -> bool {
-    use std::os::fd::AsRawFd;
-    // SAFETY: a descriptor open through the call.
-    unsafe { libc::fcntl(dir.as_raw_fd(), libc::F_FULLFSYNC) == 0 }
-}
-
 /// Whether the drive of `folder` tells cases apart, as it says (`pathconf`).
 pub(super) fn cases(folder: &Path) -> Option<bool> {
     let path = super::unix::c_path(folder).ok()?;

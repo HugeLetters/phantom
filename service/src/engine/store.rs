@@ -1348,7 +1348,7 @@ fn keep_rows(database: &Path, rows: &[(String, String, Option<Vec<u8>>)]) -> Res
         match std::fs::hard_link(&temp, &kept) {
             Ok(()) => {
                 let _ = std::fs::remove_file(&temp);
-                crate::platform::sync_own_dir(dir)?;
+                crate::platform::sync_dir(dir)?;
                 return Ok(kept);
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}

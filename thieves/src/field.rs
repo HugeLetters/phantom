@@ -1,6 +1,6 @@
-//! The Phantom Thieves' text field: the sketch's paste field ([design/persona5]'s `themes::field`),
+//! The Phantom Thieves' text field ([SPEC: Text field](../../design/persona5/SPEC.md#text-field)):
 //! a paper slab cut on the slant with a fat black rim over a black shadow, its placeholder grey,
-//! its text black, 12 points into the slab from either end, as the sketch sets it ([`TEXT`], this
+//! its text black, 12 points into the slab from either end ([`TEXT`], this
 //! style's `field_text`). The spec draws it at rest only; its other looks are this style's own, in the
 //! button's language, from amounts that spring toward what the field is doing ([ADR 0010]):
 //! - **focused:** a cyan copy takes the shadow's place, as the button's focus does;
@@ -26,7 +26,6 @@
 //! On an off-white slip ([`Ground::Slip`], the palette's search bar) the slip is its slab: it draws no frame, and its
 //! text is larger ([`ON_SLIP`]).
 //!
-//! [design/persona5]: ../../design/persona5/SPEC.md
 //! [ADR 0010]: ../../docs/adr/0010-component-state-as-eased-amounts.md
 
 use rune::{Color, El, Family, Shape, TextStyle, canvas_with, el, row, text};

@@ -23,16 +23,16 @@ use std::cell::{Cell, RefCell};
 use std::f32::consts::{PI, TAU};
 use std::rc::Rc;
 
-use rune::{BlendMode, Color, El, Shape, Transition, canvas_with, el};
+use rune::{BlendMode, Color, El, Shape, Transition, el};
 
-use super::circles::{Hole, farthest, rims};
+use super::circles::{Eaten, Hole, farthest};
 use super::palette::{Look, Palette};
 use super::scenery::{AS_ONE, HIDDEN, Pace, filling};
 use super::shades::Plunge;
 use super::text::{EDGE, SLANT};
 use super::tris::{self, Quill, Tris, chance, noise};
 use super::way;
-use kit::Ui;
+use kit::{Amount, Ui};
 
 /// Drawings a second, how many have the pane's ground on its way, and how many there are.
 const RATE: f64 = 15.0;
@@ -46,6 +46,8 @@ const CLOSES: f32 = 1.0 / 3.0;
 const THICK: [f32; 2] = [1.5, 6.0];
 /// The pane the splash is drawn for (the mockup's); it's laid on one of another size by [`Field`].
 const MOCK: [f32; 2] = [960.0, 206.0];
+/// How far past its box what's drawn of it may go.
+const PAST: f32 = 48.0;
 /// How far down the pane's header goes.
 const HEADER: f32 = 62.0;
 
@@ -167,13 +169,19 @@ pub fn pane(ui: &Ui, key: &str, el: El, pal: &Rc<Palette>) -> El {
         Some(el) => vec![el],
         None => {
             let room = own.window_size();
-            let (at, from, then) = was.get().unwrap_or_else(|| (laid.0.get(), gone, room));
+            let now = gone.live(|gone| gone).get();
+            let (at, from, then) = was.get().unwrap_or_else(|| (laid.0.get(), now, room));
             was.set(Some((at, from, then)));
+            let first = now <= from;
+            if first {
+                // The next frame has another view, and from there all of it follows with none.
+                gone.get();
+            }
             // It stays at the window's foot, from side to side, as the window is resized.
             let [wider, taller] = then.zip(room).map_or([0.0; 2], |(then, now)| [now.0 - then.0, now.1 - then.1]);
             let at = at.map(|[x, y, w, h]| [x, y + taller, (w + wider).max(0.0), h]);
-            let gone = ((gone - from) / (1.0 - from).max(1e-3)).clamp(0.0, 1.0);
-            at.map(|at| closing(&own, &name, whole.clone(), &pal, gone, at)).into_iter().collect()
+            let gone = gone.map(move |gone, _| ((gone - from) / (1.0 - from).max(1e-3)).clamp(0.0, 1.0));
+            at.map(|at| closing(&own, &name, whole.clone(), &pal, (&gone, first), at)).into_iter().collect()
         }
     });
     drawn.into_iter().next().unwrap_or_else(rune::el)
@@ -273,8 +281,8 @@ fn grounded(ui: &Ui, pal: &Palette, opaque: f32) -> (El, El) {
     (layer(ui, -1).fill(pal.skin.panel.alpha(opaque)), filling(strip))
 }
 
-/// The pane as last shown, `gone` this far, `at` its place in the window.
-fn closing(ui: &Ui, key: &str, el: El, pal: &Rc<Palette>, gone: f32, [x, y, w, h]: [f32; 4]) -> El {
+/// The pane as last shown, `gone` this far, at its place in the window; `first`: nothing of it is gone yet.
+fn closing(ui: &Ui, key: &str, el: El, pal: &Rc<Palette>, (gone, first): (&Amount, bool), [x, y, w, h]: [f32; 4]) -> El {
     way::is_gone(ui, gone);
     // Its files' rows aren't the list's.
     let scrolled = {
@@ -288,10 +296,10 @@ fn closing(ui: &Ui, key: &str, el: El, pal: &Rc<Palette>, gone: f32, [x, y, w, h
     let (ground, strip) = grounded(ui, pal, 1.0);
     let el = el.child(ground.child(strip)).pin(Some(margin), Some(0.0), None, None).w(w - 2.0 * margin).h(h);
     // Two elements: one that went from hidden to shown might be faded.
-    let name = if gone > 0.0 { "leaving" } else { "to leave" };
+    let name = if first { "to leave" } else { "leaving" };
     let all =
         rune::el().key(format!("{key}\u{0}{name}")).absolute(x, y).w(w).h(h).transition(Transition::none()).mount_whole().instant_changes();
-    if gone <= 0.0 {
+    if first {
         // The pane itself is still there in the first frame, and says how far it's scrolled.
         return all.child(el).layer_opacity(HIDDEN).on_mount_any(move |tx| {
             for (i, key) in SCROLLS.into_iter().enumerate() {
@@ -314,11 +322,9 @@ fn closing(ui: &Ui, key: &str, el: El, pal: &Rc<Palette>, gone: f32, [x, y, w, h
         tx.live_only();
     });
     let all = all.child(tells);
-    let holes = holes([w, h], gone);
-    let cut = filling(rune::el()).child(el).cutout_circles(holes.map(|(at, r)| (at, r, r + 0.7)));
-    let pal = pal.clone();
-    let drawn = filling(canvas_with(move |_, _| rims(holes, &pal)));
-    all.child(cut).child(filling(rune::el()).clip_rounded(0.0).child(drawn))
+    let eaten = Eaten::new(ui, gone, holes);
+    let cut = eaten.cut(filling(rune::el()).child(el), [PAST; 4], |_| 1.0);
+    all.child(cut).child(filling(rune::el()).clip_rounded(0.0).child(filling(eaten.rims(pal))))
 }
 
 /// The two circles that eat a pane of `size`, `gone` this far: the mockup's, as much larger as this pane's furthest place is

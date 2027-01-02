@@ -13,7 +13,7 @@ use rune::{El, Live};
 use super::divider;
 use super::motion::smooth;
 use super::plunge::OVER;
-use kit::{Moves, Moving, Ui};
+use kit::{Amount, Moves, Moving, Ui};
 
 /// When each sets off as the pane opens, and how long it takes, in seconds: the bar, the edge behind it, the name's place
 /// and how clear it is, and the strip.
@@ -97,7 +97,8 @@ struct Asked {
     title: Title,
     /// Which opening it is, counted from 1; 0 for a pane that was there from the start.
     opening: u32,
-    gone: f32,
+    /// How far gone the pane is, 0 to 1.
+    gone: Rc<Cell<f32>>,
 }
 
 #[derive(Clone, Default)]
@@ -155,13 +156,13 @@ impl Way {
     /// How far left of its place the bar is, and the edge behind it. Closed as it still came, it goes on from there.
     pub fn off(&self) -> [f32; 2] {
         let far = self.across() + PAST;
-        [(BAR, 1.0), (EDGE, 1.3)].map(|(comes, ahead)| far * (1.0 - eased(self.along(comes))).max(eased(self.asked.gone * ahead)))
+        [(BAR, 1.0), (EDGE, 1.3)].map(|(comes, ahead)| far * (1.0 - eased(self.along(comes))).max(eased(self.asked.gone.get() * ahead)))
     }
 
     /// From where to where the strip is, along the top of a pane `w` wide; `None` before it sets off. It comes back to
     /// where the title bar ended, and goes on after the bar.
     pub fn strip(&self, w: f32) -> Option<[f32; 2]> {
-        let (out, gone, end) = (self.along(STRIP), self.asked.gone, self.across().min(w));
+        let (out, gone, end) = (self.along(STRIP), self.asked.gone.get(), self.across().min(w));
         if out <= 0.0 {
             return None;
         }
@@ -182,7 +183,7 @@ impl Moves for Way {
         if opens && now > *self.first.get_or_insert(now) {
             self.since = now - *self.began.get_or_insert(now);
         }
-        let ([bar, edge], gone) = (self.off(), self.asked.gone);
+        let ([bar, edge], gone) = (self.off(), self.asked.gone.get());
         self.pulled.bar.set([-bar, 0.0]);
         self.pulled.edge.set([-edge, 0.0]);
         // The name all but stays, fading, and the bar's end cuts it.
@@ -203,7 +204,7 @@ pub fn opens(ui: &Ui) {
     Title::of(ui).laid_out.set(None);
     let asked = ui.local::<Asked>(ASKED);
     let mut asked = asked.borrow_mut();
-    (asked.opening, asked.gone) = (asked.opening + 1, 0.0);
+    (asked.opening, asked.gone) = (asked.opening + 1, Rc::default());
 }
 
 /// Everything is in its place at once.
@@ -211,11 +212,15 @@ pub fn is_there(ui: &Ui) {
     *ui.local::<Asked>(ASKED).borrow_mut() = Asked::default();
 }
 
-/// The pane is `gone` this far, 0 to 1.
-pub fn is_gone(ui: &Ui, gone: f32) {
-    let asked = ui.local::<Asked>(ASKED);
-    asked.borrow_mut().gone = gone;
-    let gone = asked.borrow().clone();
+/// The pane is `gone` this far, 0 to 1, and all follows that.
+pub fn is_gone(ui: &Ui, gone: &Amount) {
+    let gone = {
+        let asked = ui.local::<Asked>(ASKED);
+        let asked = asked.borrow();
+        let at = asked.gone.clone();
+        gone.follow(move |gone| at.set(gone));
+        asked.clone()
+    };
     // The title's own state may be another pane's by now.
     ui.moves::<Way>(WAY, |way| way.asked = Asked { title: way.asked.title.clone(), ..gone });
 }
@@ -243,7 +248,7 @@ mod tests {
     fn way(opening: u32) -> Way {
         let title = Title::default();
         title.reckon(592.0, 36.0);
-        Way { asked: Asked { title, opening, gone: 0.0 }, ..Default::default() }
+        Way { asked: Asked { title, opening, ..Default::default() }, ..Default::default() }
     }
 
     #[test]
@@ -251,7 +256,7 @@ mod tests {
         let mut way = way(0);
         let mut last = [0.0, 960.0];
         for i in 0..=40 {
-            way.asked.gone = i as f32 / 40.0;
+            way.asked.gone.set(i as f32 / 40.0);
             way.step(f64::from(i) / 120.0);
             let [from, to] = way.strip(960.0).expect("a strip");
             assert!(to <= last[1] + 0.01 && from <= to, "{i}: {from} to {to} after {last:?}");
@@ -287,7 +292,7 @@ mod tests {
             (0..frames).for_each(|i| assert!(way.step(f64::from(i) / 60.0)));
             let (mut off, mut strip) = (way.off()[0], way.strip(960.0).map_or(960.0, |[_, to]| to));
             for i in 1..=20 {
-                way.asked.gone = i as f32 / 20.0;
+                way.asked.gone.set(i as f32 / 20.0);
                 way.step(f64::from(frames + i) / 60.0);
                 let now = way.off()[0];
                 assert!(now > off - 260.0, "{frames}, {i}: from {off} to {now}");

@@ -3,7 +3,7 @@
 //! stands upright. The other signs, a line's and a notice's, go with something to read: they're the star cut out of
 //! one colour ([`super::icons`]), and stand still.
 //!
-//! The star turns by [`Ui::turning`]: no view is built for a picture, and it stands wherever what never stops does.
+//! The star turns by [`Ui::turning`], its shape cut anew for each picture: no view is built for one, and it stands wherever what never stops does.
 
 use std::rc::Rc;
 
@@ -41,7 +41,7 @@ fn star(pal: Palette, ui: &Ui, key: &str, size: f32) -> El {
     let scale = size * ACROSS / (2.0 * REACH);
     let host = el().key(key.to_owned()).size(size, size).instant_changes().inert();
     ui.turning(key, host, [ROUND, PICTURE], move |at, _| {
-        canvas(draw(pal, at, side / 2.0, scale)).size(side, side).absolute(left, top).instant_changes()
+        canvas(draw(pal, at.get(), side / 2.0, scale)).size(side, side).absolute(left, top).instant_changes()
     })
 }
 

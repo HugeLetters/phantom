@@ -38,7 +38,7 @@ use rune::{El, Live, Shape as Drawing, canvas_with, el};
 
 use super::palette::Palette;
 use super::segments::plate;
-use super::shapes::{Zigzag, activation_seed, blade, clip_convex, key_seed, living, moved, noise, tilt};
+use super::shapes::{Zigzag, activation_seed, blade, clip_convex, key_seed, living, moved, noise, tilt, turned};
 use kit::{Glide, Ground, HighlightData, HighlightWiring, Moves, Shape, Spring, Ui};
 
 /// The spec's springs: hover, selecting with an overshoot (the slam), deselecting quickly.
@@ -74,6 +74,9 @@ const EDGE: f32 = 2.0;
 /// has there ([`kit::style::Spacing::menu_bleed`]), which its slam goes on into.
 const PAST: [f32; 2] = [18.0, 14.0];
 pub(super) const MENU_BLEED: f32 = 34.0;
+/// The widest a row can be and have its band turn by its whole tilt: a wider one's turns less, so that its ends rise and
+/// fall no further and the figures there stay on it.
+const WIDE: f32 = 960.0;
 /// How far a tab's slab reaches past its label, each side.
 pub(super) const TAB_REACH: f32 = 8.0;
 
@@ -181,6 +184,8 @@ struct Shown {
     strength: f32,
     hover: f32,
     focus: f32,
+    /// How far all of it is turned, about its middle.
+    turned: f32,
 }
 
 impl Default for Springs {
@@ -211,11 +216,13 @@ impl Moves for Springs {
             band: go(&mut self.chosen, amount(d.chosen), if d.chosen { SELECT } else { DESELECT }),
             focus: go(&mut self.focused, amount(d.focused), FOCUS).clamp(0.0, 1.0),
             strength: 1.0,
+            turned: self.at.turned,
         };
         self.at.strength = if d.chosen { 1.0 } else { fades(self.at.band) };
         let sk = self.at.band.clamp(0.0, 1.0);
         // Each follows its amount on a kick, as the sketch's offsets and turns do.
-        self.turned.set(go(&mut self.turn, d.tilt * sk, KICK));
+        self.at.turned = go(&mut self.turn, d.tilt * sk, KICK);
+        self.turned.set(self.at.turned);
         if let Some(step) = d.step {
             let inset = go(&mut self.inset, step + NUDGE * self.at.hover * (1.0 - sk), KICK).max(0.0);
             self.left.set(inset);
@@ -241,6 +248,7 @@ fn draw(pal: Palette, c: Cut, a: Shown, t: f32, w: f32, h: f32) -> Drawing {
     }
     match c.shape {
         Shape::Row | Shape::Item => {
+            let level = |pts: Vec<[f32; 2]>| levelled(pts, a.turned, [w, h]);
             if a.band > 0.001 {
                 // The band: its wedge's point at the left, its right end slanted back, cut fresh
                 // each time; it stretches in from the wedge's point as `band` goes, past 1 on the
@@ -256,12 +264,12 @@ fn draw(pal: Palette, c: Cut, a: Shown, t: f32, w: f32, h: f32) -> Drawing {
                 let sliver: Vec<[f32; 2]> = sliver(w, h, t, c.band_seed, c.reach).into_iter().map(stretch).collect();
                 // The sliver goes ahead of the band, or it would show through it.
                 d = d
-                    .fill(clip_convex(&sliver, &room), pal.cyan.alpha(a.strength.powi(4)))
-                    .fill(clip_convex(&band, &room), pal.primary.alpha(a.strength));
+                    .fill(level(clip_convex(&sliver, &room)), pal.cyan.alpha(a.strength.powi(4)))
+                    .fill(level(clip_convex(&band, &room)), pal.primary.alpha(a.strength));
             }
             // The cursor: a cyan shard pointing at it, under the hover's red one.
             if a.focus > 0.001 {
-                d = d.fill(shard(h, c.focus_seed), pal.cyan.alpha(a.focus));
+                d = d.fill(level(shard(h, c.focus_seed)), pal.cyan.alpha(a.focus));
             }
             if a.hover > 0.001 {
                 // A red shard points at the row or the item, and a zigzag runs under it, fading with
@@ -291,6 +299,14 @@ fn draw(pal: Palette, c: Cut, a: Shown, t: f32, w: f32, h: f32) -> Drawing {
         }
     }
     d
+}
+
+/// `pts` in a `w` × `h` box that's turned by `by`, turned back as far as it's wider than [`WIDE`].
+fn levelled(pts: Vec<[f32; 2]>, by: f32, [w, h]: [f32; 2]) -> Vec<[f32; 2]> {
+    if w <= WIDE {
+        return pts;
+    }
+    turned(&pts, by * (WIDE / w - 1.0), w / 2.0, h / 2.0)
 }
 
 /// A tab's drawing on its plate `q`: the red wiped over all of it from its left side, at the plate's own
@@ -565,6 +581,27 @@ mod tests {
             }
             let left = shard(h, seed).iter().map(|p| p[0]).fold(f32::MAX, f32::min);
             assert!((left - 1.0).abs() < 1e-3, "seed {seed}: the shard reaches {left}");
+        }
+    }
+
+    /// In a window wider than usual the band's ends rise and fall no more than in the usual one, whatever the tilt and
+    /// whichever way, so the figures at its right end keep off its edge (#1864).
+    #[test]
+    fn a_wide_rows_band_rises_no_further_than_a_usual_ones() {
+        let h = 28.0;
+        for seed in 0..64 {
+            let by = tilt(seed, 0.0032, 0.0096);
+            let corners = |w: f32| {
+                let drawn = levelled(band(w, h, seed, Reach::within(BLACK)).to_vec(), by, [w, h]);
+                turned(&drawn, by, w / 2.0, h / 2.0)
+            };
+            let usual = corners(WIDE);
+            assert_eq!(usual, turned(&band(WIDE, h, seed, Reach::within(BLACK)), by, WIDE / 2.0, h / 2.0), "seed {seed}: as it was");
+            for w in [1200.0, 1600.0, 2560.0] {
+                for (i, (wide, usual)) in corners(w).iter().zip(&usual).enumerate() {
+                    assert!((wide[1] - usual[1]).abs() < 0.2, "seed {seed}, {w} wide, corner {i}: {wide:?}, {usual:?}");
+                }
+            }
         }
     }
 

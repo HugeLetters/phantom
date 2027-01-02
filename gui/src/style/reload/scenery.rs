@@ -8,7 +8,7 @@ use rune::{Color, El, ElementShader, ShaderSpec, ShaderUniforms, Shape, Transiti
 use super::dark_hour::dark_hour;
 use super::full_moon::{Water, full_moon};
 use super::palette::{Look, Palette};
-use kit::Ui;
+use kit::{Amount, Ui};
 
 /// What's before each scenery's own shaders.
 pub(super) const SHADING: &str = include_str!("shading.wgsl");
@@ -25,9 +25,13 @@ pub(super) fn unit([w, h]: [f32; 2]) -> f32 {
     GROWN.min(w / FITS[0]).min(h / FITS[1])
 }
 
-/// How many points Rune keeps a picture of, at most, on a screen with two pixels to one: 32 MiB of 8 bytes a pixel (its
-/// `DEFAULT_CACHE_BUDGET`), in whole blocks of [`BLOCK`] points.
-const KEPT: f32 = (32 * 1024 * 1024 / 8 / 4) as f32;
+/// What Rune may keep of a window's pictures, in bytes (`every_window`). It has room for the scenery of any window that fits a
+/// MacBook's screen, and only what's kept is taken: a small window's scenery takes what it always did. Rune's own 32 MiB would
+/// keep half of a large window's, and shade the rest on every frame that anything moves. Whatever this is, Rune keeps no
+/// picture with a side over 4096 pixels, so a window wider than 2048 points has all of its scenery shaded each time.
+pub(crate) const PICTURES: u64 = 96 * 1024 * 1024;
+/// How many points that is on a screen with two pixels to one, at 8 bytes a pixel, in whole blocks of [`BLOCK`] points.
+const KEPT: f32 = (PICTURES / 8 / 4) as f32;
 const BLOCK: f32 = 32.0;
 
 /// What the window keyed `key` has under everything in it, as large as it and taking no pointer. `list`: a list lies
@@ -41,7 +45,7 @@ pub fn scenery(ui: &Ui, key: &str, pal: &Rc<Palette>, list: bool, water: Water) 
 
 /// How far through its loop a scenery is that starts at `start`, and stands there while motion is `reduced`; `turned` is how far
 /// it has gone since.
-pub(super) fn moment_at(start: f32, reduced: bool, turned: f32) -> f32 {
+fn moment_at(start: f32, reduced: bool, turned: f32) -> f32 {
     if reduced { start } else { (start + turned).fract() }
 }
 
@@ -99,12 +103,16 @@ impl Pace {
     }
 }
 
-/// [`Ui::turning`] for a scenery, its pictures further apart while something else in the window moves: `draw` is told how far
-/// round it is.
-pub(super) fn turning(ui: &Ui, key: &str, times: [f64; 2], draw: impl Fn(f32) -> El + 'static) -> El {
-    let pace = Pace::of(ui);
+/// [`Ui::turning`] for a scenery that starts at `start` of its loop, and stands there while motion is reduced, its pictures
+/// further apart while something else in the window moves. `draw` binds what it draws to how far through the loop that is: it's
+/// run once for a view, not for a picture.
+pub(super) fn turning(ui: &Ui, key: &str, times: [f64; 2], start: f32, draw: impl Fn(&Amount) -> El + 'static) -> El {
+    let (pace, reduced) = (Pace::of(ui), ui.reduced_motion());
     pace.built(ui.clocks()[0]);
-    ui.turning(key, el(), times, move |at, now| draw(pace.picture(at, now)))
+    ui.turning(key, el(), times, move |at, _| {
+        let pace = pace.clone();
+        draw(&at.map(move |at, now| moment_at(start, reduced, pace.picture(at, now))))
+    })
 }
 
 /// How large the window is, in points, as its view was last built.
@@ -200,7 +208,7 @@ mod tests {
     /// Whether Rune has room to keep a picture this large, `scale` pixels to a point: it rounds each side up to 64 pixels.
     fn fits(w: f32, h: f32, scale: f32) -> bool {
         let side = |points: f32| (points * scale / 64.0).ceil() * 64.0;
-        side(w) * side(h) * 8.0 <= 32.0 * 1024.0 * 1024.0
+        side(w) * side(h) * 8.0 <= PICTURES as f32
     }
 
     /// Windows side by side show the same moon.
@@ -228,8 +236,11 @@ mod tests {
     /// 1080 points, for a list that scrolls.
     #[test]
     fn rune_keeps_as_much_of_the_scenery_as_it_has_room_for() {
+        for (w, h) in [(1440.0, 900.0), (1728.0, 1117.0), (1800.0, 1169.0), (1920.0, 1243.0)] {
+            assert_eq!(strips([w, h]), [(0.0, None)], "all of a MacBook's screen, {w} by {h}");
+        }
         for (w, h) in
-            [(480.0, 300.0), (960.0, 600.0), (960.0, 1067.0), (1440.0, 860.0), (1728.0, 1080.0), (2560.0, 1440.0), (900.0, 2000.0)]
+            [(480.0, 300.0), (960.0, 600.0), (960.0, 1067.0), (1440.0, 860.0), (1728.0, 1080.0), (2560.0, 1440.0), (1800.0, 2000.0)]
         {
             let strips = strips([w, h]);
             assert_eq!(strips.len(), if fits(w, h, 2.0) { 1 } else { 2 }, "{w} by {h}");

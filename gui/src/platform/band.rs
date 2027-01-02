@@ -193,7 +193,7 @@ impl Still {
     /// example `close:minimize,maximize`) draws that one side's only.
     ///
     /// **A copy of Rune's `ButtonLayout::parse`** (`crates/rune-el/src/runtime_pods/titlebar/linux.rs`,
-    /// `ButtonLayout::from_sides`, rev `591bc51`), which Rune keeps `pub(crate)`. Recheck it when Rune is
+    /// `ButtonLayout::from_sides`, rev `c136049`), which Rune keeps `pub(crate)`. Recheck it when Rune is
     /// updated.
     pub fn gnome(layout: &str) -> Still {
         let (left, right) = layout.split_once(':').unwrap_or((layout, ""));

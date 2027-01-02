@@ -3201,3 +3201,26 @@ async fn a_cut_file_is_written_over_only_as_its_set_normal_again() {
     })
     .await;
 }
+
+/// #1888, found by this test: a whole torrent's file is gone (deleted and asked for again, moved to the Trash, or emptied
+/// and checked), so the piece it shares with a.mkv isn't counted as had; then a.mkv is cut short within that piece. It's
+/// Files don't match, and stays so whatever comes next: noted at its new length as it ran, nothing told it was cut.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_cut_beside_one_thats_gone_isnt_filled() {
+    let (cut, settle) = (Step::By(By::Put { file: 0, kind: CutEdit }), Step::Settle);
+    let gone = [
+        vec![Step::By(By::TakeAway { file: B }), settle, Step::Do(Do::Resume)],
+        vec![Step::Do(Do::TrashFile { file: B })],
+        vec![put(Empty), settle, Step::Do(Do::Check)],
+        // As it was found.
+        vec![Step::Do(Do::TrashFile { file: B }), Step::During(Do::Undo, By::Put { file: B, kind: Empty })],
+    ];
+    let next = [Step::Do(Do::Rename), Step::Do(Do::Move(USE)), Step::Restart, Step::Crash];
+    strictly(gone.iter().flat_map(|gone| {
+        next.map(|next| {
+            let steps = [gone.clone(), vec![settle, cut, settle, next, settle, Step::PeerOpens, settle]].concat();
+            Case { alone: false, start: Start::Whole, peer: false, paused: false, before: None, steps }
+        })
+    }))
+    .await;
+}

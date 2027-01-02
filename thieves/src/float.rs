@@ -4,6 +4,7 @@
 //! search bar; a tooltip a tilted off-white slip, torn all round, that drops into place; a menu a straight black
 //! panel with two corners cut, which its lit row's band reaches out of ([`super::highlight`]).
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use rune::{El, Live, Shadow, Shape, Transition};
@@ -80,36 +81,50 @@ impl Default for Pose {
     }
 }
 
-/// One on its way in since it came, and what lays it as it is so many seconds after that.
+/// One on its way in since it came, and how far gone it is, and what lays it as it is so many seconds after it came and so far gone.
 #[derive(Clone, Default)]
 struct Coming {
     since: Option<f64>,
     u: f32,
+    gone: Rc<Cell<f32>>,
     pose: Pose,
     lay: Option<Lay>,
 }
 
-type Lay = Rc<dyn Fn(&Pose, f32)>;
+type Lay = Rc<dyn Fn(&Pose, f32, f32)>;
+
+impl Coming {
+    fn laid(&self) {
+        if let Some(lay) = &self.lay {
+            lay(&self.pose, self.u, self.gone.get());
+        }
+    }
+}
 
 impl Moves for Coming {
     fn step(&mut self, now: f64) -> bool {
         if self.u < COMES {
             self.u = (now - *self.since.get_or_insert(now)) as f32;
         }
-        if let Some(lay) = &self.lay {
-            lay(&self.pose, self.u);
-        }
+        self.laid();
         self.u < COMES
     }
 }
 
-/// Moves it on: `lay` lays it as it is `u` seconds after it came, from now on. Its pose, and whether it's still coming.
-fn come(ui: &Ui, key: &str, lay: impl Fn(&Pose, f32) + 'static) -> (Pose, bool) {
-    let coming = ui.moves::<Coming>(key, |c| {
+/// Moves `d` on, in and out: `lay` lays it as it is so many seconds after it came and so far gone, from now on. Its pose, and
+/// whether it's still coming.
+fn come(ui: &Ui, d: &BackdropData, lay: impl Fn(&Pose, f32, f32) + 'static) -> (Pose, bool) {
+    let coming = ui.moves::<Coming>(d.key, |c| {
         if ui.reduced_motion() {
             c.u = COMES;
         }
         c.lay = Some(Rc::new(lay));
+    });
+    let leaves = coming.clone();
+    d.gone.follow(move |gone| {
+        let coming = leaves.borrow();
+        coming.gone.set(gone);
+        coming.laid();
     });
     let coming = coming.borrow();
     (coming.pose.clone(), coming.on_its_way())
@@ -158,15 +173,15 @@ pub fn float(pal: Palette, ui: &Ui, d: &BackdropData, kind: Float, el: El) -> El
         Float::Menu { .. } => panel(pal, w, h),
         Float::Palette | Float::Tip => torn(pal, w, h, seed),
     });
-    let gone = ease_out(d.gone);
-    // A popover alone shrinks as it leaves.
-    let shrunk = if matches!(kind, Float::Popover { .. }) { 1.0 - 0.06 * gone } else { 1.0 };
     let flat = d.width.map_or(1.0, |w| (TILTED / w).min(1.0));
-    let (pose, coming) = come(ui, d.key, move |pose, u| {
+    // A popover alone shrinks as it leaves.
+    let shrunk = move |gone: f32| if matches!(kind, Float::Popover { .. }) { 1.0 - 0.06 * ease_out(gone) } else { 1.0 };
+    let (pose, coming) = come(ui, d, move |pose, u, gone| {
+        let (shrunk, gone) = (shrunk(gone), ease_out(gone));
         // Never quite 0: Rune takes what's at 0 as hidden, and the focus would miss it.
         pose.shows.set((ease_out(u / 0.06) * (1.0 - gone)).max(0.001));
         match kind {
-            // One that had come shrinks by the view's own scale, below, and this one rests at 1: what's left of it in a sheet
+            // One that had come shrinks by a value of its own, below, and this one rests at 1: what's left of it in a sheet
             // that leaves is still bound to it, and goes by the sheet's alone.
             Float::Popover { .. } => {
                 let rests = u >= COMES && pose.scale.get() == 1.0;
@@ -186,14 +201,18 @@ pub fn float(pal: Palette, ui: &Ui, d: &BackdropData, kind: Float, el: El) -> El
     });
     let el = el.child(sheet).live_opacity(&pose.shows).instant_changes().transition(Transition::none()).pixel_snap(false);
     let scaled = |el: El| {
-        let k = pose.scale.get();
+        let (k, leaves) = (pose.scale.get(), !d.gone.rests());
+        if leaves && !coming {
+            return el.live_scale(&d.gone.live(shrunk));
+        }
+        // Closed as it still came, it may shrink past `SET` again.
+        if coming && (leaves || k < SET) {
+            ui.clock();
+        }
         if coming && k >= SET {
             return el.live_scale(&pose.scale);
         }
-        if coming {
-            ui.clock();
-        }
-        el.scale(if k == 1.0 { shrunk } else { k })
+        el.scale(k)
     };
     // In a box of its own, whose scale is what it hangs on's: a dialog that opens carries its popups along.
     let el = match kind {
@@ -275,9 +294,9 @@ fn palette(pal: Palette, ui: &Ui, d: &BackdropData, el: El) -> El {
         ui.clock();
         300.0
     });
-    // Seconds after it was closed.
-    let v = d.gone * CLOSES;
-    let (pose, coming) = come(ui, d.key, move |pose, u| {
+    let (pose, coming) = come(ui, d, move |pose, u, gone| {
+        // Seconds after it was closed.
+        let v = gone * CLOSES;
         let shown = |opacity: f32| opacity.clamp(0.001, 1.0);
         pose.bar_by.set([-46.0 * (1.0 - snap(u / 0.13)) - 30.0 * (v / 0.11).min(1.0).powi(2), 0.0]);
         pose.bar_shows.set(shown(ease_out(u / 0.04) * (1.0 - ease_out((v - 0.04) / 0.07))));
@@ -302,7 +321,7 @@ fn palette(pal: Palette, ui: &Ui, d: &BackdropData, el: El) -> El {
     // It comes from behind the bar: nothing of it shows over the bar's middle.
     let behind = rune::col().self_stretch().min_h(0.0).shrink().transition(Transition::none());
     let behind = behind.mx(-CLEAR).px(CLEAR).mt(-FROM).pt(FROM).mb(-CLEAR).pb(CLEAR);
-    let behind = if coming || d.gone > 0.0 { behind.clip_rounded(0.0) } else { behind };
+    let behind = if coming || !d.gone.rests() { behind.clip_rounded(0.0) } else { behind };
     frame.child(bar).child(behind.child(rows)).transition(Transition::none()).pixel_snap(false)
 }
 

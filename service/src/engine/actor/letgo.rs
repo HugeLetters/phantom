@@ -24,7 +24,7 @@
 //! 4. the flag is cleared.
 //!
 //! A crash after step 1 leaves the flag: the next start checks that torrent in full
-//! (`actor::checks_at_start`). One before it leaves the file noted, and rule 10 checks it too.
+//! (`actor::end_let_gos`). One before it leaves the file noted, and rule 10 checks it too.
 //! A failure takes one of two paths: nothing changed (tried again at the next size check), or the
 //! torrent is added back to check in full.
 
@@ -456,16 +456,14 @@ impl Actor {
 }
 
 /// Rule 6: torrent `record`'s files set Off, not stubbed, whose file at their own path isn't the torrent's
-/// as noted ([`gate::off`]): changed since noted, never noted, gone or never there. Read again as it's
+/// as noted ([`gate::off`]): changed since noted, never noted, gone or never there; each as it was found `at` its path. Read again as it's
 /// added back, one not there has none of its pieces hash, so none is handed back (#773 `76a356ec`).
-pub(in super::super) fn off_to_read(record: &Record) -> BTreeSet<usize> {
-    let own = record.own_paths();
+pub(super) fn off_to_read(record: &Record, at: impl Fn(usize) -> Option<(Stamp, Identity)>) -> BTreeSet<usize> {
     off_files(record)
         .filter(|&i| {
-            let Some(path) = own.get(i) else { return false };
+            let (now, identity) = at(i).unzip();
             let note = record.notes.get(&i);
-            let noted = notes::noted(note, Identity::at(path).as_ref());
-            gate::off(noted, note.and_then(|n| n.kept), files::stamp(path).as_ref()) != gate::Off::Kept
+            gate::off(notes::noted(note, identity.as_ref()), note.and_then(|n| n.kept), now.as_ref()) != gate::Off::Kept
         })
         .collect()
 }
@@ -535,7 +533,7 @@ fn make_stub(
     }
     let made = std::fs::OpenOptions::new().read(true).write(true).create_new(true).open_no_follow(stub).ok()?;
     let pieces = pieces.iter().map(|p| u64::from(*p)).collect();
-    if layout.copy(index, &pieces, file, &made).and_then(|_| made.sync_all()).is_err() {
+    if layout.copy(index, &pieces, file, &made).and_then(|_| crate::platform::sync(&made)).is_err() {
         let _ = std::fs::remove_file(stub);
         return None;
     }

@@ -387,6 +387,34 @@ fn nothing_moves_through_a_link_on_the_way() {
     assert_eq!(plan(&from, &to, None, "h", &files(), &BTreeSet::new(), None, true), Err(Refused::NotAFolder(to.join("t"))));
 }
 
+/// A link to the person's folder put in place of the torrent's own once its files have landed, its folders not flushed yet:
+/// nothing is written or removed through it, and the torrent's files stay whole where its folder went (#1868).
+#[test]
+fn a_link_put_over_the_folder_just_landed_is_never_written_through() {
+    for (renames, alike) in [(false, false), (false, true), (true, false), (true, true)] {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut plan, trash, _) = set_up(dir.path(), None, None, renames);
+        let (own, aside, mine) = (plan.to.join("t"), dir.path().join("aside"), dir.path().join("mine"));
+        std::fs::create_dir_all(mine.join("sub")).unwrap();
+        let theirs: &[&str] = if alike { &["a.bin", "sub/b.bin", "c.bin"] } else { &["notes.txt"] };
+        theirs.iter().for_each(|name| std::fs::write(mine.join(name), b"mine").unwrap());
+        staged(&mut plan);
+        let _ = finish(&plan, &trash, &|landed| {
+            if landed.ends_with("t/c.bin") {
+                std::fs::rename(&own, &aside).unwrap();
+                crate::platform::symlink(&mine, &own).unwrap();
+            }
+            true
+        });
+        let what = format!("renames {renames}, files of the same names there {alike}");
+        assert!(std::fs::symlink_metadata(&own).unwrap().is_symlink(), "{what}: the link stays");
+        assert_eq!(all_bytes(&mine), vec![b"mine".to_vec(); theirs.len()], "{what}: the person's files, and nothing else");
+        for (n, path) in files() {
+            assert!(holds(&aside.join(path.strip_prefix("t").unwrap()), &bytes(n)), "{what}: {path:?} is whole");
+        }
+    }
+}
+
 /// The same folder, however it's spelled: through a link, with `..`, in another case (the temp
 /// dir's drive ignores case, as macOS's does by default); and inside the torrent's own folder so too.
 #[test]
@@ -1330,6 +1358,18 @@ fn a_drive_that_keeps_no_times_puts_nothing_in_the_trash() {
     IGNORES_TIMES.set(false);
     assert_eq!(finish(&plan, &trash, &|_| true), Ok(Vec::new()));
     assert!(all_bytes(&trash_dir).is_empty() && !plan.from.join("t").exists());
+}
+
+/// A Samba share has no `F_FULLFSYNC`, a Mac's `sync_all`: a Move onto one ends all the same, by `fsync`.
+#[cfg(unix)]
+#[test]
+fn a_drive_with_no_full_flush_takes_a_move() {
+    crate::platform::NO_FULL_SYNC.store(true, Ordering::SeqCst);
+    let dir = tempfile::tempdir().unwrap();
+    let (mut plan, trash, _) = set_up(dir.path(), None, None, false);
+    staged(&mut plan);
+    assert_eq!(finish(&plan, &trash, &|_| true), Ok(Vec::new()));
+    assert!(files().iter().all(|(n, path)| holds(&plan.to.join(path), &bytes(*n))));
 }
 
 /// A copy written while it's staged isn't erased as the move goes back.

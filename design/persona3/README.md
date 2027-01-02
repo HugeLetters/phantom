@@ -13,7 +13,7 @@ Phantom's two Persona 3 styles:
 | [How to iterate](../persona5/ITERATING.md) | what made design rounds fast or slow, for either game |
 
 They go into the app part by part: a part is designed in rounds of mockups, built, compared with its mockup in the running app,
-and merged. There's no sketch crate, as Persona 5 has: the app is the reference.
+and merged. There's no sketch crate: the app is the reference.
 
 ## Pictures
 

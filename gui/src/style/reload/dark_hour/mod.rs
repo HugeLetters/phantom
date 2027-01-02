@@ -1,6 +1,6 @@
 //! Dark Hour's scenery (#12): a green moon over still water, with stars, thin clouds and black feathers on the wind, drawn on
-//! the graphics chip from one number, how far through its loop it is. That number is the window's ([`Ui::turning`]): a
-//! picture builds no view, and a window that isn't in front draws none.
+//! the graphics chip from one number, how far through its loop it is. That number is the window's ([`Ui::turning`]), and the
+//! shaders are bound to it: a picture builds nothing, and a window that isn't in front draws none.
 //!
 //! `scene.wgsl` lays a picture together from what's in `night.wgsl` and `moon.wgsl`. Each is worked out whole, and kept until
 //! the next: what never changes in it is too little to be worth a picture of its own. Feathers, flakes and stars are in few
@@ -20,7 +20,7 @@ use std::sync::LazyLock;
 use rune::{El, ShaderSpec, ShaderUniforms};
 
 use super::palette::{self, Look, Palette};
-use super::scenery::{LOOP, SHADING, behind, drawn, helper, moment_at, size, squares, turning};
+use super::scenery::{LOOP, SHADING, behind, drawn, helper, size, squares, turning};
 use kit::Ui;
 
 /// Seconds from one picture to the next.
@@ -43,17 +43,17 @@ fn source(last: &str) -> String {
 
 /// The scenery of the window keyed `key`, with the veil if a list lies on it.
 pub fn dark_hour(ui: &Ui, key: &str, list: bool, pal: &Rc<Palette>) -> El {
-    let (reduced, pal, size) = (ui.reduced_motion(), pal.clone(), size(ui));
-    behind(turning(ui, &format!("{key}\u{0}dark hour"), [LOOP, PICTURE], move |at| {
-        let at = moment_at(START, reduced, at);
+    let (pal, size) = (pal.clone(), size(ui));
+    behind(turning(ui, &format!("{key}\u{0}dark hour"), [LOOP, PICTURE], START, move |at| {
+        let at = at.live(|at| at);
         let yes = |is| f32::from(u8::from(is));
         let values = |part| {
-            let all = ShaderUniforms::new().f32(at).f32(yes(list)).f32(pal.shares.limit).f32(yes(pal.light)).vec2(part);
+            let all = ShaderUniforms::new().live_f32(&at).f32(yes(list)).f32(pal.shares.limit).f32(yes(pal.light)).vec2(part);
             debug_assert_eq!(all.len(), BEFORE);
             pal.given(all)
         };
         drawn(size, &SHADER, values, |top, strip| {
-            Some(helper(strip.map(squares), &HELPER, ShaderUniforms::new().f32(at).f32(top).vec2(size)))
+            Some(helper(strip.map(squares), &HELPER, ShaderUniforms::new().live_f32(&at).f32(top).vec2(size)))
         })
     }))
 }
@@ -61,6 +61,13 @@ pub fn dark_hour(ui: &Ui, key: &str, list: bool, pal: &Rc<Palette>) -> El {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rune_takes_the_shaders() {
+        for last in [include_str!("scene.wgsl"), include_str!("helper.wgsl")] {
+            crate::style::tests::rune_takes(&source(last));
+        }
+    }
 
     #[test]
     fn no_name_is_given_twice_in_the_shaders() {

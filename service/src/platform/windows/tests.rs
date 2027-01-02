@@ -148,7 +148,7 @@ fn a_junction_is_a_link() {
     assert!(there.is_symlink() && !there.is_dir());
     assert_eq!(fs::metadata(&link).unwrap().ino(), fs::metadata(&real).unwrap().ino());
     assert_eq!(why(&fs::open_again(&link, false).unwrap_err()), Some(Why::Link));
-    assert!(sync_dir(&link).is_err());
+    sync_dir(&link).unwrap();
     fs::open_again(&link.join("a"), true).unwrap();
 }
 
@@ -439,7 +439,9 @@ fn a_network_drive_is_refused_by_letter_and_by_name() {
         [fs::metadata(&a).map(drop), fs::symlink_metadata(&a).map(drop), fs::metadata(&root).map(drop), open]
     });
     net(&["N:", "/delete", "/y"]);
-    assert!(refuses_network_drive(Path::new(&share)) && !refuses_network_drive(dir.path()));
+    let refused_drive = |path: &Path| fs::refused_drive(&proto::AbsolutePath::new(path).unwrap());
+    assert!(matches!(refused_drive(Path::new(&share)), Some(proto::Unavailable::NetworkDrive { .. })));
+    assert_eq!(refused_drive(dir.path()), None);
     for refused in refused.into_iter().flatten() {
         let e = refused.unwrap_err();
         assert!(why(&e) == Some(Why::CantDo) && e.to_string().contains("network drive"), "{e}");

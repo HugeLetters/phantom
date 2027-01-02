@@ -29,7 +29,7 @@ pub fn tip(ui: &Ui, d: &BackdropData, mut el: El) -> El {
     }
     let el = el.child(coming.drawn(ui, false, |size, _, at, shape| comet(size, at, shape)));
     // It leaves whole: the words are never without their plate.
-    if d.gone > 0.0 { el.opacity((1.0 - d.gone).max(0.001)) } else { el }
+    coming.leaves(el, false)
 }
 
 /// The plate and the comet round it.

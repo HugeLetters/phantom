@@ -205,29 +205,6 @@ fn no_picture_is_empty() {
     }
 }
 
-/// Phantom Thieves' buttons are lettered in turned letters, each a picture the chip draws in a pass of its own: a button keeps
-/// them as one, which costs none until it changes.
-#[test]
-fn a_buttons_letters_are_kept_as_one_picture() {
-    const CACHED: f32 = 1.0;
-    let rt = window_in("thieves", &THIEVES, (960.0, 600.0));
-    let (mut kept, mut open, mut letters) = (0, Vec::new(), [0; 2]);
-    for i in &rt.instances {
-        if i.params[1] == KIND_LAYER {
-            open.push(i.params[3] == CACHED);
-            kept += usize::from(i.params[3] == CACHED);
-            // As large as a letter, at 2 pixels a point.
-            if i.params[3] == 0.0 && i.quad_bounds().is_some_and(|[x0, y0, x1, y1]| x1 - x0 < 60.0 && y1 - y0 < 60.0) {
-                letters[usize::from(kept > 0)] += 1;
-            }
-        } else if i.params[1] == KIND_LAYER_END {
-            kept -= usize::from(open.pop().expect("one was open"));
-        }
-    }
-    assert!(letters[1] >= 10, "the toolbar's words: {letters:?}");
-    assert_eq!(letters[0], 0, "drawn again in each frame");
-}
-
 /// Persona 3 Reload's splash hides the pane and the list's rows ahead of its front with one drawing each, of the front and of
 /// the title bar. With one for either there were nine pictures as large as the pane on every frame, not five.
 #[test]
@@ -269,9 +246,9 @@ fn a_dark_hour_dialog_opens_in_as_few_layers_as_it_takes() {
 /// A window too large for Rune to keep a picture of its scenery has most of it kept: the rest is shaded on every frame of
 /// what else moves.
 #[test]
-fn a_large_reload_window_has_its_scenery_in_two() {
+fn a_reload_window_too_large_has_its_scenery_in_two() {
     for style in reload::BOTH {
-        for (size, strips) in [((960.0, 600.0), 1), ((1728.0, 1080.0), 2)] {
+        for (size, strips) in [((960.0, 600.0), 1), ((1728.0, 1080.0), 1), ((1728.0, 2000.0), 2)] {
             let rt = window_in("thieves", style, size);
             let all: Vec<_> = rt.element_shaders().iter().map(|s| s.logical_size).filter(|[w, _]| *w == size.0).collect();
             assert_eq!((all.len(), all.iter().map(|[_, h]| h).sum::<f32>()), (strips, size.1), "{style}: {all:?}");

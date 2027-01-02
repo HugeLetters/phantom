@@ -7,6 +7,7 @@ use std::rc::Rc;
 use rune::{Color, El};
 
 use super::Ui;
+use super::amount::Amount;
 use super::float::Float;
 
 /// What a background is drawn for.
@@ -74,7 +75,7 @@ pub struct BackdropData<'a> {
     pub bleeds: bool,
     /// How far gone a [`Backing::Float`] is, where its style has an exit ([`Backdrop::exit`]): 0 while it's
     /// open, up to 1. Any other background never leaves.
-    pub gone: f32,
+    pub gone: Amount,
     /// How wide a [`Backing::Float`] is at most, where that's known before it's laid out.
     pub width: Option<f32>,
     /// Of a [`Backing::Rule`] or a [`Backing::Card`] across a theme's editor's two halves ([`Ui::halves_card`]): the other
@@ -113,13 +114,13 @@ pub struct Backdrop {
 impl Ui {
     /// `el`, keyed `key`, on the background the look draws for it.
     pub(super) fn backdrop(&self, key: &str, backing: Backing, bleeds: bool, el: El) -> El {
-        self.drawn(BackdropData { key, backing, bleeds, gone: 0.0, width: None, beside: None }, el)
+        self.drawn(BackdropData { key, backing, bleeds, gone: Amount::default(), width: None, beside: None }, el)
     }
 
     /// A line across, `key`ed, as the look draws one ([`Backing::Rule`]), `beside` another look's half of it.
     pub(super) fn line(&self, key: &str, beside: Option<&Ui>) -> El {
         let line = rune::el().key(key.to_owned()).w_full().h(1.0).a11y_hidden();
-        self.drawn(BackdropData { key, backing: Backing::Rule, bleeds: false, gone: 0.0, width: None, beside }, line)
+        self.drawn(BackdropData { key, backing: Backing::Rule, bleeds: false, gone: Amount::default(), width: None, beside }, line)
     }
 
     pub(super) fn drawn(&self, data: BackdropData, el: El) -> El {
@@ -133,7 +134,7 @@ impl Ui {
     }
 
     /// [`Self::backdrop`] of what's `gone` this far, and at most this `width`.
-    pub(super) fn backdrop_leaving(&self, key: &str, backing: Backing, el: El, (gone, width): (f32, Option<f32>)) -> El {
+    pub(super) fn backdrop_leaving(&self, key: &str, backing: Backing, el: El, (gone, width): (Amount, Option<f32>)) -> El {
         self.drawn(BackdropData { key, backing, bleeds: false, gone, width, beside: None }, el)
     }
 }
