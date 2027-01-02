@@ -1592,21 +1592,24 @@ fn rect(rt: &Runtime<Phantom>, key: &str) -> [f32; 4] {
 /// never glides over them (#1864).
 #[test]
 fn a_notices_button_never_crosses_its_words() {
-    let mut rt = told(&crate::style::thieves::THIEVES, (960.0, 540.0), &[Notice::warning("Moved".to_owned())]);
-    for words in ["Back in the list, with its files, and a good deal more to say", "Moved"] {
-        rt.update(move |s, _| {
-            s.bar.dismiss_all();
-            s.bar.tell(Notice::warning(words.to_owned()));
-        });
-        let at: Vec<f32> = (0..40)
-            .map(|_| {
-                rt.frame(super::FRAME);
-                in_notice(&rt, "after").expect("›").rect[0]
-            })
-            .collect();
-        assert!(at.iter().all(|x| (x - at[39]).abs() < 0.5), "{words}: {at:?}");
-        let text = rect(&rt, "notice-text");
-        assert!(text[0] + text[2] <= at[39], "{words}: {text:?}, {}", at[39]);
+    for style in crate::style::styles().iter().chain(crate::style::begun()).copied() {
+        let mut rt = told(style, (960.0, 540.0), &[Notice::warning("Moved".to_owned())]);
+        for words in ["Back in the list, with its files, and a good deal more to say", "Moved"] {
+            rt.update(move |s, _| {
+                s.bar.dismiss_all();
+                s.bar.tell(Notice::warning(words.to_owned()));
+            });
+            let at: Vec<f32> = (0..40)
+                .map(|_| {
+                    rt.frame(super::FRAME);
+                    in_notice(&rt, "after").expect("›").rect[0]
+                })
+                .collect();
+            let what = format!("{}, {words}", style.id());
+            assert!(at.iter().all(|x| (x - at[39]).abs() < 0.5), "{what}: {at:?}");
+            let text = rect(&rt, "notice-text");
+            assert!(text[0] + text[2] <= at[39], "{what}: {text:?}, {}", at[39]);
+        }
     }
 }
 

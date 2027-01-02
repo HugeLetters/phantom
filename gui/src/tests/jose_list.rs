@@ -1,13 +1,15 @@
 //! The list of Jose's shop (#1324): its rows lie on a flag that sways without the view, a title says what the pointer does to it, and
 //! what moves for ever stands still under Reduce Motion.
 
+use proto::{Content, TorrentInfo};
 use rune::Runtime;
 
 use super::asleep::Asleep;
 use super::progress::in_style;
-use super::{FRAME, app, settle, tap, wait, with_an_album};
+use super::{FRAME, app, settle, tap, torrent, wait, with_an_album};
 use crate::model::Phantom;
 use crate::model::layout::Column;
+use crate::service::MemoryService;
 use crate::style::jose::JOSE;
 
 /// The list in the shop, its sky held still, so that what's drawn again is the list's.
@@ -71,4 +73,29 @@ fn a_title_draws_the_pointer_the_press_and_the_sort_each_its_own_way() {
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     look(&mut rt, "sorted the other way");
+}
+
+/// A paused bar shows its first moon however little is there, as SPEC has the smallest stub (#1895): its start is drawn as
+/// that of a bar half there.
+#[test]
+fn a_paused_bar_is_never_without_a_moon() {
+    let start = |percent: u64| {
+        let content = Content { size_bytes: 1000, full_size_bytes: 1000, progress_bytes: Some(percent * 10) };
+        let t = TorrentInfo { content: Some(content), status: proto::Status::Paused, download_bytes_per_sec: 0, ..torrent(1, "Album") };
+        let mut rt = app(MemoryService::new().with_torrents(vec![t]).paused());
+        // The z's stand still.
+        rt.set_system_reduced_motion(true);
+        in_style(&mut rt, &JOSE);
+        settle(&mut rt);
+        settle(&mut rt);
+        let bar = rt.capture_subtree_pixels("progress-bar").expect("the window draws on the CPU");
+        let row = bar.size().0 as usize * 4;
+        // The first moon's room, short of the second: 12 points by the bar's height of 12.
+        let wide = bar.size().1 as usize * 4;
+        bar.rgba().chunks(row).flat_map(|row| row[..wide].to_vec()).collect::<Vec<u8>>()
+    };
+    let half = start(50);
+    for percent in [0, 1, 5, 9] {
+        assert!(start(percent) == half, "{percent} %");
+    }
 }

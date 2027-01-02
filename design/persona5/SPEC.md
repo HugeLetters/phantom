@@ -875,7 +875,7 @@ Paused and Fetching keep the navy track, with its pale rim and lemon marks.
 | Downloading | lemon with small stars |
 | Seeding | cyan (`#7fe3ff`) with stars rising through it |
 | Checking | pale lemon with small stars growing along it, a brighter wave passing; a star grows in as the fill reaches it |
-| Paused | dim lemon crescents, each growing in as the fill reaches it; tiny z's rising from every other moon, or one pair at the start before any moon |
+| Paused | dim lemon crescents, each growing in as the fill reaches it, the first whole from 0 on; tiny z's rising from every other moon |
 | Fetching | small stars along the track lighting one after another; with progress, a soft lemon fill (40%) under them with a gentler glow |
 | Error | red (`#ff5a6a`) with navy hazard stripes; every 2.5 s the bar twitches up and down for about 0.1 s |
 

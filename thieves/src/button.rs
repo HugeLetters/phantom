@@ -277,9 +277,7 @@ pub fn slab(pal: Palette, ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El 
     // gap its neighbours keep.
     let (before, side_room) = if tiny { (ui.spacing().s1, 0.0) } else { (0.0, PAD) };
     let part = part.pin(Some(before + side_room + hit.x), Some(PAD + hit.y), None, None);
-    let button = el().size(before + w + 2.0 * side_room, h + 2.0 * PAD).child(part);
-    // A tiny one follows words, which change at once: gliding after them it would cross them.
-    if tiny { button.instant_changes() } else { button }
+    el().size(before + w + 2.0 * side_room, h + 2.0 * PAD).child(part)
 }
 
 /// The slab of a button that isn't quiet, with its letters, in its box, before the pose.
