@@ -110,7 +110,8 @@ pub(crate) fn judge(noted: Noted, read: Reading) -> Verdict {
 /// Whether a piece that doesn't hash counts against a file in it (rule 2, #912): a file in it that changed
 /// since Phantom noted it ([`changed_since_noted`]) takes it alone, and the others in it read it as not
 /// downloaded yet. With none changed in it, each file in it reads it as rule 2 says (strictly for one
-/// with no note, #858). `own`: this file changed; `any`: a file in the piece did.
+/// with no note, #858). `own`: this file changed, or has no note, so nothing says it didn't (#1914);
+/// `any`: a file in the piece changed.
 pub fn charged(own: bool, any: bool) -> bool {
     own || !any
 }

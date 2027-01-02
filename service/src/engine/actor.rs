@@ -3367,8 +3367,8 @@ fn note_checked(
 /// whose bytes of a file were read from what's kept aside of it, the file holding others
 /// (the person's, put at its path since), doesn't hash for that file (#621). A file that couldn't be
 /// read is other bytes, which the gate denies by default. Nothing saved: no piece hashes. A piece that
-/// doesn't hash, shared with a file that changed since noted, counts against that file alone
-/// ([`gate::charged`], #912).
+/// doesn't hash, shared with a file that changed since noted, counts against that file, and against
+/// any in it with no note, but not against one unchanged since noted ([`gate::charged`], #912, #1914).
 fn found(session: &Path, record: &Record, unstubbed: &BTreeSet<usize>, storage: &super::storage::Storage) -> Vec<gate::Found> {
     let Some(info) = record.info.as_ref() else { return Vec::new() };
     let lens: Vec<u64> = info.files.iter().map(|f| f.len).collect();
@@ -3397,7 +3397,7 @@ fn found(session: &Path, record: &Record, unstubbed: &BTreeSet<usize>, storage: 
             for p in file.pieces.clone().filter(|_| !file.padding) {
                 found.add(if hashes.get(i).is_some_and(|h| h.contains(&p)) && !lent_here(p) {
                     gate::Piece::Hashes { nonzero: marks.holds(i, u64::from(p)) }
-                } else if gate::charged(changed[i], any_changed(p)) {
+                } else if gate::charged(changed[i] || !record.notes.contains_key(&i), any_changed(p)) {
                     gate::Piece::Fails { filled: marks.filled(i, u64::from(p)), held: marks.held(i, u64::from(p)) }
                 } else {
                     gate::Piece::Fails { filled: false, held: false }

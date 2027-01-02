@@ -3201,6 +3201,24 @@ async fn a_cut_file_is_written_over_only_as_its_set_normal_again() {
     .await;
 }
 
+/// #1914, found by this test: a person's one-piece a.mkv put where the torrent's was missing, then b.mkv set Off and
+/// edited. a.mkv has no note, so the piece they share counts against it too: it was downloaded over with nothing pressed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_one_piece_file_put_where_one_was_missing_isnt_written_once_the_one_beside_it_is_edited() {
+    let steps = vec![
+        Step::By(By::TakeAway { file: 0 }),
+        Step::Settle,
+        Step::Between { by: By::Put { file: 0, kind: OnePiece }, crash: false },
+        Step::Do(Do::Off { file: B }),
+        Step::Settle,
+        Step::Between { by: By::Put { file: B, kind: Edit }, crash: false },
+        Step::Settle,
+        Step::PeerOpens,
+        Step::Settle,
+    ];
+    strictly([Case { alone: false, start: Start::Whole, peer: false, paused: false, before: None, steps }]).await;
+}
+
 /// #1888, found by this test: a whole torrent's file is gone (deleted and asked for again, moved to the Trash, or emptied
 /// and checked), so the piece it shares with a.mkv isn't counted as had; then a.mkv is cut short within that piece. It's
 /// Files don't match, and stays so whatever comes next: noted at its new length as it ran, nothing told it was cut.
