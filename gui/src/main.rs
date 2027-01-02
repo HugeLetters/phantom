@@ -51,6 +51,7 @@ use model::settings::{AppIcon, IconChange, SettingsWindow};
 use notice::Notice;
 use platform::app_icon::{Icons, Manifest};
 use service::{Incoming, Service, SocketService};
+use ui::Spare;
 use windows::{Inbox, Which, Window};
 
 /// Rune calls this before every frame: drain what the service sent since the last one, in order:
@@ -213,12 +214,19 @@ fn settings_placed(s: &mut SettingsWindow, _: rune::WindowPlacement, _: &mut Tx)
 /// What every window of the app is set up with. Tab reaches every control, with macOS's Keyboard
 /// navigation off too. Wide color is on (#470): a color past sRGB is drawn as Display P3 shows it,
 /// on a screen that can; blending stays in encoded sRGB, so every translucent color looks as it did.
-/// Rune has room to keep a large window's scenery.
-fn every_window<S: 'static>(app: App<S>) -> App<S> {
+/// Rune has room to keep a large window's scenery. `spare` hears when each of its frames was due, and when it came.
+fn every_window<S: 'static>(app: App<S>, spare: &Spare) -> App<S> {
+    let (drawn, shown) = (spare.clone(), spare.clone());
     app.tab_visits_controls(true)
         .wide_color(true)
         .wide_color_blend(rune::WideColorBlend::Srgb)
         .layer_cache_budget(style::reload::scenery::PICTURES)
+        .on_frame_encoded(move |frame| {
+            if let Some(started) = frame.started() {
+                drawn.drawn(frame.seq(), started, frame.presents_at(), frame.refresh_hz());
+            }
+        })
+        .on_frame_presented(move |frame| shown.shown(frame.seq(), frame.presented_at()))
 }
 
 /// Settings' keys: ⌘W closes it (a theme's sheet first), as Escape does (its page's own, see `views::settings`); ⌘, raises
@@ -421,7 +429,8 @@ fn main() {
     // Before anything reads `gui.json`; the notice shows once the window does.
     let reset = if !headless { settings::repair(&proto::files::data_dir().join("gui.json")) } else { Ok(vec![]) };
     // The toolbar is in the band (#33), framed as the OS frames it (`platform::band`).
-    let main_app = platform::band::os().install(every_window(App::new(spec())), style::phantom::spacing().toolbar);
+    let (main_spare, settings_spare) = (Spare::default(), Spare::default());
+    let main_app = platform::band::os().install(every_window(App::new(spec()), &main_spare), style::phantom::spacing().toolbar);
     let mut app = platform::launch::follow(main_app)
         .standard_menus()
         .keep_running()
@@ -443,7 +452,7 @@ fn main() {
     // The window itself, once it's made: which screen it's on, for the color picker.
     let settings_native: Rc<RefCell<Option<rune::WindowHandle>>> = Rc::default();
     let native = settings_native.clone();
-    let settings_app = every_window(App::new(spec))
+    let settings_app = every_window(App::new(spec), &settings_spare)
         .titlebar(ui::titlebar(ui::HEADER, 1.0))
         .on_close(settings_on_close)
         .on_focus(settings_on_focus)
@@ -488,6 +497,7 @@ fn main() {
             .with_size(settings_size)
             .with_zoom(shared_zoom);
         settings.locals.follow_power(move || for_settings.state());
+        settings.locals.follow_spare(settings_spare);
         settings.locals.follow_front(move |keys| settings_in_front.is_with(Which::Settings, keys));
         settings
     });
@@ -509,6 +519,7 @@ fn main() {
         };
         let mut app = Phantom { window, looks, zoom, settings: to_settings, inbox: main_inbox, prefs, ..Phantom::new(service) };
         app.screen.locals.follow_power(move || power.state());
+        app.screen.locals.follow_spare(main_spare);
         app.screen.locals.follow_front(move |keys| front.is_with(Which::Main, keys));
         // Headless runs keep the fake finder (nothing opens) and keep no recent folders.
         if rune::tooling::headless_run().is_none() {

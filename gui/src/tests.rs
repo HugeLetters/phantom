@@ -83,6 +83,7 @@ mod signs;
 mod skipping;
 mod sliding;
 mod space;
+mod spare;
 mod stars;
 mod streaming;
 mod surface_told;

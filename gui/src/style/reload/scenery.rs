@@ -1,6 +1,5 @@
 //! What's behind a window: [`dark_hour`] or [`full_moon`], and what the two share.
 
-use std::cell::Cell;
 use std::rc::Rc;
 
 use rune::{Color, El, ElementShader, ShaderSpec, ShaderUniforms, Shape, Transition, canvas_with, el};
@@ -58,70 +57,12 @@ fn moment_at(start: f32, reduced: bool, turned: f32) -> f32 {
     if reduced { start } else { (start + turned).fract() }
 }
 
-/// While something else in the window moves, the scenery's pictures are at least so far apart, in seconds: Slow water's pace,
-/// and every other picture of Dark Hour's. A new picture costs the graphics chip more than all else in its frame, and a frame
-/// that has one as a dialog opens comes late.
-const APART: f64 = 2.0 / 15.0;
-/// It goes on so for this long after the last movement, so that two close together have one pace.
-const HOLDS: f64 = 0.3;
-/// Views built closer together than this are the steps of something, and not the service's news, which comes twice a second.
-const STEPS: f64 = 0.1;
-
-/// When something in the window last moved, where the scenery's loop is, and which picture of it shows since when.
-#[derive(Default)]
-pub(super) struct Pace {
-    moved: Cell<Option<f64>>,
-    built: Cell<Option<f64>>,
-    at: Cell<Option<f32>>,
-    shown: Cell<Option<(f64, f32)>>,
-}
-
-impl Pace {
-    /// The pace of `ui`'s window.
-    pub fn of(ui: &Ui) -> Rc<Pace> {
-        ui.local::<Rc<Pace>>("window\u{0}pace").borrow().clone()
-    }
-
-    /// Something moves in the frame at `now`, on the window's clock.
-    pub fn moves(&self, now: f64) {
-        self.moved.set(Some(now));
-    }
-
-    /// The view is built at `now`.
-    fn built(&self, now: f64) {
-        if self.built.replace(Some(now)).is_some_and(|last| last < now && now - last < STEPS) {
-            self.moves(now);
-        }
-    }
-
-    /// The moment of the loop to draw at `now`, when it's at `at`: that, or the one that shows while something moves and it
-    /// hasn't for long enough. The loop goes on meanwhile, so what comes next is where it would have been.
-    fn picture(&self, at: f32, now: f64) -> f32 {
-        /// A frame may come a hair before it's due.
-        const EARLY: f64 = 1e-3;
-        // Asked again before the next one is due, by a view being built, it's late for the one it's at.
-        let due = self.at.replace(Some(at)) != Some(at);
-        let moving = self.moved.get().is_some_and(|moved| now - moved < HOLDS);
-        if let Some((since, shows)) = self.shown.get()
-            && (!due || moving && now - since + EARLY < APART)
-        {
-            return shows;
-        }
-        self.shown.set(Some((now, at)));
-        at
-    }
-}
-
-/// [`Ui::turning`] for a scenery that starts at `start` of its loop, and stands there while motion is reduced, its pictures
-/// further apart while something else in the window moves. `draw` reads how far through the loop that is ([`Amount::get`]): bound
-/// to it, the shaders would run again on every frame that anything moves ([`Amount::live`]).
+/// [`Ui::turning`] for a scenery that starts at `start` of its loop, and stands there while motion is reduced. `draw` reads how
+/// far through the loop that is ([`Amount::get`]): bound to it, the shaders would run again on every frame that anything moves
+/// ([`Amount::live`]).
 pub(super) fn turning(ui: &Ui, key: &str, times: [f64; 2], start: f32, draw: impl Fn(&Amount) -> El + 'static) -> El {
-    let (pace, reduced) = (Pace::of(ui), ui.reduced_motion());
-    pace.built(ui.clocks()[0]);
-    ui.turning(key, el(), times, move |at, _| {
-        let pace = pace.clone();
-        draw(&at.map(move |at, now| moment_at(start, reduced, pace.picture(at, now))))
-    })
+    let reduced = ui.reduced_motion();
+    ui.turning(key, el(), times, move |at, _| draw(&at.map(move |at, _| moment_at(start, reduced, at))))
 }
 
 /// How large the window is, in points, as its view was last built.

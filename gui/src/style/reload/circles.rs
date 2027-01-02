@@ -10,8 +10,7 @@ use std::rc::Rc;
 use rune::{BlendMode, Color, El, LineCap, LiveRev, Path, Shape, ShapeGradient, Transition, canvas_with_live};
 
 use super::palette::Palette;
-use super::scenery::Pace;
-use kit::{Amount, Ui};
+use kit::Amount;
 
 /// A circle eaten out of something: its middle, in the points of what it's eaten out of, and its radius.
 pub type Hole = ([f32; 2], f32);
@@ -49,16 +48,9 @@ pub struct Eaten {
 
 impl Eaten {
     /// What's `gone` this far, 0 to 1, and its `holes`.
-    pub fn new(ui: &Ui, gone: &Amount, holes: impl Fn([f32; 2], f32) -> [Hole; 2] + 'static) -> Eaten {
+    pub fn new(gone: &Amount, holes: impl Fn([f32; 2], f32) -> [Hole; 2] + 'static) -> Eaten {
         let eaten = Eaten { gone: Rc::default(), rev: LiveRev::new(), holes: Rc::new(holes) };
         let (at, rev) = (eaten.gone.clone(), eaten.rev.clone());
-        let (pace, moves) = (Pace::of(ui), !gone.rests());
-        let gone = gone.map(move |gone, now| {
-            if moves {
-                pace.moves(now);
-            }
-            gone
-        });
         gone.follow(move |gone| {
             at.set(gone);
             rev.bump();

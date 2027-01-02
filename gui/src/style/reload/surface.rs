@@ -207,7 +207,7 @@ fn draw(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiring
     let shade = opening.as_mut().and_then(|opening| opening.shade.take());
     let eaten = leaves.then(|| {
         let of = Frame { w: frame.w, win_h: frame.win_h, free: frame.free };
-        Eaten::new(ui, &data.gone, move |[w, h], gone| holes([w, h], of.top(h), gone))
+        Eaten::new(&data.gone, move |[w, h], gone| holes([w, h], of.top(h), gone))
     });
     let (panel, shade, rims) = match eaten {
         None => (panel, shade, None),

@@ -301,7 +301,8 @@ fn a_moving_background_is_shaded_only_for_its_own_pictures() {
     const SIZE: (f32, f32) = (1728.0, 1080.0);
     const FRAMES: usize = 60;
     let mut over = Vec::new();
-    for style in [&THIEVES as &dyn AppStyle, reload::BOTH[0], reload::BOTH[1]] {
+    // Each with its own pictures a second.
+    for (style, own) in [(&THIEVES as &dyn AppStyle, 15), (&reload::FULL_MOON, 20), (&reload::DARK_HOUR, 15)] {
         let scrolls = |rt: &mut Runtime<Phantom>, n: usize| rt.wheel(600.0, 400.0, if n % 20 < 10 { -6.0 } else { 6.0 });
         let opens = |rt: &mut Runtime<Phantom>, n: usize| {
             if n == 0 {
@@ -321,8 +322,8 @@ fn a_moving_background_is_shaded_only_for_its_own_pictures() {
                 times += shades;
             }
             println!("{}, {what}: shaded in {shaded} of {FRAMES} frames, {times:.1} windows", style.name());
-            // 15 pictures a second at most, and a few more as what covers Phantom Thieves' stars sets off.
-            if !(4..=20).contains(&shaded) {
+            // Its own in that second, and a few more as what covers Phantom Thieves' stars sets off.
+            if !(own - 2..=own + 5).contains(&shaded) {
                 over.push(format!("{}, {what}: {shaded} of {FRAMES} frames, {times:.1} windows", style.name()));
             }
         }

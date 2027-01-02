@@ -21,6 +21,7 @@ use super::exit::Exits;
 use super::hover_tip::Hovered;
 use super::layer::Modals;
 use super::shaders::Shaders;
+use super::spare::{Gives, Spare, apart};
 use crate::style::{PowerSaving, PowerState};
 
 /// A window's local state, every element's; cheap to clone (one store). Each window keeps its
@@ -57,6 +58,8 @@ struct Store {
     powered: Cell<PowerState>,
     /// When its look saves power, as its view last said ([`Ui::motion`]).
     saving: Cell<PowerSaving>,
+    /// How much of a frame's time is to spare ([`Locals::follow_spare`]).
+    spare: RefCell<Spare>,
     /// A test counts the frames of something else ([`Locals::hold_turning`]).
     #[cfg(feature = "harness")]
     held: Cell<bool>,
@@ -114,10 +117,8 @@ impl Painted {
     /// it does. Painted again, they say when they're next due only after this: it's taken to be as long as the last
     /// time, if that's soon, and one that's due sooner wakes the window ([`Painted::sooner`]).
     fn poll(&self, now: f64) -> Option<f64> {
-        /// A frame this much early is the one meant.
-        const EARLY: f64 = 1e-3;
-        /// A longer wait could outlast what asked for it, and wake a window that sleeps.
-        const SOON: f64 = 0.1;
+        /// More than what never stops waits at most. A longer wait could outlast what asked for it, and wake a window that sleeps.
+        const SOON: f64 = 0.5;
         let due = self.due.get();
         if due > now + EARLY {
             return due.is_finite().then_some(due - now);
@@ -145,6 +146,15 @@ impl Painted {
 /// timers of their own would each bring a frame.
 const NEXT_PICTURE: WakeKey = WakeKey::new(1511);
 
+/// A frame this much early is the one meant, in seconds.
+const EARLY: f64 = 1e-3;
+
+/// When the picture after the one at `now` is due, one every `picture` seconds. The window's clock keeps the beat, so what moves at
+/// one pace, or at half of it, shares its frames.
+fn next_beat(now: f64, picture: f64) -> f64 {
+    ((now + EARLY) / picture).floor().mul_add(picture, picture)
+}
+
 /// A loop with no end, drawn a few times a second ([`Ui::turning`]).
 #[derive(Default)]
 struct Turning {
@@ -156,28 +166,24 @@ struct Turning {
     /// Seconds once round, and from one picture to the next.
     round: f64,
     picture: f64,
-    /// When it was last drawn, and when it's next due; none while it stands still, so it goes on from where it
-    /// stopped.
-    going: Option<(f64, f64)>,
+    /// When it was last drawn; none while it stands still, so it goes on from where it stopped.
+    going: Option<f64>,
 }
 
 impl Turning {
-    /// Goes on to the next picture if it's due at `now`; how long until the one after, and whether it went on.
-    /// Pictures keep to their own beat, however late a frame comes.
-    fn go_on(&mut self, now: f64) -> (f64, bool) {
-        /// A frame this much early is the one meant.
-        const EARLY: f64 = 1e-3;
-        // The window's clock keeps the beat, so what turns at one pace, or at half of it, shares its frames.
-        let beat = ((now + EARLY) / self.picture).floor().mul_add(self.picture, self.picture);
-        let (last, due) = *self.going.get_or_insert((now, beat));
+    /// Goes on to the next picture if it's due at `now`, with `spare` of the time for it; how long until the one after, and
+    /// whether it went on. Pictures keep to their own beat, however late a frame comes.
+    fn go_on(&mut self, now: f64, spare: f64) -> (f64, bool) {
+        let picture = apart(self.picture, spare);
+        let last = *self.going.get_or_insert(now);
+        let due = next_beat(last, picture);
         if now + EARLY < due {
             return (due - now, false);
         }
         // What stood still without a poll (a Mac asleep) doesn't leap.
-        self.at = (self.at + (now - last).min(2.0 * self.picture) / self.round).fract();
-        let next = if now - due < self.picture { due + self.picture } else { beat };
-        self.going = Some((now, next));
-        (next - now, true)
+        self.at = (self.at + (now - last).min(2.0 * picture) / self.round).fract();
+        self.going = Some(now);
+        (next_beat(now, picture) - now, true)
     }
 }
 
@@ -228,13 +234,14 @@ impl Store {
         let mut turning = self.turning.borrow_mut();
         turning.retain(|t| t.strong_count() > 0);
         let turns = tx.window_visible() && self.turns();
+        let spare = self.spare.borrow().of(Gives::Endless);
         let waits = turning.iter().filter_map(Weak::upgrade).filter_map(|t| {
             let mut t = t.borrow_mut();
             if !turns {
                 t.going = None;
                 return None;
             }
-            let (wait, fresh) = t.go_on(now);
+            let (wait, fresh) = t.go_on(now, spare);
             // What's bound to it follows; only what reads it is built again.
             if fresh && t.drawn.as_ref().is_some_and(|drawn| drawn.goes_to(t.at as f32, now)) {
                 tx.invalidate_region(t.region.token());
@@ -360,6 +367,7 @@ impl Locals {
         let last = self.0.view.get();
         self.0.entries.borrow_mut().retain(|_, e| e.used >= last);
         self.0.now.set(now);
+        self.0.spare.borrow().poll(now);
         let (leaves, drawn_anew) = self.0.exits.go_on(now);
         if leaves {
             self.0.painted.rev.bump();
@@ -484,6 +492,16 @@ impl Locals {
     pub fn follow_power(&self, power: impl Fn() -> PowerState + 'static) {
         self.0.powered.set(power());
         *self.0.power.borrow_mut() = Some(Rc::new(power));
+    }
+
+    /// What's to spare in this window, given once, as it's set up: its frames are told to a clone of it. Without it there's always
+    /// enough.
+    pub fn follow_spare(&self, spare: Spare) {
+        *self.0.spare.borrow_mut() = spare;
+    }
+
+    pub(super) fn spare(&self) -> Spare {
+        self.0.spare.borrow().clone()
     }
 
     /// Something drawn from the clock is still changing: the window draws another frame. The poll
@@ -745,18 +763,17 @@ impl Ui {
     }
 
     /// [`Ui::canvas_on_clock`] with a picture every `picture` seconds while it `moves`, on the beat of what turns at that pace
-    /// ([`Ui::turning`]): all of them share the window's frames, also once the app was behind another.
+    /// ([`Ui::turning`]), further apart too while there's little to spare: all of them share the window's frames, also once the
+    /// app was behind another.
     pub fn canvas_on_beat(
         &self,
         picture: f64,
         moves: impl Fn() -> bool + 'static,
         draw: impl Fn([f32; 2], f64, Shape) -> Shape + 'static,
     ) -> El {
-        /// A frame this much early is the one meant.
-        const EARLY: f64 = 1e-3;
+        let locals = self.locals.clone();
         let next = move |window: f64, _| {
-            let beat = ((window + EARLY) / picture).floor().mul_add(picture, picture);
-            if moves() { beat - window } else { f64::INFINITY }
+            if moves() { next_beat(window, apart(picture, locals.spare().of(Gives::Endless))) - window } else { f64::INFINITY }
         };
         self.canvas_due(next, draw)
     }
@@ -781,7 +798,8 @@ impl Ui {
     /// built; where it reads it ([`Amount::get`]), `draw` is run again for each picture, alone, and in either case no view
     /// is built. In between the last picture can be kept ([`El::cache`]). It stands still in a window that is hidden
     /// or covered, and wherever what never stops doesn't run ([`Ui::runs`]); then it goes on from where it stopped,
-    /// so the window sleeps. `draw` is also handed the window's clock, in seconds. `host` keeps its size whatever
+    /// so the window sleeps. While there's little to spare ([`Ui::spare`]) its pictures are further apart, each the one it would have
+    /// been at then. `draw` is also handed the window's clock, in seconds. `host` keeps its size whatever
     /// `draw` makes, and holds nothing else.
     pub fn turning(&self, key: &str, host: El, [round, picture]: [f64; 2], draw: impl Fn(&Amount, f64) -> El + 'static) -> El {
         let store = &self.locals.0;
