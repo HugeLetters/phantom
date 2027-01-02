@@ -19,8 +19,9 @@ use super::{Backing, Ui};
 /// Which float it is, all its look decides by.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Float {
-    /// `sub`: a submenu, beside its item. `left`: it lies to its item's left, known from its second frame.
-    Menu { sub: bool, left: bool },
+    /// `sub`: a submenu, beside its item. `left`: it lies to its item's left, known from its second frame. `holds_sub`: a
+    /// submenu is open beside one of its rows, and takes its scale from an `El::scale`, none from a scale bound to a value.
+    Menu { sub: bool, left: bool, holds_sub: bool },
     /// `tail`: attached by its foot to what opened it (the notices), whose tail is this far in from its left end:
     /// where it starts or its tip, as the style draws it.
     /// Without: the color picker.

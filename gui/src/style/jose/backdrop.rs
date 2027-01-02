@@ -1,7 +1,7 @@
 //! The grounds: the sky behind each window, and over it cards of navy smoke in a lemon rim, a hand's cut in their edges. The
 //! list's is thin in the middle, so the sky shows; what has more to read on it is thicker. What floats is the parent's.
 
-use rune::{BlendMode, Color, El, Shape, ShapeGradient, canvas_with, el};
+use rune::{BlendMode, Color, El, LiveRev, Shape, ShapeGradient, canvas_with, canvas_with_live, el};
 
 use super::column_title;
 use super::menu;
@@ -51,7 +51,7 @@ pub fn backdrop(ui: &Ui, d: &BackdropData, el: El, floats: &DrawBackdrop) -> El 
         Backing::ScrollThumb => menu::thumb(el),
         Backing::Header => el.child(behind(canvas_with(|size, _| column_title::strip(size)))),
         Backing::Rule if ui.ground() == Ground::Raised => menu::rule(el),
-        Backing::Float(Float::Menu { sub, .. }) => menu::pane(ui, d, el, sub),
+        Backing::Float(Float::Menu { sub, holds_sub, .. }) => menu::pane(ui, d, el, [sub, holds_sub]),
         // A tooltip. A note that says why something isn't allowed is the parent's.
         Backing::Float(Float::Tip) if d.key.starts_with("hover-tip") || !floats::refuses(&el) => tip::tip(ui, d, el),
         Backing::Float(Float::Popover { tail }) => popover::popover(ui, d, el, tail),
@@ -127,11 +127,15 @@ fn foot(ui: &Ui) -> El {
     const LOOP: f64 = 40.0 * std::f64::consts::TAU / 1.3;
     const PICTURE: f64 = 1.0 / 30.0;
     behind(ui.turning("foot-flag", el(), [LOOP, PICTURE], |at, _| {
-        // Its outline is another in each picture.
-        let t = f64::from(at.get()) * LOOP;
-        let drawn = canvas_with(move |[w, h], _| {
+        // Its outline is another in each picture, cut as it's painted. The bar is as tall as what's in it, and Rune can't build
+        // the flag alone in a box like that while a menu or a tooltip is open: it would build the whole view.
+        let (now, rev) = (at.live(|at| at), LiveRev::new());
+        let drawn_anew = rev.clone();
+        at.follow(move |_| _ = drawn_anew.bump());
+        let drawn = canvas_with_live(&rev, move |[w, h], _, shape| {
+            let t = f64::from(now.get()) * LOOP;
             let flag = moved(&flag(t, w - 2.0 * FLAG_IN), FLAG_IN, (h - FLAG) / 2.0 - 1.0);
-            glow(Shape::new(), &flag, 6.0, Color::srgb(TAPE), 0.2).fill_gradient(flag, flat(Color::srgb(TAPE).alpha(0.88)))
+            glow(shape, &flag, 6.0, Color::srgb(TAPE), 0.2).fill_gradient(flag, flat(Color::srgb(TAPE).alpha(0.88)))
         });
         drawn.w_full().h_full()
     }))

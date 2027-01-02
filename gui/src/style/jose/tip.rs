@@ -22,7 +22,7 @@ const BEYOND: f32 = 2.0;
 
 pub fn tip(ui: &Ui, d: &BackdropData, mut el: El) -> El {
     // The words come once the plate is out under them.
-    let coming = Coming::new(ui, d, lasts(FLIGHT), |secs| Pose { shows: ease(0.14, 0.24, secs) });
+    let coming = Coming::new(ui, d, lasts(FLIGHT), |secs| Pose { shows: ease(0.14, 0.24, secs), ..Pose::REST });
     for part in &mut el.children {
         let was = std::mem::replace(part, rune::el());
         *part = coming.carried(was);

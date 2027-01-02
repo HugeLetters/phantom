@@ -313,7 +313,11 @@ impl Ui {
         let mut over = Over::default();
         let middle = close.clone();
         self.floats(
-            Floating { key: &key, kind: Float::Menu { sub: false, left: false }, at: FloatAt::Beside(at) },
+            Floating {
+                key: &key,
+                kind: Float::Menu { sub: false, left: false, holds_sub: !menu.open.is_empty() },
+                at: FloatAt::Beside(at),
+            },
             Close::Modal { press: close.clone(), escape: close },
             |ui| {
                 // As wide as its widest item, so no label is cut ("Delete 3 torrents (files to the
@@ -597,6 +601,7 @@ impl Ui {
         let key = sub_key(row);
         // As wide as its widest item, as the menu itself is: no label cut.
         let width = self.menu_width(&entries).max(SUB_MIN_WIDTH).min(menu.room);
+        let holds_sub = entries.iter().any(|e| matches!(e, Entry::Sub { open: true, .. }));
         let mut deeper = Over::default();
         let at = FloatAt::Beside(Beside::new(&beside_key(row), Placement::RightStart, 0.0));
         let content = |ui: &Ui| {
@@ -616,7 +621,7 @@ impl Ui {
         // Rune picks its side as it lays it out: read back from where both were.
         let middle = |key: String| rune::memo::window_layout(&key).map(|[x, _, w, _]| x + w / 2.0);
         let middles = middle(format!("{key}-menu")).zip(middle(beside_key(row)));
-        let kind = Float::Menu { sub: true, left: middles.is_some_and(|(sub, item)| sub < item) };
+        let kind = Float::Menu { sub: true, left: middles.is_some_and(|(sub, item)| sub < item), holds_sub };
         self.floats::<S>(Floating { key: &key, kind, at }, Close::Menu, content, &mut over.subs);
         over.subs.extend(deeper.subs);
         over.notes.extend(deeper.notes);

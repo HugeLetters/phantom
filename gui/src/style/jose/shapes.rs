@@ -226,7 +226,8 @@ pub fn star([x, y]: [f32; 2], r: f32, turn: f32) -> Outline {
             [x + a.cos() * far, y + a.sin() * far]
         })
         .collect();
-    soft(&points, r * 0.22)
+    // A tiny one's corners stay plain: rounding them shows less than a pixel, and takes five points each to cut into triangles.
+    if r < 4.5 { points } else { soft(&points, r * 0.22) }
 }
 
 /// `color` for a shape that's large, or part of a drawing that never stops: `fill_gradient` with this, not `fill`. Rune draws a

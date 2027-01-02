@@ -11,6 +11,7 @@ use kit::{Level, Room, Surface, SurfaceData, SurfaceParts, SurfaceWiring, Ui, sh
 
 use super::backdrop::behind;
 use super::button::rim;
+use super::floats::{Pose, comes};
 use super::fonts::face;
 use super::menu::{crescent, glass, shadow};
 use super::palette::{CREAM, INK, LEMON_GLOW, SMOKE};
@@ -190,31 +191,10 @@ impl Title {
     }
 }
 
-/// What an open dialog keeps: when it opened.
-#[derive(Default)]
-struct Open {
-    since: Option<f64>,
-    landed: bool,
-}
-
 fn sign(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiring) -> Vec<El> {
     let key = data.key;
     let f = Rc::new(Frame::of(data));
-    let still = ui.reduced_motion();
-    let age = {
-        let open = ui.local::<Open>(&format!("{key}\u{0}surface"));
-        let mut open = open.borrow_mut();
-        // The clock is read only until it has landed: after that no view is built for what moves.
-        open.landed |= still;
-        if open.landed {
-            COMES
-        } else {
-            let now = ui.clock();
-            let age = (now - *open.since.get_or_insert(now)) as f32;
-            open.landed = age >= COMES;
-            age.min(COMES)
-        }
-    };
+    let coming = comes(ui, &format!("{key}\u{0}surface"), COMES, opening);
     let k = ui.tokens();
     let close = wiring.close(|_| {
         let cross = icon(k.glyph.close, CROSS).color(k.c.text_base);
@@ -225,10 +205,18 @@ fn sign(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiring
     let pane = glass(ui, 4100);
     let back = canvas_with(|[w, h], _| shadow(w, h)).blur(12.0);
     let sheets = {
-        let f = f.clone();
-        swaying(ui, || true, move |size, t, shape| sheets(&f, age, size, t, shape))
+        let (f, way) = (f.clone(), coming.clone());
+        swaying(ui, || true, move |size, t, shape| sheets(&f, way.borrow().secs, size, t, shape))
     };
-    let stars = swaying(ui, || true, move |size, t, shape| foot(age, size, t, nails(age, size[0], t, shape)));
+    let way = coming.clone();
+    let stars = swaying(
+        ui,
+        || true,
+        move |size, t, shape| {
+            let age = way.borrow().secs;
+            foot(age, size, t, nails(age, size[0], t, shape))
+        },
+    );
     let body = col().w_full().shrink().min_h(0.0).px((f.pad - parts.body_pad).max(0.0)).child(parts.body);
     let high = data.window.map_or(600.0, |(_, h)| h) - 2.0 * f.margin;
     let sign = col()
@@ -248,41 +236,58 @@ fn sign(ui: &Ui, data: &SurfaceData, parts: SurfaceParts, wiring: &SurfaceWiring
         .child(behind(stars).paint_order(1))
         .child(title);
     let moon = {
-        let hung = swaying(ui, || true, move |size, t, shape| hung(age, size, t, shape));
+        let way = coming.clone();
+        let hung = swaying(ui, || true, move |size, t, shape| hung(way.borrow().secs, size, t, shape));
         // It gives way first where the window is low.
         el().w(w).h(MOON).shrink().min_h(f.over - f.margin).child(behind(hung))
     };
-    // It swings on its moon as it's hung, and drops off it as it goes.
-    let swing = if age < COMES { -0.09 * (-age * 6.5).exp() * (age * 14.0).cos() } else { 0.0 };
-    let came = (age / 0.1).clamp(0.001, 1.0);
-    let shown = data.gone.live(move |gone| came * (1.0 - gone).max(0.001));
+    // It swings on its moon as it's hung, and drops off it as it goes. On its way in it's moved as it's painted; one that's
+    // closed before it has landed, or that holds a popup then, is built for each frame.
+    let way = coming.borrow();
+    let pose = way.pose();
+    let on_its_way = way.secs < COMES && data.gone.rests() && !wiring.holds_popups();
+    let shown = if on_its_way {
+        way.shows.clone()
+    } else {
+        if way.secs < COMES {
+            ui.clock();
+        }
+        data.gone.live(move |gone| pose.shows * (1.0 - gone).max(0.001))
+    };
     wiring.shows(&shown);
     let whole = col()
         .max_h(high)
         .child(moon)
         .child(wiring.panel(sign))
         .origin((w - 104.0) / w, 0.0)
-        .scale(0.92 + 0.08 * snap(age / 0.34))
         .live_opacity(&shown)
         .pixel_snap(false)
         .instant_changes()
         .transition(Transition::none());
-    let whole = if data.gone.rests() {
-        whole.rotate(swing)
+    let whole = if on_its_way {
+        whole.live_scale(&way.grown).live_rotation(&way.turn)
+    } else if data.gone.rests() {
+        whole.scale(pose.grown).rotate(pose.turn)
     } else if wiring.holds_popups() {
         // A popup anchored in it goes along with no movement that's bound: the view is built for each frame.
         let gone = data.gone.get();
-        whole.rotate(swing + 0.05 * gone).offset(0.0, 26.0 * gone * gone)
+        whole.scale(pose.grown).rotate(pose.turn + 0.05 * gone).offset(0.0, 26.0 * gone * gone)
     } else {
         let drops = Live::new([0.0; 2]);
         let by = drops.clone();
         data.gone.follow(move |gone| {
             by.set([0.0, 26.0 * gone * gone]);
         });
-        whole.live_rotation(&data.gone.live(move |gone| swing + 0.05 * gone)).live_offset(&drops)
+        whole.scale(pose.grown).live_rotation(&data.gone.live(move |gone| pose.turn + 0.05 * gone)).live_offset(&drops)
     };
     let layer = el().key(format!("{key}-layer")).absolute(0.0, 0.0).w_full().h_full().center().child(whole);
     vec![layer]
+}
+
+/// How much of a sign shows `secs` into its hanging, its size and its swing.
+fn opening(secs: f32) -> Pose {
+    let swing = if secs < COMES { -0.09 * (-secs * 6.5).exp() * (secs * 14.0).cos() } else { 0.0 };
+    Pose { shows: (secs / 0.1).clamp(0.001, 1.0), grown: 0.92 + 0.08 * snap(secs / 0.34), turn: swing }
 }
 
 /// The glow round the rim, outside it only: under the glass it would tint it.

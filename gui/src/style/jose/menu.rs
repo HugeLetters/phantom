@@ -12,6 +12,7 @@ use kit::{BackdropData, Glide, HighlightData, HighlightWiring, Moves, Spring, Ui
 
 use super::backdrop::behind;
 use super::flag::flag;
+use super::floats::{Pose, comes};
 use super::fonts::face;
 use super::palette::{LEMON, LEMON_GLOW, PALE_LEMON, PLATE, SMOKE};
 use super::shapes::{Outline, flat, inflate, moved, noise, rounded, soft, star, wave};
@@ -54,28 +55,10 @@ const NUDGE: f32 = 7.0;
 /// Where nothing of the black words shows.
 const AWAY: f32 = 1.0e4;
 
-/// When it came.
-#[derive(Default)]
-struct Came {
-    at: Option<f64>,
-    settled: bool,
-}
-
 /// The pane behind `el`, a menu or a submenu (`sub`), on its way in or out.
-pub fn pane(ui: &Ui, d: &BackdropData, el: El, sub: bool) -> El {
-    let age = {
-        let came = ui.local::<Came>(d.key);
-        let mut came = came.borrow_mut();
-        came.settled |= ui.reduced_motion();
-        if came.settled {
-            COMES
-        } else {
-            let now = ui.clock();
-            let age = (now - *came.at.get_or_insert(now)) as f32;
-            came.settled = age >= COMES;
-            age
-        }
-    };
+pub fn pane(ui: &Ui, d: &BackdropData, el: El, [sub, holds_sub]: [bool; 2]) -> El {
+    let coming = comes(ui, d.key, COMES, opening);
+    let way = coming.borrow();
     let seed = if sub { 1700 } else { 900 };
     let el = el.child(behind(canvas_with(|[w, h], _| shadow(w, h)).blur(9.0)));
     let el = if sub { el } else { el.children(corner()) };
@@ -83,13 +66,31 @@ pub fn pane(ui: &Ui, d: &BackdropData, el: El, sub: bool) -> El {
         .child(behind(canvas_with(|[w, h], _| ring_shape(w, h, 5.0, Color::srgb(LEMON_GLOW).alpha(0.75))).blur(5.0)))
         .child(behind(glass(ui, seed)))
         .child(behind(canvas_with(|[w, h], _| ring_shape(w, h, 1.5, Color::srgb(LEMON)))));
-    // Never quite 0: Rune takes what's at 0 as hidden, and the focus would miss it.
-    let came = (age / 0.09).min(1.0);
-    let shown = d.gone.live(move |gone| (came * (1.0 - gone)).clamp(0.001, 1.0));
+    // On its way in it's moved as it's painted; one that's closed before it has landed, or that holds an open submenu then,
+    // is built for each frame: a submenu takes its menu's size from `El::scale`, and none from a scale bound to a value.
+    let (over, on_its_way) = (way.secs >= COMES, way.secs < COMES && d.gone.rests() && !holds_sub);
+    let shown = if on_its_way {
+        way.shows.clone()
+    } else {
+        if !over {
+            ui.clock();
+        }
+        let came = way.pose().shows;
+        d.gone.live(move |gone| (came * (1.0 - gone)).clamp(0.001, 1.0))
+    };
     let el = el.live_opacity(&shown).instant_changes().transition(Transition::none());
-    let el = if sub { el } else { el.origin(0.0, 0.0).scale(0.9 + 0.1 * snap(age / COMES)) };
+    let el = match () {
+        () if sub => el,
+        () if on_its_way => el.origin(0.0, 0.0).live_scale(&way.grown),
+        () => el.origin(0.0, 0.0).scale(way.pose().grown),
+    };
     // In a box of its own, whose scale is what it hangs on's.
     rune::el().child(el)
+}
+
+/// How much of a pane shows `secs` into its coming, and its size.
+fn opening(secs: f32) -> Pose {
+    Pose { shows: (secs / 0.09).min(1.0), grown: 0.9 + 0.1 * snap(secs / COMES), ..Pose::REST }
 }
 
 /// Eases out, past 1 and back.

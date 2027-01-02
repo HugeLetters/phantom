@@ -188,7 +188,7 @@ pub fn float(pal: Palette, ui: &Ui, d: &BackdropData, kind: Float, el: El) -> El
                 pose.scale.set(if rests { 1.0 } else { (0.6 + 0.4 * snap(u / COMES)) * shrunk })
             }
             Float::Menu { sub: false, .. } => pose.scale.set(0.86 + 0.14 * snap(u / 0.22)),
-            Float::Menu { sub: true, left } => {
+            Float::Menu { sub: true, left, .. } => {
                 let from = if left { SUB_SLIDE } else { -SUB_SLIDE };
                 pose.by.set([from * (1.0 - ease_out(u / 0.14) * (1.0 - gone)), 0.0])
             }

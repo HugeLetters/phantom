@@ -160,8 +160,8 @@ impl SurfaceWiring {
         self.hung.opacity.replace(opacity.clone());
     }
 
-    /// Whether something is anchored in the surface as it leaves: that takes its scale from an `El::scale`, and none from a
-    /// scale bound to a value.
+    /// Whether something is anchored in the surface, known from that one's second frame: it takes its scale from an
+    /// `El::scale`, and none from a scale bound to a value.
     pub fn holds_popups(&self) -> bool {
         self.hung.holds()
     }

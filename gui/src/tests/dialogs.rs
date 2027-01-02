@@ -554,3 +554,22 @@ fn a_popup_goes_with_its_sheet_as_it_opens_and_as_it_closes() {
         assert!(scaled >= 6, "the sheet moved with it up: {scaled}");
     }
 }
+
+/// The same in Jose's shop, whose sheets come moved as they're painted: one that holds a popup is built for each frame.
+#[test]
+fn a_popup_grows_with_joses_sheet_as_it_opens() {
+    use crate::model::settings::{Side, customize};
+    let mut d = settings_in(&crate::style::jose::JOSE);
+    d.settings.update(|s, _| customize::open(s));
+    (0..3).for_each(|_| _ = d.settings.frame(FRAME));
+    d.settings.update(|s, _| customize::open_picker(s, Side::Both, "tile"));
+    let wide: Vec<f32> = (0..90)
+        .map(|_| {
+            d.settings.frame(FRAME);
+            drawn_at(&d, "customize-tile-both-popup")[0].0[2]
+        })
+        .collect();
+    // The sheet comes from a little smaller, goes past its size and back.
+    let (first, most, last) = (wide[0], wide.iter().copied().fold(0.0, f32::max), wide[89]);
+    assert!(first < last * 0.98 && most > last * 1.005, "the popup's widths: {wide:?}");
+}
