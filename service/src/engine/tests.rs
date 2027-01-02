@@ -6698,6 +6698,7 @@ mod file_order;
 mod folder_of_one;
 mod folders;
 mod gone_as_added;
+mod gone_mid_check;
 mod halted_check;
 mod held_grant;
 mod held_open;

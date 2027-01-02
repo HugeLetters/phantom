@@ -1372,6 +1372,22 @@ impl Actor {
         let ending = self.ending();
         loop {
             let (before, wants_changed) = self.decide(id, &event)?;
+            let checks = |p: &Phase| matches!(p, Phase::CheckDue { .. } | Phase::Checking { .. });
+            let torrent = &self.torrents[&id];
+            let held = checks(&torrent.lifecycle.phase) || noting_held || ending;
+            let mut over = if held { None } else { check_over(torrent, &session) };
+            if over == Some(true) && self.went_as_read(id) {
+                // No check was made (rule 3): none of it is kept, and it's made again once its files can be read. The
+                // person's stays theirs, with what a Cancel puts back (rule 5).
+                over = None;
+                let torrent = self.torrents.get_mut(&id).expect("just decided");
+                torrent.polled.file_progress = torrent.record.had.clone();
+                if checks(&before) && torrent.lifecycle.phase == Phase::Ready {
+                    torrent.lifecycle.phase = before.clone();
+                }
+                self.take_out(id).await?;
+                self.torrents.get_mut(&id).expect("just decided").unnoted = None;
+            }
             let torrent = self.torrents.get_mut(&id).expect("just decided");
             // A file that was missing has its bytes unreadable: what
             // librqbit said of it last (kept through a check, or saved as the service stopped) isn't
@@ -1403,7 +1419,6 @@ impl Actor {
                 }
                 let _ = std::fs::remove_dir_all(&aside.dir);
             }
-            let checks = |p: &Phase| matches!(p, Phase::CheckDue { .. } | Phase::Checking { .. });
             // The pieces kept for a Cancel check are the Check's from Ready alone, kept through a Delete
             // of it, which puts the Check back if it's refused (#1059).
             if !matches!(torrent.lifecycle.phase.was(), Phase::CheckDue { was } | Phase::Checking { was } if **was == Phase::Ready) {
@@ -1427,13 +1442,10 @@ impl Actor {
             // file keeps the note it had, and one no note names stays the person's; the next start
             // compares them as rule 10 says (#773).
             let (mut theirs, mut cut) = (BTreeSet::new(), BTreeMap::new());
-            if let Some(full) = check_over(torrent, &session)
-                && !checks(&torrent.lifecycle.phase)
-                && !noting_held
-                && !ending
-            {
+            if let Some(full) = over {
                 let added = torrent.unnoted.take().expect("just seen");
-                if full && matches!(torrent.lifecycle.phase, Phase::Ready | Phase::FilesDontMatch { .. }) {
+                if full && torrent.lib.torrent().is_some() && matches!(torrent.lifecycle.phase, Phase::Ready | Phase::FilesDontMatch { .. })
+                {
                     let found = found(&session, &torrent.record, &std::mem::take(&mut torrent.unstubbed), self.factory.storage());
                     (theirs, cut) = note_checked(torrent, self.factory.storage(), &found, &added);
                     // What it read is noted as it was before it read (rule 10): a write under way while it read
@@ -1890,8 +1902,10 @@ impl Actor {
         };
         // Out because its destination is away: its pieces are kept aside, as librqbit has them, for
         // when it's back and its files are as noted (rule 10). librqbit's last save lands in the stash,
-        // which shares the file.
-        let aside = if matches!(self.torrents[&id].lifecycle.phase, Phase::DestinationUnavailable { .. }) {
+        // which shares the file. Not if it went as they were read: what librqbit made of that isn't kept.
+        let torrent = &self.torrents[&id];
+        let went = torrent.unnoted.is_some() && !self.factory.storage().marks(&torrent.record.info_hash).went.is_empty();
+        let aside = if !went && matches!(torrent.lifecycle.phase, Phase::DestinationUnavailable { .. }) {
             let had = self.pieces(id);
             let stash = self.stash_of(id);
             self.session.delete(TorrentIdOrHash::Id(handle.id()), false).await?;
@@ -2279,6 +2293,19 @@ impl Actor {
             warn!(id, error = %e, "couldn't put back the pieces it has of its own files: checked in full once it's added back");
         }
         self.polled_as_saved(id);
+    }
+
+    /// Whether torrent `id`'s drive went as librqbit read its files: one that couldn't be opened then is back, or its
+    /// destination is away still. One the person took away is neither: nothing is there, as read.
+    fn went_as_read(&self, id: TorrentId) -> bool {
+        let record = &self.torrents[&id].record;
+        let went = self.factory.storage().marks(&record.info_hash).went;
+        if went.is_empty() {
+            return false;
+        }
+        let (at, paths) = (record.destination.clone(), record.paths());
+        let back = move |i: usize| paths.get(i).is_some_and(|path| files::stamp(path).is_some());
+        drives::ask(&record.destination, move || files::reachable(&at).is_some() || went.into_iter().any(back)).unwrap_or(true)
     }
 
     /// A check nobody asked for found torrent `id`'s files `cut` shorter than what was had of them: that stays what was had,

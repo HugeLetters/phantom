@@ -305,7 +305,12 @@ impl std::error::Error for NotIt {}
 
 /// Whether `e`, from [`File::open`], says the file isn't at its path: gone, or another there.
 pub(super) fn not_it(e: &io::Error) -> bool {
-    e.kind() == io::ErrorKind::NotFound || e.get_ref().is_some_and(|e| e.is::<NotIt>())
+    e.kind() == io::ErrorKind::NotFound || another(e)
+}
+
+/// Whether `e`, from [`File::open`], says another file is at its path.
+pub(super) fn another(e: &io::Error) -> bool {
+    e.get_ref().is_some_and(|e| e.is::<NotIt>())
 }
 
 /// How many times a file was opened again, for measurements.

@@ -114,7 +114,8 @@ impl Actor {
         }
         // As they are before they're read: what their notes keep after (rule 10).
         let before: notes::Before = edited.union(&off).filter_map(|&i| Some((i, at(i)?.0))).collect();
-        self.read_edited(id, Rechecked { edited, off, before, read: None, again })?;
+        let there = (0..record.paths().len()).filter(|&i| at(i).is_some()).collect();
+        self.read_edited(id, Rechecked { edited, off, before, read: None, again }, there)?;
         Ok(Compared::Waits)
     }
 
@@ -128,8 +129,8 @@ impl Actor {
     }
 
     /// Has the files of torrent `id` that `asked` names read, off the actor ([`Layout::recheck`]): [`Actor::rechecked`]
-    /// goes on then. One cut short stops the torrent instead.
-    fn read_edited(&mut self, id: TorrentId, asked: Rechecked) -> Result<()> {
+    /// goes on then. One cut short stops the torrent instead. `there`: every file of it that's at its path.
+    fn read_edited(&mut self, id: TorrentId, asked: Rechecked, there: BTreeSet<usize>) -> Result<()> {
         let torrent = self.torrents.get_mut(&id).context("not in the list")?;
         let record = &torrent.record;
         // Rule 2 (#1599): shorter than what was had of it, one it gets isn't read: read, it would be the torrent's, less of it
@@ -160,8 +161,9 @@ impl Actor {
         let (gate, under_way) = (self.hooks.rechecks.clone(), self.hooks.jobs.clone());
         tokio::task::spawn_blocking(move || {
             // A panic still answers: the torrent waits for it.
-            let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| layout.recheck(&files, &paths, |more| ticket.went(more))))
-                .unwrap_or(None);
+            let read =
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| layout.recheck(&files, &there, &paths, |more| ticket.went(more))))
+                    .unwrap_or(None);
             #[cfg(test)]
             gate.wait();
             if let Some(inbox) = inbox.upgrade() {
