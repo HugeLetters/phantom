@@ -193,11 +193,12 @@ Check 'and still does after an update' ((Opens 'magnet') -like '*phantom-gui*' -
 Check 'unticked, it is taken out' ($null -eq (PathNow))
 # A REG_SZ that ends in a ;, and the person's own ways of writing the folder.
 SetPath 'C:\First;' 'String'
-Run 'string' $Setup | Out-Null
+# Ticked again: setup remembers that it was unticked.
+Run 'string' $Setup '/TASKS="path"' | Out-Null
 Check 'a REG_SZ stays one, and keeps its closing ;' ((PathNow) -ceq "C:\First;$app;|String")
 foreach ($own in "`"$app`"", "$app\", "`"$app\`"") {
     SetPath "C:\First;$own" 'String'
-    Run 'own' $Setup | Out-Null
+    Run 'own' $Setup '/TASKS="path"' | Out-Null
     Check "$own is not added again" ((PathNow) -ceq "C:\First;$own|String")
 }
 SetPath "C:\First;$app;C:\Last;" 'String'
