@@ -178,8 +178,16 @@ impl Layout {
     /// a file from what librqbit's storage read (`actor::found`): a piece that hashes is the torrent's,
     /// one that doesn't is other bytes if every block of it holds a byte other than zero. A part cut short
     /// or that can't be read doesn't hash; one that can't be read makes its file other bytes. `went` hears
-    /// the bytes of each piece as it's read, and says whether to go on: none if not.
-    pub fn recheck(&self, files: &BTreeSet<usize>, paths: &[PathBuf], went: impl Fn(u64) -> bool) -> Option<Recheck> {
+    /// the bytes of each piece as it's read, and says whether to go on: none if not, nor if one of the files that were
+    /// `there` can't be opened now (it, or its drive, went: what was read says nothing then, rule 3).
+    pub fn recheck(
+        &self,
+        files: &BTreeSet<usize>,
+        there: &BTreeSet<usize>,
+        paths: &[PathBuf],
+        went: impl Fn(u64) -> bool,
+    ) -> Option<Recheck> {
+        let gone = |i: usize| there.contains(&i) && paths.get(i).and_then(|p| open(p)).is_none();
         let mut marks = Marks::new(self.piece_length, self.files.iter().map(|&(start, len, _)| (start, len)));
         let mut opened: BTreeMap<usize, Option<File>> = BTreeMap::new();
         let pieces: BTreeSet<u64> = files.iter().flat_map(|&i| self.pieces_of(i)).collect();
@@ -196,6 +204,9 @@ impl Layout {
                 let part = &mut bytes[(a - from) as usize..(b - from) as usize];
                 let file = opened.entry(i).or_insert_with(|| paths.get(i).and_then(|p| open(p)));
                 let Some(file) = file else {
+                    if gone(i) {
+                        return None;
+                    }
                     marks.cut(i, 0);
                     whole = false;
                     continue;
@@ -208,6 +219,7 @@ impl Layout {
                             whole = false;
                         }
                     }
+                    Err(_) if gone(i) => return None,
                     Err(_) => {
                         marks.unreadable(i);
                         whole = false;
@@ -266,6 +278,20 @@ mod tests {
 
     const PIECE: u64 = 4;
 
+    /// A file that was there and can't be opened as it's read, or its neighbour, went: nothing is said of either (#1966). One
+    /// that wasn't there is not downloaded yet.
+    #[test]
+    fn a_recheck_of_a_file_that_went_says_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let layout = layout(&[6, 6], &(1..=12).collect::<Vec<u8>>());
+        let paths = [file_of(dir.path(), "a", &[1, 2, 3, 4, 5, 6]), dir.path().join("b")];
+        let recheck = |there: &[usize]| layout.recheck(&[0].into(), &there.iter().copied().collect(), &paths, |_| true);
+        assert_eq!(recheck(&[0, 1]), None, "b.bin went, and a piece of a.bin is in it too");
+        assert_eq!(recheck(&[0]).unwrap().fails, BTreeSet::from([1]), "b.bin was never there");
+        std::fs::remove_file(&paths[0]).unwrap();
+        assert_eq!(recheck(&[0]), None);
+    }
+
     /// A layout of files of `lens`, pieces of 4 bytes, hashing as `bytes` (the torrent end to end).
     fn layout(lens: &[u64], bytes: &[u8]) -> Layout {
         let mut start = 0;
@@ -318,7 +344,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let torrent: Vec<u8> = (1..=12).collect();
         let layout = layout(&[12], &torrent);
-        let recheck = |bytes: &[u8]| layout.recheck(&BTreeSet::from([0]), &[file_of(dir.path(), "a", bytes)], |_| true).unwrap();
+        let recheck = |bytes: &[u8]| layout.recheck(&[0].into(), &[0].into(), &[file_of(dir.path(), "a", bytes)], |_| true).unwrap();
         let found = [(0, gate::Found { matches: true, ..Default::default() })].into();
         assert_eq!(recheck(&torrent), Recheck { hashes: BTreeSet::from([0, 1, 2]), fails: BTreeSet::new(), found });
         let mut edited = torrent.clone();

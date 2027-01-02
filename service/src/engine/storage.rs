@@ -152,6 +152,9 @@ pub struct Marks {
     /// The torrent's length: its last piece is short.
     total: u64,
     files: Vec<Own>,
+    /// A file that was there as the torrent was added couldn't be opened as it was read: it, or its drive, went. What
+    /// was read says nothing then, and isn't noted (rule 3).
+    pub(super) went: bool,
 }
 
 /// One file's marks.
@@ -183,7 +186,7 @@ impl Marks {
             })
             .collect();
         let total = files.iter().map(|own| own.start + own.len).max().unwrap_or(0);
-        Self { piece_length, total, files }
+        Self { piece_length, total, files, went: false }
     }
 
     /// Notes that file `file`'s own bytes `buf`, at `offset` in it, as read.
@@ -672,6 +675,15 @@ impl Files {
         self.torrent.slots.parts().keep(index, offset, bufs, cap).with_context(|| format!("keeping a part of file {index} aside"))
     }
 
+    /// `file`, there as the torrent was added, opened to be read: one that can't be now [went](Marks::went).
+    fn open_to_read(&self, file: &in_use::File) -> std::io::Result<Arc<std::fs::File>> {
+        file.open().inspect_err(|e| {
+            if !in_use::another(e) {
+                self.shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner).marks.went = true;
+            }
+        })
+    }
+
     /// File `index`'s bytes from `offset` into `buf`: what's in `file` (if it's open), with what's kept
     /// of it over them. All of them, or it fails. The ranges of them, in the file, whose kept bytes the
     /// file doesn't hold (#621).
@@ -972,7 +984,7 @@ impl TorrentStorage for Files {
         self.at(At::Reading);
         // What's kept of it, over the file: one let go of, or moved by hand, too.
         // Not at its path any more: as one not there, only what's kept of it is read.
-        let handle = match open.map(|f| f.open()).transpose() {
+        let handle = match open.as_ref().map(|f| self.open_to_read(f)).transpose() {
             Ok(handle) => handle,
             Err(e) if in_use::not_it(&e) => None,
             Err(e) => {
@@ -980,7 +992,12 @@ impl TorrentStorage for Files {
                 return Err(e.into());
             }
         };
-        let lent = self.read_into(file, handle.as_deref(), kept, offset, buf)?;
+        let lent = self.read_into(file, handle.as_deref(), kept, offset, buf).inspect_err(|_| {
+            // A bad sector, or its drive went under the read: whether it still opens says which.
+            if let Some(open) = &open {
+                let _ = self.open_to_read(open);
+            }
+        })?;
         let mut shown = self.shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         lent.into_iter().for_each(|(from, to)| shown.lent(file, from, to));
         Ok(())
@@ -1402,8 +1419,31 @@ mod tests {
         assert!(files.pread_exact(1, 0, &mut vec![0; BLOCK as usize]).is_err());
         let marks = store.marks("t");
         assert_eq!((marks.is_unreadable(0), marks.is_unreadable(1)), (false, true));
+        assert!(!marks.went, "it's there, though it can't be read");
     }
 
+    /// A file there as the torrent was added that can't be opened as it's read went, with its drive or without (#1966). Not
+    /// one that fails to read but opens (a bad sector), nor one another is in place of, nor one that was never there.
+    #[test]
+    fn a_file_that_cant_be_opened_as_its_read_went() {
+        let dir = tempfile::tempdir().unwrap();
+        let (path, never) = (dir.path().join("a.bin"), dir.path().join("b.bin"));
+        std::fs::write(&path, [1; 8]).unwrap();
+        let store = Storage::default();
+        let files = marked(&store, dir.path(), 8, &[(&path, 8), (&never, 8)], false);
+        assert!(store.let_go("t"));
+        let went = || {
+            let _ = files.pread_exact(0, 0, &mut [0; 8]);
+            let _ = files.pread_exact(1, 0, &mut [0; 8]);
+            store.marks("t").went
+        };
+        assert!(!went(), "it's there");
+        std::fs::write(dir.path().join("c.bin"), [2; 9]).unwrap();
+        std::fs::rename(dir.path().join("c.bin"), &path).unwrap();
+        assert!(!went(), "another is");
+        std::fs::remove_file(&path).unwrap();
+        assert!(went());
+    }
     /// A piece two files share is marked by each file's own bytes in it, and filled only if every block of it
     /// holds a byte, the other file's too (Q1).
     #[test]

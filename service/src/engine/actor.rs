@@ -1432,8 +1432,15 @@ impl Actor {
                 && !noting_held
                 && !ending
             {
+                if full && self.factory.storage().marks(&torrent.record.info_hash).went {
+                    // No check was made (rule 3): none of it is kept, and it's checked once its files can be read.
+                    torrent.polled.file_progress = torrent.record.had.clone();
+                    self.take_out(id).await?;
+                }
+                let torrent = self.torrents.get_mut(&id).expect("just decided");
                 let added = torrent.unnoted.take().expect("just seen");
-                if full && matches!(torrent.lifecycle.phase, Phase::Ready | Phase::FilesDontMatch { .. }) {
+                if full && torrent.lib.torrent().is_some() && matches!(torrent.lifecycle.phase, Phase::Ready | Phase::FilesDontMatch { .. })
+                {
                     let found = found(&session, &torrent.record, &std::mem::take(&mut torrent.unstubbed), self.factory.storage());
                     (theirs, cut) = note_checked(torrent, self.factory.storage(), &found, &added);
                     // What it read is noted as it was before it read (rule 10): a write under way while it read
@@ -1893,10 +1900,18 @@ impl Actor {
         // which shares the file.
         let aside = if matches!(self.torrents[&id].lifecycle.phase, Phase::DestinationUnavailable { .. }) {
             let had = self.pieces(id);
-            let stash = self.stash_of(id);
+            let mut stash = self.stash_of(id);
             self.session.delete(TorrentIdOrHash::Id(handle.id()), false).await?;
             if let Some(stash) = &stash {
                 bitv::wait_for(&[(stash.bitv(), had)]).await;
+            }
+            // Gone as they were read: what librqbit made of that isn't kept.
+            let torrent = &self.torrents[&id];
+            if torrent.unnoted.is_some()
+                && self.factory.storage().marks(&torrent.record.info_hash).went
+                && let Some(stash) = stash.take()
+            {
+                let _ = std::fs::remove_dir_all(&stash.dir);
             }
             stash
         } else {
