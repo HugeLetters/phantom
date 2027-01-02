@@ -78,3 +78,19 @@ fn a_submenu_opened_as_its_menu_comes_grows_with_it() {
         assert!((s / m - sub / menu).abs() < 0.005, "the submenu at {s} beside its menu at {m}; at rest {sub} beside {menu}: {seen:?}");
     }
 }
+
+/// The sky and the status bar's flag go on behind an open menu, and no view is built for their pictures.
+#[test]
+fn the_sky_and_the_flag_move_behind_a_menu_without_the_view() {
+    let mut rt = app(with_an_album().paused());
+    in_style(&mut rt, &JOSE);
+    right_click_row(&mut rt, 1);
+    rt.state.screen.locals.hold_turning(false);
+    rt.window_focus(true);
+    wait(&mut rt, 1.0);
+    let (views, drawn) = (rt.state.screen.locals.views(), rt.retained_stats().splices);
+    wait(&mut rt, 1.0);
+    assert_eq!(rt.state.screen.locals.views(), views, "no view is built");
+    assert!(rt.retained_stats().splices > drawn + 20, "the sky moved");
+    assert!(rt.elements().iter().any(|e| e.role == "menu"), "the menu is open");
+}

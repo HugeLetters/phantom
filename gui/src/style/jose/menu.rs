@@ -56,11 +56,9 @@ const NUDGE: f32 = 7.0;
 const AWAY: f32 = 1.0e4;
 
 /// The pane behind `el`, a menu or a submenu (`sub`), on its way in or out.
-pub fn pane(ui: &Ui, d: &BackdropData, el: El, sub: bool) -> El {
+pub fn pane(ui: &Ui, d: &BackdropData, el: El, [sub, holds_sub]: [bool; 2]) -> El {
     let coming = comes(ui, d.key, COMES, opening);
     let way = coming.borrow();
-    // An open submenu's row holds what it's placed beside.
-    let holds_sub = holds(&el, &|key| key.ends_with("-beside"));
     let seed = if sub { 1700 } else { 900 };
     let el = el.child(behind(canvas_with(|[w, h], _| shadow(w, h)).blur(9.0)));
     let el = if sub { el } else { el.children(corner()) };
@@ -88,11 +86,6 @@ pub fn pane(ui: &Ui, d: &BackdropData, el: El, sub: bool) -> El {
     };
     // In a box of its own, whose scale is what it hangs on's.
     rune::el().child(el)
-}
-
-/// Whether `el`, or anything in it, has a key that's `wanted`.
-pub(super) fn holds(el: &El, wanted: &dyn Fn(&str) -> bool) -> bool {
-    el.key_ref().is_some_and(wanted) || el.children.iter().any(|part| holds(part, wanted))
 }
 
 /// How much of a pane shows `secs` into its coming, and its size.
