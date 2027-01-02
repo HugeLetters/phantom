@@ -159,8 +159,8 @@ impl Config {
 // ids survive restarts. Every add knows its info hash: a .torrent URL is downloaded first, outside
 // the actor, so that wait is just a pending request.
 //
-// Torrents still fetching info don't survive a restart: a record has a .torrent to add again only
-// once its info arrives. Their ids are dropped when the service starts again.
+// A torrent still fetching its info is a record like any (#1979): its record is the magnet link until the info
+// arrives, and the .torrent from then on, in one save. A start goes on from whichever it finds.
 pub struct Engine {
     actor: mpsc::Sender<Message>,
     /// What the actor last published.
@@ -207,6 +207,8 @@ impl Progress {
 /// An add, checked and ready to hand to librqbit.
 struct Prepared {
     add: AddTorrent<'static>,
+    /// Its info, which a .torrent brings and a magnet link doesn't.
+    info: Option<store::Info>,
     info_hash: String,
     name: Option<String>,
     /// The trackers it names.
@@ -718,7 +720,8 @@ fn prepare(source: Fetched, destination: AbsolutePath) -> Result<Prepared, Servi
         Fetched::Magnet(url) => {
             let magnet = Magnet::parse(&url).map_err(|_| ServiceError::InvalidMagnet)?;
             let info_hash = magnet.as_id20().ok_or(ServiceError::NoV1InfoHash)?.as_string();
-            Prepared { info_hash, name: magnet.name, trackers: named(magnet.trackers), add: AddTorrent::from_url(url), destination }
+            let trackers = named(magnet.trackers);
+            Prepared { add: AddTorrent::from_url(url), info: None, info_hash, name: magnet.name, trackers, destination }
         }
         Fetched::TorrentFile(bytes) => {
             let torrent = torrent_from_bytes(&bytes).map_err(|e| {
@@ -729,13 +732,14 @@ fn prepare(source: Fetched, destination: AbsolutePath) -> Result<Prepared, Servi
                     ServiceError::InvalidTorrentFile { detail: format!("{e:#}") }
                 }
             })?;
-            if let Ok(info) = store::Info::parse(&bytes) {
+            let info = store::Info::parse(&bytes).ok();
+            if let Some(info) = &info {
                 info.addable(None).map_err(|detail| ServiceError::InvalidTorrentFile { detail })?;
             }
             let info_hash = torrent.info_hash.as_string();
             let name = torrent.info.data.name.map(|n| String::from_utf8_lossy(n.as_ref()).into_owned());
             let trackers = named(torrent.iter_announce().map(|t| String::from_utf8_lossy(t.as_ref()).into_owned()));
-            Prepared { add: AddTorrent::from_bytes(bytes), info_hash, name, trackers, destination }
+            Prepared { add: AddTorrent::from_bytes(bytes), info, info_hash, name, trackers, destination }
         }
     })
 }

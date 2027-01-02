@@ -18,8 +18,8 @@
 //! - the snapshot clients read is the one the actor's state makes;
 //! - nothing is created where a destination is unavailable;
 //! - the list is what was added and not removed since: nothing removed comes back, and across a
-//!   restart only torrents librqbit had come back (one fetching info doesn't survive one), with
-//!   their ids.
+//!   restart every torrent does, with its id: one librqbit had, one cut short as it was added, and one
+//!   still fetching its info, which goes on (#1979).
 //!
 //! Checks wait at a gate too, before they read: a torrent checked meanwhile is Checking until the gate
 //! opens, and Cancel check (#88) then ends it, whatever the add's gates or the restart do: the
@@ -1249,18 +1249,21 @@ impl Sut {
                 if let Some((pack, id, elsewhere, answer, old, stays, new)) = ended {
                     self.moved(pack, id, elsewhere, &answer, &old, &stays, &new);
                 }
-                // Fetching info doesn't survive a restart; the actor knows the rest once librqbit
-                // restores them. One being added may or may not have made it.
+                // Each is listed still, whatever its add had come to: added from its .torrent, or, one an undo
+                // brought back without, fetching its info again, as another add.
                 let listed: BTreeSet<TorrentId> =
                     self.call(async { anyhow::Ok(self.engine().listing().await) }).unwrap().iter().map(|t| t.id).collect();
-                self.model.retain(|_, (id, stage, _)| match stage {
-                    Stage::Waiting => false,
-                    Stage::Adding => listed.contains(id),
-                    Stage::InLibrqbit | Stage::Told => true,
-                });
-                for (_, stage, _) in self.model.values_mut() {
-                    *stage = Stage::Told;
+                let adds = self.adds.lock().unwrap();
+                for (id, stage, add) in self.model.values_mut() {
+                    assert!(listed.contains(id), "torrent {id} ({stage:?}) is gone after a restart");
+                    let again = adds.iter().rposition(|g| g.id == *id);
+                    assert!(
+                        again.is_none() || matches!(stage, Stage::Waiting | Stage::Adding),
+                        "torrent {id} ({stage:?}) is fetched again"
+                    );
+                    (*stage, *add) = again.map_or((Stage::Told, 0), |add| (Stage::Waiting, add));
                 }
+                drop(adds);
                 self.kept(&before);
                 let now = self.rt.block_on(self.engine().listing());
                 for id in unchecked {
@@ -2220,11 +2223,10 @@ fn a_crashed_delete_of_a_paused_torrent() {
     run(&[Add { pack: 1, paused: true }, Arrive { pack: 1 }, CrashAsRemoved { pack: 1, delete: true, both: false, held: false }]);
 }
 
-/// #773 (cc cad88710…, PR #1026's Long runs): a torrent added and still fetching its info at a restart is
-/// dropped, whenever librqbit's `.torrent` copy of it lands: the next start doesn't list it, and a
-/// later add of the same hash isn't given the copy.
+/// #773 (cc cad88710…, PR #1026's Long runs): a torrent still being added at a restart is listed after it,
+/// whenever librqbit's `.torrent` copy of it lands, and a later add of the same hash is that one.
 #[test]
-fn an_add_under_way_at_a_restart_is_dropped_and_leaves_no_copy_for_the_next_add_of_its_hash() {
+fn an_add_under_way_at_a_restart_goes_on_and_is_the_one_a_later_add_of_its_hash_finds() {
     run(&[
         Add { pack: 0, paused: true },
         MoveEnds,
@@ -2241,11 +2243,13 @@ fn an_add_under_way_at_a_restart_is_dropped_and_leaves_no_copy_for_the_next_add_
 }
 
 /// #773 (cc 81bb1b44…): a torrent removed as librqbit adds it, its `.torrent` copy being written, then
-/// brought back by an undo and still fetching its info at a restart: dropped, as any is. The copy landed
-/// after the Remove dropped it (one run in five), and the start took the torrent for one librqbit had.
+/// brought back by an undo and still fetching its info at a restart: it goes on fetching (#1979), over and over,
+/// until its info is there.
 #[test]
-fn a_torrent_removed_as_librqbit_adds_it_and_brought_back_is_dropped_at_a_restart() {
-    run(&[Add { pack: 1, paused: false }, Open { pack: 1 }, Remove { pack: 1, delete: false }, Undo { held: false }, Restart]);
+fn a_torrent_removed_as_librqbit_adds_it_and_brought_back_goes_on_fetching_after_a_restart() {
+    let back = [Add { pack: 1, paused: false }, Open { pack: 1 }, Remove { pack: 1, delete: false }, Undo { held: false }, Restart];
+    run(&back);
+    run(&[&back[..], &[Restart, Open { pack: 1 }, Restart, Arrive { pack: 1 }, Restart]].concat());
 }
 
 /// #773 (entry 6): the pack's destination goes as the librqbit put-back of a Move cancelled by a

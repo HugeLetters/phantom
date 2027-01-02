@@ -484,7 +484,7 @@ impl Actor {
     /// that belong in librqbit to it: those in `unavailable` (by info hash, with why their destination
     /// can't be reached) are Destination unavailable; those missing files, as a size check finds them
     /// now, are Missing files; neither is added. Those in `unreadable` (with why their .torrent can't
-    /// be used) are an error, until a check reads it.
+    /// be used) are an error, until a check reads it. Any other with no info is a link, and goes on fetching it.
     pub(super) async fn new(
         setup: Setup,
         store: Store,
@@ -495,6 +495,9 @@ impl Actor {
         let Setup { session, data_dir, factory, size_check_every, poll_every, trash, progress, inbox, add_into, probes, seeding, undo } =
             setup;
         let mut torrents = BTreeMap::new();
+        // Nothing of a link's torrent is anywhere yet, whatever its drive: it's fetched, below.
+        let (links, records): (Vec<Record>, Vec<Record>) =
+            records.into_iter().partition(|r| r.info.is_none() && !unreadable.contains_key(&r.info_hash));
         for mut record in records {
             let id = record.id;
             let away = unavailable.remove(&record.info_hash);
@@ -679,6 +682,10 @@ impl Actor {
             coarse: None,
         };
         let mut actor = actor;
+        for link in links {
+            let source = AddTorrent::from_url(link.link());
+            actor.fetch(link, source);
+        }
         actor.save();
         actor.save_undo();
         // librqbit restores nothing: each torrent that belongs there is added now, once its files
@@ -2447,10 +2454,13 @@ impl Actor {
             add::State::Fetching => {
                 let id = self.store.next_id();
                 let wants = if paused { Wants::Stop } else { Wants::Run };
-                let Prepared { add, info_hash, name, trackers, destination } = prepared;
+                let Prepared { add, info, info_hash, name, trackers, destination } = prepared;
                 let added = Added { id, name: name.clone(), already_existed: false };
-                self.fetch(Record::new(info_hash, id, name, destination, trackers, wants), add);
-                self.save();
+                let record = Record::new(info_hash, id, name, destination, trackers, wants);
+                // Kept as what it was added by, a link or a .torrent: a start goes on from that if this add is cut
+                // short. Here its info is known once librqbit has it, whichever it was.
+                self.save_with(Some(&Record { info, ..record.clone() }));
+                self.fetch(record, add);
                 self.answer(reply, Ok(added));
             }
             add::State::Asked | add::State::Done | add::State::Failed | add::State::Removed | add::State::Orphan => {
@@ -2464,12 +2474,13 @@ impl Actor {
         self.torrents.values().find(|t| t.record.info_hash == info_hash)
     }
 
-    /// Starts the add of `record`'s torrent, fetching its info: in the list at once.
-    pub(super) fn fetch(&mut self, record: Record, add: AddTorrent<'static>) {
+    /// Starts the add of `record`'s torrent, which librqbit never had, from `source`: in the list at once, fetching its
+    /// info. It ends with the info the record's ([`Actor::add_finished`]).
+    pub(super) fn fetch(&mut self, record: Record, source: AddTorrent<'static>) {
         let id = record.id;
         // Its own task: fetching info takes as long as it takes, and Remove can stop it.
         let factory = self.factory.clone().claiming(places::Claims::new(self.inbox.clone()));
-        let adding = (self.add_into)(self.session.clone(), id, add, record.destination.clone(), factory);
+        let adding = (self.add_into)(self.session.clone(), id, source, record.destination.clone(), factory);
         let inbox = self.inbox.clone();
         #[cfg(test)]
         let job = self.hooks.jobs.clone();
@@ -2999,7 +3010,12 @@ impl Actor {
     /// Keeps every torrent's record. Failing to is logged rather than failing the request: the
     /// torrents run on as they are.
     pub(super) fn save(&self) {
-        if let Err(e) = self.try_save() {
+        self.save_with(None);
+    }
+
+    /// [`Actor::save`], with the record of a torrent about to be listed.
+    fn save_with(&self, coming: Option<&Record>) {
+        if let Err(e) = self.store.save(self.torrents.values().map(|t| &t.record).chain(coming)) {
             warn!(error = %e, "failed to save the engine's state");
         }
     }
