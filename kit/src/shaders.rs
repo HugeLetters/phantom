@@ -44,9 +44,9 @@ impl Shaders {
     /// `el` with `shader` on it, or as it is where none runs.
     pub fn on(self, el: El, shader: ElementShader) -> El {
         SEEN.with_borrow_mut(|seen| {
-            if self != Shaders::Off && !seen.0.iter().any(|(s, _)| s.content_hash() == shader.spec.content_hash()) {
-                eprintln!("SEEN {} {}", now(), shader.spec.source().len());
-                seen.0.push((shader.spec.clone(), false));
+            if self != Shaders::Off && !seen.0.iter().any(|(s, _)| s.content_hash() == shader.spec().content_hash()) {
+                eprintln!("SEEN {} {}", now(), shader.spec().source().len());
+                seen.0.push((shader.spec().clone(), false));
             }
         });
         if self == Shaders::Off { el } else { el.shader(shader) }
