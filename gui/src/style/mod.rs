@@ -15,6 +15,7 @@ pub mod jose;
 pub mod phantom;
 pub mod reload;
 pub mod saved;
+pub mod shipped;
 #[cfg(all(debug_assertions, not(test)))]
 pub mod standin;
 pub mod theme;

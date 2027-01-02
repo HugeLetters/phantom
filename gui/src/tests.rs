@@ -79,6 +79,7 @@ mod sentences;
 mod settings;
 mod shaded;
 mod shaped;
+mod shipped;
 mod signs;
 mod skipping;
 mod sliding;

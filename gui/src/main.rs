@@ -420,6 +420,7 @@ fn main() {
     }
     // Before anything reads `gui.json`; the notice shows once the window does.
     let reset = if !headless { settings::repair(&proto::files::data_dir().join("gui.json")) } else { Ok(vec![]) };
+    style::shipped::hand_over();
     // The toolbar is in the band (#33), framed as the OS frames it (`platform::band`).
     let main_app = platform::band::os().install(every_window(App::new(spec())), style::phantom::spacing().toolbar);
     let mut app = platform::launch::follow(main_app)
