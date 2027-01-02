@@ -72,7 +72,10 @@ question for the user ([agent-workflow.md](agent-workflow.md), step 3c).
      a piece it shares that doesn't match is charged to it alone, and its neighbours read it as not
      downloaded yet, so a file that didn't change is never blamed for one that did (#912). A file you
      set Normal again from its stub (rule 6) counts as changed. With no note to compare, the reading
-     above stays.
+     above stays, whatever changed beside it: a file of yours that didn't match stays listed once you
+     change its neighbour too, and Replace names both (#1914). The cost: a right copy you put back
+     beside a neighbour changed in the piece they share is listed too, until a Check finds that piece
+     right; Replace sends it to the Trash and keeps its matching pieces.
 
    The cost: a noted file edited in place while Phantom runs isn't caught by a Check until the next
    start, or a Resume of its paused torrent, compares it with its note (rule 10). An edit to a file

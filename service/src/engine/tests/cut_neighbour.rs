@@ -15,32 +15,33 @@ const LEN: usize = PIECE * 9 / 2;
 /// The person's own bytes.
 const MINE: u8 = 0xee;
 
-/// a.mkv, then b.mkv, in a pack: in that order, which librqbit's own torrents don't keep.
-fn pack(announce: &str) -> Vec<u8> {
+/// `a` as a.mkv, then `b` as b.mkv, in a pack: in that order, which librqbit's own torrents don't keep.
+fn pack(announce: &str, piece_length: usize, a: &[u8], b: &[u8]) -> Vec<u8> {
     use sha1w::ISha1;
-    let all = [bytes(LEN, 3), bytes(LEN, 5)].concat();
+    let all = [a, b].concat();
     let hash = |piece: &[u8]| {
         let mut sha = sha1w::Sha1::new();
         sha.update(piece);
         sha.finish()
     };
-    let pieces: Vec<u8> = all.chunks(PIECE).flat_map(hash).collect();
-    let files = format!("d6:lengthi{LEN}e4:pathl5:a.mkveed6:lengthi{LEN}e4:pathl5:b.mkvee");
-    let info = format!("d5:filesl{files}e4:name4:pack12:piece lengthi{PIECE}e6:pieces{}:", pieces.len());
+    let pieces: Vec<u8> = all.chunks(piece_length).flat_map(hash).collect();
+    let files = format!("d6:lengthi{}e4:pathl5:a.mkveed6:lengthi{}e4:pathl5:b.mkvee", a.len(), b.len());
+    let info = format!("d5:filesl{files}e4:name4:pack12:piece lengthi{piece_length}e6:pieces{}:", pieces.len());
     [format!("d8:announce{}:{announce}4:info", announce.len()).as_bytes(), info.as_bytes(), &pieces, b"ee"].concat()
 }
 
 /// Both files in `folder`.
-fn whole(folder: &Path) {
+fn whole(folder: &Path, a: &[u8], b: &[u8]) {
     std::fs::create_dir_all(folder).unwrap();
-    std::fs::write(folder.join("a.mkv"), bytes(LEN, 3)).unwrap();
-    std::fs::write(folder.join("b.mkv"), bytes(LEN, 5)).unwrap();
+    std::fs::write(folder.join("a.mkv"), a).unwrap();
+    std::fs::write(folder.join("b.mkv"), b).unwrap();
 }
 
-async fn peer(dir: &Path) -> (Arc<librqbit::Session>, AddSource) {
+/// A peer with all of the pack of `a` and `b`.
+pub(super) async fn peer(dir: &Path, piece_length: usize, a: &[u8], b: &[u8]) -> (Arc<librqbit::Session>, AddSource) {
     use librqbit::{AddTorrent, AddTorrentOptions, ListenerOptions, SessionOptions};
     let folder = dir.join("seed/pack");
-    whole(&folder);
+    whole(&folder, a, b);
     let options = SessionOptions {
         dht: None,
         disable_trackers: true,
@@ -49,7 +50,7 @@ async fn peer(dir: &Path) -> (Arc<librqbit::Session>, AddSource) {
         ..Default::default()
     };
     let session = librqbit::Session::new_with_opts(dir.join("seed-session"), options).await.unwrap();
-    let torrent = pack(&tracker(session.listen_addr().unwrap().port()));
+    let torrent = pack(&tracker(session.listen_addr().unwrap().port()), piece_length, a, b);
     let options = AddTorrentOptions { overwrite: true, output_folder: Some(folder.to_str().unwrap().into()), ..Default::default() };
     session.add_torrent(AddTorrent::from_bytes(torrent.clone()), Some(options)).await.unwrap();
     (session, AddSource::TorrentFile(torrent))
@@ -75,10 +76,10 @@ async fn cut_beside_a_replaced_one(matches: bool, then: Then) {
     let says = format!("a piece of b.mkv matches: {matches}, then {then:?}");
     let dir = temp();
     let dir = dir.path();
-    let (_peer, torrent) = peer(dir).await;
+    let (_peer, torrent) = peer(dir, PIECE, &bytes(LEN, 3), &bytes(LEN, 5)).await;
     let downloads = dir.join("downloads");
     let (a, b) = (downloads.join("pack/a.mkv"), downloads.join("pack/b.mkv"));
-    whole(&downloads.join("pack"));
+    whole(&downloads.join("pack"), &bytes(LEN, 3), &bytes(LEN, 5));
     let mut engine = engine(dir).await;
     let id = add(&engine, &downloads, torrent, false).await.unwrap().id;
     wait_for(&engine, id, Status::Seeding).await;
