@@ -3271,7 +3271,8 @@ impl AtPath {
 /// [`gate::judged`] decides, finding `found` of each (ADR 0015): each the torrent's is noted
 /// ([`notes::checked`]); one found not its own, or found none at (by the person's check), has no note,
 /// set Off too. Those it gets that aren't its own are returned, by index: they stop it. So are those that are, but
-/// shorter than what was had of them as the torrent was `added`, each with that (rule 2, #1599).
+/// shorter than what was had of them as the torrent was `added`, each with that (rule 2, #1599), whatever bytes it
+/// found in them: one with no note left would be a half-downloaded file to the next check (#1958).
 fn note_checked(
     torrent: &mut Torrent,
     storage: &super::storage::Storage,
@@ -3317,7 +3318,7 @@ fn note_checked(
             (i, read)
         })
         .collect();
-    let judged = gate::judged(&facts);
+    let mut judged = gate::judged(&facts);
     // Short as Phantom left it, a grant stopped midway: what's kept aside needn't be in it, as in `Look::disk`.
     let parts = storage.torrent(&record.info_hash).slots.clone();
     let shared = record.info.as_ref().map(|info| info.shared_bytes()).unwrap_or_default();
@@ -3333,8 +3334,14 @@ fn note_checked(
         let must = notes::must_hold(note, noted, stamp, had, shared.get(i).copied().unwrap_or(0), || parts.parts().bytes(i));
         (stamp.len < must).then_some((i, had.max(must)))
     };
-    let own = added.had.iter().filter(|(i, _)| normal.contains(i) && !judged.dont_match.contains(i));
-    let cut: BTreeMap<usize, u64> = own.filter_map(|(&i, &had)| cut(i, had)).collect();
+    // The very file noted, both as it was read and now.
+    let same = |i: usize| {
+        let noted = |file| notes::noted(record.notes.get(&i), file) == lifecycle::disk::Noted::Same;
+        noted(identities.get(&i).and_then(|file| file.as_ref())) && noted(now_at(i).and_then(|at| at.file.as_ref()))
+    };
+    let had = added.had.iter().filter(|(i, _)| normal.contains(i) && (!judged.dont_match.contains(i) || same(**i)));
+    let cut: BTreeMap<usize, u64> = had.filter_map(|(&i, &had)| cut(i, had)).collect();
+    judged.own.extend(judged.dont_match.extract_if(.., |i| cut.contains_key(i)));
     let read = |gets: bool| -> BTreeMap<usize, notes::Identity> {
         identities.iter().filter(|(i, _)| normal.contains(i) == gets).filter_map(|(&i, at)| Some((i, (*at)?))).collect()
     };

@@ -71,9 +71,10 @@ async fn named(engine: &Engine, id: u64) -> Vec<String> {
 }
 
 /// b.mkv replaced by a file of the person's, a piece of it the torrent's still if `matches`; then a.mkv cut within the piece
-/// they share, bytes of the person's at its new end; `then`, Replace.
-async fn cut_beside_a_replaced_one(matches: bool, then: Then) {
-    let says = format!("a piece of b.mkv matches: {matches}, then {then:?}");
+/// they share, bytes of the person's at its new end; `then`, Replace. `meanwhile`: it's cut before the check that b.mkv
+/// brings is noted, all of it read.
+async fn cut_beside_a_replaced_one(matches: bool, meanwhile: bool, then: Then) {
+    let says = format!("a piece of b.mkv matches: {matches}, cut during its check: {meanwhile}, then {then:?}");
     let dir = temp();
     let dir = dir.path();
     let (_peer, torrent) = peer(dir, PIECE, &bytes(LEN, 3), &bytes(LEN, 5)).await;
@@ -91,14 +92,23 @@ async fn cut_beside_a_replaced_one(matches: bool, then: Then) {
         other[piece.clone()].copy_from_slice(&bytes(LEN, 5)[piece]);
     }
     std::fs::write(dir.join("other"), other).unwrap();
+    engine.inspect(move |a| a.hooks.noting_held = meanwhile).await;
     std::fs::rename(dir.join("other"), &b).unwrap();
-    wait_for(&engine, id, Status::FilesDontMatch).await;
-    settled(&engine).await;
+    if meanwhile {
+        until_actor(&engine, "the check is over", move |a| a.check_over_unnoted(id)).await;
+    } else {
+        wait_for(&engine, id, Status::FilesDontMatch).await;
+        settled(&engine).await;
+    }
 
     let file = std::fs::File::options().write(true).open(&a).unwrap();
     file.write_all_at(&[MINE; 10_000], LEN as u64 - 22_000).unwrap();
     file.set_len(LEN as u64 - 12_000).unwrap();
     let theirs = std::fs::read(&a).unwrap();
+    if meanwhile {
+        engine.inspect(|a| a.hooks.noting_held = false).await;
+        wait_for(&engine, id, Status::FilesDontMatch).await;
+    }
     match then {
         Then::Settles => settled(&engine).await,
         Then::Nothing => {}
@@ -123,5 +133,13 @@ async fn cut_beside_a_replaced_one(matches: bool, then: Then) {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_file_cut_beside_a_replaced_one_goes_to_the_trash_whole() {
     let cases = [false, true].into_iter().flat_map(|matches| [Then::Settles, Then::Nothing, Then::Restart].map(|then| (matches, then)));
-    side_by_side(6, cases, |(matches, then)| cut_beside_a_replaced_one(matches, then)).await;
+    side_by_side(6, cases, |(matches, then)| cut_beside_a_replaced_one(matches, false, then)).await;
+}
+
+/// #1958: cut as that check ends, it lost its note and what was had of it: the next start took what's left for a
+/// half-downloaded file, and filled it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_cut_as_a_check_ends_is_still_known_as_cut_after_a_start() {
+    let cases = [false, true].into_iter().flat_map(|matches| [Then::Settles, Then::Restart].map(|then| (matches, then)));
+    side_by_side(4, cases, |(matches, then)| cut_beside_a_replaced_one(matches, true, then)).await;
 }
