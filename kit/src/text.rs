@@ -136,9 +136,6 @@ pub struct TextSlot {
     pub draw: DrawText,
     pub measure: MeasureText,
     pub plain: PlainText,
-    /// A [`Role::Key`] is a thing of its own (a plate, a ring), so one among a sentence's words needs no brackets
-    /// round it ([`Ui::empty_state`]).
-    pub keys_apart: bool,
 }
 
 /// A text to show or to measure: [`Ui::text`]'s builder.

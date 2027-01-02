@@ -12,8 +12,7 @@ const MIDDLE: f32 = 0.36;
 impl Ui {
     /// `title` centred in the area, with `hint` below it, if there's one. `size`: [`TextSize::Large`] for an area that
     /// fills the window's list, [`TextSize::Regular`] for one in a pane. `keys` are the shortcuts `hint` names, each in
-    /// brackets there and in the order it names them: a look that draws a key as a thing of its own
-    /// ([`TextSlot::keys_apart`](super::TextSlot)) has it there instead.
+    /// brackets there and in the order it names them: they're drawn as keys, without the brackets.
     pub fn empty_state(&self, size: TextSize, title: &str, hint: &str, keys: &[&str]) -> El {
         col()
             .w_full()
@@ -25,11 +24,10 @@ impl Ui {
             .children((!hint.is_empty()).then(|| self.hint(hint, keys)))
     }
 
-    /// `hint`, wrapped and centred, its `keys` drawn as keys where the look sets them apart. It's one text either way,
-    /// so a line breaks between words, never in a key, and a screen reader hears the sentence as it's written.
+    /// `hint`, wrapped and centred, its `keys` drawn as keys. It's one text, so a line breaks between words, never in a key, and a screen reader hears the sentence as it's written.
     fn hint(&self, hint: &str, keys: &[&str]) -> El {
         let text = |words| self.text(Role::Detail, words).cut(Cut::Wrap);
-        if keys.is_empty() || !self.blocks.text.keys_apart {
+        if keys.is_empty() {
             return text(hint).build().align(Align::Center);
         }
         let (mut words, mut rest, mut drawn) = (String::new(), hint, Vec::new());

@@ -25,10 +25,14 @@ const TURNED: f32 = 0.09;
 pub fn block(parent: &TextSlot) -> TextSlot {
     let [draws, measures, sets] = [parent.clone(), parent.clone(), parent.clone()];
     TextSlot {
-        keys_apart: true,
         draw: Rc::new(move |ui, d, shown| match () {
             () if on_menu(ui, d) || in_area(ui, d) => menu::keys(shown),
-            () if title::titles_a_panel(ui, d) => title::title(draw(ui, d, shown, &draws)),
+            () if title::titles_a_panel(ui, d) => title::title(draw(ui, d, shown, &draws), title::PANE),
+            () if title::heads_area(d) && ours(ui, d) => {
+                let size = title::area_size(ui, d);
+                let [side, over, under] = title::area_room(size);
+                row().px(side).pt(over).pb(under).child(title::title(draw(ui, d, shown, &draws), size))
+            }
             () if on_tip(ui, d) => menu::keys_on(shown, Color::srgb(TIP_KEY)),
             () if floats::sets(ui) => floats::draw(ui, d, shown, floats::plain(ui, d, (draws.plain)(ui, d).font.line_height)),
             () if ours(ui, d) => draw(ui, d, shown, &draws),
@@ -39,6 +43,11 @@ pub fn block(parent: &TextSlot) -> TextSlot {
             () if floats::sets(ui) => {
                 let font = floats::plain(ui, d, (measures.plain)(ui, d).font.line_height).font;
                 if d.role == Role::Value { signed_size(shown, font, wrap) } else { rune::text::measure(shown, &[], font, wrap) }
+            }
+            () if title::heads_area(d) && ours(ui, d) => {
+                let [side, over, under] = title::area_room(title::area_size(ui, d));
+                let (w, h) = measure(ui, d, shown, wrap, &measures);
+                (w + 2.0 * side, h + over + under)
             }
             () if ours(ui, d) => measure(ui, d, shown, wrap, &measures),
             () => (measures.measure)(ui, d, shown, wrap),
@@ -93,6 +102,10 @@ fn heads_section(ui: &Ui, d: &TextData) -> bool {
 fn font(ui: &Ui, d: &TextData, parent: &TextSlot) -> TextStyle {
     let was = (parent.plain)(ui, d).font;
     let font = match d.role {
+        _ if title::heads_area(d) => {
+            let size = title::area_size(ui, d);
+            return face(size).lh(1.15 * size);
+        }
         // The command palette's chosen row, set as its others. A list's row has neither role.
         Role::Text | Role::Detail if on_flag(ui) && super::finder::is_open(ui) => floats::plain(ui, d, was.line_height).font,
         Role::Title if ui.ground() == Ground::Panel => face(17.5),
@@ -113,7 +126,7 @@ fn font(ui: &Ui, d: &TextData, parent: &TextSlot) -> TextStyle {
 fn ink(ui: &Ui, d: &TextData) -> Color {
     let c = &ui.tokens().c;
     let off = ui.is_off() && d.tone == Tone::Normal;
-    if title::titles_a_panel(ui, d) {
+    if title::titles_a_panel(ui, d) || title::heads_area(d) {
         return title::ink();
     }
     if on_flag(ui) {
@@ -171,7 +184,7 @@ fn draw(ui: &Ui, d: &TextData, shown: &str, parent: &TextSlot) -> El {
         let strip = super::backdrop::behind(canvas_with(|size, _| strip(size)));
         return row().child(row().child(strip).child(by_hand(d.text, font, ink, true)));
     }
-    let night = over_night(ui) && !title::titles_a_panel(ui, d);
+    let night = over_night(ui) && !title::titles_a_panel(ui, d) && !title::heads_area(d);
     let set = |t: &str| {
         let words = cased(d, t);
         let words = if d.role == Role::Value { ui.signed(&words, font, ink) } else { text(words).font(font).color(ink) };

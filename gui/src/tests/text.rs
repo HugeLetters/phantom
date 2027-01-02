@@ -35,12 +35,8 @@ impl Style for CutOut {
         PHANTOM.settings()
     }
     fn build(&self, settings: &Values, parent: crate::style::Parent) -> Built {
-        let text = TextSlot {
-            draw: Rc::new(draw),
-            measure: Rc::new(|ui, d, shown, wrap| lay(ui, d, shown, wrap).1),
-            plain: Rc::new(plain),
-            keys_apart: false,
-        };
+        let text =
+            TextSlot { draw: Rc::new(draw), measure: Rc::new(|ui, d, shown, wrap| lay(ui, d, shown, wrap).1), plain: Rc::new(plain) };
         let mut built = PHANTOM.build(settings, parent);
         built.blocks.text = text;
         built
