@@ -288,13 +288,19 @@ fn draw(pal: Palette, c: Cut, a: Shown, t: f32, w: f32, h: f32) -> Drawing {
                 d = d.fill(slab(w, h, lean, a.band), pal.primary.alpha(a.strength));
             }
             if a.hover > 0.001 {
-                // A short red zigzag under the label.
-                d = Zigzag { x0, x1, y: h - 6.0, pitch: 6.0, amp: 2.5 }.draw(d, 2.0, pal.primary_on_black.alpha(a.hover));
+                // A short red zigzag under the label. A folding title's box ends closer under its words, and the next card
+                // lies over what's past it.
+                let (y, amp) = if c.shape == Shape::Heading { (h - 2.0, 1.5) } else { (h - 6.0, 2.5) };
+                d = Zigzag { x0, x1, y, pitch: 6.0, amp }.draw(d, 2.0, pal.primary_on_black.alpha(a.hover));
             }
             // The keyboard focus: a thin cyan sliver along the foot, from a little past its left
-            // end to short of its right, thinning to the right.
+            // end to short of its right, thinning to the right. A folding title's is a row's cyan shard, beside the chevron.
             if a.focus > 0.001 {
-                d = d.fill(foot(w, h), pal.cyan.alpha(a.focus));
+                let mark = match c.shape {
+                    Shape::Heading => title_shard(h, c.focus_seed),
+                    _ => foot(w, h),
+                };
+                d = d.fill(mark, pal.cyan.alpha(a.focus));
             }
         }
     }
@@ -372,6 +378,14 @@ pub(super) fn shard(h: f32, seed: u32) -> Vec<[f32; 2]> {
     let shard = blade(10.0, h - 16.0, 3.2, seed);
     let left = shard.iter().map(|p| p[0]).fold(f32::MAX, f32::min);
     moved(&shard, 1.0 - left, 8.0)
+}
+
+/// A row's shard beside a folding title's chevron: its point in the `h` tall box's room before the chevron, and taller
+/// than the box alone would have it.
+fn title_shard(h: f32, seed: u32) -> Vec<[f32; 2]> {
+    let shard = shard(h + 4.0, seed);
+    let right = shard.iter().map(|p| p[0]).fold(f32::MIN, f32::max);
+    moved(&shard, 3.0 - right, -2.0)
 }
 
 /// A tab's or a segment's keyboard mark under the `w` × `h` box: a thin cyan sliver along its

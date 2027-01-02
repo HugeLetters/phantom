@@ -4991,6 +4991,34 @@ fn a_style_in_each_half_has_its_own_column() {
     assert!(d.settings.find("edit-tone-join").is_some(), "Tone joins again");
 }
 
+/// A folding section's title in a theme's editor is its chevron and words alone (#1843): a press beside them, in
+/// either half, does nothing.
+#[test]
+fn a_folding_title_is_pressed_on_its_words_alone() {
+    let mut d = appearance_tab();
+    press(&mut d, "active-edit");
+    let header = "edit-every-color-section";
+    scroll_to(&mut d.settings, header);
+    d.settle();
+    let rect = |d: &Desk, key: &str| super::generated::rect_of(&d.settings, key).expect("drawn");
+    let [x, y, w, h] = rect(&d, header);
+    let [right, _, wide, _] = rect(&d, "edit-every-color-header-right");
+    let unfolded = |d: &Desk| d.settings.find("edit-faint_text-light-swatch").is_some();
+    let click = |d: &mut Desk, x: f32| {
+        d.settings.pointer_move(x, y + h / 2.0);
+        d.settings.frame(FRAME);
+        d.settings.pointer_down(x, y + h / 2.0);
+        d.settings.pointer_up(x, y + h / 2.0);
+        d.settle();
+    };
+    for beside in [x + w + 8.0, right + wide - 20.0] {
+        click(&mut d, beside);
+        assert!(!unfolded(&d), "a press at {beside} folded it");
+    }
+    click(&mut d, x + w / 2.0);
+    assert!(unfolded(&d), "a press on the words unfolds");
+}
+
 /// The App icon's sheet (#87): first Pairs, a row for each designed pair, which one click
 /// applies (both halves), filled while both halves are its icons; then Icons: Follow style and
 /// every icon, each with ◐ ☀ ☾ (Follow style too, so one half can follow it), ◐ that icon (or

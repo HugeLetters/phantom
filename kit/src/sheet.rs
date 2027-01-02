@@ -608,8 +608,8 @@ impl Ui {
         self.halves_line(&format!("{key}-header"), left, col().w_full(), looks, true, false)
     }
 
-    /// A section's title, keyed `<key>-title`; one that folds (`open` is `Some`) has a chevron and
-    /// is a highlight ([`Shape::Heading`]) pressed to open or close, keyed `<key>-section`.
+    /// A section's title, keyed `<key>-title`; one that folds (`open` is `Some`) has a chevron, and the two are
+    /// a highlight ([`Shape::Heading`]) pressed to open or close, keyed `<key>-section`, no wider than they are.
     pub fn section_title<S: 'static>(&self, key: &str, title: &str, open: Option<bool>, on_press: impl Fn(&mut S) + 'static) -> El {
         let k = &self.k;
         let mut head = row().gap(self.spacing.s3).center_y();
@@ -619,15 +619,15 @@ impl Ui {
         }
         head = head.child(self.text(Role::Heading, title).cut(Cut::Wrap).build());
         let key = format!("{key}-{}", if open.is_some() { "section" } else { "title" });
-        let left = col().key(key.clone()).w_full().pt(self.spacing.s6).pb(self.spacing.s4).child(head);
-        match open {
-            Some(open) => {
-                let left = left.role("button").label(title.to_owned()).expanded(open).focusable(true);
-                let fold = rune::TxHandler::new(move |s: &mut S, _: &mut rune::Tx| on_press(s));
-                self.highlight(key, Shape::Heading).takes_focus().on_select(fold).build(|_| left)
-            }
-            None => left,
-        }
+        let (s, left) = (&self.spacing, col().key(key.clone()));
+        let Some(open) = open else { return left.w_full().pt(s.s6).pb(s.s4).child(head) };
+        // The control reaches a little round its words, into the title's own room, so they stay where any title's are. More
+        // after them than before, where the chevron's box has room of its own.
+        let left = left.min_w(0.0).shrink().pl(s.s2).pr(s.s4).py(s.s2).child(head);
+        let left = left.role("button").label(title.to_owned()).expanded(open).focusable(true);
+        let fold = rune::TxHandler::new(move |s: &mut S, _: &mut rune::Tx| on_press(s));
+        let control = self.highlight(key, Shape::Heading).takes_focus().on_select(fold).build(|_| left);
+        col().w_full().pt(s.s6 - s.s2).pb(s.s4 - s.s2).child(row().ml(-s.s2).child(control))
     }
 
     /// A group's name inside a section ("Text", "Surfaces"), across both halves as a section's header, keyed `<key>`.
