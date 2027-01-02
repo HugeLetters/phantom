@@ -103,6 +103,7 @@ fn unless_being_deleted(e: io::Error, path: &Path) -> io::Error {
     use windows_sys::Wdk::Storage::FileSystem::{FILE_OPEN, FILE_OPEN_REPARSE_POINT, NtCreateFile};
     use windows_sys::Win32::Foundation::{OBJ_CASE_INSENSITIVE, STATUS_DELETE_PENDING, UNICODE_STRING};
     use windows_sys::Win32::Storage::FileSystem::{FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE};
+    use windows_sys::Win32::System::IO::IO_STATUS_BLOCK;
 
     if e.raw_os_error() != Some(ERROR_ACCESS_DENIED as i32) {
         return e;
