@@ -6,10 +6,14 @@ use rune_kit::{ButtonVariant, IconButton, IconButtonVariant, Kit, Select, State}
 
 use super::chip::chip;
 use kit::style::Colors;
+use kit::wiring::Attach;
 use kit::{After, ButtonData, ButtonWiring, Emphasis, Icon, Role, Size, Tone, Ui, marked};
 
 /// How opaque a table row's button is while it's off.
 const DISABLED: f32 = 0.5;
+
+/// How its icon goes to full strength and back: as Rune eases an icon's color when a view changes it.
+const LIGHTS: rune::Spring = rune::Spring::new(0.15, 0.0);
 
 /// How strong a warning or error button's fill is, in that color.
 const TINT: f32 = 0.18;
@@ -60,7 +64,10 @@ pub fn button(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring) -> El {
         };
     }
     if let Some(icon) = b.icon.filter(|_| b.label.is_empty()) {
-        return icon_only(ui, b, icon);
+        return match b.size {
+            Size::InRow(size) => in_row(ui, b, wiring, icon, size),
+            _ => icon_only(ui, b, icon),
+        };
     }
     if b.size == Size::Tiny {
         return pill(ui, b);
@@ -176,12 +183,8 @@ fn dropdown(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, open: bool) -> El {
     wiring.hand_over(trigger)
 }
 
-/// A button whose content is an icon: rune-kit's icon button, muted, or for a table row's
-/// own, a small neutral button.
+/// A button whose content is an icon: rune-kit's icon button, muted.
 fn icon_only(ui: &Ui, b: &ButtonData, glyph: Icon) -> El {
-    if let Size::InRow(size) = b.size {
-        return in_row(ui, b, glyph, size);
-    }
     let k = ui.tokens();
     let (variant, size) = match b.size {
         Size::Small | Size::Tiny => (IconButtonVariant::GhostMuted, rune_kit::ControlSize::Small),
@@ -197,21 +200,28 @@ fn icon_only(ui: &Ui, b: &ButtonData, glyph: Icon) -> El {
 /// A table row's button (#33): its icon in a small rounded button, the
 /// look's neutral button fill at rest, a step stronger on hover, stronger again pressed; off, the
 /// same button greyed. The icon is muted, or in full strength where the button isn't
-/// ([`Emphasis::Quiet`]).
-fn in_row(ui: &Ui, b: &ButtonData, glyph: Icon, [w, h]: [f32; 2]) -> El {
+/// ([`Emphasis::Quiet`]) and while the pointer is on the row. Rune paints that, with no view built: the row's light is
+/// the nearest over the icon, as it lies on the button and not in it, which has a light of its own.
+fn in_row(ui: &Ui, b: &ButtonData, wiring: &ButtonWiring, glyph: Icon, [w, h]: [f32; 2]) -> El {
     let c = &ui.tokens().c;
-    let color = if b.emphasis == (Emphasis::Quiet { muted: true }) { c.text_muted } else { c.text_base };
-    let button = row()
+    let icon = icon(ui.icon(glyph), 12.0);
+    let icon = if b.emphasis == (Emphasis::Quiet { muted: true }) {
+        icon.color(c.text_muted).group_color(c.text_base).group_motion(LIGHTS, LIGHTS)
+    } else {
+        icon.color(c.text_base)
+    };
+    let button = el()
         .size(w, h)
-        .center()
         .fill(c.bg_button_neutral)
         // Around the fill, not over it, so it takes in the row's own color (selected, hovered).
         .box_shadow(rune::Shadow { spread: 1.0, color: c.border_muted, ..Default::default() })
-        .radius((ui.tokens().radius.sm - 1.0).max(0.0))
-        .child(icon(ui.icon(glyph), 12.0).color(color));
+        .radius((ui.tokens().radius.sm - 1.0).max(0.0));
+    let button = if b.flags.disabled { button } else { button.cursor(rune::Cursor::Pointer).hover(c.hover).press(c.pressed) };
+    let button = wiring.attach_with(button, Attach { key: false, ..Attach::ALL });
+    let icon = row().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).center().child(icon);
     // On its own fill, whatever its row is.
-    let button = marked(button, ui.ground());
-    if b.flags.disabled { button.opacity(DISABLED) } else { button.cursor(rune::Cursor::Pointer).hover(c.hover).press(c.pressed) }
+    let button = marked(el().key(wiring.key().to_owned()).size(w, h).child(button).child(icon), ui.ground());
+    if b.flags.disabled { button.opacity(DISABLED) } else { button }
 }
 
 /// A kit button with its focus ring 2.5 points out (the kit's is 2).

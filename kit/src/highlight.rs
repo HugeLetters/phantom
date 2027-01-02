@@ -120,7 +120,7 @@ pub struct HighlightAttach {
     /// Its menu, on a right-click. Off, [`HighlightWiring::on_menu`].
     pub menu: bool,
     /// The pointer coming and going: [`HighlightFlags::hovered`]. Off, it stays false, and no view is built for the
-    /// pointer; Phantom still hears it for what it does with it (a torrent row's toggle shows stronger). On a row lit by the
+    /// pointer; the screen still hears it ([`HighlightBuilder::on_hover`]). On a row lit by the
     /// focus ([`HighlightBuilder::lit_by_focus`]) it's the light: off, the style has Rune paint it
     /// (`El::focus_highlight`), and [`HighlightFlags::selected`] doesn't follow it.
     pub hover: bool,

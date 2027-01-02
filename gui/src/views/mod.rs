@@ -69,8 +69,6 @@ impl ListFocus {
 /// decide (#789). [`Phantom::screen`] holds it.
 #[derive(Default)]
 pub struct Screen {
-    /// The torrent whose row the pointer is on, for its toggle's strength (#33).
-    pub hot: Option<proto::TorrentId>,
     /// The list's height as last laid out: when it changes (the pane opens, the window shrinks),
     /// the selected row is scrolled back into view.
     pub list_height: f32,

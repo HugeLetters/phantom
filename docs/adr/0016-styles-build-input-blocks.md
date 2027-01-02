@@ -359,7 +359,8 @@ segment's Tab stop, a list's cursor), so the core's own key and focus are off.
 - `wiring.attach_highlight(part, HighlightAttach { select, open, menu, hover })` puts it on
   a part and turns any of it off; the style then puts `wiring.on_select()`, `on_open()` or
   `on_menu()` where it wants them, or leaves the flag false. With `hover` off no view is built for the pointer: Phantom's
-  rows, whose hover Rune paints, are so, and a torrent's toggle, which hears its row's pointer, is drawn again alone.
+  rows are so, and Rune paints their hover, and the icon of a torrent's toggle by it (`El::group_color`). Nothing in a row is a
+  region of its own (`El::retained`) while it rests: Rune then adds and drops rows with no view built as the list scrolls.
 - A list's selection stays the list's: a click, ⌘ and ⇧ with a click, a double-click, the keys
   (arrows, ⌘A, Return) are rune-kit's table's own and live on the list, not on a row; a row's
   wiring is its menu and its flags.
