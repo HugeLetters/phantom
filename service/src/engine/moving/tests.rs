@@ -1062,6 +1062,13 @@ fn an_exfat_volume_takes_a_move_and_never_overwrites() {
     let blocked = finish(&plan, &trash, &|_| true);
     assert!(matches!(blocked, Err(NotMoved::Taken { .. })), "{blocked:?}");
     assert_eq!(std::fs::read(to.join("t/a.bin")).unwrap(), b"mine");
+
+    // Off it again: originals there that nobody wrote are erased.
+    let mut plan = plan_for(&mount.join("dest"), &local);
+    staged(&mut plan);
+    assert_eq!(finish(&plan, &trash, &|_| true), Ok(Vec::new()));
+    assert!(!mount.join("dest/t").exists());
+    assert_eq!(all_bytes(&dir.path().join("trash")).len(), 1, "nothing more in the Trash");
 }
 
 #[cfg(target_os = "macos")]
@@ -1347,6 +1354,44 @@ fn an_original_edited_since_its_copy_goes_to_the_trash() {
     }
 }
 
+/// Writes file `n` at `path` in place and puts its modified time back, as some tag editors do.
+fn edit_keeping_time(path: &Path, n: usize) {
+    let was = meta(path).unwrap();
+    // Again while a coarse clock gives it the time it had.
+    while fs::changed(&meta(path).unwrap()) == fs::changed(&was) {
+        std::fs::write(path, edited(n, How::InPlace)).unwrap();
+        std::fs::OpenOptions::new().write(true).open(path).unwrap().set_modified(was.modified().unwrap()).unwrap();
+    }
+}
+
+/// Rule 8: an original edited after its copy goes to the Trash also if its modified time was put back.
+#[test]
+fn an_original_edited_with_its_time_put_back_goes_to_the_trash() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut plan, trash, trash_dir) = set_up(dir.path(), None, None, false);
+    written_long_ago(&mut plan);
+    staged(&mut plan);
+    edit_keeping_time(&plan.from.join("t/a.bin"), 0);
+    assert_eq!(finish(&plan, &trash, &|_| true), Ok(Vec::new()));
+    assert_eq!(all_bytes(&trash_dir), [edited(0, How::InPlace)]);
+    assert!(!plan.from.join("t").exists());
+}
+
+/// Reading an original, last read long ago, changes nothing of it: it's still erased.
+#[test]
+fn an_original_only_read_is_erased() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut plan, trash, trash_dir) = set_up(dir.path(), None, None, false);
+    let long_ago = std::fs::FileTimes::new().set_accessed(SystemTime::now() - Duration::from_secs(90 * 24 * 3600));
+    for (_, path) in files() {
+        std::fs::OpenOptions::new().write(true).open(plan.from.join(path)).unwrap().set_times(long_ago).unwrap();
+    }
+    staged(&mut plan);
+    assert!(files().iter().all(|(n, path)| holds(&plan.from.join(path), &bytes(*n))));
+    assert_eq!(finish(&plan, &trash, &|_| true), Ok(Vec::new()));
+    assert!(all_bytes(&trash_dir).is_empty() && !plan.from.join("t").exists());
+}
+
 /// On a drive that doesn't keep the times a copy is given, originals nobody wrote don't go to the Trash.
 #[test]
 fn a_drive_that_keeps_no_times_puts_nothing_in_the_trash() {
@@ -1400,22 +1445,27 @@ fn a_copy_told_to_stop_waits_for_nothing() {
 /// had before, so its note tells the copy for one to check, and its original isn't taken for copied.
 #[test]
 fn a_copy_of_a_file_written_meanwhile_has_a_time_of_its_own() {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut plan, _, _) = set_up(dir.path(), None, None, false);
-    written_long_ago(&mut plan);
-    let old = plan.from.join("t/a.bin");
-    let before = meta(&old).unwrap().modified().unwrap();
-    let first = std::cell::Cell::new(true);
-    let stage = stage(&plan, |_, _| {}, &AtomicBool::new(false), &|| {
-        if first.replace(false) {
-            edit(&old, 0, How::InPlace);
-        }
-        true
-    });
-    plan.staged_as(&stage.unwrap());
-    let copied = meta(&plan.staged(&plan.items[0])).unwrap().modified().unwrap();
-    assert_ne!(copied, before);
-    assert_ne!(copied, meta(&old).unwrap().modified().unwrap());
+    for time_put_back in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut plan, _, _) = set_up(dir.path(), None, None, false);
+        written_long_ago(&mut plan);
+        let old = plan.from.join("t/a.bin");
+        let before = meta(&old).unwrap().modified().unwrap();
+        let first = std::cell::Cell::new(true);
+        let stage = stage(&plan, |_, _| {}, &AtomicBool::new(false), &|| {
+            if first.replace(false) {
+                match time_put_back {
+                    true => edit_keeping_time(&old, 0),
+                    false => drop(edit(&old, 0, How::InPlace)),
+                }
+            }
+            true
+        });
+        plan.staged_as(&stage.unwrap());
+        let copied = meta(&plan.staged(&plan.items[0])).unwrap().modified().unwrap();
+        assert_ne!(copied, before, "time put back: {time_put_back}");
+        assert_ne!(copied, meta(&old).unwrap().modified().unwrap());
+    }
 }
 
 /// A landing's copy that can't be noted (a full disk) leaves an empty file, which is known as Phantom's.

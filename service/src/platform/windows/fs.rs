@@ -27,9 +27,10 @@ use windows_sys::Win32::Foundation::{
     ERROR_WRITE_PROTECT, RtlNtStatusToDosError,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    FILE_ATTRIBUTE_COMPRESSED, FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_SPARSE_FILE, FILE_ATTRIBUTE_TAG_INFO, FILE_COMPRESSION_INFO,
-    FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_ID_INFO, FILE_INFO_BY_HANDLE_CLASS, FILE_STANDARD_INFO,
-    FileAttributeTagInfo, FileCompressionInfo, FileIdInfo, FileStandardInfo, GetFileInformationByHandleEx,
+    FILE_ATTRIBUTE_COMPRESSED, FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_SPARSE_FILE, FILE_ATTRIBUTE_TAG_INFO, FILE_BASIC_INFO,
+    FILE_COMPRESSION_INFO, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_ID_INFO, FILE_INFO_BY_HANDLE_CLASS,
+    FILE_STANDARD_INFO, FileAttributeTagInfo, FileBasicInfo, FileCompressionInfo, FileIdInfo, FileStandardInfo,
+    GetFileInformationByHandleEx,
 };
 
 use windows_sys::Win32::System::IO::{DeviceIoControl, IO_STATUS_BLOCK};
@@ -61,6 +62,7 @@ pub struct Metadata {
     id: u64,
     names: u64,
     on_disk: u64,
+    changed: u64,
 }
 
 impl Metadata {
@@ -123,7 +125,9 @@ pub fn opened(file: &File) -> io::Result<Metadata> {
     };
     // Deleted, and kept only by who has it open: no name is left, as Unix counts it.
     let names = if standard.DeletePending { 0 } else { u64::from(standard.NumberOfLinks) };
-    Ok(Metadata { std, volume: id.VolumeSerialNumber, id: low, names, on_disk: u64::try_from(on_disk).unwrap_or(0) })
+    // SAFETY: as above.
+    let changed = unsafe { asked::<FILE_BASIC_INFO>(file, FileBasicInfo)? }.ChangeTime as u64;
+    Ok(Metadata { std, volume: id.VolumeSerialNumber, id: low, names, on_disk: u64::try_from(on_disk).unwrap_or(0), changed })
 }
 
 fn no_id(why: &str) -> io::Error {
@@ -331,13 +335,9 @@ pub fn why(e: &io::Error) -> Option<Why> {
     }
 }
 
-/// When the file open as `file`, or what's known of it, last changed.
-#[cfg(test)]
-pub fn changed(file: &File) -> Option<(i64, i64)> {
-    use windows_sys::Win32::Storage::FileSystem::{FILE_BASIC_INFO, FileBasicInfo};
-    // SAFETY: the class's own struct, of plain numbers.
-    let told = unsafe { asked::<FILE_BASIC_INFO>(file, FileBasicInfo) };
-    told.ok().map(|told| since_1970(told.ChangeTime as u64))
+/// When anything of a file last changed, its name and attributes too: a program that sets the modified time moves it on.
+pub fn changed(m: &Metadata) -> (i64, i64) {
+    since_1970(m.changed)
 }
 
 /// An error [`why`] says `why` of.

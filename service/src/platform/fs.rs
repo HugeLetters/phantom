@@ -59,10 +59,9 @@ pub fn why(e: &io::Error) -> Option<Why> {
     }
 }
 
-/// When the file open as `file`, or what's known of it, last changed: no program can set it.
-#[cfg(test)]
-pub fn changed(file: &File) -> Option<(i64, i64)> {
-    file.metadata().map(|m| (m.ctime(), m.ctime_nsec())).ok()
+/// When anything of a file last changed, its name and permissions too: no program can set it.
+pub fn changed(m: &Metadata) -> (i64, i64) {
+    (m.ctime(), m.ctime_nsec())
 }
 
 /// An error [`why`] says `why` of.
