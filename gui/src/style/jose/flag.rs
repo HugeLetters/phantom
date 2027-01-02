@@ -5,7 +5,7 @@
 //! It's all drawn round the content from amounts on springs, as they're painted, with no view built for them. What's
 //! chosen anywhere else, in a menu, a dialog or the palette, is the parent's.
 
-use rune::{Color, El, LineCap, Live, Shape as Drawing, canvas_with, el};
+use rune::{Color, El, LineCap, Live, Shape as Drawing, el};
 
 use kit::blocks::Highlight;
 use kit::{Glide, Ground, HighlightData, HighlightWiring, Moves, Shape, Spring, Ui};
@@ -58,7 +58,7 @@ pub(super) fn flag(t: f64, w: f32, h: f32) -> Outline {
     points
 }
 
-/// What a row is doing, as the view last saw it.
+/// What a row is doing, as the view or the pointer last said.
 #[derive(Clone, Copy, Default)]
 struct Doing {
     chosen: bool,
@@ -169,21 +169,16 @@ pub fn highlight(ui: &Ui, d: &HighlightData, content: El, wiring: &HighlightWiri
         end_room: d.end_room,
     };
     let springs = ui.moves::<Springs>(d.key, |s| s.doing = doing);
-    let (on_its_way, at, seed) = (springs.borrow().on_its_way(), springs.borrow().at, seed_of(d.key));
-    let drawing = if on_its_way || at.flag() > 0.003 {
-        let (now, then) = (springs.clone(), springs.clone());
-        swaying(ui, move || then.borrow().at.flag() > 0.003, move |size, t, shape| drawn(now.borrow().at, t, seed, size, shape))
-    } else {
-        canvas_with(move |size, _| drawn(at, 0.0, seed, size, Drawing::new()))
-    };
+    // The pointer moves it with no view built.
+    let off = f.off;
+    wiring.moves_on_hover(&springs, move |s, over| s.doing = Doing { hovered: over && !off, ..doing });
+    let (now, then, seed) = (springs.clone(), springs.clone(), seed_of(d.key));
+    let drawing = swaying(ui, move || then.borrow().at.flag() > 0.003, move |size, t, shape| drawn(now.borrow().at, t, seed, size, shape));
     let side = d.bleed.max(0.0);
     let drawing = behind(drawing).pin(Some(side), Some(0.0), Some(side), Some(0.0));
     // The whole row moves, over the empty room at its table's right end, its cells as wide as the titles over them. The room at each end is an
     // element of its own, whose width Rune lays out again with no view built.
-    let end = |room: &Live<f32>| {
-        let end = el().instant_changes();
-        if on_its_way { end.live_width(room) } else { end.w(room.get()) }
-    };
+    let end = |room: &Live<f32>| el().instant_changes().live_width(room);
     let content = content.no_focus_ring().ml(-REACH).pl(REACH).mr(-d.end_room).grow(1.0).instant_changes();
     let place = rune::row().w_full().instant_changes().a11y_clip();
     let place = match content.key_ref() {

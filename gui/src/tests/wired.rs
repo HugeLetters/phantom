@@ -1230,7 +1230,8 @@ fn in_every_style_a_row_says_its_place_in_the_list_and_its_own_box() {
 }
 
 /// The flags each build of row `id` handed its slot over `frames` frames, the pointer resting at
-/// `x`, `y` as a hand does ([`builds_of`]), and at their end.
+/// `x`, `y` as a hand does ([`builds_of`]), and at their end. Something else has each frame built, as the pointer may move
+/// a row with no view built.
 fn row_builds(
     rt: &mut Runtime<crate::model::Phantom>,
     id: u64,
@@ -1241,6 +1242,7 @@ fn row_builds(
     let from = HIGHLIGHTS.with(|b| b.borrow().len());
     for i in 0..frames {
         rt.pointer_move(x + if i % 2 == 0 { 0.05 } else { -0.05 }, y);
+        rt.update(|_, _| ());
         rt.frame(FRAME);
     }
     HIGHLIGHTS.with(|b| {

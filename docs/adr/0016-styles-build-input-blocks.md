@@ -361,6 +361,10 @@ segment's Tab stop, a list's cursor), so the core's own key and focus are off.
   `on_menu()` where it wants them, or leaves the flag false. With `hover` off no view is built for the pointer: Phantom's
   rows are so, and Rune paints their hover, and the icon of a torrent's toggle by it (`El::group_color`). Nothing in a row is a
   region of its own (`El::retained`) while it rests: Rune then adds and drops rows with no view built as the list scrolls.
+- `wiring.moves_on_hover(&moving, change)` has the pointer move what the style keeps on springs (`Ui::moves`) itself, with
+  no view built (#1768). `hovered` stays true to the pointer in a view built for anything else, and the style says the same
+  from it there. What moves is drawn at rest too as it can set off at any time, from `Live` values or on a canvas; one with
+  a `LiveRev` of its own is painted again only as its own row moves. Nothing in the content may go by the flag.
 - A list's selection stays the list's: a click, ⌘ and ⇧ with a click, a double-click, the keys
   (arrows, ⌘A, Return) are rune-kit's table's own and live on the list, not on a row; a row's
   wiring is its menu and its flags.
@@ -464,7 +468,7 @@ with none sets its text in the faces Rune and the system have.
 
 **Springs without the view.** A highlight's springs are stepped by the window's poll (`Ui::moves`), and
 what they move is drawn at paint or laid out again by Rune, so a hover builds the view once and not for
-each of its frames (100 torrents: 21.0 → 3.5 ms a frame). A padding can't be laid out that way, so a row
+each of its frames (100 torrents: 21.0 → 3.5 ms a frame), or not at all where the pointer moves them (`moves_on_hover`). A padding can't be laid out that way, so a row
 that steps is an element of its own, its place, with the content between two spacers whose widths move.
 The price: three more elements for each row, and a table says how many rows it has (`out_of`), so that the kit puts
 each row's place in the list on its cells: the list would number the outer element.

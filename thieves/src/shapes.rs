@@ -16,7 +16,12 @@ pub fn key_seed(key: &str) -> u32 {
 
 /// The seed of a key's `n`th activation: each one lands differently.
 pub fn activation_seed(key: &str, n: u32) -> u32 {
-    key_seed(key) ^ n.wrapping_mul(2_654_435_761)
+    nth_seed(key_seed(key), n)
+}
+
+/// [`activation_seed`], of a key's own seed.
+pub fn nth_seed(key: u32, n: u32) -> u32 {
+    key ^ n.wrapping_mul(2_654_435_761)
 }
 
 /// A tilt for `seed`: between `min` and `max` radians, either way.

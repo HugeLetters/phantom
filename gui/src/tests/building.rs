@@ -36,7 +36,7 @@ fn a_build_does_no_more_for_more_torrents() {
 }
 
 /// The rule: nothing in a resting row keeps Rune from dropping it, so the list scrolls with no view built, in every style.
-/// With the pointer on it a style whose rows are told of the pointer builds for the row it left; Phantom's aren't.
+/// With the pointer on it only Persona 3's styles build, for the row it left: the pointer moves the others' rows itself.
 #[test]
 fn the_list_scrolls_with_no_view_built_in_every_style() {
     for (style, on_it) in every_style().flat_map(|style| [(style, false), (style, true)]) {
@@ -53,7 +53,7 @@ fn the_list_scrolls_with_no_view_built_in_every_style() {
             rt.frame(FRAME);
         }
         assert!(first && rt.find("toggle-button-0").is_none() && rt.find("toggle-button-60").is_some(), "{}: it scrolled far", style.id());
-        let most = u64::from(on_it && style.id() != "phantom");
+        let most = u64::from(on_it && !["phantom", "phantom-thieves", "joses-shop"].contains(&style.id()));
         let views = rt.state.screen.locals.views() - built;
         assert!(views <= most, "{}, the pointer on it: {on_it}: {views} views built", style.id());
     }
