@@ -15,11 +15,6 @@ pub fn opened(file: &File) -> io::Result<Metadata> {
     file.metadata()
 }
 
-/// Whether `e`, just returned by a look at a path, is of a file being deleted: never here, its name goes at once.
-pub fn being_deleted(_e: &io::Error) -> bool {
-    false
-}
-
 /// Has what's not written yet of `file` take no room once it's longer: every drive here that can does so by itself.
 pub fn leave_holes(_file: &File) {}
 

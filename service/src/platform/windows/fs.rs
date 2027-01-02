@@ -13,8 +13,9 @@
 
 use std::fs::{File, OpenOptions};
 use std::io;
+use std::os::windows::ffi::OsStrExt as _;
 use std::os::windows::fs::{FileExt as _, MetadataExt as _, OpenOptionsExt as _};
-use std::os::windows::io::AsRawHandle;
+use std::os::windows::io::{AsRawHandle, FromRawHandle as _, OwnedHandle};
 use std::path::{Path, PathBuf};
 
 use proto::{AbsolutePath, Unavailable};
@@ -24,7 +25,7 @@ use windows_sys::Win32::Foundation::{
     ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, ERROR_CALL_NOT_IMPLEMENTED, ERROR_CANT_RESOLVE_FILENAME, ERROR_DIRECTORY, ERROR_DISK_FULL,
     ERROR_DISK_QUOTA_EXCEEDED, ERROR_FILE_EXISTS, ERROR_HANDLE_DISK_FULL, ERROR_INVALID_FUNCTION, ERROR_INVALID_PARAMETER,
     ERROR_NETWORK_ACCESS_DENIED, ERROR_NOT_SAME_DEVICE, ERROR_NOT_SUPPORTED, ERROR_PATH_NOT_FOUND, ERROR_REPARSE_POINT_ENCOUNTERED,
-    ERROR_WRITE_PROTECT, NTSTATUS, RtlNtStatusToDosError, STATUS_DELETE_PENDING,
+    ERROR_WRITE_PROTECT, RtlNtStatusToDosError,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     FILE_ATTRIBUTE_COMPRESSED, FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_SPARSE_FILE, FILE_ATTRIBUTE_TAG_INFO, FILE_BASIC_INFO,
@@ -91,22 +92,60 @@ pub fn symlink_metadata(path: impl AsRef<Path>) -> io::Result<Metadata> {
     look(path.as_ref(), FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
 }
 
-/// Whether `e`, just returned by a look at a path, is of a file being deleted: Windows keeps its name until the last
-/// program that has it open closes it, and refuses it meanwhile as one there's no right to. Only the thread's last
-/// status, not yet overwritten, tells the two apart.
-pub fn being_deleted(e: &io::Error) -> bool {
-    // SAFETY: it only reads a field of the calling thread's own block.
-    e.raw_os_error() == Some(ERROR_ACCESS_DENIED as i32) && unsafe { RtlGetLastNtStatus() } == STATUS_DELETE_PENDING
-}
-
-#[link(name = "ntdll")]
-unsafe extern "system" {
-    fn RtlGetLastNtStatus() -> NTSTATUS;
-}
-
 /// Opened for nothing but its attributes, which another program's exclusive hold of the file doesn't refuse.
 fn look(path: &Path, flags: u32) -> io::Result<Metadata> {
-    opened(&OpenOptions::new().access_mode(0).custom_flags(flags).open(path).map_err(|e| told(e, path))?)
+    opened(&OpenOptions::new().access_mode(0).custom_flags(flags).open(path).map_err(|e| told(unless_being_deleted(e, path), path))?)
+}
+
+/// `e`, from opening `path`, as "not found" if `path` is a file being deleted. Windows keeps its name until the last
+/// program that has it open closes it, and refuses it meanwhile with the code of a file there's no right to. Only the
+/// system's own status tells the two apart, so the file is asked for again, by that call, from its folder. In a folder
+/// that's being deleted itself, it stays refused.
+fn unless_being_deleted(e: io::Error, path: &Path) -> io::Error {
+    use windows_sys::Wdk::Foundation::OBJECT_ATTRIBUTES;
+    use windows_sys::Wdk::Storage::FileSystem::{FILE_OPEN, FILE_OPEN_REPARSE_POINT, NtCreateFile};
+    use windows_sys::Win32::Foundation::{OBJ_CASE_INSENSITIVE, STATUS_DELETE_PENDING, UNICODE_STRING};
+    use windows_sys::Win32::Storage::FileSystem::{FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE};
+
+    if e.raw_os_error() != Some(ERROR_ACCESS_DENIED as i32) {
+        return e;
+    }
+    let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else { return e };
+    let Ok(folder) = OpenOptions::new().access_mode(0).custom_flags(FILE_FLAG_BACKUP_SEMANTICS).open(folder) else { return e };
+    let mut name: Vec<u16> = name.encode_wide().collect();
+    let Ok(bytes) = u16::try_from(name.len() * 2) else { return e };
+    let name = UNICODE_STRING { Length: bytes, MaximumLength: bytes, Buffer: name.as_mut_ptr() };
+    let object = OBJECT_ATTRIBUTES {
+        Length: size_of::<OBJECT_ATTRIBUTES>() as u32,
+        RootDirectory: folder.as_raw_handle(),
+        ObjectName: &name,
+        Attributes: OBJ_CASE_INSENSITIVE,
+        ..Default::default()
+    };
+    let (mut file, mut done) = (std::ptr::null_mut(), IO_STATUS_BLOCK::default());
+    let share = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+    let none = std::ptr::null();
+    // SAFETY: the name, its folder's open handle and the two places for the answer all outlive the call.
+    let status = unsafe {
+        NtCreateFile(
+            &mut file,
+            FILE_READ_ATTRIBUTES,
+            &object,
+            &mut done,
+            none,
+            0,
+            share,
+            FILE_OPEN,
+            FILE_OPEN_REPARSE_POINT,
+            none.cast(),
+            0,
+        )
+    };
+    if status >= 0 {
+        // SAFETY: opened just now, and nobody else's: closed here.
+        drop(unsafe { OwnedHandle::from_raw_handle(file) });
+    }
+    if status == STATUS_DELETE_PENDING { io::ErrorKind::NotFound.into() } else { e }
 }
 
 /// What's known of the file open as `file`.
